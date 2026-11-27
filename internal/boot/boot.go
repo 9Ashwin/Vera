@@ -22,8 +22,10 @@ import (
 	"github.com/9Ashwin/relaydesk/internal/server"
 	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/exaring/otelpgx"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/microsoft/agent-framework-go/agent/skills"
+	"github.com/microsoft/agent-framework-go/provider/otelprovider"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -149,6 +151,23 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		HTTPClient:    opt.LLMHTTPClient,
 	})
 	engine := assistant.NewEngine(modelRouter, convSvc)
+	engine.RegisterMiddleware(otelprovider.NewMiddleware(otelprovider.MiddlewareConfig{
+		SourceName: cfg.OTelServiceName,
+	}))
+	engine.SetObserver(func(obsCtx context.Context, in assistant.RunInput, out assistant.RunOutcome) {
+		_, _ = queries.InsertAgentRun(obsCtx, sqlc.InsertAgentRunParams{
+			WorkspaceID:      pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
+			ConversationID:   pgtype.UUID{Bytes: in.ConversationID, Valid: true},
+			ModelSlot:        string(out.ModelSlot),
+			ModelName:        out.ModelName,
+			PromptTokens:     int32(out.PromptTokens),
+			CompletionTokens: int32(out.CompletionTokens),
+			LatencyMs:        out.LatencyMs,
+			ToolCalls:        int32(out.ToolCalls),
+			Outcome:          out.Status,
+			TraceID:          telemetry.TraceID(obsCtx),
+		})
+	})
 	ecommerce.RegisterTools(engine, ecomSvc, approvalSvc)
 	handoff.RegisterTool(engine, handoffSvc)
 	skillsProv, _ := knowledge.RegisterMAFProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
@@ -159,6 +178,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
+	metricsHandler := handlers.NewMetricsHandler(queries)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
@@ -167,6 +187,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Approvals:        approvalHandler,
 		Handoff:          handoffHandler,
 		Knowledge:        knowledgeHandler,
+		Metrics:          metricsHandler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,

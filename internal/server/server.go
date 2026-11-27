@@ -19,6 +19,7 @@ type Dependencies struct {
 	Approvals        *handlers.ApprovalHandler
 	Handoff          *handlers.HandoffHandler
 	Knowledge        *handlers.KnowledgeHandler
+	Metrics          *handlers.MetricsHandler
 	AuthService      *auth.Service
 	Redis            *redis.Client
 	PublicRateLimit  int64
@@ -86,6 +87,7 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/knowledge", deps.Knowledge.ListDocs)
 				r.Get("/knowledge/search", deps.Knowledge.SearchDocs)
 				r.Get("/skills", deps.Knowledge.ListSkills)
+				r.Get("/metrics", deps.Metrics.GetDeskMetrics)
 
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireRoles(auth.RoleAdmin, auth.RoleOperator))
