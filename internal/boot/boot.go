@@ -16,12 +16,14 @@ import (
 	"github.com/9Ashwin/relaydesk/internal/ecommerce"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
 	"github.com/9Ashwin/relaydesk/internal/handoff"
+	"github.com/9Ashwin/relaydesk/internal/knowledge"
 	"github.com/9Ashwin/relaydesk/internal/ledger"
 	"github.com/9Ashwin/relaydesk/internal/realtime"
 	"github.com/9Ashwin/relaydesk/internal/server"
 	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/microsoft/agent-framework-go/agent/skills"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -46,8 +48,10 @@ type App struct {
 	LedgerService       *ledger.Service
 	ApprovalService     *ledger.ApprovalService
 	HandoffService      *handoff.Service
+	KnowledgeService    *knowledge.Service
 	Broker              *realtime.Broker
 	AssistantEngine     *assistant.Engine
+	skillsProvider      *skills.ContextProvider
 	Handler             http.Handler
 }
 
@@ -116,6 +120,13 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	ecomSvc := ecommerce.NewService()
 	ledgerSvc := ledger.NewService(queries)
 	handoffSvc := handoff.NewService(queries, convSvc, authSvc, broker)
+	knowledgeSvc := knowledge.NewService(pool, queries, authSvc)
+	if err := knowledgeSvc.SeedDefaultPolicies(ctx, authSvc.DefaultWorkspaceID()); err != nil {
+		_ = rdb.Close()
+		pool.Close()
+		_ = tp.Shutdown(ctx)
+		return nil, fmt.Errorf("seed default policies: %w", err)
+	}
 	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error) {
 		orderID := fmt.Sprint(args["order_id"])
 		reason := fmt.Sprint(args["reason"])
@@ -140,12 +151,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	engine := assistant.NewEngine(modelRouter, convSvc)
 	ecommerce.RegisterTools(engine, ecomSvc, approvalSvc)
 	handoff.RegisterTool(engine, handoffSvc)
+	skillsProv, _ := knowledge.RegisterMAFProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
 
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
 	chatHandler := handlers.NewChatHandler(convSvc, engine, handoffSvc, broker)
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
+	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
@@ -153,6 +166,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Chat:             chatHandler,
 		Approvals:        approvalHandler,
 		Handoff:          handoffHandler,
+		Knowledge:        knowledgeHandler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
@@ -172,8 +186,10 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		LedgerService:       ledgerSvc,
 		ApprovalService:     approvalSvc,
 		HandoffService:      handoffSvc,
+		KnowledgeService:    knowledgeSvc,
 		Broker:              broker,
 		AssistantEngine:     engine,
+		skillsProvider:      skillsProv,
 		Handler:             router,
 	}, nil
 }
@@ -181,6 +197,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 // Close releases all infrastructure connections gracefully.
 func (a *App) Close(ctx context.Context) error {
 	var firstErr error
+	if a.skillsProvider != nil {
+		_ = a.skillsProvider.Close()
+	}
 	if a.Redis != nil {
 		if err := a.Redis.Close(); err != nil && firstErr == nil {
 			firstErr = err

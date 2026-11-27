@@ -18,6 +18,7 @@ type Dependencies struct {
 	Chat             *handlers.ChatHandler
 	Approvals        *handlers.ApprovalHandler
 	Handoff          *handlers.HandoffHandler
+	Knowledge        *handlers.KnowledgeHandler
 	AuthService      *auth.Service
 	Redis            *redis.Client
 	PublicRateLimit  int64
@@ -82,6 +83,9 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/conversations/{id}/tool-executions", deps.Approvals.ListDeskToolExecutions)
 				r.Get("/approvals", deps.Approvals.ListDeskApprovals)
 				r.Get("/handoffs", deps.Handoff.ListDeskHandoffs)
+				r.Get("/knowledge", deps.Knowledge.ListDocs)
+				r.Get("/knowledge/search", deps.Knowledge.SearchDocs)
+				r.Get("/skills", deps.Knowledge.ListSkills)
 
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireRoles(auth.RoleAdmin, auth.RoleOperator))
@@ -95,6 +99,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				// Admin-only routes
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireRoles(auth.RoleAdmin))
+					r.Post("/knowledge", deps.Knowledge.UpsertDoc)
+					r.Delete("/knowledge/{id}", deps.Knowledge.DeleteDoc)
 					r.Post("/api-keys", deps.Auth.CreateAPIKey)
 					r.Get("/api-keys", deps.Auth.ListAPIKeys)
 					r.Delete("/api-keys/{id}", deps.Auth.RevokeAPIKey)

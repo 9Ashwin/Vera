@@ -151,8 +151,8 @@ func TestConversationMAFAssistantSSEAndModelFailover(t *testing.T) {
 	if !strings.Contains(text2.String(), "primary-model") {
 		t.Fatalf("expected turn 2 to use primary-model, got: %q", text2.String())
 	}
-	if !strings.Contains(text2.String(), "history_count=4") {
-		t.Fatalf("expected PG history to restore previous turn (history_count=4), got: %q", text2.String())
+	if !strings.Contains(text2.String(), "history_count=5") {
+		t.Fatalf("expected PG history + knowledge context to restore previous turn (history_count=5), got: %q", text2.String())
 	}
 
 	// Verify persisted messages endpoint returns all 4 messages (2 visitor + 2 assistant).
