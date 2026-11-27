@@ -17,6 +17,7 @@ type Dependencies struct {
 	Auth             *handlers.AuthHandler
 	Chat             *handlers.ChatHandler
 	Approvals        *handlers.ApprovalHandler
+	Handoff          *handlers.HandoffHandler
 	AuthService      *auth.Service
 	Redis            *redis.Client
 	PublicRateLimit  int64
@@ -63,7 +64,9 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Get("/conversations", deps.Chat.ListVisitorConversations)
 			r.Get("/conversations/{id}/messages", deps.Chat.ListVisitorMessages)
 			r.Post("/conversations/{id}/messages", deps.Chat.SendVisitorMessage)
+			r.Get("/conversations/{id}/events", deps.Handoff.StreamVisitorEvents)
 			r.Get("/conversations/{id}/approvals", deps.Approvals.ListVisitorApprovals)
+			r.Post("/conversations/{id}/csat", deps.Handoff.SubmitCSAT)
 			r.Post("/approvals/{id}/decide", deps.Approvals.DecideVisitorConfirmation)
 		})
 
@@ -73,14 +76,20 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Get("/auth/me", deps.Auth.Me)
 
 			r.Route("/desk", func(r chi.Router) {
+				r.Get("/events", deps.Handoff.StreamDeskEvents)
 				r.Get("/conversations", deps.Chat.ListDeskConversations)
 				r.Get("/conversations/{id}", deps.Chat.GetDeskConversation)
 				r.Get("/conversations/{id}/tool-executions", deps.Approvals.ListDeskToolExecutions)
 				r.Get("/approvals", deps.Approvals.ListDeskApprovals)
+				r.Get("/handoffs", deps.Handoff.ListDeskHandoffs)
 
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireRoles(auth.RoleAdmin, auth.RoleOperator))
 					r.Post("/approvals/{id}/decide", deps.Approvals.DecideOperatorApproval)
+					r.Post("/conversations/{id}/claim", deps.Handoff.ClaimConversation)
+					r.Post("/conversations/{id}/reply", deps.Handoff.OperatorReply)
+					r.Post("/conversations/{id}/return-to-ai", deps.Handoff.ReturnToAI)
+					r.Post("/conversations/{id}/resolve", deps.Handoff.ResolveConversation)
 				})
 
 				// Admin-only routes

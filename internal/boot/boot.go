@@ -15,7 +15,9 @@ import (
 	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
 	"github.com/9Ashwin/relaydesk/internal/ecommerce"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
+	"github.com/9Ashwin/relaydesk/internal/handoff"
 	"github.com/9Ashwin/relaydesk/internal/ledger"
+	"github.com/9Ashwin/relaydesk/internal/realtime"
 	"github.com/9Ashwin/relaydesk/internal/server"
 	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/exaring/otelpgx"
@@ -43,6 +45,8 @@ type App struct {
 	EcommerceService    *ecommerce.Service
 	LedgerService       *ledger.Service
 	ApprovalService     *ledger.ApprovalService
+	HandoffService      *handoff.Service
+	Broker              *realtime.Broker
 	AssistantEngine     *assistant.Engine
 	Handler             http.Handler
 }
@@ -108,8 +112,10 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}
 
 	convSvc := conversation.NewService(queries)
+	broker := realtime.NewBroker(rdb)
 	ecomSvc := ecommerce.NewService()
 	ledgerSvc := ledger.NewService(queries)
+	handoffSvc := handoff.NewService(queries, convSvc, authSvc, broker)
 	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error) {
 		orderID := fmt.Sprint(args["order_id"])
 		reason := fmt.Sprint(args["reason"])
@@ -133,17 +139,20 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	engine := assistant.NewEngine(modelRouter, convSvc)
 	ecommerce.RegisterTools(engine, ecomSvc, approvalSvc)
+	handoff.RegisterTool(engine, handoffSvc)
 
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
-	chatHandler := handlers.NewChatHandler(convSvc, engine)
+	chatHandler := handlers.NewChatHandler(convSvc, engine, handoffSvc, broker)
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
+	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
 		Auth:             authHandler,
 		Chat:             chatHandler,
 		Approvals:        approvalHandler,
+		Handoff:          handoffHandler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
@@ -162,6 +171,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		EcommerceService:    ecomSvc,
 		LedgerService:       ledgerSvc,
 		ApprovalService:     approvalSvc,
+		HandoffService:      handoffSvc,
+		Broker:              broker,
 		AssistantEngine:     engine,
 		Handler:             router,
 	}, nil

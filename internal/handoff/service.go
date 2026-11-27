@@ -1,0 +1,378 @@
+package handoff
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/9Ashwin/relaydesk/internal/apperror"
+	"github.com/9Ashwin/relaydesk/internal/assistant"
+	"github.com/9Ashwin/relaydesk/internal/auth"
+	"github.com/9Ashwin/relaydesk/internal/conversation"
+	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/9Ashwin/relaydesk/internal/realtime"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/tool/functool"
+)
+
+// Explicit human-request triggers honored immediately on the first ask (avoiding the retry trap).
+var humanTriggerPhrases = []string{
+	"转人工",
+	"人工客服",
+	"找人工",
+	"找客服",
+	"接人工",
+	"要人工",
+	"human agent",
+	"talk to a human",
+	"speak to a human",
+	"speak to an agent",
+}
+
+// IsExplicitHumanRequest checks whether text explicitly asks for a human Operator.
+func IsExplicitHumanRequest(text string) bool {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	for _, phrase := range humanTriggerPhrases {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+// EscalateInput carries structured fields for creating a Handoff Package.
+type EscalateInput struct {
+	WorkspaceID       uuid.UUID
+	ConversationID    uuid.UUID
+	Reason            string
+	Intent            string
+	VerifiedEntities  map[string]any
+	ActionsTaken      []string
+	SuggestedNextStep string
+}
+
+// Service manages deterministic handoff, Handoff Packages, live Operator takeover, and return-to-AI.
+type Service struct {
+	queries *sqlc.Queries
+	convSvc *conversation.Service
+	authSvc *auth.Service
+	broker  *realtime.Broker
+}
+
+func NewService(queries *sqlc.Queries, convSvc *conversation.Service, authSvc *auth.Service, broker *realtime.Broker) *Service {
+	return &Service{
+		queries: queries,
+		convSvc: convSvc,
+		authSvc: authSvc,
+		broker:  broker,
+	}
+}
+
+// Escalate creates a Handoff Package, switches Conversation ownership to human_handling, and notifies both ends.
+func (s *Service) Escalate(ctx context.Context, in EscalateInput) (sqlc.HandoffPackage, error) {
+	entitiesJSON, _ := json.Marshal(in.VerifiedEntities)
+	if len(entitiesJSON) == 0 || string(entitiesJSON) == "null" {
+		entitiesJSON = []byte(`{}`)
+	}
+	actionsJSON, _ := json.Marshal(in.ActionsTaken)
+	if len(actionsJSON) == 0 || string(actionsJSON) == "null" {
+		actionsJSON = []byte(`[]`)
+	}
+	if in.Reason == "" {
+		in.Reason = "visitor_requested_human"
+	}
+	if in.SuggestedNextStep == "" {
+		in.SuggestedNextStep = "请人工坐席查看上下文并直接回复访客。"
+	}
+
+	pkg, err := s.queries.CreateHandoffPackage(ctx, sqlc.CreateHandoffPackageParams{
+		WorkspaceID:       pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
+		ConversationID:    pgtype.UUID{Bytes: in.ConversationID, Valid: true},
+		Reason:            in.Reason,
+		Intent:            in.Intent,
+		VerifiedEntities:  entitiesJSON,
+		ActionsTaken:      actionsJSON,
+		SuggestedNextStep: in.SuggestedNextStep,
+	})
+	if err != nil {
+		return sqlc.HandoffPackage{}, apperror.Internal("create handoff package", err)
+	}
+
+	if _, err := s.convSvc.UpdateStatus(ctx, in.WorkspaceID, in.ConversationID, conversation.StatusHumanHandling, nil); err != nil {
+		return sqlc.HandoffPackage{}, err
+	}
+
+	notice := "已为您转接人工坐席，并同步了本次对话上下文摘要，请稍候。"
+	_, _ = s.convSvc.AppendMessage(ctx, in.WorkspaceID, in.ConversationID, "system", "system", notice, map[string]any{
+		"handoff_package_id": uuid.UUID(pkg.ID.Bytes).String(),
+		"reason":             in.Reason,
+	})
+
+	evtPayload := map[string]any{
+		"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
+		"conversation_id":     in.ConversationID.String(),
+		"reason":              in.Reason,
+		"intent":              in.Intent,
+		"suggested_next_step": in.SuggestedNextStep,
+		"status":              string(conversation.StatusHumanHandling),
+	}
+	if s.broker != nil {
+		_ = s.broker.PublishWorkspace(ctx, in.WorkspaceID, realtime.Event{
+			Type:           "HANDOFF_CREATED",
+			ConversationID: in.ConversationID.String(),
+			Payload:        evtPayload,
+		})
+		_ = s.broker.PublishConversation(ctx, in.ConversationID, realtime.Event{
+			Type:    "STATUS_CHANGED",
+			Payload: evtPayload,
+		})
+	}
+
+	return pkg, nil
+}
+
+type escalateToolInput struct {
+	Reason            string   `json:"reason" jsonschema:"Short machine-readable reason such as policy_exception, repeated_failure, or visitor_request"`
+	Intent            string   `json:"intent" jsonschema:"Concise summary of what the Visitor is trying to accomplish"`
+	ActionsTaken      []string `json:"actions_taken" jsonschema:"List of tools or checks already completed"`
+	SuggestedNextStep string   `json:"suggested_next_step" jsonschema:"Recommended action for the human Operator"`
+}
+
+// RegisterTool registers the escalate_to_human MAF tool and termination middleware.
+func RegisterTool(engine *assistant.Engine, svc *Service) {
+	escalateTool := functool.MustNew(functool.Config{
+		Name:        "escalate_to_human",
+		Description: "Transfer the Conversation to a human Operator with a structured Handoff Package when the Visitor requests human support, hits a policy exception, or cannot be resolved autonomously.",
+	}, func(ctx context.Context, in escalateToolInput) (map[string]any, error) {
+		tc, ok := assistant.TurnContextFrom(ctx)
+		if !ok {
+			return nil, errors.New("missing turn context")
+		}
+		pkg, err := svc.Escalate(ctx, EscalateInput{
+			WorkspaceID:       tc.WorkspaceID,
+			ConversationID:    tc.ConversationID,
+			Reason:            in.Reason,
+			Intent:            in.Intent,
+			VerifiedEntities:  map[string]any{"buyer_external_id": tc.BuyerExternalID},
+			ActionsTaken:      in.ActionsTaken,
+			SuggestedNextStep: in.SuggestedNextStep,
+		})
+		if err != nil {
+			return nil, err
+		}
+		pkgID := uuid.UUID(pkg.ID.Bytes).String()
+		if tc.SetOutcome != nil {
+			tc.SetOutcome("handed_off")
+		}
+		if tc.EmitCustom != nil {
+			tc.EmitCustom("HANDOFF_CREATED", map[string]any{
+				"handoff_package_id":  pkgID,
+				"reason":              pkg.Reason,
+				"intent":              pkg.Intent,
+				"suggested_next_step": pkg.SuggestedNextStep,
+			})
+		}
+		return map[string]any{
+			"status":             "handed_off",
+			"handoff_package_id": pkgID,
+		}, nil
+	})
+
+	engine.RegisterTool(escalateTool)
+	engine.RegisterFunctionMiddleware(func(
+		next func(context.Context, *agent.FunctionInvocationContext) (any, error),
+		ctx context.Context,
+		fctx *agent.FunctionInvocationContext,
+	) (any, error) {
+		res, err := next(ctx, fctx)
+		if fctx.Function.Name() == "escalate_to_human" && err == nil {
+			// Immediately halt the MAF tool loop without an extra LLM round-trip.
+			fctx.Terminate = true
+		}
+		return res, err
+	})
+}
+
+// Claim assigns a Conversation to the calling Operator and switches it to human_handling.
+func (s *Service) Claim(ctx context.Context, op auth.Principal, convID uuid.UUID) (sqlc.Conversation, error) {
+	if _, err := s.convSvc.Get(ctx, op.WorkspaceID, convID); err != nil {
+		return sqlc.Conversation{}, err
+	}
+	opID := op.SubjectID
+	conv, err := s.convSvc.UpdateStatus(ctx, op.WorkspaceID, convID, conversation.StatusHumanHandling, &opID)
+	if err != nil {
+		return sqlc.Conversation{}, err
+	}
+	_ = s.queries.UpdateHandoffPackageStatus(ctx, sqlc.UpdateHandoffPackageStatusParams{
+		WorkspaceID:    pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+		Status:         "claimed",
+		ClaimedBy:      pgtype.UUID{Bytes: opID, Valid: true},
+	})
+	_ = s.authSvc.RecordAudit(ctx, op.WorkspaceID, "operator", opID.String(), "conversation.claim", "conversation", convID.String(), map[string]any{"operator_name": op.Name})
+
+	if s.broker != nil {
+		payload := map[string]any{"status": string(conversation.StatusHumanHandling), "operator_id": opID.String(), "operator_name": op.Name}
+		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "STATUS_CHANGED", Payload: payload})
+		_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{Type: "STATUS_CHANGED", ConversationID: convID.String(), Payload: payload})
+	}
+	return conv, nil
+}
+
+// SendOperatorReply persists either a public Operator reply or a private internal note (never broadcast to Visitors).
+func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, convID uuid.UUID, content, visibility string) (sqlc.Message, error) {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return sqlc.Message{}, apperror.BadRequest("empty_message", "reply content is required")
+	}
+	if _, err := s.convSvc.Get(ctx, op.WorkspaceID, convID); err != nil {
+		return sqlc.Message{}, err
+	}
+	if visibility != "internal" {
+		visibility = "public"
+	}
+
+	role := "operator"
+	if visibility == "internal" {
+		role = "system"
+	}
+	msg, err := s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, role, op.SubjectID.String(), content, map[string]any{
+		"visibility":    visibility,
+		"operator_name": op.Name,
+	})
+	if err != nil {
+		return sqlc.Message{}, err
+	}
+
+	payload := map[string]any{
+		"message_id":    uuid.UUID(msg.ID.Bytes).String(),
+		"role":          role,
+		"visibility":    visibility,
+		"operator_name": op.Name,
+		"content":       content,
+		"created_at":    msg.CreatedAt.Time,
+	}
+	if s.broker != nil {
+		_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{
+			Type:           "OPERATOR_MESSAGE",
+			ConversationID: convID.String(),
+			Payload:        payload,
+		})
+		if visibility == "public" {
+			_ = s.broker.PublishConversation(ctx, convID, realtime.Event{
+				Type:    "OPERATOR_MESSAGE",
+				Payload: payload,
+			})
+		}
+	}
+	return msg, nil
+}
+
+// ReturnToAI hands Conversation ownership back from Operator to the AI Assistant.
+func (s *Service) ReturnToAI(ctx context.Context, op auth.Principal, convID uuid.UUID) (sqlc.Conversation, error) {
+	if _, err := s.convSvc.Get(ctx, op.WorkspaceID, convID); err != nil {
+		return sqlc.Conversation{}, err
+	}
+	conv, err := s.convSvc.UpdateStatus(ctx, op.WorkspaceID, convID, conversation.StatusAIHandling, nil)
+	if err != nil {
+		return sqlc.Conversation{}, err
+	}
+	_ = s.queries.UpdateHandoffPackageStatus(ctx, sqlc.UpdateHandoffPackageStatusParams{
+		WorkspaceID:    pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+		Status:         "returned_to_ai",
+	})
+	_ = s.authSvc.RecordAudit(ctx, op.WorkspaceID, "operator", op.SubjectID.String(), "conversation.return_to_ai", "conversation", convID.String(), nil)
+
+	if s.broker != nil {
+		payload := map[string]any{"status": string(conversation.StatusAIHandling)}
+		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "STATUS_CHANGED", Payload: payload})
+		_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{Type: "STATUS_CHANGED", ConversationID: convID.String(), Payload: payload})
+	}
+	return conv, nil
+}
+
+// Resolve closes the Conversation and notifies the Visitor (triggering 1-click CSAT).
+func (s *Service) Resolve(ctx context.Context, op auth.Principal, convID uuid.UUID, note string) (sqlc.Conversation, error) {
+	if _, err := s.convSvc.Get(ctx, op.WorkspaceID, convID); err != nil {
+		return sqlc.Conversation{}, err
+	}
+	opID := op.SubjectID
+	conv, err := s.convSvc.UpdateStatus(ctx, op.WorkspaceID, convID, conversation.StatusResolved, &opID)
+	if err != nil {
+		return sqlc.Conversation{}, err
+	}
+	_ = s.queries.UpdateHandoffPackageStatus(ctx, sqlc.UpdateHandoffPackageStatusParams{
+		WorkspaceID:    pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+		Status:         "resolved",
+		ClaimedBy:      pgtype.UUID{Bytes: opID, Valid: true},
+	})
+	_ = s.authSvc.RecordAudit(ctx, op.WorkspaceID, "operator", opID.String(), "conversation.resolve", "conversation", convID.String(), map[string]any{"note": note})
+
+	if s.broker != nil {
+		payload := map[string]any{"status": string(conversation.StatusResolved), "note": note}
+		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "CONVERSATION_RESOLVED", Payload: payload})
+		_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{Type: "CONVERSATION_RESOLVED", ConversationID: convID.String(), Payload: payload})
+	}
+	return conv, nil
+}
+
+// ListByWorkspace returns Handoff Packages for the Operator queue.
+func (s *Service) ListByWorkspace(ctx context.Context, workspaceID uuid.UUID, status string, limit int32) ([]sqlc.HandoffPackage, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	rows, err := s.queries.ListHandoffPackagesByWorkspace(ctx, sqlc.ListHandoffPackagesByWorkspaceParams{
+		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
+		Column2:     status,
+		Limit:       limit,
+	})
+	if err != nil {
+		return nil, apperror.Internal("list handoff packages", err)
+	}
+	return rows, nil
+}
+
+// GetLatestForConversation fetches the most recent Handoff Package for a conversation, or nil if none.
+func (s *Service) GetLatestForConversation(ctx context.Context, workspaceID, convID uuid.UUID) (*sqlc.HandoffPackage, error) {
+	pkg, err := s.queries.GetLatestHandoffPackageByConversation(ctx, sqlc.GetLatestHandoffPackageByConversationParams{
+		WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, apperror.Internal("get handoff package", err)
+	}
+	return &pkg, nil
+}
+
+// RecordCSAT saves a Visitor 1-5 satisfaction score on a resolved conversation.
+func (s *Service) RecordCSAT(ctx context.Context, visitor auth.Principal, convID uuid.UUID, score int, comment string) error {
+	if score < 1 || score > 5 {
+		return apperror.BadRequest("invalid_score", "CSAT score must be between 1 and 5")
+	}
+	conv, err := s.convSvc.Get(ctx, visitor.WorkspaceID, convID)
+	if err != nil {
+		return err
+	}
+	if uuid.UUID(conv.VisitorID.Bytes) != visitor.SubjectID {
+		return apperror.Forbidden("forbidden", "conversation belongs to another visitor")
+	}
+	return s.authSvc.RecordAudit(ctx, visitor.WorkspaceID, "visitor", visitor.SubjectID.String(), "conversation.csat", "conversation", convID.String(), map[string]any{
+		"score":   score,
+		"comment": comment,
+		"status":  conv.Status,
+	})
+}
+
+func formatHandoffSummary(pkg sqlc.HandoffPackage) string {
+	return fmt.Sprintf("Handoff(%s): %s", pkg.Reason, pkg.Intent)
+}
