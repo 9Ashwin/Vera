@@ -117,9 +117,9 @@ export function DeskWorkbenchPage() {
   }
 
   return (
-    <div className="grid h-full grid-cols-12">
+    <div className="grid h-full min-h-0 grid-cols-12 overflow-hidden">
       {/* Col 1: Conversation Queue */}
-      <section className="col-span-3 flex flex-col border-r border-slate-200 bg-white">
+      <section className="col-span-3 flex min-h-0 flex-col overflow-hidden border-r border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-4 py-3">
           <h2 className="text-sm font-semibold text-slate-900">会话队列</h2>
           <div className="mt-2.5 flex flex-wrap gap-1">
@@ -178,7 +178,7 @@ export function DeskWorkbenchPage() {
       </section>
 
       {/* Col 2: Conversation Timeline & Public/Internal Composer */}
-      <section className="col-span-6 flex flex-col bg-slate-50">
+      <section className="col-span-6 flex min-h-0 flex-col overflow-hidden bg-slate-50">
         {activeConv ? (
           <>
             <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
@@ -380,7 +380,7 @@ export function DeskWorkbenchPage() {
       </section>
 
       {/* Col 3: Handoff Package & Tool Execution Ledger Drawer */}
-      <aside className="col-span-3 flex flex-col gap-4 overflow-y-auto border-l border-slate-200 bg-white p-4">
+      <aside className="col-span-3 flex min-h-0 flex-col gap-4 overflow-y-auto border-l border-slate-200 bg-white p-4">
         <div>
           <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
             <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
