@@ -1,0 +1,15 @@
+DROP TABLE IF EXISTS agent_runs;
+DROP INDEX IF EXISTS idx_knowledge_chunks_bm25;
+DROP TABLE IF EXISTS knowledge_chunks;
+DROP TABLE IF EXISTS knowledge_docs;
+DROP TABLE IF EXISTS handoff_packages;
+DROP TABLE IF EXISTS approvals;
+DROP TABLE IF EXISTS tool_executions;
+DROP TABLE IF EXISTS messages;
+DROP TABLE IF EXISTS conversations;
+DROP TABLE IF EXISTS visitors;
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS api_keys;
+DROP TABLE IF EXISTS refresh_tokens;
+DROP TABLE IF EXISTS operators;
+DROP TABLE IF EXISTS workspaces;

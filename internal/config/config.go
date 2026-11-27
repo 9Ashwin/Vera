@@ -1,0 +1,139 @@
+package config
+
+import (
+	"bufio"
+	"cmp"
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// Config holds runtime configuration for the RelayDesk server.
+type Config struct {
+	AppAddr     string
+	AppEnv      string
+	AutoMigrate bool
+
+	DBHost     string
+	DBPort     int
+	DBUser     string
+	DBPassword string
+	DBName     string
+	DBSSLMode  string
+
+	RedisAddr     string
+	RedisPassword string
+	RedisDB       int
+
+	JWTSecret          string
+	VisitorTokenSecret string
+
+	LLMBaseURL       string
+	LLMAPIKey        string
+	LLMPrimaryModel  string
+	LLMFastModel     string
+	LLMFallbackModel string
+
+	OTelServiceName string
+	OTelEndpoint    string
+}
+
+// Load reads configuration from the environment, loading a local .env file first if present.
+func Load() (Config, error) {
+	loadDotEnv(".env")
+
+	dbPort, err := envInt("DB_PORT", 5433)
+	if err != nil {
+		return Config{}, fmt.Errorf("parse DB_PORT: %w", err)
+	}
+	redisDB, err := envInt("REDIS_DB", 0)
+	if err != nil {
+		return Config{}, fmt.Errorf("parse REDIS_DB: %w", err)
+	}
+
+	cfg := Config{
+		AppAddr:            cmp.Or(os.Getenv("APP_ADDR"), ":8080"),
+		AppEnv:             cmp.Or(os.Getenv("APP_ENV"), "development"),
+		AutoMigrate:        envBool("AUTO_MIGRATE", true),
+		DBHost:             cmp.Or(os.Getenv("DB_HOST"), "127.0.0.1"),
+		DBPort:             dbPort,
+		DBUser:             cmp.Or(os.Getenv("DB_USER"), "relaydesk"),
+		DBPassword:         cmp.Or(os.Getenv("DB_PASSWORD"), "relaydesk"),
+		DBName:             cmp.Or(os.Getenv("DB_NAME"), "relaydesk"),
+		DBSSLMode:          cmp.Or(os.Getenv("DB_SSLMODE"), "disable"),
+		RedisAddr:          cmp.Or(os.Getenv("REDIS_ADDR"), "127.0.0.1:6380"),
+		RedisPassword:      os.Getenv("REDIS_PASSWORD"),
+		RedisDB:            redisDB,
+		JWTSecret:          cmp.Or(os.Getenv("JWT_SECRET"), "dev-change-me-in-production-32-bytes-min"),
+		VisitorTokenSecret: cmp.Or(os.Getenv("VISITOR_TOKEN_SECRET"), "dev-visitor-secret-change-me-32-bytes"),
+		LLMBaseURL:         cmp.Or(os.Getenv("LLM_BASE_URL"), os.Getenv("OPENAI_BASE_URL"), "https://api.openai.com/v1"),
+		LLMAPIKey:          cmp.Or(os.Getenv("LLM_API_KEY"), os.Getenv("OPENAI_API_KEY")),
+		LLMPrimaryModel:    cmp.Or(os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),
+		LLMFastModel:       cmp.Or(os.Getenv("LLM_FAST_MODEL"), os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),
+		LLMFallbackModel:   os.Getenv("LLM_FALLBACK_MODEL"),
+		OTelServiceName:    cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "relaydesk"),
+		OTelEndpoint:       os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+	}
+	return cfg, nil
+}
+
+// DatabaseURL builds a PostgreSQL connection URI for pgx and migrations.
+func (c Config) DatabaseURL() string {
+	u := &url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(c.DBUser, c.DBPassword),
+		Host:   fmt.Sprintf("%s:%d", c.DBHost, c.DBPort),
+		Path:   c.DBName,
+	}
+	q := u.Query()
+	q.Set("sslmode", c.DBSSLMode)
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func envInt(key string, fallback int) (int, error) {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback, nil
+	}
+	return strconv.Atoi(v)
+}
+
+func envBool(key string, fallback bool) bool {
+	v := strings.TrimSpace(os.Getenv(key))
+	if v == "" {
+		return fallback
+	}
+	parsed, err := strconv.ParseBool(v)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+func loadDotEnv(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		val = strings.Trim(strings.TrimSpace(val), `"'`)
+		if key != "" && os.Getenv(key) == "" {
+			_ = os.Setenv(key, val)
+		}
+	}
+}

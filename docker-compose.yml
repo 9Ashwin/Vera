@@ -1,0 +1,38 @@
+services:
+  postgres:
+    image: paradedb/paradedb:v0.25.11-pg17
+    container_name: relaydesk-postgres
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    environment:
+      POSTGRES_USER: ${DB_USER:-relaydesk}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-relaydesk}
+      POSTGRES_DB: ${DB_NAME:-relaydesk}
+    volumes:
+      - relaydesk_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-relaydesk} -d ${DB_NAME:-relaydesk}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: relaydesk-redis
+    ports:
+      - "${REDIS_PORT:-6380}:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - relaydesk_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  relaydesk_pg_data:
+  relaydesk_redis_data:
