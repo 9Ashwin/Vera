@@ -15,6 +15,7 @@ import (
 type Dependencies struct {
 	Health           *handlers.HealthHandler
 	Auth             *handlers.AuthHandler
+	Chat             *handlers.ChatHandler
 	AuthService      *auth.Service
 	Redis            *redis.Client
 	PublicRateLimit  int64
@@ -54,12 +55,24 @@ func NewRouter(deps Dependencies) http.Handler {
 		})
 		r.Get("/visitor/demos", deps.Auth.ListDemoBuyers)
 
+		// Visitor-authenticated routes
+		r.Route("/visitor", func(r chi.Router) {
+			r.Use(deps.AuthService.AuthenticateVisitor)
+			r.Post("/conversations", deps.Chat.CreateVisitorConversation)
+			r.Get("/conversations", deps.Chat.ListVisitorConversations)
+			r.Get("/conversations/{id}/messages", deps.Chat.ListVisitorMessages)
+			r.Post("/conversations/{id}/messages", deps.Chat.SendVisitorMessage)
+		})
+
 		// Operator / API Key authenticated routes
 		r.Group(func(r chi.Router) {
 			r.Use(deps.AuthService.AuthenticateDesk)
 			r.Get("/auth/me", deps.Auth.Me)
 
 			r.Route("/desk", func(r chi.Router) {
+				r.Get("/conversations", deps.Chat.ListDeskConversations)
+				r.Get("/conversations/{id}", deps.Chat.GetDeskConversation)
+
 				// Admin-only routes
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireRoles(auth.RoleAdmin))

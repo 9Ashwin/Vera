@@ -1,0 +1,341 @@
+package assistant
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"iter"
+	"strings"
+	"time"
+
+	"github.com/9Ashwin/relaydesk/internal/conversation"
+	"github.com/google/uuid"
+	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/agent/harness/toolautocall"
+	"github.com/microsoft/agent-framework-go/message"
+	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
+	"github.com/microsoft/agent-framework-go/tool"
+)
+
+// AGUIEvent is a standard AG-UI Server-Sent Event payload streamed to /chat and /desk.
+type AGUIEvent struct {
+	Type           string         `json:"type"`
+	ThreadID       string         `json:"threadId,omitempty"`
+	RunID          string         `json:"runId,omitempty"`
+	MessageID      string         `json:"messageId,omitempty"`
+	Role           string         `json:"role,omitempty"`
+	Delta          string         `json:"delta,omitempty"`
+	ToolCallID     string         `json:"toolCallId,omitempty"`
+	ToolCallName   string         `json:"toolCallName,omitempty"`
+	Name           string         `json:"name,omitempty"`
+	Value          map[string]any `json:"value,omitempty"`
+	Message        string         `json:"message,omitempty"`
+	Timestamp      int64          `json:"timestamp"`
+}
+
+// RunInput carries per-turn context for executing the MAF Assistant.
+type RunInput struct {
+	WorkspaceID     uuid.UUID
+	ConversationID  uuid.UUID
+	VisitorID       uuid.UUID
+	BuyerExternalID string
+	UserMessage     string
+	Tools           []tool.Tool
+	ContextProviders []agent.ContextProvider
+	FuncMiddlewares []agent.FunctionInvocationMiddleware
+	Middlewares     []agent.Middleware
+	Instructions    string
+}
+
+// RunOutcome summarizes a completed Assistant run for metrics and state updates.
+type RunOutcome struct {
+	RunID            string
+	ModelSlot        ModelSlot
+	ModelName        string
+	AssistantText    string
+	PromptTokens     int
+	CompletionTokens int
+	ToolCalls        int
+	LatencyMs        int64
+	Status           string // resolved | handed_off | awaiting_approval | failed
+}
+
+// RunObserver is an optional hook called when an Assistant turn completes (used by Ticket 08 metrics).
+type RunObserver func(ctx context.Context, input RunInput, outcome RunOutcome)
+
+// Engine orchestrates the MAF Assistant, Model Router, PG HistoryProvider, and AG-UI event streaming.
+type Engine struct {
+	router      *ModelRouter
+	convSvc     *conversation.Service
+	baseTools   []tool.Tool
+	ctxProvs    []agent.ContextProvider
+	funcMWs     []agent.FunctionInvocationMiddleware
+	agentMWs    []agent.Middleware
+	observer    RunObserver
+}
+
+func NewEngine(router *ModelRouter, convSvc *conversation.Service) *Engine {
+	return &Engine{
+		router:  router,
+		convSvc: convSvc,
+	}
+}
+
+// RegisterTool adds a tool available to every Assistant turn.
+func (e *Engine) RegisterTool(t tool.Tool) {
+	e.baseTools = append(e.baseTools, t)
+}
+
+// RegisterContextProvider adds a MAF ContextProvider (e.g. textsearch RAG, fsskills SOP).
+func (e *Engine) RegisterContextProvider(cp agent.ContextProvider) {
+	e.ctxProvs = append(e.ctxProvs, cp)
+}
+
+// RegisterFunctionMiddleware adds a MAF FunctionInvocationMiddleware (e.g. guardrails, ledger).
+func (e *Engine) RegisterFunctionMiddleware(mw agent.FunctionInvocationMiddleware) {
+	e.funcMWs = append(e.funcMWs, mw)
+}
+
+// RegisterMiddleware adds an agent-level MAF Middleware (e.g. otelprovider, toolapproval).
+func (e *Engine) RegisterMiddleware(mw agent.Middleware) {
+	e.agentMWs = append(e.agentMWs, mw)
+}
+
+// SetObserver sets the post-run observer for metrics recording.
+func (e *Engine) SetObserver(obs RunObserver) {
+	e.observer = obs
+}
+
+const defaultSystemInstructions = `You are RelayDesk Assistant, a professional e-commerce after-sales customer support specialist.
+Follow these strict rules:
+1. Respond concisely, politely, and accurately in the Visitor's language (default Chinese).
+2. Always use registered tools to verify order status, shipping, or official policies before making factual claims.
+3. Never fabricate order numbers, tracking numbers, refund approvals, or compensation promises.
+4. For refund or return requests, follow the loaded Operating Procedure and always respect approval/confirmation boundaries.
+5. If you cannot resolve the issue or the Visitor asks for a human, escalate cleanly via escalate_to_human.`
+
+// RunStream executes one Assistant turn and yields AG-UI SSE events.
+func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEvent, error] {
+	return func(yield func(AGUIEvent, error) bool) {
+		start := time.Now()
+		runID := uuid.NewString()
+		threadID := input.ConversationID.String()
+		msgID := uuid.NewString()
+
+		if !yield(AGUIEvent{
+			Type:      "RUN_STARTED",
+			ThreadID:  threadID,
+			RunID:     runID,
+			Timestamp: time.Now().UnixMilli(),
+		}, nil) {
+			return
+		}
+
+		slot, modelName := e.router.Resolve(SlotPrimary)
+		text, usageIn, usageOut, toolCount, runErr := e.executeWithModel(ctx, input, modelName, threadID, runID, msgID, yield)
+
+		// Automatic failover to fallback slot when primary fails before emitting content.
+		if runErr != nil && slot == SlotPrimary && text == "" && e.router.FallbackModel() != "" {
+			e.router.RecordPrimaryFailure()
+			slot = SlotFallback
+			modelName = e.router.FallbackModel()
+			text, usageIn, usageOut, toolCount, runErr = e.executeWithModel(ctx, input, modelName, threadID, runID, msgID, yield)
+		} else if runErr == nil && slot == SlotPrimary {
+			e.router.RecordPrimarySuccess()
+		}
+
+		outcome := RunOutcome{
+			RunID:            runID,
+			ModelSlot:        slot,
+			ModelName:        modelName,
+			AssistantText:    text,
+			PromptTokens:     usageIn,
+			CompletionTokens: usageOut,
+			ToolCalls:        toolCount,
+			LatencyMs:        time.Since(start).Milliseconds(),
+			Status:           "resolved",
+		}
+
+		if runErr != nil {
+			outcome.Status = "failed"
+			if e.observer != nil {
+				e.observer(ctx, input, outcome)
+			}
+			_ = yield(AGUIEvent{
+				Type:      "RUN_ERROR",
+				ThreadID:  threadID,
+				RunID:     runID,
+				Message:   runErr.Error(),
+				Timestamp: time.Now().UnixMilli(),
+			}, runErr)
+			return
+		}
+
+		if strings.TrimSpace(text) != "" {
+			_, _ = e.convSvc.AppendMessage(ctx, input.WorkspaceID, input.ConversationID, "assistant", "assistant", text, map[string]any{
+				"run_id":     runID,
+				"model_slot": string(slot),
+				"model_name": modelName,
+			})
+		}
+
+		if e.observer != nil {
+			e.observer(ctx, input, outcome)
+		}
+
+		_ = yield(AGUIEvent{
+			Type:      "RUN_FINISHED",
+			ThreadID:  threadID,
+			RunID:     runID,
+			Value: map[string]any{
+				"model_slot": string(slot),
+				"model_name": modelName,
+				"latency_ms": outcome.LatencyMs,
+			},
+			Timestamp: time.Now().UnixMilli(),
+		}, nil)
+	}
+}
+
+func (e *Engine) executeWithModel(
+	ctx context.Context,
+	input RunInput,
+	modelName, threadID, runID, msgID string,
+	yield func(AGUIEvent, error) bool,
+) (fullText string, promptTokens, completionTokens, toolCalls int, err error) {
+	instructions := defaultSystemInstructions
+	if input.Instructions != "" {
+		instructions = input.Instructions
+	}
+	if input.BuyerExternalID != "" {
+		instructions += fmt.Sprintf("\nCurrent verified Visitor external_id: %s", input.BuyerExternalID)
+	}
+
+	allTools := make([]tool.Tool, 0, len(e.baseTools)+len(input.Tools))
+	allTools = append(allTools, e.baseTools...)
+	allTools = append(allTools, input.Tools...)
+
+	allCtxProvs := make([]agent.ContextProvider, 0, len(e.ctxProvs)+len(input.ContextProviders))
+	allCtxProvs = append(allCtxProvs, e.ctxProvs...)
+	allCtxProvs = append(allCtxProvs, input.ContextProviders...)
+
+	allFuncMWs := make([]agent.FunctionInvocationMiddleware, 0, len(e.funcMWs)+len(input.FuncMiddlewares))
+	allFuncMWs = append(allFuncMWs, e.funcMWs...)
+	allFuncMWs = append(allFuncMWs, input.FuncMiddlewares...)
+
+	allMWs := make([]agent.Middleware, 0, len(e.agentMWs)+len(input.Middlewares))
+	allMWs = append(allMWs, e.agentMWs...)
+	allMWs = append(allMWs, input.Middlewares...)
+
+	a := openaiprovider.NewChatCompletionsAgent(e.router.Client(), openaiprovider.AgentConfig{
+		Config: agent.Config{
+			Name:                                    "RelayDeskAssistant",
+			HistoryProvider:                         NewPGHistoryProvider(e.convSvc, input.WorkspaceID, input.ConversationID),
+			RequirePerServiceCallHistoryPersistence: true,
+			Tools:                                   allTools,
+			ContextProviders:                        allCtxProvs,
+			FunctionMiddlewares:                     allFuncMWs,
+			Middlewares:                             allMWs,
+		},
+		ToolAutoCall: &toolautocall.Config{
+			MaximumIterationsPerRequest: new(8),
+		},
+		Instructions: instructions,
+		Model:        modelName,
+	})
+
+	session, err := a.CreateSession(ctx)
+	if err != nil {
+		return "", 0, 0, 0, fmt.Errorf("create agent session: %w", err)
+	}
+
+	var sb strings.Builder
+	startedText := false
+
+	for upd, iterErr := range a.RunText(ctx, input.UserMessage, agent.WithSession(session), agent.Stream(true)) {
+		if iterErr != nil {
+			return sb.String(), promptTokens, completionTokens, toolCalls, iterErr
+		}
+		if upd == nil {
+			continue
+		}
+		for _, c := range upd.Contents {
+			switch ct := c.(type) {
+			case *message.TextContent:
+				if ct.Text == "" {
+					continue
+				}
+				if !startedText {
+					startedText = true
+					if !yield(AGUIEvent{
+						Type:      "TEXT_MESSAGE_START",
+						ThreadID:  threadID,
+						RunID:     runID,
+						MessageID: msgID,
+						Role:      "assistant",
+						Timestamp: time.Now().UnixMilli(),
+					}, nil) {
+						return sb.String(), promptTokens, completionTokens, toolCalls, nil
+					}
+				}
+				sb.WriteString(ct.Text)
+				if !yield(AGUIEvent{
+					Type:      "TEXT_MESSAGE_CONTENT",
+					ThreadID:  threadID,
+					RunID:     runID,
+					MessageID: msgID,
+					Delta:     ct.Text,
+					Timestamp: time.Now().UnixMilli(),
+				}, nil) {
+					return sb.String(), promptTokens, completionTokens, toolCalls, nil
+				}
+			case *message.FunctionCallContent:
+				toolCalls++
+				if !yield(AGUIEvent{
+					Type:         "TOOL_CALL_START",
+					ThreadID:     threadID,
+					RunID:        runID,
+					ToolCallID:   ct.CallID,
+					ToolCallName: ct.Name,
+					Timestamp:    time.Now().UnixMilli(),
+				}, nil) {
+					return sb.String(), promptTokens, completionTokens, toolCalls, nil
+				}
+			case *message.FunctionResultContent:
+				if !yield(AGUIEvent{
+					Type:       "TOOL_CALL_END",
+					ThreadID:   threadID,
+					RunID:      runID,
+					ToolCallID: ct.CallID,
+					Timestamp:  time.Now().UnixMilli(),
+				}, nil) {
+					return sb.String(), promptTokens, completionTokens, toolCalls, nil
+				}
+			case *message.UsageContent:
+				promptTokens += int(ct.Details.InputTokenCount)
+				completionTokens += int(ct.Details.OutputTokenCount)
+			}
+		}
+	}
+
+	if startedText {
+		_ = yield(AGUIEvent{
+			Type:      "TEXT_MESSAGE_END",
+			ThreadID:  threadID,
+			RunID:     runID,
+			MessageID: msgID,
+			Timestamp: time.Now().UnixMilli(),
+		}, nil)
+	}
+
+	return sb.String(), promptTokens, completionTokens, toolCalls, nil
+}
+
+// MarshalSSE formats an AGUIEvent as an SSE data frame.
+func (e AGUIEvent) MarshalSSE() ([]byte, error) {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return nil, err
+	}
+	return fmt.Appendf(nil, "data: %s\n\n", b), nil
+}

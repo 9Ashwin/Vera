@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/9Ashwin/relaydesk/internal/assistant"
 	"github.com/9Ashwin/relaydesk/internal/auth"
 	"github.com/9Ashwin/relaydesk/internal/config"
+	"github.com/9Ashwin/relaydesk/internal/conversation"
 	internaldb "github.com/9Ashwin/relaydesk/internal/db"
 	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
@@ -19,22 +21,25 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// Options allows tests to tune runtime knobs like rate limits.
+// Options allows tests to tune runtime knobs like rate limits or custom LLM HTTP client.
 type Options struct {
 	PublicRateLimit  int64
 	PublicRateWindow time.Duration
+	LLMHTTPClient    *http.Client
 }
 
 // App holds wired application dependencies and lifecycle hooks.
 type App struct {
-	Config      config.Config
-	Logger      *slog.Logger
-	Telemetry   *telemetry.Provider
-	Pool        *pgxpool.Pool
-	Queries     *sqlc.Queries
-	Redis       *redis.Client
-	AuthService *auth.Service
-	Handler     http.Handler
+	Config              config.Config
+	Logger              *slog.Logger
+	Telemetry           *telemetry.Provider
+	Pool                *pgxpool.Pool
+	Queries             *sqlc.Queries
+	Redis               *redis.Client
+	AuthService         *auth.Service
+	ConversationService *conversation.Service
+	AssistantEngine     *assistant.Engine
+	Handler             http.Handler
 }
 
 // New initializes infrastructure, runs optional migrations, seeds default data, and builds the HTTP handler.
@@ -97,12 +102,25 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		return nil, fmt.Errorf("seed default workspace: %w", err)
 	}
 
+	convSvc := conversation.NewService(queries)
+	modelRouter := assistant.NewModelRouter(assistant.RouterConfig{
+		BaseURL:       cfg.LLMBaseURL,
+		APIKey:        cfg.LLMAPIKey,
+		PrimaryModel:  cfg.LLMPrimaryModel,
+		FastModel:     cfg.LLMFastModel,
+		FallbackModel: cfg.LLMFallbackModel,
+		HTTPClient:    opt.LLMHTTPClient,
+	})
+	engine := assistant.NewEngine(modelRouter, convSvc)
+
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
+	chatHandler := handlers.NewChatHandler(convSvc, engine)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
 		Auth:             authHandler,
+		Chat:             chatHandler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
@@ -110,14 +128,16 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 
 	return &App{
-		Config:      cfg,
-		Logger:      logger,
-		Telemetry:   tp,
-		Pool:        pool,
-		Queries:     queries,
-		Redis:       rdb,
-		AuthService: authSvc,
-		Handler:     router,
+		Config:              cfg,
+		Logger:              logger,
+		Telemetry:           tp,
+		Pool:                pool,
+		Queries:             queries,
+		Redis:               rdb,
+		AuthService:         authSvc,
+		ConversationService: convSvc,
+		AssistantEngine:     engine,
+		Handler:             router,
 	}, nil
 }
 
