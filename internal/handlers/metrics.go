@@ -42,6 +42,15 @@ func (h *MetricsHandler) GetDeskMetrics(w http.ResponseWriter, r *http.Request) 
 		handoffRate = float64(summary.HandedOffRuns) / float64(summary.TotalRuns)
 	}
 
+	ticketStats, _ := h.queries.CountTicketStats(r.Context(), wsUUID)
+	feedbackStats, _ := h.queries.CountFeedbackStats(r.Context(), wsUUID)
+	fallbackHits, _ := h.queries.SumFallbackHits(r.Context(), wsUUID)
+
+	var positiveRate float64
+	if feedbackStats.TotalFeedback > 0 {
+		positiveRate = float64(feedbackStats.PositiveFeedback) / float64(feedbackStats.TotalFeedback)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"summary": map[string]any{
 			"total_runs":              summary.TotalRuns,
@@ -55,7 +64,11 @@ func (h *MetricsHandler) GetDeskMetrics(w http.ResponseWriter, r *http.Request) 
 			"total_prompt_tokens":     summary.TotalPromptTokens,
 			"total_completion_tokens": summary.TotalCompletionTokens,
 			"total_tool_calls":        summary.TotalToolCalls,
+			"fallback_hits":           fallbackHits,
+			"feedback_positive_rate":  positiveRate,
 		},
+		"tickets":     ticketStats,
+		"feedback":    feedbackStats,
 		"recent_runs": recent,
 	})
 }

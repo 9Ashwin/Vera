@@ -5,10 +5,13 @@ import {
   CheckCircle2,
   Headphones,
   MessageSquarePlus,
+  Package,
   Send,
   ShieldAlert,
   Sparkles,
   Star,
+  ThumbsDown,
+  ThumbsUp,
   User,
   Wrench,
   X,
@@ -20,7 +23,9 @@ import type {
   Citation,
   Conversation,
   DemoBuyer,
+  OrderCard as OrderCardData,
   Principal,
+  ProactivePromptsResponse,
   ToolStep,
 } from '@/lib/types'
 import { cn, formatTime, StatusBadge } from '@/components/ui'
@@ -29,6 +34,7 @@ import {
   ExecutionTraceBlock,
   MarkdownBody,
 } from '@/components/MarkdownMessage'
+import { OrderCard } from '@/components/OrderCard'
 
 const QUICK_PROMPTS = [
   '帮我查下订单 ORD-10086 的状态',
@@ -58,6 +64,14 @@ export function VisitorChatPage() {
   const [citations, setCitations] = useState<Citation[]>([])
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null)
   const [streamingTools, setStreamingTools] = useState<ToolStep[]>([])
+  const [streamingCards, setStreamingCards] = useState<OrderCardData[]>([])
+  const [proactive, setProactive] = useState<ProactivePromptsResponse | null>(null)
+  const [orderPickerOpen, setOrderPickerOpen] = useState(false)
+  const [orderTab, setOrderTab] = useState('all')
+  const [visitorOrders, setVisitorOrders] = useState<OrderCardData[]>([])
+  const [orderTabs, setOrderTabs] = useState<Array<{ id: string; label: string }>>([])
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, 'up' | 'down'>>({})
+  const [downvoteTarget, setDownvoteTarget] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [streamingText, setStreamingText] = useState('')
   const [streamingReasoning, setStreamingReasoning] = useState('')
@@ -85,9 +99,21 @@ export function VisitorChatPage() {
       setErrorMsg(null)
       setCitations([])
       setCsatSubmitted(false)
+      setOrderPickerOpen(false)
+      setFeedbackMap({})
+      setDownvoteTarget(null)
       const res = await visitorApi.issueToken(externalId, displayName)
       setToken(res.token)
       setVisitor(res.visitor)
+      visitorApi.getProactivePrompts(res.token).then(setProactive).catch(() => {})
+      visitorApi
+        .listOrders(res.token, 'all')
+        .then((r) => {
+          setVisitorOrders(r.orders ?? [])
+          setOrderTabs(r.tabs ?? [])
+          setOrderTab('all')
+        })
+        .catch(() => {})
       const convs = await visitorApi.listConversations(res.token)
       if (convs.length > 0) {
         setConversations(convs)
@@ -160,16 +186,21 @@ export function VisitorChatPage() {
     setApprovals([])
   }
 
-  const handleSend = async (textOverride?: string) => {
-    const text = (textOverride ?? input).trim()
+  const handleSend = async (textOverride?: string, cardOverride?: OrderCardData) => {
+    const text = (
+      textOverride ??
+      (cardOverride ? `我发送了订单卡片：${cardOverride.order_id}（${cardOverride.item_name}），请帮我查看并协助处理。` : input)
+    ).trim()
     if (!text || !token || !activeConv || sending) return
 
     setInput('')
+    setOrderPickerOpen(false)
     setErrorMsg(null)
     setSending(true)
     setStreamingText('')
     setStreamingReasoning('')
     setStreamingTools([])
+    setStreamingCards([])
     setActiveTool(null)
     setCitations([])
 
@@ -179,44 +210,56 @@ export function VisitorChatPage() {
       role: 'visitor',
       sender_id: visitor?.subject_id ?? '',
       content: text,
-      metadata: {},
+      metadata: cardOverride ? { card: cardOverride } : {},
       created_at: new Date().toISOString(),
     }
     setMessages((prev) => [...prev, optimistic])
 
     try {
-      await visitorApi.streamMessage(token, activeConv.id, text, (evt) => {
-        switch (evt.type) {
-          case 'TEXT_MESSAGE_CONTENT':
-            setActiveTool(null)
-            setStreamingText((prev) => prev + evt.delta)
-            break
-          case 'TOOL_CALL_START':
-            setActiveTool(TOOL_LABELS[evt.toolCallName] ?? `正在调用 ${evt.toolCallName}...`)
-            setStreamingTools((prev) => [
-              ...prev,
-              { call_id: evt.toolCallId ?? String(prev.length), name: evt.toolCallName, status: 'running' },
-            ])
-            break
-          case 'TOOL_CALL_END':
-            setActiveTool(null)
-            setStreamingTools((prev) =>
-              prev.map((s) => (s.call_id === evt.toolCallId ? { ...s, status: 'done' } : s)),
-            )
-            break
-          case 'CUSTOM':
-            if (evt.name === 'REASONING_DELTA' && evt.delta) {
-              setStreamingReasoning((prev) => prev + evt.delta)
-            }
-            if (evt.name === 'CITATIONS' && Array.isArray(evt.value?.citations)) {
-              setCitations(evt.value.citations as Citation[])
-            }
-            break
-          case 'RUN_ERROR':
-            setErrorMsg(evt.message)
-            break
-        }
-      })
+      await visitorApi.streamMessage(
+        token,
+        activeConv.id,
+        text,
+        (evt) => {
+          switch (evt.type) {
+            case 'TEXT_MESSAGE_CONTENT':
+              setActiveTool(null)
+              setStreamingText((prev) => prev + evt.delta)
+              break
+            case 'TOOL_CALL_START':
+              setActiveTool(TOOL_LABELS[evt.toolCallName] ?? `正在调用 ${evt.toolCallName}...`)
+              setStreamingTools((prev) => [
+                ...prev,
+                { call_id: evt.toolCallId ?? String(prev.length), name: evt.toolCallName, status: 'running' },
+              ])
+              break
+            case 'TOOL_CALL_END':
+              setActiveTool(null)
+              setStreamingTools((prev) =>
+                prev.map((s) => (s.call_id === evt.toolCallId ? { ...s, status: 'done' } : s)),
+              )
+              break
+            case 'CUSTOM':
+              if (evt.name === 'REASONING_DELTA' && evt.delta) {
+                setStreamingReasoning((prev) => prev + evt.delta)
+              }
+              if (evt.name === 'CITATIONS' && Array.isArray(evt.value?.citations)) {
+                setCitations(evt.value.citations as Citation[])
+              }
+              if (evt.name === 'RICH_CARD' && evt.value) {
+                const card = evt.value as unknown as OrderCardData
+                setStreamingCards((prev) =>
+                  prev.some((c) => c.order_id === card.order_id) ? prev : [...prev, card],
+                )
+              }
+              break
+            case 'RUN_ERROR':
+              setErrorMsg(evt.message)
+              break
+          }
+        },
+        cardOverride,
+      )
       await loadConversationDetail(token, activeConv.id)
     } catch (e: unknown) {
       setErrorMsg(e instanceof Error ? e.message : '发送失败')
@@ -225,7 +268,30 @@ export function VisitorChatPage() {
       setStreamingText('')
       setStreamingReasoning('')
       setStreamingTools([])
+      setStreamingCards([])
       setActiveTool(null)
+    }
+  }
+
+  const handleLoadOrderTab = async (tab: string) => {
+    setOrderTab(tab)
+    if (!token) return
+    try {
+      const res = await visitorApi.listOrders(token, tab)
+      setVisitorOrders(res.orders ?? [])
+    } catch {
+      // ignore
+    }
+  }
+
+  const handleMessageFeedback = async (msgId: string, rating: 'up' | 'down', reason = '') => {
+    if (!token || !activeConv || msgId.startsWith('tmp-')) return
+    try {
+      await visitorApi.submitMessageFeedback(token, activeConv.id, msgId, rating, reason)
+      setFeedbackMap((prev) => ({ ...prev, [msgId]: rating }))
+      setDownvoteTarget(null)
+    } catch (e: unknown) {
+      setErrorMsg(e instanceof Error ? e.message : '评价提交失败')
     }
   }
 
@@ -358,17 +424,18 @@ export function VisitorChatPage() {
                   您好，我是 RelayDesk 智能售后助手
                 </div>
                 <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                  我可以帮您查询订单与物流、解答退换货与运费险政策、办理限额内退款确认，或随时一键为您转接人工坐席。
+                  {proactive?.greeting ??
+                    '我可以帮您查询订单与物流、解答退换货与运费险政策、办理限额内退款确认，或随时一键为您转接人工坐席。'}
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {QUICK_PROMPTS.map((q) => (
+                  {(proactive?.prompts?.length ? proactive.prompts : QUICK_PROMPTS.map((q) => ({ label: q, prompt: q, kind: 'policy' as const }))).map((item) => (
                     <button
-                      key={q}
+                      key={item.label}
                       type="button"
-                      onClick={() => void handleSend(q)}
+                      onClick={() => void handleSend(item.prompt)}
                       className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800"
                     >
-                      {q}
+                      {item.label}
                     </button>
                   ))}
                 </div>
@@ -424,16 +491,100 @@ export function VisitorChatPage() {
                         toolSteps={m.metadata?.tool_steps}
                       />
                     )}
-                    {isVisitor ? m.content : <MarkdownBody content={m.content} />}
+                    {isVisitor ? (
+                      <div className="space-y-2">
+                        {m.metadata?.card && <OrderCard order={m.metadata.card} compact />}
+                        <div>{m.content}</div>
+                      </div>
+                    ) : (
+                      <>
+                        {m.metadata?.fallback_rule && (
+                          <div className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                            自助降级引导 · {m.metadata.fallback_rule}
+                          </div>
+                        )}
+                        <MarkdownBody content={m.content} />
+                        {Array.isArray(m.metadata?.cards) && m.metadata.cards.length > 0 && (
+                          <div className="mt-2.5 space-y-2">
+                            {m.metadata.cards.map((card) => (
+                              <OrderCard key={card.order_id} order={card} compact />
+                            ))}
+                          </div>
+                        )}
+                        {Array.isArray(m.metadata?.menu_options) && m.metadata.menu_options.length > 0 && (
+                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                            {m.metadata.menu_options.map((opt) => (
+                              <button
+                                key={opt}
+                                type="button"
+                                onClick={() => void handleSend(opt)}
+                                className="rounded-full border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
                     {!isVisitor && !isOperator && (
                       <CitationPills
                         citations={m.metadata?.citations}
                         onSelect={setActiveCitation}
                       />
                     )}
-                    <div className="mt-1 text-[10px] text-slate-400">
-                      {formatTime(m.created_at)}
+                    <div className="mt-1.5 flex items-center justify-between gap-3">
+                      <span className="text-[10px] text-slate-400">
+                        {formatTime(m.created_at)}
+                      </span>
+                      {!isVisitor && !isOperator && !m.id.startsWith('tmp-') && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            title="有帮助"
+                            onClick={() => void handleMessageFeedback(m.id, 'up')}
+                            className={cn(
+                              'rounded p-1 transition-colors',
+                              feedbackMap[m.id] === 'up'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600',
+                            )}
+                          >
+                            <ThumbsUp className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            title="需改进"
+                            onClick={() =>
+                              setDownvoteTarget((cur) => (cur === m.id ? null : m.id))
+                            }
+                            className={cn(
+                              'rounded p-1 transition-colors',
+                              feedbackMap[m.id] === 'down'
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600',
+                            )}
+                          >
+                            <ThumbsDown className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
                     </div>
+                    {downvoteTarget === m.id && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+                        <span className="text-[11px] text-slate-500">选择原因：</span>
+                        {['政策不够详细', '未解决问题', '信息有误'].map((reason) => (
+                          <button
+                            key={reason}
+                            type="button"
+                            onClick={() => void handleMessageFeedback(m.id, 'down', reason)}
+                            className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-700 hover:bg-rose-100"
+                          >
+                            {reason}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   {isVisitor && (
                     <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-700">
@@ -487,6 +638,13 @@ export function VisitorChatPage() {
                   />
                   <MarkdownBody content={streamingText} />
                   <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-teal-600 align-middle" />
+                  {streamingCards.length > 0 && (
+                    <div className="mt-2.5 space-y-2">
+                      {streamingCards.map((card) => (
+                        <OrderCard key={card.order_id} order={card} compact />
+                      ))}
+                    </div>
+                  )}
                   <CitationPills citations={citations} onSelect={setActiveCitation} />
                 </div>
               </div>
@@ -577,9 +735,100 @@ export function VisitorChatPage() {
           </div>
         </div>
 
-        {/* Composer */}
-        <div className="border-t border-slate-200 bg-white px-4 py-3 sm:px-8">
+        {/* Composer + Proactive Bar + Order Picker */}
+        <div className="relative border-t border-slate-200 bg-white px-4 py-3 sm:px-8">
+          {/* Self-Service Order Picker Popover */}
+          {orderPickerOpen && (
+            <div className="mx-auto mb-3 max-w-3xl rounded-xl border border-slate-200 bg-slate-50 p-3 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                  <Package className="h-4 w-4 text-teal-700" />
+                  选择要咨询的订单（点击发送订单卡片）
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOrderPickerOpen(false)}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="mt-2 flex gap-1.5">
+                {(orderTabs.length
+                  ? orderTabs
+                  : [
+                      { id: 'all', label: '全部订单' },
+                      { id: 'in_transit', label: '运输中' },
+                      { id: 'delivered', label: '已签收' },
+                      { id: 'after_sales', label: '售后中' },
+                    ]
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => void handleLoadOrderTab(t.id)}
+                    className={cn(
+                      'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                      orderTab === t.id
+                        ? 'bg-teal-700 text-white'
+                        : 'bg-white text-slate-600 hover:bg-slate-100',
+                    )}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                {visitorOrders.length === 0 ? (
+                  <div className="col-span-2 py-4 text-center text-xs text-slate-400">
+                    该分类下暂无订单
+                  </div>
+                ) : (
+                  visitorOrders.map((ord) => (
+                    <OrderCard
+                      key={ord.order_id}
+                      order={ord}
+                      compact
+                      onSelect={(o) => void handleSend(undefined, o)}
+                    />
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Contextual Proactive Quick Chips */}
+          {messages.length > 0 && proactive?.prompts?.length ? (
+            <div className="mx-auto mb-2 flex max-w-3xl gap-1.5 overflow-x-auto pb-0.5">
+              {proactive.prompts.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void handleSend(item.prompt)}
+                  className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:border-teal-500 hover:bg-teal-50 hover:text-teal-800 disabled:opacity-40"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           <div className="mx-auto flex max-w-3xl items-end gap-2">
+            <button
+              type="button"
+              onClick={() => setOrderPickerOpen((v) => !v)}
+              title="选择我的订单发送卡片"
+              className={cn(
+                'inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors',
+                orderPickerOpen
+                  ? 'border-teal-600 bg-teal-50 text-teal-800'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+              )}
+            >
+              <Package className="h-4 w-4 text-teal-700" />
+              <span className="hidden sm:inline">我的订单</span>
+            </button>
             <textarea
               rows={1}
               value={input}

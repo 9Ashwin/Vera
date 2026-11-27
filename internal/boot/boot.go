@@ -14,6 +14,7 @@ import (
 	internaldb "github.com/9Ashwin/relaydesk/internal/db"
 	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
 	"github.com/9Ashwin/relaydesk/internal/ecommerce"
+	"github.com/9Ashwin/relaydesk/internal/fallback"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
 	"github.com/9Ashwin/relaydesk/internal/handoff"
 	"github.com/9Ashwin/relaydesk/internal/knowledge"
@@ -21,7 +22,9 @@ import (
 	"github.com/9Ashwin/relaydesk/internal/realtime"
 	"github.com/9Ashwin/relaydesk/internal/server"
 	"github.com/9Ashwin/relaydesk/internal/telemetry"
+	"github.com/9Ashwin/relaydesk/internal/ticket"
 	"github.com/exaring/otelpgx"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/microsoft/agent-framework-go/agent/skills"
@@ -51,6 +54,8 @@ type App struct {
 	ApprovalService     *ledger.ApprovalService
 	HandoffService      *handoff.Service
 	KnowledgeService    *knowledge.Service
+	TicketService       *ticket.Service
+	FallbackService     *fallback.Service
 	Broker              *realtime.Broker
 	AssistantEngine     *assistant.Engine
 	skillsProvider      *skills.ContextProvider
@@ -122,6 +127,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	ecomSvc := ecommerce.NewService()
 	ledgerSvc := ledger.NewService(queries)
 	handoffSvc := handoff.NewService(queries, convSvc, authSvc, broker)
+	ticketSvc := ticket.NewService(queries, rdb, broker)
+	fallbackSvc := fallback.NewService(queries)
+	if err := fallbackSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
+		_ = rdb.Close()
+		pool.Close()
+		_ = tp.Shutdown(ctx)
+		return nil, fmt.Errorf("seed default fallback rules: %w", err)
+	}
 	knowledgeSvc := knowledge.NewService(pool, queries, authSvc)
 	if err := knowledgeSvc.SeedDefaultPolicies(ctx, authSvc.DefaultWorkspaceID()); err != nil {
 		_ = rdb.Close()
@@ -168,6 +181,38 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 			TraceID:          telemetry.TraceID(obsCtx),
 		})
 	})
+	engine.SetFallbackHandler(func(fbCtx context.Context, in assistant.RunInput, cause error) (assistant.FallbackResult, error) {
+		res, evalErr := fallbackSvc.Evaluate(fbCtx, in.WorkspaceID, in.UserMessage)
+		if evalErr != nil {
+			return assistant.FallbackResult{}, evalErr
+		}
+		out := assistant.FallbackResult{
+			Handled:         true,
+			RuleName:        res.RuleName,
+			ResponseText:    res.ResponseText,
+			MenuOptions:     res.MenuOptions,
+			EscalateToHuman: res.EscalateToHuman,
+		}
+		if res.EscalateToHuman {
+			if pkg, hErr := handoffSvc.Escalate(fbCtx, handoff.EscalateInput{
+				WorkspaceID:       in.WorkspaceID,
+				ConversationID:    in.ConversationID,
+				Reason:            "llm_degradation_handoff",
+				Intent:            in.UserMessage,
+				VerifiedEntities:  map[string]any{"buyer_external_id": in.BuyerExternalID},
+				ActionsTaken:      []string{"deterministic_fallback_chain"},
+				SuggestedNextStep: "大模型引擎异常触发降级转人工，请人工坐席优先接待。",
+			}); hErr == nil {
+				out.HandoffPayload = map[string]any{
+					"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
+					"reason":              pkg.Reason,
+					"intent":              pkg.Intent,
+					"suggested_next_step": pkg.SuggestedNextStep,
+				}
+			}
+		}
+		return out, nil
+	})
 	ecommerce.RegisterTools(engine, ecomSvc, approvalSvc)
 	handoff.RegisterTool(engine, handoffSvc)
 	skillsProv, _ := knowledge.RegisterMAFProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
@@ -179,6 +224,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
 	metricsHandler := handlers.NewMetricsHandler(queries)
+	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, ecomSvc, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
@@ -188,6 +234,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Handoff:          handoffHandler,
 		Knowledge:        knowledgeHandler,
 		Metrics:          metricsHandler,
+		OpsPhase2:        opsPhase2Handler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
@@ -208,6 +255,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		ApprovalService:     approvalSvc,
 		HandoffService:      handoffSvc,
 		KnowledgeService:    knowledgeSvc,
+		TicketService:       ticketSvc,
+		FallbackService:     fallbackSvc,
 		Broker:              broker,
 		AssistantEngine:     engine,
 		skillsProvider:      skillsProv,

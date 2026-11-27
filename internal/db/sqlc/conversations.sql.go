@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -18,11 +19,11 @@ RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_s
 `
 
 type CreateConversationParams struct {
-	WorkspaceID   pgtype.UUID `json:"workspace_id"`
-	VisitorID     pgtype.UUID `json:"visitor_id"`
-	Status        string      `json:"status"`
-	VerifiedState []byte      `json:"verified_state"`
-	SessionState  []byte      `json:"session_state"`
+	WorkspaceID   pgtype.UUID     `json:"workspace_id"`
+	VisitorID     pgtype.UUID     `json:"visitor_id"`
+	Status        string          `json:"status"`
+	VerifiedState json.RawMessage `json:"verified_state"`
+	SessionState  json.RawMessage `json:"session_state"`
 }
 
 func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversationParams) (Conversation, error) {
@@ -55,12 +56,12 @@ RETURNING id, conversation_id, workspace_id, role, sender_id, content, metadata,
 `
 
 type CreateMessageParams struct {
-	ConversationID pgtype.UUID `json:"conversation_id"`
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	Role           string      `json:"role"`
-	SenderID       string      `json:"sender_id"`
-	Content        string      `json:"content"`
-	Metadata       []byte      `json:"metadata"`
+	ConversationID pgtype.UUID     `json:"conversation_id"`
+	WorkspaceID    pgtype.UUID     `json:"workspace_id"`
+	Role           string          `json:"role"`
+	SenderID       string          `json:"sender_id"`
+	Content        string          `json:"content"`
+	Metadata       json.RawMessage `json:"metadata"`
 }
 
 func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (Message, error) {
@@ -181,8 +182,8 @@ type ListConversationsByWorkspaceRow struct {
 	VisitorID          pgtype.UUID        `json:"visitor_id"`
 	Status             string             `json:"status"`
 	AssignedOperatorID pgtype.UUID        `json:"assigned_operator_id"`
-	VerifiedState      []byte             `json:"verified_state"`
-	SessionState       []byte             `json:"session_state"`
+	VerifiedState      json.RawMessage    `json:"verified_state"`
+	SessionState       json.RawMessage    `json:"session_state"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	VisitorExternalID  string             `json:"visitor_external_id"`
@@ -271,10 +272,10 @@ WHERE id = $1 AND workspace_id = $2
 `
 
 type UpdateConversationStateParams struct {
-	ID            pgtype.UUID `json:"id"`
-	WorkspaceID   pgtype.UUID `json:"workspace_id"`
-	VerifiedState []byte      `json:"verified_state"`
-	SessionState  []byte      `json:"session_state"`
+	ID            pgtype.UUID     `json:"id"`
+	WorkspaceID   pgtype.UUID     `json:"workspace_id"`
+	VerifiedState json.RawMessage `json:"verified_state"`
+	SessionState  json.RawMessage `json:"session_state"`
 }
 
 func (q *Queries) UpdateConversationState(ctx context.Context, arg UpdateConversationStateParams) error {

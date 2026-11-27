@@ -15,6 +15,7 @@ type TurnContext struct {
 	EmitCustom      func(name string, value map[string]any)
 	SetOutcome      func(status string)
 	RecordCitations func(citations []map[string]any)
+	RecordCard      func(card map[string]any)
 }
 
 type turnContextKey struct{}

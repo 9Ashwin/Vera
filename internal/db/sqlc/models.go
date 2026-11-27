@@ -5,6 +5,8 @@
 package sqlc
 
 import (
+	"encoding/json"
+
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pgvector/pgvector-go"
 )
@@ -45,9 +47,9 @@ type Approval struct {
 	Status            string             `json:"status"`
 	ToolCallID        string             `json:"tool_call_id"`
 	ToolName          string             `json:"tool_name"`
-	Arguments         []byte             `json:"arguments"`
+	Arguments         json.RawMessage    `json:"arguments"`
 	Summary           string             `json:"summary"`
-	ContinuationState []byte             `json:"continuation_state"`
+	ContinuationState json.RawMessage    `json:"continuation_state"`
 	DecidedByType     string             `json:"decided_by_type"`
 	DecidedByID       string             `json:"decided_by_id"`
 	DecisionNote      string             `json:"decision_note"`
@@ -64,7 +66,7 @@ type AuditLog struct {
 	Action       string             `json:"action"`
 	ResourceType string             `json:"resource_type"`
 	ResourceID   string             `json:"resource_id"`
-	Payload      []byte             `json:"payload"`
+	Payload      json.RawMessage    `json:"payload"`
 	TraceID      string             `json:"trace_id"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
@@ -75,10 +77,26 @@ type Conversation struct {
 	VisitorID          pgtype.UUID        `json:"visitor_id"`
 	Status             string             `json:"status"`
 	AssignedOperatorID pgtype.UUID        `json:"assigned_operator_id"`
-	VerifiedState      []byte             `json:"verified_state"`
-	SessionState       []byte             `json:"session_state"`
+	VerifiedState      json.RawMessage    `json:"verified_state"`
+	SessionState       json.RawMessage    `json:"session_state"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type FallbackRule struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	Name            string             `json:"name"`
+	MatchMode       string             `json:"match_mode"`
+	Keywords        []string           `json:"keywords"`
+	ResponseText    string             `json:"response_text"`
+	MenuOptions     json.RawMessage    `json:"menu_options"`
+	EscalateToHuman bool               `json:"escalate_to_human"`
+	Priority        int32              `json:"priority"`
+	Enabled         bool               `json:"enabled"`
+	HitCount        int64              `json:"hit_count"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
 type HandoffPackage struct {
@@ -87,8 +105,8 @@ type HandoffPackage struct {
 	ConversationID    pgtype.UUID        `json:"conversation_id"`
 	Reason            string             `json:"reason"`
 	Intent            string             `json:"intent"`
-	VerifiedEntities  []byte             `json:"verified_entities"`
-	ActionsTaken      []byte             `json:"actions_taken"`
+	VerifiedEntities  json.RawMessage    `json:"verified_entities"`
+	ActionsTaken      json.RawMessage    `json:"actions_taken"`
 	SuggestedNextStep string             `json:"suggested_next_step"`
 	Status            string             `json:"status"`
 	ClaimedBy         pgtype.UUID        `json:"claimed_by"`
@@ -125,8 +143,22 @@ type Message struct {
 	Role           string             `json:"role"`
 	SenderID       string             `json:"sender_id"`
 	Content        string             `json:"content"`
-	Metadata       []byte             `json:"metadata"`
+	Metadata       json.RawMessage    `json:"metadata"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type MessageFeedback struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	MessageID      pgtype.UUID        `json:"message_id"`
+	VisitorID      pgtype.UUID        `json:"visitor_id"`
+	Rating         string             `json:"rating"`
+	Reason         string             `json:"reason"`
+	Status         string             `json:"status"`
+	ReviewedBy     pgtype.UUID        `json:"reviewed_by"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Operator struct {
@@ -150,6 +182,40 @@ type RefreshToken struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type Ticket struct {
+	ID                  pgtype.UUID        `json:"id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	ConversationID      pgtype.UUID        `json:"conversation_id"`
+	VisitorID           pgtype.UUID        `json:"visitor_id"`
+	UniqueKey           pgtype.Text        `json:"unique_key"`
+	Title               string             `json:"title"`
+	Description         string             `json:"description"`
+	Category            string             `json:"category"`
+	Priority            string             `json:"priority"`
+	Status              string             `json:"status"`
+	AssigneeID          pgtype.UUID        `json:"assignee_id"`
+	CreatedByOperatorID pgtype.UUID        `json:"created_by_operator_id"`
+	SlaDueAt            pgtype.Timestamptz `json:"sla_due_at"`
+	UrgeCount           int32              `json:"urge_count"`
+	LastUrgedAt         pgtype.Timestamptz `json:"last_urged_at"`
+	CustomFields        json.RawMessage    `json:"custom_fields"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	ResolvedAt          pgtype.Timestamptz `json:"resolved_at"`
+}
+
+type TicketEvent struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	TicketID    pgtype.UUID        `json:"ticket_id"`
+	ActorType   string             `json:"actor_type"`
+	ActorID     string             `json:"actor_id"`
+	EventType   string             `json:"event_type"`
+	Body        string             `json:"body"`
+	Metadata    json.RawMessage    `json:"metadata"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 type ToolExecution struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
@@ -157,9 +223,9 @@ type ToolExecution struct {
 	ToolCallID     string             `json:"tool_call_id"`
 	IdempotencyKey string             `json:"idempotency_key"`
 	ToolName       string             `json:"tool_name"`
-	Arguments      []byte             `json:"arguments"`
+	Arguments      json.RawMessage    `json:"arguments"`
 	Status         string             `json:"status"`
-	Result         []byte             `json:"result"`
+	Result         json.RawMessage    `json:"result"`
 	ErrorMessage   string             `json:"error_message"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
@@ -170,7 +236,7 @@ type Visitor struct {
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
 	ExternalID  string             `json:"external_id"`
 	DisplayName string             `json:"display_name"`
-	Metadata    []byte             `json:"metadata"`
+	Metadata    json.RawMessage    `json:"metadata"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }

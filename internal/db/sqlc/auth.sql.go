@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -58,14 +59,14 @@ RETURNING id, workspace_id, actor_type, actor_id, action, resource_type, resourc
 `
 
 type CreateAuditLogParams struct {
-	WorkspaceID  pgtype.UUID `json:"workspace_id"`
-	ActorType    string      `json:"actor_type"`
-	ActorID      string      `json:"actor_id"`
-	Action       string      `json:"action"`
-	ResourceType string      `json:"resource_type"`
-	ResourceID   string      `json:"resource_id"`
-	Payload      []byte      `json:"payload"`
-	TraceID      string      `json:"trace_id"`
+	WorkspaceID  pgtype.UUID     `json:"workspace_id"`
+	ActorType    string          `json:"actor_type"`
+	ActorID      string          `json:"actor_id"`
+	Action       string          `json:"action"`
+	ResourceType string          `json:"resource_type"`
+	ResourceID   string          `json:"resource_id"`
+	Payload      json.RawMessage `json:"payload"`
+	TraceID      string          `json:"trace_id"`
 }
 
 func (q *Queries) CreateAuditLog(ctx context.Context, arg CreateAuditLogParams) (AuditLog, error) {
@@ -460,10 +461,10 @@ RETURNING id, workspace_id, external_id, display_name, metadata, created_at, upd
 `
 
 type UpsertVisitorParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ExternalID  string      `json:"external_id"`
-	DisplayName string      `json:"display_name"`
-	Metadata    []byte      `json:"metadata"`
+	WorkspaceID pgtype.UUID     `json:"workspace_id"`
+	ExternalID  string          `json:"external_id"`
+	DisplayName string          `json:"display_name"`
+	Metadata    json.RawMessage `json:"metadata"`
 }
 
 func (q *Queries) UpsertVisitor(ctx context.Context, arg UpsertVisitorParams) (Visitor, error) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -45,6 +47,21 @@ type Order struct {
 	TrackingNo      string    `json:"tracking_no"`
 	ShippingNote    string    `json:"shipping_note"`
 	RefundID        string    `json:"refund_id,omitempty"`
+}
+
+// OrderCardPayload formats an Order into a structured Rich Card payload for chat timelines.
+func OrderCardPayload(ord Order) map[string]any {
+	return map[string]any{
+		"type":          "order",
+		"order_id":      ord.OrderID,
+		"item_name":     ord.ItemName,
+		"amount_cny":    ord.AmountCNY,
+		"status":        ord.Status,
+		"carrier":       ord.Carrier,
+		"tracking_no":   ord.TrackingNo,
+		"shipping_note": ord.ShippingNote,
+		"refund_id":     ord.RefundID,
+	}
 }
 
 // RefundResult is returned when a refund commits upstream.
@@ -151,6 +168,95 @@ func (s *Service) QueryOrder(_ context.Context, buyerExternalID, orderID string)
 		return Order{}, ErrOrderForbidden
 	}
 	return *ord, nil
+}
+
+// ListOrdersByBuyer returns orders owned by buyerExternalID, optionally filtered by tab (all|in_transit|delivered|after_sales).
+func (s *Service) ListOrdersByBuyer(buyerExternalID, tab string) []Order {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	tab = strings.TrimSpace(strings.ToLower(tab))
+	out := make([]Order, 0, len(s.orders))
+	for _, ord := range s.orders {
+		if buyerExternalID != "" && ord.BuyerExternalID != buyerExternalID {
+			continue
+		}
+		switch tab {
+		case "", "all":
+		case "in_transit":
+			if ord.Status != "in_transit" {
+				continue
+			}
+		case "delivered":
+			if ord.Status != "delivered" {
+				continue
+			}
+		case "after_sales":
+			if ord.Status != "refunded" && ord.Status != "return_requested" {
+				continue
+			}
+		}
+		out = append(out, *ord)
+	}
+	slices.SortFunc(out, func(a, b Order) int {
+		return strings.Compare(a.OrderID, b.OrderID)
+	})
+	return out
+}
+
+// ProactivePrompt is a contextual quick-action prompt suggested to the Visitor.
+type ProactivePrompt struct {
+	Label   string `json:"label"`
+	Prompt  string `json:"prompt"`
+	OrderID string `json:"order_id,omitempty"`
+	Kind    string `json:"kind"` // order | policy | handoff
+}
+
+// ProactivePromptsResponse returns a contextual greeting and quick prompts derived from the Visitor's live orders.
+type ProactivePromptsResponse struct {
+	Greeting string            `json:"greeting"`
+	Prompts  []ProactivePrompt `json:"prompts"`
+}
+
+// BuildProactivePrompts generates contextual quick prompts for buyerExternalID.
+func (s *Service) BuildProactivePrompts(buyerExternalID string) ProactivePromptsResponse {
+	orders := s.ListOrdersByBuyer(buyerExternalID, "all")
+	prompts := make([]ProactivePrompt, 0, 5)
+	greeting := "您好！我是 RelayDesk 智能客服助手，可以直接为您查订单、办售后或解答政策。"
+
+	for _, ord := range orders {
+		if len(prompts) >= 2 {
+			break
+		}
+		switch ord.Status {
+		case "in_transit":
+			greeting = fmt.Sprintf("您好！检测到您的订单 %s（%s）正在运输中，我可以帮您实时查询物流进度。", ord.OrderID, ord.ItemName)
+			prompts = append(prompts, ProactivePrompt{
+				Label:   fmt.Sprintf("查物流 · %s", ord.OrderID),
+				Prompt:  fmt.Sprintf("帮我查一下订单 %s 的最新物流进度", ord.OrderID),
+				OrderID: ord.OrderID,
+				Kind:    "order",
+			})
+		case "delivered":
+			prompts = append(prompts, ProactivePrompt{
+				Label:   fmt.Sprintf("申请退换 · %s", ord.OrderID),
+				Prompt:  fmt.Sprintf("我想了解订单 %s（%s）能否申请退货退款", ord.OrderID, ord.ItemName),
+				OrderID: ord.OrderID,
+				Kind:    "order",
+			})
+		}
+	}
+
+	prompts = append(prompts,
+		ProactivePrompt{Label: "运费险怎么赔付？", Prompt: "请问运费险和退货运费补贴规则是什么？", Kind: "policy"},
+		ProactivePrompt{Label: "如何补开发票？", Prompt: "订单签收后怎么申请补开电子发票？", Kind: "policy"},
+		ProactivePrompt{Label: "转人工客服", Prompt: "我需要转人工客服", Kind: "handoff"},
+	)
+
+	return ProactivePromptsResponse{
+		Greeting: greeting,
+		Prompts:  prompts,
+	}
 }
 
 // QueryShipping returns shipping and carrier status for an order owned by buyerExternalID.

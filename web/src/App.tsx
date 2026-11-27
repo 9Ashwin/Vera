@@ -6,6 +6,7 @@ import { DeskWorkbenchPage } from '@/pages/DeskWorkbenchPage'
 import { DeskApprovalsPage } from '@/pages/DeskApprovalsPage'
 import { DeskKnowledgePage } from '@/pages/DeskKnowledgePage'
 import { DeskMetricsPage } from '@/pages/DeskMetricsPage'
+import { DeskTicketsPage } from '@/pages/DeskTicketsPage'
 
 export function App() {
   return (
@@ -16,6 +17,7 @@ export function App() {
         <Route path="/desk/login" element={<DeskLoginPage />} />
         <Route path="/desk" element={<DeskLayout />}>
           <Route index element={<DeskWorkbenchPage />} />
+          <Route path="tickets" element={<DeskTicketsPage />} />
           <Route path="approvals" element={<DeskApprovalsPage />} />
           <Route path="knowledge" element={<DeskKnowledgePage />} />
           <Route path="metrics" element={<DeskMetricsPage />} />

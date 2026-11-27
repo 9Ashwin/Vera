@@ -63,15 +63,29 @@ type RunOutcome struct {
 // RunObserver is an optional hook called when an Assistant turn completes (used by Ticket 08 metrics).
 type RunObserver func(ctx context.Context, input RunInput, outcome RunOutcome)
 
+// FallbackResult is returned by an optional deterministic fallback handler when all LLM providers fail.
+type FallbackResult struct {
+	Handled         bool
+	RuleName        string
+	ResponseText    string
+	MenuOptions     []string
+	EscalateToHuman bool
+	HandoffPayload  map[string]any
+}
+
+// FallbackHandler evaluates deterministic degradation rules (keyword -> menu -> handoff) when LLM calls fail.
+type FallbackHandler func(ctx context.Context, input RunInput, cause error) (FallbackResult, error)
+
 // Engine orchestrates the MAF Assistant, Model Router, PG HistoryProvider, and AG-UI event streaming.
 type Engine struct {
-	router      *ModelRouter
-	convSvc     *conversation.Service
-	baseTools   []tool.Tool
-	ctxProvs    []agent.ContextProvider
-	funcMWs     []agent.FunctionInvocationMiddleware
-	agentMWs    []agent.Middleware
-	observer    RunObserver
+	router          *ModelRouter
+	convSvc         *conversation.Service
+	baseTools       []tool.Tool
+	ctxProvs        []agent.ContextProvider
+	funcMWs         []agent.FunctionInvocationMiddleware
+	agentMWs        []agent.Middleware
+	observer        RunObserver
+	fallbackHandler FallbackHandler
 }
 
 func NewEngine(router *ModelRouter, convSvc *conversation.Service) *Engine {
@@ -106,6 +120,11 @@ func (e *Engine) SetObserver(obs RunObserver) {
 	e.observer = obs
 }
 
+// SetFallbackHandler sets the deterministic degradation chain invoked when all LLM providers fail.
+func (e *Engine) SetFallbackHandler(fn FallbackHandler) {
+	e.fallbackHandler = fn
+}
+
 const defaultSystemInstructions = `You are RelayDesk Assistant, a professional e-commerce after-sales customer support specialist.
 Follow these strict rules:
 1. Respond concisely, politely, and accurately in the Visitor's language (default Chinese) using clean Markdown (bold key points, bullet lists).
@@ -134,6 +153,8 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 
 		outcomeStatus := "resolved"
 		var recordedCitations []map[string]any
+		var recordedCards []map[string]any
+		seenCardKeys := make(map[string]bool)
 		turnCtx := WithTurnContext(ctx, TurnContext{
 			WorkspaceID:     input.WorkspaceID,
 			ConversationID:  input.ConversationID,
@@ -154,6 +175,25 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			},
 			RecordCitations: func(c []map[string]any) {
 				recordedCitations = c
+			},
+			RecordCard: func(card map[string]any) {
+				if card == nil {
+					return
+				}
+				key := fmt.Sprintf("%v:%v", card["type"], card["order_id"])
+				if seenCardKeys[key] {
+					return
+				}
+				seenCardKeys[key] = true
+				recordedCards = append(recordedCards, card)
+				_ = yield(AGUIEvent{
+					Type:      "CUSTOM",
+					ThreadID:  threadID,
+					RunID:     runID,
+					Name:      "RICH_CARD",
+					Value:     card,
+					Timestamp: time.Now().UnixMilli(),
+				}, nil)
 			},
 		})
 
@@ -183,6 +223,74 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		if runErr != nil {
+			// Deterministic degradation chain: keyword rule -> guided menu -> human handoff.
+			if e.fallbackHandler != nil && text == "" {
+				if fb, fbErr := e.fallbackHandler(ctx, input, runErr); fbErr == nil && fb.Handled {
+					fbText := strings.TrimSpace(fb.ResponseText)
+					if fbText != "" {
+						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_START", ThreadID: threadID, RunID: runID, MessageID: msgID, Role: "assistant", Timestamp: time.Now().UnixMilli()}, nil)
+						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: fbText, Timestamp: time.Now().UnixMilli()}, nil)
+						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)
+					}
+					_ = yield(AGUIEvent{
+						Type:     "CUSTOM",
+						ThreadID: threadID,
+						RunID:    runID,
+						Name:     "FALLBACK_APPLIED",
+						Value: map[string]any{
+							"rule_name":         fb.RuleName,
+							"menu_options":      fb.MenuOptions,
+							"escalate_to_human": fb.EscalateToHuman,
+						},
+						Timestamp: time.Now().UnixMilli(),
+					}, nil)
+					if fb.HandoffPayload != nil {
+						_ = yield(AGUIEvent{
+							Type:      "CUSTOM",
+							ThreadID:  threadID,
+							RunID:     runID,
+							Name:      "HANDOFF_CREATED",
+							Value:     fb.HandoffPayload,
+							Timestamp: time.Now().UnixMilli(),
+						}, nil)
+					}
+					if fbText != "" {
+						meta := map[string]any{
+							"run_id":        runID,
+							"model_slot":    "fallback_rule",
+							"model_name":    "deterministic_fallback",
+							"fallback_rule": fb.RuleName,
+							"menu_options":  fb.MenuOptions,
+							"latency_ms":    outcome.LatencyMs,
+						}
+						_, _ = e.convSvc.AppendMessage(ctx, input.WorkspaceID, input.ConversationID, "assistant", "assistant", fbText, meta)
+					}
+					outcome.AssistantText = fbText
+					outcome.ModelSlot = SlotFallback
+					outcome.ModelName = "deterministic_fallback"
+					if fb.EscalateToHuman {
+						outcome.Status = "handed_off"
+					} else {
+						outcome.Status = "resolved"
+					}
+					if e.observer != nil {
+						e.observer(ctx, input, outcome)
+					}
+					_ = yield(AGUIEvent{
+						Type:     "RUN_FINISHED",
+						ThreadID: threadID,
+						RunID:    runID,
+						Value: map[string]any{
+							"model_slot":    "fallback_rule",
+							"fallback_rule": fb.RuleName,
+							"latency_ms":    outcome.LatencyMs,
+						},
+						Timestamp: time.Now().UnixMilli(),
+					}, nil)
+					return
+				}
+			}
+
 			outcome.Status = "failed"
 			if e.observer != nil {
 				e.observer(ctx, input, outcome)
@@ -212,6 +320,9 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			}
 			if len(recordedCitations) > 0 {
 				meta["citations"] = recordedCitations
+			}
+			if len(recordedCards) > 0 {
+				meta["cards"] = recordedCards
 			}
 			_, _ = e.convSvc.AppendMessage(ctx, input.WorkspaceID, input.ConversationID, "assistant", "assistant", text, meta)
 		}

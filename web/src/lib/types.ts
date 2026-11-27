@@ -65,6 +65,32 @@ export interface Citation {
   excerpt?: string
 }
 
+export interface OrderCard {
+  type?: string
+  order_id: string
+  buyer_external_id?: string
+  item_name: string
+  amount_cny: number
+  status: string
+  delivered_at?: string
+  carrier?: string
+  tracking_no?: string
+  shipping_note?: string
+  refund_id?: string
+}
+
+export interface ProactivePrompt {
+  label: string
+  prompt: string
+  order_id?: string
+  kind: 'order' | 'policy' | 'handoff'
+}
+
+export interface ProactivePromptsResponse {
+  greeting: string
+  prompts: ProactivePrompt[]
+}
+
 export interface MessageMetadata {
   visibility?: 'public' | 'internal'
   operator_name?: string
@@ -75,6 +101,10 @@ export interface MessageMetadata {
   reasoning?: string
   tool_steps?: ToolStep[]
   citations?: Citation[]
+  card?: OrderCard
+  cards?: OrderCard[]
+  fallback_rule?: string
+  menu_options?: string[]
   handoff_package_id?: string
   reason?: string
   uncertain?: boolean
@@ -165,6 +195,113 @@ export interface AuditLogRow {
   created_at: string
 }
 
+export interface TicketRecord {
+  id: string
+  workspace_id: string
+  conversation_id?: string | null
+  visitor_id?: string | null
+  unique_key?: string | null
+  title: string
+  description: string
+  category: 'refund' | 'shipping' | 'invoice' | 'complaint' | 'general'
+  priority: 'low' | 'normal' | 'urgent' | 'critical'
+  status: 'submitted' | 'open' | 'in_progress' | 'on_hold' | 'resolved'
+  assignee_id?: string | null
+  sla_due_at: string
+  urge_count: number
+  last_urged_at?: string | null
+  created_at: string
+  updated_at: string
+  resolved_at?: string | null
+}
+
+export interface TicketEvent {
+  id: string
+  ticket_id: string
+  actor_type: string
+  actor_id: string
+  event_type: string
+  body: string
+  metadata: Record<string, unknown>
+  created_at: string
+}
+
+export interface TicketStats {
+  total_tickets: number
+  open_tickets: number
+  in_progress_tickets: number
+  resolved_tickets: number
+  sla_breached_tickets: number
+}
+
+export interface WorkspaceOperator {
+  id: string
+  email: string
+  name: string
+  role: OperatorRole
+}
+
+export interface CRMProfileResponse {
+  visitor: {
+    id: string
+    external_id: string
+    display_name: string
+    tier: string
+    tags: string[]
+    conversation_count: number
+    created_at: string
+  }
+  orders: OrderCard[]
+  tickets: TicketRecord[]
+}
+
+export interface AssistSuggestion {
+  suggested_reply: string
+  summary: string
+  recommended_actions: string[]
+  citations: Array<{
+    doc_id: string
+    title: string
+    score: number
+    excerpt: string
+  }>
+  confidence: 'high' | 'medium' | 'low'
+  model_name: string
+  latency_ms: number
+}
+
+export interface FeedbackRow {
+  id: string
+  conversation_id: string
+  message_id: string
+  visitor_id: string
+  rating: 'up' | 'down'
+  reason: string
+  status: 'open' | 'reviewed' | 'resolved'
+  assistant_content: string
+  created_at: string
+}
+
+export interface FeedbackStats {
+  total_feedback: number
+  positive_feedback: number
+  negative_feedback: number
+  open_badcases: number
+}
+
+export interface FallbackRule {
+  id: string
+  name: string
+  match_mode: 'all' | 'part'
+  keywords: string[]
+  response_text: string
+  menu_options: string[]
+  escalate_to_human: boolean
+  priority: number
+  enabled: boolean
+  hit_count: number
+}
+
 export interface MetricsResponse {
   summary: {
     total_runs: number
@@ -178,7 +315,11 @@ export interface MetricsResponse {
     total_prompt_tokens: number
     total_completion_tokens: number
     total_tool_calls: number
+    fallback_hits?: number
+    feedback_positive_rate?: number
   }
+  tickets?: TicketStats
+  feedback?: FeedbackStats
   recent_runs: Array<{
     id: string
     conversation_id: string

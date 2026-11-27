@@ -32,9 +32,17 @@ func RegisterTools(engine *assistant.Engine, ecom *Service, approvals *ledger.Ap
 	queryOrderTool := functool.MustNew(functool.Config{
 		Name:        "query_order",
 		Description: "Look up an e-commerce order owned by the current Visitor by order_id.",
-	}, func(ctx context.Context, in queryOrderInput) (Order, error) {
+	}, func(ctx context.Context, in queryOrderInput) (map[string]any, error) {
 		tc, _ := assistant.TurnContextFrom(ctx)
-		return ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID)
+		ord, err := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID)
+		if err != nil {
+			return nil, err
+		}
+		card := OrderCardPayload(ord)
+		if tc.RecordCard != nil {
+			tc.RecordCard(card)
+		}
+		return card, nil
 	})
 
 	queryShippingTool := functool.MustNew(functool.Config{
@@ -42,7 +50,13 @@ func RegisterTools(engine *assistant.Engine, ecom *Service, approvals *ledger.Ap
 		Description: "Look up carrier and shipping tracking status for an order owned by the current Visitor.",
 	}, func(ctx context.Context, in queryOrderInput) (map[string]any, error) {
 		tc, _ := assistant.TurnContextFrom(ctx)
-		return ecom.QueryShipping(ctx, tc.BuyerExternalID, in.OrderID)
+		res, err := ecom.QueryShipping(ctx, tc.BuyerExternalID, in.OrderID)
+		if err == nil && tc.RecordCard != nil {
+			if ord, oErr := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID); oErr == nil {
+				tc.RecordCard(OrderCardPayload(ord))
+			}
+		}
+		return res, err
 	})
 
 	createRefundTool := functool.MustNew(functool.Config{

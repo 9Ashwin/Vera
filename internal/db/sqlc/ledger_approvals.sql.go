@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -18,14 +19,14 @@ RETURNING id, workspace_id, conversation_id, kind, status, tool_call_id, tool_na
 `
 
 type CreateApprovalParams struct {
-	WorkspaceID       pgtype.UUID `json:"workspace_id"`
-	ConversationID    pgtype.UUID `json:"conversation_id"`
-	Kind              string      `json:"kind"`
-	ToolCallID        string      `json:"tool_call_id"`
-	ToolName          string      `json:"tool_name"`
-	Arguments         []byte      `json:"arguments"`
-	Summary           string      `json:"summary"`
-	ContinuationState []byte      `json:"continuation_state"`
+	WorkspaceID       pgtype.UUID     `json:"workspace_id"`
+	ConversationID    pgtype.UUID     `json:"conversation_id"`
+	Kind              string          `json:"kind"`
+	ToolCallID        string          `json:"tool_call_id"`
+	ToolName          string          `json:"tool_name"`
+	Arguments         json.RawMessage `json:"arguments"`
+	Summary           string          `json:"summary"`
+	ContinuationState json.RawMessage `json:"continuation_state"`
 }
 
 func (q *Queries) CreateApproval(ctx context.Context, arg CreateApprovalParams) (Approval, error) {
@@ -68,13 +69,13 @@ RETURNING id, workspace_id, conversation_id, tool_call_id, idempotency_key, tool
 `
 
 type CreateToolExecutionParams struct {
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	ConversationID pgtype.UUID `json:"conversation_id"`
-	ToolCallID     string      `json:"tool_call_id"`
-	IdempotencyKey string      `json:"idempotency_key"`
-	ToolName       string      `json:"tool_name"`
-	Arguments      []byte      `json:"arguments"`
-	Status         string      `json:"status"`
+	WorkspaceID    pgtype.UUID     `json:"workspace_id"`
+	ConversationID pgtype.UUID     `json:"conversation_id"`
+	ToolCallID     string          `json:"tool_call_id"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	ToolName       string          `json:"tool_name"`
+	Arguments      json.RawMessage `json:"arguments"`
+	Status         string          `json:"status"`
 }
 
 func (q *Queries) CreateToolExecution(ctx context.Context, arg CreateToolExecutionParams) (ToolExecution, error) {
@@ -380,10 +381,10 @@ RETURNING id, workspace_id, conversation_id, tool_call_id, idempotency_key, tool
 `
 
 type UpdateToolExecutionParams struct {
-	ID           pgtype.UUID `json:"id"`
-	Status       string      `json:"status"`
-	Result       []byte      `json:"result"`
-	ErrorMessage string      `json:"error_message"`
+	ID           pgtype.UUID     `json:"id"`
+	Status       string          `json:"status"`
+	Result       json.RawMessage `json:"result"`
+	ErrorMessage string          `json:"error_message"`
 }
 
 func (q *Queries) UpdateToolExecution(ctx context.Context, arg UpdateToolExecutionParams) (ToolExecution, error) {

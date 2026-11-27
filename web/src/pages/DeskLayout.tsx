@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
   BookOpen,
+  ClipboardList,
   Headphones,
   Inbox,
   LogOut,
@@ -40,6 +41,7 @@ export function DeskLayout() {
 
   const navItems = [
     { to: '/desk', label: '会话', icon: Inbox, end: true },
+    { to: '/desk/tickets', label: '工单', icon: ClipboardList },
     { to: '/desk/approvals', label: '审批', icon: ShieldCheck, badge: pendingApprovals },
     { to: '/desk/knowledge', label: '知识库', icon: BookOpen },
     { to: '/desk/metrics', label: '指标', icon: BarChart3 },

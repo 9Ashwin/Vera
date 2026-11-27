@@ -97,13 +97,19 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var req struct {
-		Content string `json:"content"`
+		Content string         `json:"content"`
+		Card    map[string]any `json:"card,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
 		return
 	}
 	req.Content = strings.TrimSpace(req.Content)
+	if req.Content == "" && req.Card != nil {
+		if oid, ok := req.Card["order_id"].(string); ok && oid != "" {
+			req.Content = "我发送了订单卡片：" + oid + "，请帮我查看并协助处理。"
+		}
+	}
 	if req.Content == "" {
 		apperror.WriteHTTP(w, apperror.BadRequest("empty_message", "message content is required"))
 		return
@@ -119,7 +125,11 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	msg, err := h.convSvc.AppendMessage(r.Context(), p.WorkspaceID, convID, "visitor", p.SubjectID.String(), req.Content, nil)
+	var visitorMeta map[string]any
+	if req.Card != nil {
+		visitorMeta = map[string]any{"card": req.Card}
+	}
+	msg, err := h.convSvc.AppendMessage(r.Context(), p.WorkspaceID, convID, "visitor", p.SubjectID.String(), req.Content, visitorMeta)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return

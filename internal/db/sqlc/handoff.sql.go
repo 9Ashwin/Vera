@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -18,13 +19,13 @@ RETURNING id, workspace_id, conversation_id, reason, intent, verified_entities, 
 `
 
 type CreateHandoffPackageParams struct {
-	WorkspaceID       pgtype.UUID `json:"workspace_id"`
-	ConversationID    pgtype.UUID `json:"conversation_id"`
-	Reason            string      `json:"reason"`
-	Intent            string      `json:"intent"`
-	VerifiedEntities  []byte      `json:"verified_entities"`
-	ActionsTaken      []byte      `json:"actions_taken"`
-	SuggestedNextStep string      `json:"suggested_next_step"`
+	WorkspaceID       pgtype.UUID     `json:"workspace_id"`
+	ConversationID    pgtype.UUID     `json:"conversation_id"`
+	Reason            string          `json:"reason"`
+	Intent            string          `json:"intent"`
+	VerifiedEntities  json.RawMessage `json:"verified_entities"`
+	ActionsTaken      json.RawMessage `json:"actions_taken"`
+	SuggestedNextStep string          `json:"suggested_next_step"`
 }
 
 func (q *Queries) CreateHandoffPackage(ctx context.Context, arg CreateHandoffPackageParams) (HandoffPackage, error) {

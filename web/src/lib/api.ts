@@ -1,19 +1,30 @@
 import type {
   AGUIEvent,
   ApprovalRecord,
+  AssistSuggestion,
   AuditLogRow,
   ChatMessage,
   Conversation,
+  CRMProfileResponse,
   DemoBuyer,
+  FallbackRule,
+  FeedbackRow,
+  FeedbackStats,
   HandoffPackage,
   KnowledgeDoc,
   KnowledgeSearchHit,
   MetricsResponse,
   OperatorLoginResponse,
+  OrderCard,
   Principal,
+  ProactivePromptsResponse,
   SkillSummary,
+  TicketEvent,
+  TicketRecord,
+  TicketStats,
   ToolExecutionRecord,
   VisitorTokenResponse,
+  WorkspaceOperator,
 } from './types'
 
 async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -82,16 +93,46 @@ export const visitorApi = {
       body: JSON.stringify({ score, comment }),
     }),
 
+  listOrders: (token: string, tab = 'all') =>
+    requestJSON<{
+      orders: OrderCard[]
+      tabs: Array<{ id: string; label: string }>
+    }>(`/api/v1/visitor/orders?tab=${encodeURIComponent(tab)}`, {
+      headers: { 'X-Visitor-Token': token },
+    }),
+
+  getProactivePrompts: (token: string) =>
+    requestJSON<ProactivePromptsResponse>('/api/v1/visitor/proactive-prompts', {
+      headers: { 'X-Visitor-Token': token },
+    }),
+
+  submitMessageFeedback: (
+    token: string,
+    convId: string,
+    messageId: string,
+    rating: 'up' | 'down',
+    reason = '',
+  ) =>
+    requestJSON<{ id: string; rating: string }>(
+      `/api/v1/visitor/conversations/${convId}/messages/${messageId}/feedback`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
+        body: JSON.stringify({ rating, reason }),
+      },
+    ),
+
   streamMessage: async (
     token: string,
     convId: string,
     content: string,
     onEvent: (evt: AGUIEvent) => void,
+    card?: OrderCard,
   ): Promise<void> => {
     const res = await fetch(`/api/v1/visitor/conversations/${convId}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify(card ? { content, card } : { content }),
     })
     if (!res.ok || !res.body) {
       throw new Error(`Stream failed (${res.status})`)
@@ -233,4 +274,117 @@ export const deskApi = {
     requestJSON<{ audit_logs: AuditLogRow[] }>(`/api/v1/desk/audit-logs?limit=${limit}`, {
       headers: { Authorization: `Bearer ${token}` },
     }).then((r) => r.audit_logs ?? []),
+
+  getConversationCRM: (token: string, convId: string) =>
+    requestJSON<CRMProfileResponse>(`/api/v1/desk/conversations/${convId}/crm`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  generateCopilotAssist: (token: string, convId: string) =>
+    requestJSON<AssistSuggestion>(`/api/v1/desk/conversations/${convId}/assist`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listTickets: (token: string, params?: { status?: string; priority?: string; mine?: boolean; conversation_id?: string }) => {
+    const qs = new URLSearchParams()
+    if (params?.status) qs.set('status', params.status)
+    if (params?.priority) qs.set('priority', params.priority)
+    if (params?.mine) qs.set('mine', 'true')
+    if (params?.conversation_id) qs.set('conversation_id', params.conversation_id)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return requestJSON<{ tickets: TicketRecord[]; stats: TicketStats }>(`/api/v1/desk/tickets${suffix}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  },
+
+  createTicket: (
+    token: string,
+    payload: {
+      conversation_id?: string
+      unique_key?: string
+      title: string
+      description: string
+      category: string
+      priority: string
+    },
+  ) =>
+    requestJSON<TicketRecord>('/api/v1/desk/tickets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  getTicket: (token: string, ticketId: string) =>
+    requestJSON<{ ticket: TicketRecord; events: TicketEvent[] }>(`/api/v1/desk/tickets/${ticketId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  claimTicket: (token: string, ticketId: string) =>
+    requestJSON<TicketRecord>(`/api/v1/desk/tickets/${ticketId}/claim`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  transferTicket: (token: string, ticketId: string, targetOperatorId: string, note = '') =>
+    requestJSON<TicketRecord>(`/api/v1/desk/tickets/${ticketId}/transfer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ target_operator_id: targetOperatorId, note }),
+    }),
+
+  replyTicket: (token: string, ticketId: string, body: string) =>
+    requestJSON<TicketEvent>(`/api/v1/desk/tickets/${ticketId}/reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ body }),
+    }),
+
+  updateTicketStatus: (token: string, ticketId: string, status: string, note = '') =>
+    requestJSON<TicketRecord>(`/api/v1/desk/tickets/${ticketId}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ status, note }),
+    }),
+
+  urgeTicket: (token: string, ticketId: string, note = '') =>
+    requestJSON<TicketRecord>(`/api/v1/desk/tickets/${ticketId}/urge`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ note }),
+    }),
+
+  listOperators: (token: string) =>
+    requestJSON<{ operators: WorkspaceOperator[] }>('/api/v1/desk/operators', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.operators ?? []),
+
+  listFeedback: (token: string, rating = '', status = '') => {
+    const qs = new URLSearchParams()
+    if (rating) qs.set('rating', rating)
+    if (status) qs.set('status', status)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return requestJSON<{ feedback: FeedbackRow[]; stats: FeedbackStats }>(`/api/v1/desk/feedback${suffix}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  },
+
+  updateFeedbackStatus: (token: string, id: string, status: 'open' | 'reviewed' | 'resolved') =>
+    requestJSON<FeedbackRow>(`/api/v1/desk/feedback/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ status }),
+    }),
+
+  listFallbackRules: (token: string) =>
+    requestJSON<{ rules: FallbackRule[] }>('/api/v1/desk/fallback-rules', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.rules ?? []),
+
+  toggleFallbackRule: (token: string, id: string, enabled: boolean) =>
+    requestJSON<FallbackRule>(`/api/v1/desk/fallback-rules/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ enabled }),
+    }),
 }
