@@ -1,0 +1,10 @@
+.idea/
+.env
+.env.local
+*.log
+bin/
+dist/
+coverage.out
+web/node_modules/
+web/dist/
+.DS_Store
