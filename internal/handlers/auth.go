@@ -1,0 +1,156 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/9Ashwin/relaydesk/internal/apperror"
+	"github.com/9Ashwin/relaydesk/internal/auth"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+)
+
+// AuthHandler exposes Operator auth, Visitor token issuance, API keys, and audit logs.
+type AuthHandler struct {
+	svc *auth.Service
+}
+
+func NewAuthHandler(svc *auth.Service) *AuthHandler {
+	return &AuthHandler{svc: svc}
+}
+
+func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Workspace string `json:"workspace"`
+		Email     string `json:"email"`
+		Password  string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	pair, err := h.svc.LoginOperator(r.Context(), req.Workspace, req.Email, req.Password)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pair)
+}
+
+func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	pair, err := h.svc.RefreshOperator(r.Context(), req.RefreshToken)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pair)
+}
+
+func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := h.svc.LogoutOperator(r.Context(), req.RefreshToken); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "logged_out"})
+}
+
+func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.PrincipalFromContext(r.Context())
+	if !ok {
+		apperror.WriteHTTP(w, apperror.Unauthorized("unauthenticated", "authentication required"))
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (h *AuthHandler) IssueVisitorToken(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Workspace   string `json:"workspace"`
+		ExternalID  string `json:"external_id"`
+		DisplayName string `json:"display_name"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	res, err := h.svc.IssueVisitorToken(r.Context(), req.Workspace, req.ExternalID, req.DisplayName)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *AuthHandler) ListDemoBuyers(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"buyers": auth.SeededDemoBuyers})
+}
+
+func (h *AuthHandler) CreateAPIKey(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Name   string   `json:"name"`
+		Scopes []string `json:"scopes"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	created, err := h.svc.CreateAPIKey(r.Context(), p, req.Name, req.Scopes)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (h *AuthHandler) ListAPIKeys(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	keys, err := h.svc.ListAPIKeys(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"api_keys": keys})
+}
+
+func (h *AuthHandler) RevokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	idStr := chi.URLParam(r, "id")
+	keyID, err := uuid.Parse(idStr)
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid api key id"))
+		return
+	}
+	if err := h.svc.RevokeAPIKey(r.Context(), p, keyID); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
+}
+
+func (h *AuthHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	limit := int32(50)
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			limit = int32(v)
+		}
+	}
+	logs, err := h.svc.ListAuditLogs(r.Context(), p.WorkspaceID, limit)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"audit_logs": logs})
+}

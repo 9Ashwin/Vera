@@ -2,15 +2,23 @@ package server
 
 import (
 	"net/http"
+	"time"
 
+	"github.com/9Ashwin/relaydesk/internal/auth"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/redis/go-redis/v9"
 )
 
-// Dependencies groups HTTP handlers mounted onto the root router.
+// Dependencies groups HTTP handlers and middleware dependencies mounted onto the root router.
 type Dependencies struct {
-	Health *handlers.HealthHandler
+	Health           *handlers.HealthHandler
+	Auth             *handlers.AuthHandler
+	AuthService      *auth.Service
+	Redis            *redis.Client
+	PublicRateLimit  int64
+	PublicRateWindow time.Duration
 }
 
 // NewRouter creates the configured chi router for RelayDesk.
@@ -23,6 +31,46 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	r.Get("/healthz", deps.Health.Healthz)
 	r.Get("/readyz", deps.Health.Readyz)
+
+	publicLimit := deps.PublicRateLimit
+	if publicLimit <= 0 {
+		publicLimit = 120
+	}
+	publicWindow := deps.PublicRateWindow
+	if publicWindow <= 0 {
+		publicWindow = time.Minute
+	}
+
+	r.Route("/api/v1", func(r chi.Router) {
+		// Public auth endpoints
+		r.Post("/auth/login", deps.Auth.Login)
+		r.Post("/auth/refresh", deps.Auth.Refresh)
+		r.Post("/auth/logout", deps.Auth.Logout)
+
+		// Public visitor token & demo buyer listing (rate-limited via Redis)
+		r.Group(func(r chi.Router) {
+			r.Use(auth.RateLimitPublic(deps.Redis, "visitor_token", publicLimit, publicWindow))
+			r.Post("/visitor/token", deps.Auth.IssueVisitorToken)
+		})
+		r.Get("/visitor/demos", deps.Auth.ListDemoBuyers)
+
+		// Operator / API Key authenticated routes
+		r.Group(func(r chi.Router) {
+			r.Use(deps.AuthService.AuthenticateDesk)
+			r.Get("/auth/me", deps.Auth.Me)
+
+			r.Route("/desk", func(r chi.Router) {
+				// Admin-only routes
+				r.Group(func(r chi.Router) {
+					r.Use(auth.RequireRoles(auth.RoleAdmin))
+					r.Post("/api-keys", deps.Auth.CreateAPIKey)
+					r.Get("/api-keys", deps.Auth.ListAPIKeys)
+					r.Delete("/api-keys/{id}", deps.Auth.RevokeAPIKey)
+					r.Get("/audit-logs", deps.Auth.ListAuditLogs)
+				})
+			})
+		})
+	})
 
 	return r
 }

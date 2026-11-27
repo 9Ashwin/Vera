@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
+	"github.com/9Ashwin/relaydesk/internal/auth"
 	"github.com/9Ashwin/relaydesk/internal/config"
 	internaldb "github.com/9Ashwin/relaydesk/internal/db"
 	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
@@ -17,19 +19,31 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// App holds wired application dependencies and lifecycle hooks.
-type App struct {
-	Config    config.Config
-	Logger    *slog.Logger
-	Telemetry *telemetry.Provider
-	Pool      *pgxpool.Pool
-	Queries   *sqlc.Queries
-	Redis     *redis.Client
-	Handler   http.Handler
+// Options allows tests to tune runtime knobs like rate limits.
+type Options struct {
+	PublicRateLimit  int64
+	PublicRateWindow time.Duration
 }
 
-// New initializes infrastructure, runs optional migrations, and constructs the HTTP handler.
-func New(ctx context.Context, cfg config.Config) (*App, error) {
+// App holds wired application dependencies and lifecycle hooks.
+type App struct {
+	Config      config.Config
+	Logger      *slog.Logger
+	Telemetry   *telemetry.Provider
+	Pool        *pgxpool.Pool
+	Queries     *sqlc.Queries
+	Redis       *redis.Client
+	AuthService *auth.Service
+	Handler     http.Handler
+}
+
+// New initializes infrastructure, runs optional migrations, seeds default data, and builds the HTTP handler.
+func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) {
+	var opt Options
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+
 	logger := slog.Default()
 
 	tp, err := telemetry.Setup(ctx, cfg.OTelServiceName, cfg.OTelEndpoint)
@@ -75,19 +89,35 @@ func New(ctx context.Context, cfg config.Config) (*App, error) {
 	}
 
 	queries := sqlc.New(pool)
+	authSvc := auth.NewService(queries, cfg.JWTSecret, cfg.VisitorTokenSecret)
+	if err := authSvc.SeedDefaultWorkspace(ctx); err != nil {
+		_ = rdb.Close()
+		pool.Close()
+		_ = tp.Shutdown(ctx)
+		return nil, fmt.Errorf("seed default workspace: %w", err)
+	}
+
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
+	authHandler := handlers.NewAuthHandler(authSvc)
+
 	router := server.NewRouter(server.Dependencies{
-		Health: healthHandler,
+		Health:           healthHandler,
+		Auth:             authHandler,
+		AuthService:      authSvc,
+		Redis:            rdb,
+		PublicRateLimit:  opt.PublicRateLimit,
+		PublicRateWindow: opt.PublicRateWindow,
 	})
 
 	return &App{
-		Config:    cfg,
-		Logger:    logger,
-		Telemetry: tp,
-		Pool:      pool,
-		Queries:   queries,
-		Redis:     rdb,
-		Handler:   router,
+		Config:      cfg,
+		Logger:      logger,
+		Telemetry:   tp,
+		Pool:        pool,
+		Queries:     queries,
+		Redis:       rdb,
+		AuthService: authSvc,
+		Handler:     router,
 	}, nil
 }
 
