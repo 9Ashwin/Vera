@@ -188,6 +188,6 @@ export type AGUIEvent =
   | { type: 'TEXT_MESSAGE_END'; messageId?: string }
   | { type: 'TOOL_CALL_START'; toolCallId?: string; toolCallName: string }
   | { type: 'TOOL_CALL_END'; toolCallId?: string }
-  | { type: 'CUSTOM'; name: string; value?: Record<string, unknown> }
+  | { type: 'CUSTOM'; name: string; delta?: string; value?: Record<string, unknown> }
   | { type: 'RUN_FINISHED'; value?: Record<string, unknown> }
   | { type: 'RUN_ERROR'; message: string }

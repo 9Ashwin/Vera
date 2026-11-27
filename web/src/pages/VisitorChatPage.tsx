@@ -52,6 +52,7 @@ export function VisitorChatPage() {
   const [citations, setCitations] = useState<Citation[]>([])
   const [input, setInput] = useState('')
   const [streamingText, setStreamingText] = useState('')
+  const [streamingReasoning, setStreamingReasoning] = useState('')
   const [activeTool, setActiveTool] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -159,6 +160,7 @@ export function VisitorChatPage() {
     setErrorMsg(null)
     setSending(true)
     setStreamingText('')
+    setStreamingReasoning('')
     setActiveTool(null)
     setCitations([])
 
@@ -187,6 +189,9 @@ export function VisitorChatPage() {
             setActiveTool(null)
             break
           case 'CUSTOM':
+            if (evt.name === 'REASONING_DELTA' && evt.delta) {
+              setStreamingReasoning((prev) => prev + evt.delta)
+            }
             if (evt.name === 'CITATIONS' && Array.isArray(evt.value?.citations)) {
               setCitations(evt.value.citations as Citation[])
             }
@@ -202,6 +207,7 @@ export function VisitorChatPage() {
     } finally {
       setSending(false)
       setStreamingText('')
+      setStreamingReasoning('')
       setActiveTool(null)
     }
   }
@@ -424,6 +430,26 @@ export function VisitorChatPage() {
               </div>
             )}
 
+            {/* Live Thinking / Reasoning Indicator */}
+            {sending && !streamingText && !activeTool && (
+              <div className="flex gap-3">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-white">
+                  <Bot className="h-4 w-4" />
+                </div>
+                <div className="max-w-[78%] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-500">
+                  <div className="flex items-center gap-2 font-medium text-teal-800">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-teal-600" />
+                    正在思考并核对政策...
+                  </div>
+                  {streamingReasoning && (
+                    <p className="mt-1.5 line-clamp-4 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-400">
+                      {streamingReasoning}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Streaming Assistant Bubble */}
             {streamingText && (
               <div className="flex gap-3">
@@ -431,7 +457,18 @@ export function VisitorChatPage() {
                   <Bot className="h-4 w-4" />
                 </div>
                 <div className="max-w-[78%] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-slate-900">
+                  {streamingReasoning && (
+                    <details className="mb-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-500">
+                      <summary className="cursor-pointer font-medium text-slate-600">
+                        查看推理过程
+                      </summary>
+                      <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed">
+                        {streamingReasoning}
+                      </p>
+                    </details>
+                  )}
                   {streamingText}
+                  <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-teal-600 align-middle" />
                 </div>
               </div>
             )}

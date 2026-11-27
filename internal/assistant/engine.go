@@ -282,6 +282,20 @@ func (e *Engine) executeWithModel(
 		}
 		for _, c := range upd.Contents {
 			switch ct := c.(type) {
+			case *message.TextReasoningContent:
+				if ct.Text == "" {
+					continue
+				}
+				if !yield(AGUIEvent{
+					Type:      "CUSTOM",
+					ThreadID:  threadID,
+					RunID:     runID,
+					Name:      "REASONING_DELTA",
+					Delta:     ct.Text,
+					Timestamp: time.Now().UnixMilli(),
+				}, nil) {
+					return sb.String(), promptTokens, completionTokens, toolCalls, nil
+				}
 			case *message.TextContent:
 				if ct.Text == "" {
 					continue

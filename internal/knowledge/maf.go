@@ -9,6 +9,7 @@ import (
 	rootskills "github.com/9Ashwin/relaydesk/skills"
 	"github.com/google/uuid"
 	"github.com/microsoft/agent-framework-go/agent"
+	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
 	"github.com/microsoft/agent-framework-go/agent/skills"
 	"github.com/microsoft/agent-framework-go/agent/skills/fsskills"
 	"github.com/microsoft/agent-framework-go/agent/textsearch"
@@ -82,6 +83,11 @@ func RegisterMAFProviders(engine *assistant.Engine, retriever Retriever, default
 
 	engine.RegisterContextProvider(searchProv)
 	engine.RegisterContextProvider(skillsProv)
+	engine.RegisterMiddleware(toolapproval.New(toolapproval.Config{
+		AutoApprovalRules: []toolapproval.AutoApprovalRule{
+			skills.ReadOnlyToolsAutoApprovalRule,
+		},
+	}))
 
 	return skillsProv, []string{"return-refund", "shipping-issue", "invoice"}
 }
