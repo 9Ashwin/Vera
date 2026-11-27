@@ -27,4 +27,6 @@ WHERE doc_id = $1;
 -- name: InsertKnowledgeChunk :one
 INSERT INTO knowledge_chunks (workspace_id, doc_id, chunk_index, title, content)
 VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (doc_id, chunk_index) DO UPDATE
+SET title = EXCLUDED.title, content = EXCLUDED.content
 RETURNING id, workspace_id, doc_id, chunk_index, title, content, created_at;

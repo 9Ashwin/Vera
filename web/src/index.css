@@ -1,0 +1,23 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --rd-canvas: #f8fafc;
+    --rd-surface: #ffffff;
+    --rd-border: #e2e8f0;
+    --rd-ink: #0f172a;
+    --rd-muted: #475569;
+    --rd-brand: #0f766e;
+    --rd-brand-hover: #115e59;
+  }
+
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+    background-color: var(--rd-canvas);
+    color: var(--rd-ink);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

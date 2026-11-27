@@ -229,7 +229,7 @@ func (e *Engine) executeWithModel(
 		instructions = input.Instructions
 	}
 	if input.BuyerExternalID != "" {
-		instructions += fmt.Sprintf("\nCurrent verified Visitor external_id: %s", input.BuyerExternalID)
+		instructions += fmt.Sprintf("\nCurrent local date: %s\nCurrent verified Visitor external_id: %s", time.Now().Format("2006-01-02"), input.BuyerExternalID)
 	}
 
 	allTools := make([]tool.Tool, 0, len(e.baseTools)+len(input.Tools))

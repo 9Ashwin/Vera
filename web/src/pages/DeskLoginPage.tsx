@@ -1,0 +1,111 @@
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Headphones, Lock } from 'lucide-react'
+import { deskApi } from '@/lib/api'
+
+export function DeskLoginPage() {
+  const navigate = useNavigate()
+  const [email, setEmail] = useState('admin@relaydesk.local')
+  const [password, setPassword] = useState('relaydesk-admin-123')
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const res = await deskApi.login(email, password)
+      localStorage.setItem('relaydesk_token', res.access_token)
+      localStorage.setItem('relaydesk_operator', JSON.stringify(res.operator))
+      navigate('/desk')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : '登录失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-xs">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white">
+            <Headphones className="h-4 w-4" />
+          </div>
+          <div>
+            <h1 className="text-base font-semibold text-slate-900">RelayDesk 坐席工作台</h1>
+            <p className="text-xs text-slate-500">使用工作区账号登录</p>
+          </div>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">邮箱</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-medium text-slate-700">密码</label>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+          {error && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {error}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={loading}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+          >
+            <Lock className="h-4 w-4" />
+            {loading ? '登录中...' : '登录坐席台'}
+          </button>
+        </form>
+
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <div className="mb-2 text-[11px] font-medium text-slate-500">快捷演示角色</div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEmail('admin@relaydesk.local')
+                setPassword('relaydesk-admin-123')
+              }}
+              className="flex-1 rounded-md border border-slate-200 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+            >
+              Admin
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEmail('operator@relaydesk.local')
+                setPassword('relaydesk-admin-123')
+              }}
+              className="flex-1 rounded-md border border-slate-200 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+            >
+              Operator
+            </button>
+          </div>
+          <div className="mt-3 text-center">
+            <Link to="/chat" className="text-xs font-medium text-teal-700 hover:underline">
+              前往访客对话演示端 (/chat)
+            </Link>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,193 @@
+export type ConversationStatus =
+  | 'ai_handling'
+  | 'awaiting_approval'
+  | 'human_handling'
+  | 'resolved'
+
+export type ApprovalKind = 'confirmation' | 'approval'
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired'
+export type OperatorRole = 'admin' | 'operator' | 'viewer'
+
+export interface DemoBuyer {
+  external_id: string
+  display_name: string
+  description: string
+}
+
+export interface Principal {
+  kind: 'operator' | 'visitor' | 'api_key'
+  workspace_id: string
+  subject_id: string
+  external_id?: string
+  email?: string
+  name?: string
+  role?: OperatorRole
+}
+
+export interface VisitorTokenResponse {
+  token: string
+  expires_at: string
+  visitor: Principal
+}
+
+export interface OperatorLoginResponse {
+  access_token: string
+  refresh_token: string
+  expires_at: string
+  operator: Principal
+}
+
+export interface Conversation {
+  id: string
+  workspace_id: string
+  visitor_id: string
+  status: ConversationStatus
+  assigned_operator_id?: string | null
+  visitor_external_id?: string
+  visitor_display_name?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface MessageMetadata {
+  visibility?: 'public' | 'internal'
+  operator_name?: string
+  run_id?: string
+  model_slot?: string
+  model_name?: string
+  handoff_package_id?: string
+  reason?: string
+  uncertain?: boolean
+}
+
+export interface ChatMessage {
+  id: string
+  conversation_id: string
+  role: 'visitor' | 'assistant' | 'operator' | 'tool' | 'system'
+  sender_id: string
+  content: string
+  metadata: MessageMetadata | Record<string, unknown>
+  created_at: string
+}
+
+export interface Citation {
+  doc_id: string
+  chunk_id: string
+  title: string
+  slug: string
+  score: number
+}
+
+export interface ApprovalRecord {
+  id: string
+  conversation_id: string
+  kind: ApprovalKind
+  status: ApprovalStatus
+  tool_call_id: string
+  tool_name: string
+  arguments: Record<string, unknown>
+  summary: string
+  decided_by_type: string
+  decided_by_id: string
+  decision_note: string
+  created_at: string
+}
+
+export interface HandoffPackage {
+  id: string
+  conversation_id: string
+  reason: string
+  intent: string
+  verified_entities: Record<string, unknown>
+  actions_taken: string[]
+  suggested_next_step: string
+  status: 'open' | 'claimed' | 'returned_to_ai' | 'resolved'
+  created_at: string
+}
+
+export interface ToolExecutionRecord {
+  id: string
+  conversation_id: string
+  tool_call_id: string
+  idempotency_key: string
+  tool_name: string
+  arguments: Record<string, unknown>
+  status: 'pending' | 'succeeded' | 'failed' | 'uncertain'
+  result: Record<string, unknown>
+  error_message: string
+  created_at: string
+}
+
+export interface KnowledgeDoc {
+  id: string
+  title: string
+  slug: string
+  content: string
+  source: string
+  updated_at: string
+}
+
+export interface KnowledgeSearchHit {
+  chunk_id: string
+  doc_id: string
+  title: string
+  slug: string
+  content: string
+  score: number
+}
+
+export interface SkillSummary {
+  name: string
+  description: string
+}
+
+export interface AuditLogRow {
+  id: string
+  actor_type: string
+  actor_id: string
+  action: string
+  resource_type: string
+  resource_id: string
+  payload: Record<string, unknown>
+  trace_id: string
+  created_at: string
+}
+
+export interface MetricsResponse {
+  summary: {
+    total_runs: number
+    resolved_runs: number
+    handed_off_runs: number
+    awaiting_approval_runs: number
+    failed_runs: number
+    resolution_rate: number
+    handoff_rate: number
+    avg_latency_ms: number
+    total_prompt_tokens: number
+    total_completion_tokens: number
+    total_tool_calls: number
+  }
+  recent_runs: Array<{
+    id: string
+    conversation_id: string
+    model_slot: string
+    model_name: string
+    prompt_tokens: number
+    completion_tokens: number
+    latency_ms: number
+    tool_calls: number
+    outcome: string
+    created_at: string
+  }>
+}
+
+export type AGUIEvent =
+  | { type: 'RUN_STARTED'; threadId?: string; runId?: string }
+  | { type: 'TEXT_MESSAGE_START'; messageId?: string; role?: string }
+  | { type: 'TEXT_MESSAGE_CONTENT'; messageId?: string; delta: string }
+  | { type: 'TEXT_MESSAGE_END'; messageId?: string }
+  | { type: 'TOOL_CALL_START'; toolCallId?: string; toolCallName: string }
+  | { type: 'TOOL_CALL_END'; toolCallId?: string }
+  | { type: 'CUSTOM'; name: string; value?: Record<string, unknown> }
+  | { type: 'RUN_FINISHED'; value?: Record<string, unknown> }
+  | { type: 'RUN_ERROR'; message: string }

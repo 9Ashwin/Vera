@@ -6,6 +6,7 @@ import (
 
 	"github.com/9Ashwin/relaydesk/internal/auth"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
+	"github.com/9Ashwin/relaydesk/web"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/redis/go-redis/v9"
@@ -111,6 +112,9 @@ func NewRouter(deps Dependencies) http.Handler {
 			})
 		})
 	})
+
+	// Embedded React 19 SPA (/chat and /desk/*)
+	r.Handle("/*", web.SPAHandler())
 
 	return r
 }
