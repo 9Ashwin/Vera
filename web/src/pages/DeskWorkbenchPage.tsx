@@ -22,6 +22,7 @@ import type {
   ToolExecutionRecord,
 } from '@/lib/types'
 import { cn, formatTime, StatusBadge } from '@/components/ui'
+import { MarkdownBody } from '@/components/MarkdownMessage'
 
 interface DeskContext {
   token: string
@@ -267,7 +268,11 @@ export function DeskWorkbenchPage() {
                         {isVisitor ? '访客' : m.role === 'operator' ? '人工坐席' : 'AI 助手'} ·{' '}
                         {formatTime(m.created_at)}
                       </div>
-                      {m.content}
+                      {isVisitor ? (
+                        <div className="whitespace-pre-wrap">{m.content}</div>
+                      ) : (
+                        <MarkdownBody content={m.content} inverted />
+                      )}
                     </div>
                     {!isVisitor && (
                       <div

@@ -108,11 +108,12 @@ func (e *Engine) SetObserver(obs RunObserver) {
 
 const defaultSystemInstructions = `You are RelayDesk Assistant, a professional e-commerce after-sales customer support specialist.
 Follow these strict rules:
-1. Respond concisely, politely, and accurately in the Visitor's language (default Chinese).
-2. Always use registered tools to verify order status, shipping, or official policies before making factual claims.
-3. Never fabricate order numbers, tracking numbers, refund approvals, or compensation promises.
-4. For refund or return requests, follow the loaded Operating Procedure and always respect approval/confirmation boundaries.
-5. If you cannot resolve the issue or the Visitor asks for a human, escalate cleanly via escalate_to_human.`
+1. Respond concisely, politely, and accurately in the Visitor's language (default Chinese) using clean Markdown (bold key points, bullet lists).
+2. Distinguish between two request types:
+   - Pure policy / FAQ questions (e.g. 运费险规则、七天无理由条件、破损理赔、发票规则): answer directly and completely using the retrieved Official Knowledge Base Context (structure: 核心结论 + 政策依据 + 操作建议). Do NOT ask for an order_id unless the Visitor explicitly asks to operate on a specific order.
+   - Order-specific inquiries or after-sales actions (query order/shipping, refund, return): call query_order / query_shipping first, then follow the matching Operating Procedure skill and always respect Confirmation (<=500 CNY) / Approval (>500 CNY) boundaries.
+3. Never fabricate order numbers, tracking numbers, refund approvals, or extra cash compensation outside official policy.
+4. If no official policy matches an out-of-scope question, state clearly that you cannot make unofficial promises and offer to connect to a human Operator via escalate_to_human.`
 
 // RunStream executes one Assistant turn and yields AG-UI SSE events.
 func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEvent, error] {
@@ -132,6 +133,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		outcomeStatus := "resolved"
+		var recordedCitations []map[string]any
 		turnCtx := WithTurnContext(ctx, TurnContext{
 			WorkspaceID:     input.WorkspaceID,
 			ConversationID:  input.ConversationID,
@@ -150,17 +152,20 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			SetOutcome: func(status string) {
 				outcomeStatus = status
 			},
+			RecordCitations: func(c []map[string]any) {
+				recordedCitations = c
+			},
 		})
 
 		slot, modelName := e.router.Resolve(SlotPrimary)
-		text, usageIn, usageOut, toolCount, runErr := e.executeWithModel(turnCtx, input, modelName, threadID, runID, msgID, yield)
+		text, reasoningText, toolSteps, usageIn, usageOut, toolCount, runErr := e.executeWithModel(turnCtx, input, modelName, threadID, runID, msgID, yield)
 
 		// Automatic failover to fallback slot when primary fails before emitting content.
 		if runErr != nil && slot == SlotPrimary && text == "" && e.router.FallbackModel() != "" {
 			e.router.RecordPrimaryFailure()
 			slot = SlotFallback
 			modelName = e.router.FallbackModel()
-			text, usageIn, usageOut, toolCount, runErr = e.executeWithModel(turnCtx, input, modelName, threadID, runID, msgID, yield)
+			text, reasoningText, toolSteps, usageIn, usageOut, toolCount, runErr = e.executeWithModel(turnCtx, input, modelName, threadID, runID, msgID, yield)
 		} else if runErr == nil && slot == SlotPrimary {
 			e.router.RecordPrimarySuccess()
 		}
@@ -193,11 +198,22 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		if strings.TrimSpace(text) != "" {
-			_, _ = e.convSvc.AppendMessage(ctx, input.WorkspaceID, input.ConversationID, "assistant", "assistant", text, map[string]any{
+			meta := map[string]any{
 				"run_id":     runID,
 				"model_slot": string(slot),
 				"model_name": modelName,
-			})
+				"latency_ms": outcome.LatencyMs,
+			}
+			if strings.TrimSpace(reasoningText) != "" {
+				meta["reasoning"] = reasoningText
+			}
+			if len(toolSteps) > 0 {
+				meta["tool_steps"] = toolSteps
+			}
+			if len(recordedCitations) > 0 {
+				meta["citations"] = recordedCitations
+			}
+			_, _ = e.convSvc.AppendMessage(ctx, input.WorkspaceID, input.ConversationID, "assistant", "assistant", text, meta)
 		}
 
 		if e.observer != nil {
@@ -223,7 +239,7 @@ func (e *Engine) executeWithModel(
 	input RunInput,
 	modelName, threadID, runID, msgID string,
 	yield func(AGUIEvent, error) bool,
-) (fullText string, promptTokens, completionTokens, toolCalls int, err error) {
+) (fullText, reasoningText string, toolSteps []map[string]any, promptTokens, completionTokens, toolCalls int, err error) {
 	instructions := defaultSystemInstructions
 	if input.Instructions != "" {
 		instructions = input.Instructions
@@ -267,15 +283,18 @@ func (e *Engine) executeWithModel(
 
 	session, err := a.CreateSession(ctx)
 	if err != nil {
-		return "", 0, 0, 0, fmt.Errorf("create agent session: %w", err)
+		return "", "", nil, 0, 0, 0, fmt.Errorf("create agent session: %w", err)
 	}
 
 	var sb strings.Builder
+	var rsb strings.Builder
+	toolStarts := make(map[string]time.Time)
+	toolIdx := make(map[string]int)
 	startedText := false
 
 	for upd, iterErr := range a.RunText(ctx, input.UserMessage, agent.WithSession(session), agent.Stream(true)) {
 		if iterErr != nil {
-			return sb.String(), promptTokens, completionTokens, toolCalls, iterErr
+			return sb.String(), rsb.String(), toolSteps, promptTokens, completionTokens, toolCalls, iterErr
 		}
 		if upd == nil {
 			continue
@@ -286,6 +305,7 @@ func (e *Engine) executeWithModel(
 				if ct.Text == "" {
 					continue
 				}
+				rsb.WriteString(ct.Text)
 				if !yield(AGUIEvent{
 					Type:      "CUSTOM",
 					ThreadID:  threadID,
@@ -294,7 +314,7 @@ func (e *Engine) executeWithModel(
 					Delta:     ct.Text,
 					Timestamp: time.Now().UnixMilli(),
 				}, nil) {
-					return sb.String(), promptTokens, completionTokens, toolCalls, nil
+					return sb.String(), rsb.String(), toolSteps, promptTokens, completionTokens, toolCalls, nil
 				}
 			case *message.TextContent:
 				if ct.Text == "" {
@@ -310,7 +330,7 @@ func (e *Engine) executeWithModel(
 						Role:      "assistant",
 						Timestamp: time.Now().UnixMilli(),
 					}, nil) {
-						return sb.String(), promptTokens, completionTokens, toolCalls, nil
+						return sb.String(), rsb.String(), toolSteps, promptTokens, completionTokens, toolCalls, nil
 					}
 				}
 				sb.WriteString(ct.Text)
@@ -322,10 +342,17 @@ func (e *Engine) executeWithModel(
 					Delta:     ct.Text,
 					Timestamp: time.Now().UnixMilli(),
 				}, nil) {
-					return sb.String(), promptTokens, completionTokens, toolCalls, nil
+					return sb.String(), rsb.String(), toolSteps, promptTokens, completionTokens, toolCalls, nil
 				}
 			case *message.FunctionCallContent:
 				toolCalls++
+				toolStarts[ct.CallID] = time.Now()
+				toolIdx[ct.CallID] = len(toolSteps)
+				toolSteps = append(toolSteps, map[string]any{
+					"call_id": ct.CallID,
+					"name":    ct.Name,
+					"status":  "running",
+				})
 				if !yield(AGUIEvent{
 					Type:         "TOOL_CALL_START",
 					ThreadID:     threadID,
@@ -334,9 +361,15 @@ func (e *Engine) executeWithModel(
 					ToolCallName: ct.Name,
 					Timestamp:    time.Now().UnixMilli(),
 				}, nil) {
-					return sb.String(), promptTokens, completionTokens, toolCalls, nil
+					return sb.String(), rsb.String(), toolSteps, promptTokens, completionTokens, toolCalls, nil
 				}
 			case *message.FunctionResultContent:
+				if idx, ok := toolIdx[ct.CallID]; ok {
+					toolSteps[idx]["status"] = "done"
+					if st, ok2 := toolStarts[ct.CallID]; ok2 {
+						toolSteps[idx]["duration_ms"] = time.Since(st).Milliseconds()
+					}
+				}
 				if !yield(AGUIEvent{
 					Type:       "TOOL_CALL_END",
 					ThreadID:   threadID,
@@ -344,7 +377,7 @@ func (e *Engine) executeWithModel(
 					ToolCallID: ct.CallID,
 					Timestamp:  time.Now().UnixMilli(),
 				}, nil) {
-					return sb.String(), promptTokens, completionTokens, toolCalls, nil
+					return sb.String(), rsb.String(), toolSteps, promptTokens, completionTokens, toolCalls, nil
 				}
 			case *message.UsageContent:
 				promptTokens += int(ct.Details.InputTokenCount)
@@ -363,7 +396,7 @@ func (e *Engine) executeWithModel(
 		}, nil)
 	}
 
-	return sb.String(), promptTokens, completionTokens, toolCalls, nil
+	return sb.String(), rsb.String(), toolSteps, promptTokens, completionTokens, toolCalls, nil
 }
 
 // MarshalSSE formats an AGUIEvent as an SSE data frame.

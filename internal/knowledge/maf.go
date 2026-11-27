@@ -55,11 +55,17 @@ func RegisterMAFProviders(engine *assistant.Engine, retriever Retriever, default
 					"title":    h.Title,
 					"slug":     h.Slug,
 					"score":    h.Score,
+					"excerpt":  h.Content,
 				})
 			}
 
-			if hasTC && tc.EmitCustom != nil {
-				tc.EmitCustom("CITATIONS", map[string]any{"citations": citations})
+			if hasTC {
+				if tc.RecordCitations != nil {
+					tc.RecordCitations(citations)
+				}
+				if tc.EmitCustom != nil {
+					tc.EmitCustom("CITATIONS", map[string]any{"citations": citations})
+				}
 			}
 			return results, nil
 		},

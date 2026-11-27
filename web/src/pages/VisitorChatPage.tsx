@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import {
   Bot,
   CheckCircle2,
-  FileText,
   Headphones,
   MessageSquarePlus,
   Send,
@@ -12,6 +11,7 @@ import {
   Star,
   User,
   Wrench,
+  X,
 } from 'lucide-react'
 import { visitorApi } from '@/lib/api'
 import type {
@@ -21,8 +21,14 @@ import type {
   Conversation,
   DemoBuyer,
   Principal,
+  ToolStep,
 } from '@/lib/types'
 import { cn, formatTime, StatusBadge } from '@/components/ui'
+import {
+  CitationPills,
+  ExecutionTraceBlock,
+  MarkdownBody,
+} from '@/components/MarkdownMessage'
 
 const QUICK_PROMPTS = [
   '帮我查下订单 ORD-10086 的状态',
@@ -50,6 +56,8 @@ export function VisitorChatPage() {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
   const [citations, setCitations] = useState<Citation[]>([])
+  const [activeCitation, setActiveCitation] = useState<Citation | null>(null)
+  const [streamingTools, setStreamingTools] = useState<ToolStep[]>([])
   const [input, setInput] = useState('')
   const [streamingText, setStreamingText] = useState('')
   const [streamingReasoning, setStreamingReasoning] = useState('')
@@ -161,6 +169,7 @@ export function VisitorChatPage() {
     setSending(true)
     setStreamingText('')
     setStreamingReasoning('')
+    setStreamingTools([])
     setActiveTool(null)
     setCitations([])
 
@@ -184,9 +193,16 @@ export function VisitorChatPage() {
             break
           case 'TOOL_CALL_START':
             setActiveTool(TOOL_LABELS[evt.toolCallName] ?? `正在调用 ${evt.toolCallName}...`)
+            setStreamingTools((prev) => [
+              ...prev,
+              { call_id: evt.toolCallId ?? String(prev.length), name: evt.toolCallName, status: 'running' },
+            ])
             break
           case 'TOOL_CALL_END':
             setActiveTool(null)
+            setStreamingTools((prev) =>
+              prev.map((s) => (s.call_id === evt.toolCallId ? { ...s, status: 'done' } : s)),
+            )
             break
           case 'CUSTOM':
             if (evt.name === 'REASONING_DELTA' && evt.delta) {
@@ -208,6 +224,7 @@ export function VisitorChatPage() {
       setSending(false)
       setStreamingText('')
       setStreamingReasoning('')
+      setStreamingTools([])
       setActiveTool(null)
     }
   }
@@ -388,12 +405,12 @@ export function VisitorChatPage() {
                   )}
                   <div
                     className={cn(
-                      'max-w-[78%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap',
+                      'max-w-[82%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
                       isVisitor
-                        ? 'bg-slate-900 text-white'
+                        ? 'bg-slate-900 text-white whitespace-pre-wrap'
                         : isOperator
                           ? 'border border-blue-200 bg-blue-50/70 text-slate-900'
-                          : 'border border-slate-200 bg-white text-slate-900',
+                          : 'border border-slate-200 bg-white text-slate-900 shadow-2xs',
                     )}
                   >
                     {isOperator && (
@@ -401,13 +418,20 @@ export function VisitorChatPage() {
                         人工坐席回复
                       </div>
                     )}
-                    {m.content}
-                    <div
-                      className={cn(
-                        'mt-1 text-[10px]',
-                        isVisitor ? 'text-slate-400' : 'text-slate-400',
-                      )}
-                    >
+                    {!isVisitor && !isOperator && (
+                      <ExecutionTraceBlock
+                        reasoning={m.metadata?.reasoning}
+                        toolSteps={m.metadata?.tool_steps}
+                      />
+                    )}
+                    {isVisitor ? m.content : <MarkdownBody content={m.content} />}
+                    {!isVisitor && !isOperator && (
+                      <CitationPills
+                        citations={m.metadata?.citations}
+                        onSelect={setActiveCitation}
+                      />
+                    )}
+                    <div className="mt-1 text-[10px] text-slate-400">
                       {formatTime(m.created_at)}
                     </div>
                   </div>
@@ -456,38 +480,22 @@ export function VisitorChatPage() {
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-white">
                   <Bot className="h-4 w-4" />
                 </div>
-                <div className="max-w-[78%] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-slate-900">
-                  {streamingReasoning && (
-                    <details className="mb-2 rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-500">
-                      <summary className="cursor-pointer font-medium text-slate-600">
-                        查看推理过程
-                      </summary>
-                      <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed">
-                        {streamingReasoning}
-                      </p>
-                    </details>
-                  )}
-                  {streamingText}
+                <div className="max-w-[82%] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm leading-relaxed text-slate-900 shadow-2xs">
+                  <ExecutionTraceBlock
+                    reasoning={streamingReasoning}
+                    toolSteps={streamingTools}
+                  />
+                  <MarkdownBody content={streamingText} />
                   <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-teal-600 align-middle" />
+                  <CitationPills citations={citations} onSelect={setActiveCitation} />
                 </div>
               </div>
             )}
 
-            {/* Policy Citations */}
-            {citations.length > 0 && (
+            {/* Policy Citations (while thinking before first text token) */}
+            {!streamingText && citations.length > 0 && (
               <div className="pl-11">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] text-slate-500">政策依据：</span>
-                  {citations.map((c) => (
-                    <span
-                      key={c.chunk_id}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700"
-                    >
-                      <FileText className="h-3 w-3 text-teal-700" />
-                      {c.title}
-                    </span>
-                  ))}
-                </div>
+                <CitationPills citations={citations} onSelect={setActiveCitation} />
               </div>
             )}
 
@@ -597,6 +605,34 @@ export function VisitorChatPage() {
           </div>
         </div>
       </main>
+
+      {/* Citation Source Preview Drawer */}
+      {activeCitation && (
+        <aside className="flex w-80 shrink-0 flex-col border-l border-slate-200 bg-white">
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+            <div>
+              <div className="text-xs font-semibold text-slate-900">{activeCitation.title}</div>
+              <div className="font-mono text-[10px] text-slate-400 tabular-nums">
+                {activeCitation.slug} · BM25 score: {activeCitation.score.toFixed(3)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveCitation(null)}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4">
+            {activeCitation.excerpt ? (
+              <MarkdownBody content={activeCitation.excerpt} />
+            ) : (
+              <p className="text-xs text-slate-500">暂无原文摘录</p>
+            )}
+          </div>
+        </aside>
+      )}
     </div>
   )
 }

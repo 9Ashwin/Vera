@@ -14,6 +14,7 @@ type TurnContext struct {
 	BuyerExternalID string
 	EmitCustom      func(name string, value map[string]any)
 	SetOutcome      func(status string)
+	RecordCitations func(citations []map[string]any)
 }
 
 type turnContextKey struct{}

@@ -49,12 +49,32 @@ export interface Conversation {
   updated_at: string
 }
 
+export interface ToolStep {
+  call_id: string
+  name: string
+  status: 'running' | 'done'
+  duration_ms?: number
+}
+
+export interface Citation {
+  doc_id: string
+  chunk_id: string
+  title: string
+  slug: string
+  score: number
+  excerpt?: string
+}
+
 export interface MessageMetadata {
   visibility?: 'public' | 'internal'
   operator_name?: string
   run_id?: string
   model_slot?: string
   model_name?: string
+  latency_ms?: number
+  reasoning?: string
+  tool_steps?: ToolStep[]
+  citations?: Citation[]
   handoff_package_id?: string
   reason?: string
   uncertain?: boolean
@@ -66,16 +86,8 @@ export interface ChatMessage {
   role: 'visitor' | 'assistant' | 'operator' | 'tool' | 'system'
   sender_id: string
   content: string
-  metadata: MessageMetadata | Record<string, unknown>
+  metadata: MessageMetadata & Record<string, unknown>
   created_at: string
-}
-
-export interface Citation {
-  doc_id: string
-  chunk_id: string
-  title: string
-  slug: string
-  score: number
 }
 
 export interface ApprovalRecord {
