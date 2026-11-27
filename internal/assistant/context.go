@@ -1,0 +1,30 @@
+package assistant
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+)
+
+// TurnContext carries workspace, conversation, visitor, and custom event emitter into MAF tools and middlewares.
+type TurnContext struct {
+	WorkspaceID     uuid.UUID
+	ConversationID  uuid.UUID
+	VisitorID       uuid.UUID
+	BuyerExternalID string
+	EmitCustom      func(name string, value map[string]any)
+	SetOutcome      func(status string)
+}
+
+type turnContextKey struct{}
+
+// WithTurnContext binds tc to ctx.
+func WithTurnContext(ctx context.Context, tc TurnContext) context.Context {
+	return context.WithValue(ctx, turnContextKey{}, tc)
+}
+
+// TurnContextFrom retrieves TurnContext from ctx.
+func TurnContextFrom(ctx context.Context) (TurnContext, bool) {
+	tc, ok := ctx.Value(turnContextKey{}).(TurnContext)
+	return tc, ok
+}

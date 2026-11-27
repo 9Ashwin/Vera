@@ -16,6 +16,7 @@ type Dependencies struct {
 	Health           *handlers.HealthHandler
 	Auth             *handlers.AuthHandler
 	Chat             *handlers.ChatHandler
+	Approvals        *handlers.ApprovalHandler
 	AuthService      *auth.Service
 	Redis            *redis.Client
 	PublicRateLimit  int64
@@ -62,6 +63,8 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Get("/conversations", deps.Chat.ListVisitorConversations)
 			r.Get("/conversations/{id}/messages", deps.Chat.ListVisitorMessages)
 			r.Post("/conversations/{id}/messages", deps.Chat.SendVisitorMessage)
+			r.Get("/conversations/{id}/approvals", deps.Approvals.ListVisitorApprovals)
+			r.Post("/approvals/{id}/decide", deps.Approvals.DecideVisitorConfirmation)
 		})
 
 		// Operator / API Key authenticated routes
@@ -72,6 +75,13 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Route("/desk", func(r chi.Router) {
 				r.Get("/conversations", deps.Chat.ListDeskConversations)
 				r.Get("/conversations/{id}", deps.Chat.GetDeskConversation)
+				r.Get("/conversations/{id}/tool-executions", deps.Approvals.ListDeskToolExecutions)
+				r.Get("/approvals", deps.Approvals.ListDeskApprovals)
+
+				r.Group(func(r chi.Router) {
+					r.Use(auth.RequireRoles(auth.RoleAdmin, auth.RoleOperator))
+					r.Post("/approvals/{id}/decide", deps.Approvals.DecideOperatorApproval)
+				})
 
 				// Admin-only routes
 				r.Group(func(r chi.Router) {

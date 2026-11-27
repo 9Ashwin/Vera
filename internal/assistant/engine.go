@@ -131,15 +131,36 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			return
 		}
 
+		outcomeStatus := "resolved"
+		turnCtx := WithTurnContext(ctx, TurnContext{
+			WorkspaceID:     input.WorkspaceID,
+			ConversationID:  input.ConversationID,
+			VisitorID:       input.VisitorID,
+			BuyerExternalID: input.BuyerExternalID,
+			EmitCustom: func(name string, value map[string]any) {
+				_ = yield(AGUIEvent{
+					Type:      "CUSTOM",
+					ThreadID:  threadID,
+					RunID:     runID,
+					Name:      name,
+					Value:     value,
+					Timestamp: time.Now().UnixMilli(),
+				}, nil)
+			},
+			SetOutcome: func(status string) {
+				outcomeStatus = status
+			},
+		})
+
 		slot, modelName := e.router.Resolve(SlotPrimary)
-		text, usageIn, usageOut, toolCount, runErr := e.executeWithModel(ctx, input, modelName, threadID, runID, msgID, yield)
+		text, usageIn, usageOut, toolCount, runErr := e.executeWithModel(turnCtx, input, modelName, threadID, runID, msgID, yield)
 
 		// Automatic failover to fallback slot when primary fails before emitting content.
 		if runErr != nil && slot == SlotPrimary && text == "" && e.router.FallbackModel() != "" {
 			e.router.RecordPrimaryFailure()
 			slot = SlotFallback
 			modelName = e.router.FallbackModel()
-			text, usageIn, usageOut, toolCount, runErr = e.executeWithModel(ctx, input, modelName, threadID, runID, msgID, yield)
+			text, usageIn, usageOut, toolCount, runErr = e.executeWithModel(turnCtx, input, modelName, threadID, runID, msgID, yield)
 		} else if runErr == nil && slot == SlotPrimary {
 			e.router.RecordPrimarySuccess()
 		}
@@ -153,7 +174,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			CompletionTokens: usageOut,
 			ToolCalls:        toolCount,
 			LatencyMs:        time.Since(start).Milliseconds(),
-			Status:           "resolved",
+			Status:           outcomeStatus,
 		}
 
 		if runErr != nil {

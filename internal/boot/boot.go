@@ -13,7 +13,9 @@ import (
 	"github.com/9Ashwin/relaydesk/internal/conversation"
 	internaldb "github.com/9Ashwin/relaydesk/internal/db"
 	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/9Ashwin/relaydesk/internal/ecommerce"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
+	"github.com/9Ashwin/relaydesk/internal/ledger"
 	"github.com/9Ashwin/relaydesk/internal/server"
 	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/exaring/otelpgx"
@@ -38,6 +40,9 @@ type App struct {
 	Redis               *redis.Client
 	AuthService         *auth.Service
 	ConversationService *conversation.Service
+	EcommerceService    *ecommerce.Service
+	LedgerService       *ledger.Service
+	ApprovalService     *ledger.ApprovalService
 	AssistantEngine     *assistant.Engine
 	Handler             http.Handler
 }
@@ -103,6 +108,21 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}
 
 	convSvc := conversation.NewService(queries)
+	ecomSvc := ecommerce.NewService()
+	ledgerSvc := ledger.NewService(queries)
+	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error) {
+		orderID := fmt.Sprint(args["order_id"])
+		reason := fmt.Sprint(args["reason"])
+		switch toolName {
+		case "create_refund":
+			return ecomSvc.CreateRefund(ctx, buyerExternalID, orderID, reason, idempotencyKey)
+		case "create_return":
+			return ecomSvc.CreateReturn(ctx, buyerExternalID, orderID, reason)
+		default:
+			return nil, fmt.Errorf("unsupported write tool: %s", toolName)
+		}
+	})
+
 	modelRouter := assistant.NewModelRouter(assistant.RouterConfig{
 		BaseURL:       cfg.LLMBaseURL,
 		APIKey:        cfg.LLMAPIKey,
@@ -112,15 +132,18 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		HTTPClient:    opt.LLMHTTPClient,
 	})
 	engine := assistant.NewEngine(modelRouter, convSvc)
+	ecommerce.RegisterTools(engine, ecomSvc, approvalSvc)
 
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
 	chatHandler := handlers.NewChatHandler(convSvc, engine)
+	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
 		Auth:             authHandler,
 		Chat:             chatHandler,
+		Approvals:        approvalHandler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
@@ -136,6 +159,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Redis:               rdb,
 		AuthService:         authSvc,
 		ConversationService: convSvc,
+		EcommerceService:    ecomSvc,
+		LedgerService:       ledgerSvc,
+		ApprovalService:     approvalSvc,
 		AssistantEngine:     engine,
 		Handler:             router,
 	}, nil
