@@ -32,5 +32,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Full `sqlc` coverage across core and `sample-commerce` queries guarded by `scripts/check-sqlc-guard.sh`.
   - Dual-stack linting (`golangci-lint` v2 + ESLint 10 + `pnpm check:i18n` + TypeScript strict check), Playwright E2E test suite (`web/e2e/`), version metadata (`--version` & `/healthz`), modular GitHub Actions workflows (`go-lint.yml`, `backend-test.yml`, `frontend.yml`, `release.yml`), and `scripts/release.sh`.
 
-[Unreleased]: https://github.com/9Ashwin/vera/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/9Ashwin/vera/releases/tag/v0.1.0
+[Unreleased]: https://github.com/9Ashwin/Vera/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/9Ashwin/Vera/releases/tag/v0.1.0

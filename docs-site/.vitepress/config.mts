@@ -5,7 +5,7 @@ export default withMermaid({
   titleTemplate: ':title · Vera 文档',
   description: '开源的 AI 智能客服与售后工作台框架文档站 — 把知识库检索、订单查询、退款审批与人工协同整合在同一套工作台中',
   lang: 'zh-CN',
-  base: process.env.DOCS_BASE || '/vera/',
+  base: process.env.DOCS_BASE || '/Vera/',
   cleanUrls: true,
   lastUpdated: true,
 
@@ -104,7 +104,7 @@ export default withMermaid({
     },
 
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/9Ashwin/vera' },
+      { icon: 'github', link: 'https://github.com/9Ashwin/Vera' },
     ],
 
     footer: {

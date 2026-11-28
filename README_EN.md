@@ -8,7 +8,7 @@
   <p><strong>An open-source AI customer support desk &amp; after-sales workflow framework</strong><br/>
   Bringing policy retrieval, order lookup, approval guardrails, and human handoff into one workspace — Go API + Mobile H5 / Widget + 3-Column Operator Desk</p>
   <p>
-    <a href="https://github.com/9Ashwin/vera/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-18181B?style=flat-square" alt="Release v0.1.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-18181B?style=flat-square" alt="Release v0.1.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
     <img src="https://img.shields.io/badge/PostgreSQL_17-ParadeDB_%2B_pgvector-336791?style=flat-square&logo=postgresql&logoColor=white" alt="ParadeDB PG17" />
@@ -16,7 +16,7 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4F46E5?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 Release Notes</a>
+    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 Release Notes</a>
   </p>
 </div>
 

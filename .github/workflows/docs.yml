@@ -39,7 +39,7 @@ jobs:
       - name: Build VitePress site
         working-directory: docs-site
         env:
-          DOCS_BASE: /vera/
+          DOCS_BASE: /Vera/
         run: pnpm build
       - uses: actions/upload-pages-artifact@v3
         with:

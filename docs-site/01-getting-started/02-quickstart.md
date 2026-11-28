@@ -9,7 +9,7 @@
 ## 第一步：启动基础设施
 
 ```bash
-git clone https://github.com/9Ashwin/vera.git
+git clone https://github.com/9Ashwin/Vera.git
 cd vera
 make up
 ```

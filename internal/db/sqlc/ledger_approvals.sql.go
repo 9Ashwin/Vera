@@ -12,6 +12,49 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimToolExecution = `-- name: ClaimToolExecution :one
+INSERT INTO tool_executions (workspace_id, conversation_id, tool_call_id, idempotency_key, tool_name, arguments, status)
+VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+ON CONFLICT (workspace_id, idempotency_key) DO NOTHING
+RETURNING id, workspace_id, conversation_id, tool_call_id, idempotency_key, tool_name, arguments, status, result, error_message, created_at, updated_at
+`
+
+type ClaimToolExecutionParams struct {
+	WorkspaceID    pgtype.UUID     `json:"workspace_id"`
+	ConversationID pgtype.UUID     `json:"conversation_id"`
+	ToolCallID     string          `json:"tool_call_id"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	ToolName       string          `json:"tool_name"`
+	Arguments      json.RawMessage `json:"arguments"`
+}
+
+func (q *Queries) ClaimToolExecution(ctx context.Context, arg ClaimToolExecutionParams) (ToolExecution, error) {
+	row := q.db.QueryRow(ctx, claimToolExecution,
+		arg.WorkspaceID,
+		arg.ConversationID,
+		arg.ToolCallID,
+		arg.IdempotencyKey,
+		arg.ToolName,
+		arg.Arguments,
+	)
+	var i ToolExecution
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ConversationID,
+		&i.ToolCallID,
+		&i.IdempotencyKey,
+		&i.ToolName,
+		&i.Arguments,
+		&i.Status,
+		&i.Result,
+		&i.ErrorMessage,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createApproval = `-- name: CreateApproval :one
 INSERT INTO approvals (workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state)
 VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8)
@@ -56,50 +99,6 @@ func (q *Queries) CreateApproval(ctx context.Context, arg CreateApprovalParams) 
 		&i.DecidedByID,
 		&i.DecisionNote,
 		&i.DecidedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const createToolExecution = `-- name: CreateToolExecution :one
-INSERT INTO tool_executions (workspace_id, conversation_id, tool_call_id, idempotency_key, tool_name, arguments, status)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, workspace_id, conversation_id, tool_call_id, idempotency_key, tool_name, arguments, status, result, error_message, created_at, updated_at
-`
-
-type CreateToolExecutionParams struct {
-	WorkspaceID    pgtype.UUID     `json:"workspace_id"`
-	ConversationID pgtype.UUID     `json:"conversation_id"`
-	ToolCallID     string          `json:"tool_call_id"`
-	IdempotencyKey string          `json:"idempotency_key"`
-	ToolName       string          `json:"tool_name"`
-	Arguments      json.RawMessage `json:"arguments"`
-	Status         string          `json:"status"`
-}
-
-func (q *Queries) CreateToolExecution(ctx context.Context, arg CreateToolExecutionParams) (ToolExecution, error) {
-	row := q.db.QueryRow(ctx, createToolExecution,
-		arg.WorkspaceID,
-		arg.ConversationID,
-		arg.ToolCallID,
-		arg.IdempotencyKey,
-		arg.ToolName,
-		arg.Arguments,
-		arg.Status,
-	)
-	var i ToolExecution
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.ConversationID,
-		&i.ToolCallID,
-		&i.IdempotencyKey,
-		&i.ToolName,
-		&i.Arguments,
-		&i.Status,
-		&i.Result,
-		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -773,6 +774,17 @@ func (s *Service) RecordAudit(ctx context.Context, workspaceID uuid.UUID, actorT
 		Payload:      raw,
 		TraceID:      telemetry.TraceID(ctx),
 	})
+	if err != nil {
+		slog.ErrorContext(ctx, "audit log write failed",
+			"workspace_id", workspaceID,
+			"actor_type", actorType,
+			"actor_id", actorID,
+			"action", action,
+			"resource_type", resourceType,
+			"resource_id", resourceID,
+			"error", err,
+		)
+	}
 	return err
 }
 

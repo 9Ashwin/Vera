@@ -1,6 +1,7 @@
--- name: CreateToolExecution :one
+-- name: ClaimToolExecution :one
 INSERT INTO tool_executions (workspace_id, conversation_id, tool_call_id, idempotency_key, tool_name, arguments, status)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+ON CONFLICT (workspace_id, idempotency_key) DO NOTHING
 RETURNING id, workspace_id, conversation_id, tool_call_id, idempotency_key, tool_name, arguments, status, result, error_message, created_at, updated_at;
 
 -- name: GetToolExecutionByIdempotencyKey :one
