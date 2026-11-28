@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -159,7 +160,7 @@ func (h *OpsPhase2Handler) SubmitMessageFeedback(w http.ResponseWriter, r *http.
 				if req.Rating == "down" {
 					scoreVal = 0.0
 				}
-				go h.tp.PostScore(r.Context(), telemetry.ScoreInput{
+				go h.tp.PostScore(context.Background(), telemetry.ScoreInput{
 					TraceID: traceID,
 					Name:    "visitor_feedback",
 					Value:   scoreVal,
