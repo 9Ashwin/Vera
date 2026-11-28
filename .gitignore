@@ -19,6 +19,7 @@ web/tsconfig.tsbuildinfo
 docs-site/node_modules/
 docs-site/.vitepress/cache/
 docs-site/.vitepress/dist/
+docs-site/public/screenshots/
 
 # Local caches & test artifacts
 .local/

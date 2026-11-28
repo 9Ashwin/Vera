@@ -33,7 +33,7 @@ features:
 
 <script setup>
 import { withBase } from 'vitepress'
-const videoSrc = withBase('/media/vera-promo.mp4')
+const videoSrc = 'https://github.com/9Ashwin/vera/releases/download/v0.1.0/vera-promo.mp4'
 const posterSrc = withBase('/media/vera-promo-poster.jpg')
 </script>
 
