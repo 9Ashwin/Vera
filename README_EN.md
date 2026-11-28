@@ -16,16 +16,15 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4F46E5?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/vera/#promo-video">1080p Full Demo Video (48s)</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 Release Notes</a>
-  </p>
-  <p>
-    <a href="https://9ashwin.github.io/vera/#promo-video" title="Watch the full 1080p demo film with audio (48s)">
-      <img src="./docs/media/vera-promo-preview.gif" alt="Vera Full Product & Live Conversation Walkthrough" width="100%" />
-    </a>
-    <br />
-    <sub>▲ <strong>Live Full-Stack Walkthrough</strong>: Hybrid RAG streaming &amp; citations · Order tool verification &amp; two-tier refund guardrails · 3-column human takeover &amp; live return-to-AI sync · Knowledge Base / 91-case Eval Studio / 4-tier RBAC — <a href="https://9ashwin.github.io/vera/#promo-video"><strong>▶ Watch Full 1080p Video with Audio (48s)</strong></a> · <a href="https://9ashwin.github.io/vera/media/vera-promo.mp4">Direct MP4</a></sub>
+    <a href="https://9ashwin.github.io/vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 Release Notes</a>
   </p>
 </div>
+
+https://github.com/user-attachments/assets/e253d0dc-b3bb-4f9f-8982-3c644bf37c2d
+
+<p align="center">
+  <sub>▲ <strong>48s Live Full-Stack Walkthrough (1080p with audio)</strong>: Hybrid RAG streaming &amp; citations · Order tool verification &amp; two-tier refund guardrails · 3-column human takeover &amp; live return-to-AI sync · Knowledge Base / 91-case Eval Studio / 4-tier RBAC</sub>
+</p>
 
 > **Why "Vera"?** — From Latin ***vera*** (*true, verified, faithful*). In customer support, sounding fluent is not enough: every answer must stay grounded in **verified store policies and real-time order state**, and every monetary action must pass through a **deterministic approval &amp; idempotency ledger** with seamless human handoff when judgment is required.
 

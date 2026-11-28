@@ -16,16 +16,15 @@
     <img src="https://img.shields.io/badge/Langfuse-OTLP_%2B_Datasets_%2B_Scores-4F46E5?style=flat-square" alt="Langfuse" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/vera/#promo-video">1080p 完整演示视频 (48s)</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 发布说明</a>
-  </p>
-  <p>
-    <a href="https://9ashwin.github.io/vera/#promo-video" title="点击观看 1080p 有声完整演示视频（48s）">
-      <img src="./docs/media/vera-promo-preview.gif" alt="Vera 全链路产品功能与真实对话能力演示视频" width="100%" />
-    </a>
-    <br />
-    <sub>▲ <strong>全链路实录演示</strong>：混合 RAG 流式问答与政策溯源 · 订单核验与两级退款护栏 · 三栏坐席接管/切回 AI 双端同步 · 知识库 / 91 题评测 / 4 级 RBAC — <a href="https://9ashwin.github.io/vera/#promo-video"><strong>▶ 点击播放 1080p 有声完整版（48s）</strong></a> · <a href="https://9ashwin.github.io/vera/media/vera-promo.mp4">直链 MP4</a></sub>
+    <a href="https://9ashwin.github.io/vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 发布说明</a>
   </p>
 </div>
+
+https://github.com/user-attachments/assets/e253d0dc-b3bb-4f9f-8982-3c644bf37c2d
+
+<p align="center">
+  <sub>▲ <strong>48 秒全链路实录演示（1080p 有声）</strong>：混合 RAG 流式问答与政策溯源 · 订单核验与两级退款护栏 · 三栏坐席接管/切回 AI 双端同步 · 知识库 / 91 题评测 / 4 级 RBAC</sub>
+</p>
 
 > **为什么叫 Vera？** — 源自拉丁语 ***vera***，意为**「真实、经核验、可信赖」**。在交易型客服场景中，回复“说得通顺”远远不够：每一条答复都必须建立在**经核验的官方政策与实时订单事实**之上，每一笔退款/退货等资金写操作都必须经过**确定性两级审批与幂等账本**约束，复杂异常则无缝移交人工坐席处理。
 
