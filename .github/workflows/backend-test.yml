@@ -38,7 +38,7 @@ jobs:
         image: paradedb/paradedb:latest-pg17
         env:
           POSTGRES_USER: vera
-          POSTGRES_PASSWORD: vera_dev_password
+          POSTGRES_PASSWORD: vera
           POSTGRES_DB: vera
         ports:
           - 5433:5432
@@ -58,12 +58,12 @@ jobs:
           --health-retries=10
 
     env:
-      DATABASE_URL: postgres://vera:vera_dev_password@127.0.0.1:5433/vera?sslmode=disable
-      POSTGRES_HOST: 127.0.0.1
-      POSTGRES_PORT: "5433"
-      POSTGRES_USER: vera
-      POSTGRES_PASSWORD: vera_dev_password
-      POSTGRES_DB: vera
+      DATABASE_URL: postgres://vera:vera@127.0.0.1:5433/vera?sslmode=disable
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5433"
+      DB_USER: vera
+      DB_PASSWORD: vera
+      DB_NAME: vera
       REDIS_ADDR: 127.0.0.1:6380
 
     steps:
