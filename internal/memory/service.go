@@ -13,8 +13,6 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/microsoft/agent-framework-go/agent"
-	"github.com/microsoft/agent-framework-go/agent/textsearch"
 )
 
 // Service manages cross-session long-term visitor memories (preferences, invoice info, confirmed facts).
@@ -114,44 +112,26 @@ func (s *Service) ExtractAndSave(ctx context.Context, workspaceID, visitorID uui
 	}
 }
 
-// NewMAFContextProvider injects confirmed cross-session visitor memories into every Assistant turn.
-func (s *Service) NewMAFContextProvider() agent.ContextProvider {
-	return textsearch.NewContextProvider(
-		func(ctx context.Context, _ string) ([]textsearch.Result, error) {
-			tc, ok := assistant.TurnContextFrom(ctx)
-			if !ok || tc.WorkspaceID == uuid.Nil || tc.VisitorID == uuid.Nil {
-				return nil, nil
-			}
-			rows, err := s.List(ctx, tc.WorkspaceID, tc.VisitorID)
-			if err != nil || len(rows) == 0 {
-				return nil, nil
-			}
-			limit := min(len(rows), 8)
-			results := make([]textsearch.Result, 0, limit)
-			for _, m := range rows[:limit] {
-				results = append(results, textsearch.Result{
-					SourceName: categoryLabel(m.Category),
-					Text:       m.Content,
-				})
-			}
-			return results, nil
-		},
-		textsearch.Config{
-			SearchTime: textsearch.BeforeInvoke,
-			ContextFormatter: func(results []textsearch.Result) (string, error) {
-				if len(results) == 0 {
-					return "", nil
-				}
-				var sb strings.Builder
-				sb.WriteString("## 客户历史档案与长期记忆（跨会话）\n")
-				for _, r := range results {
-					fmt.Fprintf(&sb, "- [%s] %s\n", r.SourceName, r.Text)
-				}
-				sb.WriteString("请在回复时自然参考上述已知信息，避免向客户重复询问已提供的邮箱/抬头/偏好。\n")
-				return sb.String(), nil
-			},
-		},
-	)
+// NewContextProvider injects confirmed cross-session visitor memories into every Assistant turn.
+func (s *Service) NewContextProvider() assistant.ContextProvider {
+	return func(ctx context.Context, _ string) (string, error) {
+		tc, ok := assistant.TurnContextFrom(ctx)
+		if !ok || tc.WorkspaceID == uuid.Nil || tc.VisitorID == uuid.Nil {
+			return "", nil
+		}
+		rows, err := s.List(ctx, tc.WorkspaceID, tc.VisitorID)
+		if err != nil || len(rows) == 0 {
+			return "", nil
+		}
+		limit := min(len(rows), 8)
+		var sb strings.Builder
+		sb.WriteString("## 客户历史档案与长期记忆（跨会话）\n")
+		for _, m := range rows[:limit] {
+			fmt.Fprintf(&sb, "- [%s] %s\n", categoryLabel(m.Category), m.Content)
+		}
+		sb.WriteString("请在回复时自然参考上述已知信息，避免向客户重复询问已提供的邮箱/抬头/偏好。\n")
+		return sb.String(), nil
+	}
 }
 
 func normalizeCategory(c string) string {

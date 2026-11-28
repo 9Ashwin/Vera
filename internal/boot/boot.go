@@ -34,8 +34,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/microsoft/agent-framework-go/agent/skills"
-	"github.com/microsoft/agent-framework-go/provider/otelprovider"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -72,7 +70,6 @@ type App struct {
 	OpsProService       *opspro.Service
 	Broker              *realtime.Broker
 	AssistantEngine     *assistant.Engine
-	skillsProvider      *skills.ContextProvider
 	stopSandboxReaper   context.CancelFunc
 	Handler             http.Handler
 }
@@ -224,9 +221,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		HTTPClient:    opt.LLMHTTPClient,
 	})
 	engine := assistant.NewEngine(modelRouter, convSvc)
-	engine.RegisterMiddleware(otelprovider.NewMiddleware(otelprovider.MiddlewareConfig{
-		SourceName: cfg.OTelServiceName,
-	}))
 	engine.SetObserver(func(obsCtx context.Context, in assistant.RunInput, out assistant.RunOutcome) {
 		_, _ = queries.InsertAgentRun(obsCtx, sqlc.InsertAgentRunParams{
 			WorkspaceID:      pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
@@ -276,8 +270,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	ecommerce.RegisterTools(engine, commerceProv, approvalSvc)
 	handoff.RegisterTool(engine, handoffSvc)
-	skillsProv, _ := knowledge.RegisterMAFProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
-	engine.RegisterContextProvider(memorySvc.NewMAFContextProvider())
+	_ = knowledge.RegisterProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
+	engine.RegisterContextProvider(memorySvc.NewContextProvider())
 
 	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine, tp)
 	if err := evalStudioSvc.SeedDefaultDataset(ctx, authSvc.DefaultWorkspaceID()); err != nil {
@@ -410,7 +404,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		OpsProService:       opsProSvc,
 		Broker:              broker,
 		AssistantEngine:     engine,
-		skillsProvider:      skillsProv,
 		stopSandboxReaper:   stopReaper,
 		Handler:             router,
 	}
@@ -435,9 +428,6 @@ func (a *App) Close(ctx context.Context) error {
 	}
 	if a.AutomationService != nil {
 		a.AutomationService.Stop()
-	}
-	if a.skillsProvider != nil {
-		_ = a.skillsProvider.Close()
 	}
 	if a.Redis != nil {
 		if err := a.Redis.Close(); err != nil && firstErr == nil {

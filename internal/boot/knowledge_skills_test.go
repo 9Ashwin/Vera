@@ -157,13 +157,13 @@ func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
 	if len(capturedPrompts) < 2 {
 		t.Fatalf("expected >= 2 captured prompts, got %d", len(capturedPrompts))
 	}
-	// Prompt 1 must contain official policy AND discovered MAF fsskills Operating Procedures.
+	// Prompt 1 must contain official policy AND discovered embedded SOP skills.
 	if !strings.Contains(capturedPrompts[0], "运费险") {
 		t.Fatalf("expected grounded shipping insurance policy in prompt 1")
 	}
 	for _, skillName := range []string{"return-refund", "shipping-issue", "invoice"} {
 		if !strings.Contains(capturedPrompts[0], skillName) {
-			t.Fatalf("expected MAF fsskills %q to be injected in prompt 1", skillName)
+			t.Fatalf("expected embedded SOP skill %q to be injected in prompt 1", skillName)
 		}
 	}
 	// Prompt 2 must contain anti-hallucination guardrail.

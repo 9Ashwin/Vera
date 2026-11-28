@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// TurnContext carries workspace, conversation, visitor, and custom event emitter into MAF tools and middlewares.
+// TurnContext carries workspace, conversation, visitor, and custom event emitter into assistant tools and middlewares.
 type TurnContext struct {
 	WorkspaceID     uuid.UUID
 	ConversationID  uuid.UUID

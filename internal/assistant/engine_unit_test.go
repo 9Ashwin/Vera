@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
-	"github.com/microsoft/agent-framework-go/agent"
-	"github.com/microsoft/agent-framework-go/tool/functool"
+	"github.com/felinics/twilight/sdk"
+	"github.com/google/uuid"
 )
 
 func TestModelRouterCircuitBreakerAndSlots(t *testing.T) {
@@ -62,18 +63,18 @@ func TestModelRouterCircuitBreakerAndSlots(t *testing.T) {
 
 func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
 	mw := perTurnReadToolDedupMiddleware()
-	queryTool := functool.MustNew(functool.Config{Name: "query_order", Description: "read"}, func(context.Context, struct{}) (string, error) { return "", nil })
-	writeTool := functool.MustNew(functool.Config{Name: "create_refund", Description: "write"}, func(context.Context, struct{}) (string, error) { return "", nil })
+	queryTool := MustNewTool("query_order", "read", func(context.Context, struct{}) (string, error) { return "", nil })
+	writeTool := MustNewTool("create_refund", "write", func(context.Context, struct{}) (string, error) { return "", nil })
 
 	calls := 0
-	next := func(context.Context, *agent.FunctionInvocationContext) (any, error) {
+	next := func(context.Context, *ToolInvocationContext) (any, error) {
 		calls++
 		return map[string]any{"order_id": "ORD-10086", "amount_cny": 199.0}, nil
 	}
 
 	// First call executes next.
-	f1 := &agent.FunctionInvocationContext{Function: queryTool, Arguments: `{"order_id":"ORD-10086"}`}
-	res1, err := mw(next, context.Background(), f1)
+	c1 := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-10086"}`}
+	res1, err := mw(next, context.Background(), c1)
 	if err != nil || calls != 1 {
 		t.Fatalf("first read call: err=%v calls=%d", err, calls)
 	}
@@ -82,8 +83,8 @@ func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
 	}
 
 	// Identical second call is deduped without invoking next.
-	f2 := &agent.FunctionInvocationContext{Function: queryTool, Arguments: ` {"order_id":"ORD-10086"} `}
-	res2, err := mw(next, context.Background(), f2)
+	c2 := &ToolInvocationContext{Tool: queryTool, Arguments: ` {"order_id":"ORD-10086"} `}
+	res2, err := mw(next, context.Background(), c2)
 	if err != nil || calls != 1 {
 		t.Fatalf("duplicate read call: err=%v calls=%d (want 1)", err, calls)
 	}
@@ -93,13 +94,13 @@ func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
 	}
 
 	// Different arguments bypass cache.
-	f3 := &agent.FunctionInvocationContext{Function: queryTool, Arguments: `{"order_id":"ORD-10087"}`}
-	if _, err := mw(next, context.Background(), f3); err != nil || calls != 2 {
+	c3 := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-10087"}`}
+	if _, err := mw(next, context.Background(), c3); err != nil || calls != 2 {
 		t.Fatalf("distinct args call: err=%v calls=%d (want 2)", err, calls)
 	}
 
 	// Write tool is never deduped.
-	w1 := &agent.FunctionInvocationContext{Function: writeTool, Arguments: `{"order_id":"ORD-10086"}`}
+	w1 := &ToolInvocationContext{Tool: writeTool, Arguments: `{"order_id":"ORD-10086"}`}
 	_, _ = mw(next, context.Background(), w1)
 	_, _ = mw(next, context.Background(), w1)
 	if calls != 4 {
@@ -108,15 +109,242 @@ func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
 
 	// Failed read tool call is not cached.
 	errCalls := 0
-	failNext := func(context.Context, *agent.FunctionInvocationContext) (any, error) {
+	failNext := func(context.Context, *ToolInvocationContext) (any, error) {
 		errCalls++
 		return nil, errors.New("upstream timeout")
 	}
-	fErr := &agent.FunctionInvocationContext{Function: queryTool, Arguments: `{"order_id":"ORD-ERR"}`}
-	_, _ = mw(failNext, context.Background(), fErr)
-	_, _ = mw(failNext, context.Background(), fErr)
+	cErr := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-ERR"}`}
+	_, _ = mw(failNext, context.Background(), cErr)
+	_, _ = mw(failNext, context.Background(), cErr)
 	if errCalls != 2 {
 		t.Fatalf("errored read calls = %d, want 2 (must not cache errors)", errCalls)
+	}
+}
+
+type fakeTwilightProvider struct {
+	mu       sync.Mutex
+	requests []sdk.Request
+	steps    []func(req sdk.Request) ([]sdk.StreamPart, error)
+}
+
+func (f *fakeTwilightProvider) Name() string                                    { return "fake-twilight" }
+func (f *fakeTwilightProvider) ListModels(context.Context) ([]sdk.Model, error) { return nil, nil }
+func (f *fakeTwilightProvider) Test(context.Context) error                      { return nil }
+func (f *fakeTwilightProvider) TestModel(context.Context, string) (*sdk.ModelTestResult, error) {
+	return nil, nil
+}
+func (f *fakeTwilightProvider) DoGenerate(context.Context, sdk.Request) (sdk.ModelResult, error) {
+	return sdk.ModelResult{}, errors.New("not implemented")
+}
+func (f *fakeTwilightProvider) DoStream(_ context.Context, req sdk.Request) (<-chan sdk.StreamPart, error) {
+	f.mu.Lock()
+	idx := len(f.requests)
+	f.requests = append(f.requests, req)
+	var stepFn func(sdk.Request) ([]sdk.StreamPart, error)
+	if idx < len(f.steps) {
+		stepFn = f.steps[idx]
+	}
+	f.mu.Unlock()
+
+	if stepFn == nil {
+		return nil, errors.New("unexpected extra LLM call")
+	}
+	parts, err := stepFn(req)
+	if err != nil {
+		return nil, err
+	}
+	ch := make(chan sdk.StreamPart, len(parts))
+	for _, p := range parts {
+		ch <- p
+	}
+	close(ch)
+	return ch, nil
+}
+
+func TestTwilightMultiStepLoopToolReplayAndFailover(t *testing.T) {
+	prov := &fakeTwilightProvider{
+		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
+			// Call 1 (primary): simulate transient 503 -> triggers automatic failover to fallback slot.
+			func(req sdk.Request) ([]sdk.StreamPart, error) {
+				if req.Model != "primary-m" {
+					t.Errorf("step 1 model = %q, want primary-m", req.Model)
+				}
+				return nil, errors.New("503 overloaded")
+			},
+			// Call 2 (fallback): emits reasoning + tool call query_order.
+			func(req sdk.Request) ([]sdk.StreamPart, error) {
+				if req.Model != "fallback-m" {
+					t.Errorf("step 2 model = %q, want fallback-m", req.Model)
+				}
+				return []sdk.StreamPart{
+					&sdk.StartStepPart{},
+					&sdk.ReasoningDeltaPart{Text: "checking order ORD-10086"},
+					&sdk.StreamToolCallPart{
+						ToolCallID: "call-1",
+						ToolName:   "query_order",
+						Input:      sdk.ParseToolArguments(`{"order_id":"ORD-10086"}`),
+					},
+					&sdk.FinishStepPart{
+						FinishReason: sdk.FinishReasonToolCalls,
+						Usage:        sdk.Usage{InputTokens: 20, OutputTokens: 10},
+					},
+				}, nil
+			},
+			// Call 3 (fallback post-tool): receives replayed assistant + tool messages, streams final text.
+			func(req sdk.Request) ([]sdk.StreamPart, error) {
+				var sawAssistantToolCall, sawToolResult bool
+				for _, m := range req.Messages {
+					if m.Role == sdk.MessageRoleAssistant {
+						for _, p := range m.Content {
+							if tc, ok := p.(sdk.ToolCallPart); ok && tc.ToolCallID == "call-1" {
+								sawAssistantToolCall = true
+							}
+						}
+					}
+					if m.Role == sdk.MessageRoleTool {
+						for _, p := range m.Content {
+							if tr, ok := p.(sdk.ToolResultPart); ok && tr.ToolCallID == "call-1" && strings.Contains(tr.Result.String(), "ORD-10086") {
+								sawToolResult = true
+							}
+						}
+					}
+				}
+				if !sawAssistantToolCall || !sawToolResult {
+					t.Errorf("missing replayed step messages: assistantToolCall=%v toolResult=%v", sawAssistantToolCall, sawToolResult)
+				}
+				return []sdk.StreamPart{
+					&sdk.StartStepPart{},
+					&sdk.TextDeltaPart{Text: "已查到您的订单 ORD-10086，状态为已签收。"},
+					&sdk.FinishStepPart{
+						FinishReason: sdk.FinishReasonStop,
+						Usage:        sdk.Usage{InputTokens: 35, OutputTokens: 15},
+					},
+				}, nil
+			},
+		},
+	}
+
+	router := NewModelRouter(RouterConfig{
+		PrimaryModel:  "primary-m",
+		FallbackModel: "fallback-m",
+		Provider:      prov,
+	})
+	engine := NewEngine(router, nil)
+	engine.RegisterContextProvider(func(_ context.Context, _ string) (string, error) {
+		return "## Official Knowledge Base Context\n7-day return policy.", nil
+	})
+	type orderArgs struct {
+		OrderID string `json:"order_id"`
+	}
+	engine.RegisterTool(MustNewTool("query_order", "Query order", func(_ context.Context, in orderArgs) (map[string]any, error) {
+		return map[string]any{"order_id": in.OrderID, "item_name": "无线耳机", "amount_cny": 199.0, "status": "delivered"}, nil
+	}))
+
+	var observed RunOutcome
+	engine.SetObserver(func(_ context.Context, _ RunInput, out RunOutcome) {
+		observed = out
+	})
+
+	var events []AGUIEvent
+	var text strings.Builder
+	for ev, err := range engine.RunStream(t.Context(), RunInput{
+		WorkspaceID:     uuid.New(),
+		ConversationID:  uuid.New(),
+		BuyerExternalID: "buyer-alice",
+		UserMessage:     "帮我查下订单 ORD-10086",
+	}) {
+		if err != nil {
+			t.Fatalf("unexpected RunStream error: %v", err)
+		}
+		events = append(events, ev)
+		if ev.Type == "TEXT_MESSAGE_CONTENT" {
+			text.WriteString(ev.Delta)
+		}
+	}
+
+	if !strings.Contains(text.String(), "ORD-10086") {
+		t.Fatalf("expected streamed reply containing ORD-10086, got %q", text.String())
+	}
+	if observed.ModelSlot != SlotFallback || observed.ModelName != "fallback-m" {
+		t.Fatalf("expected failover to fallback-m, got slot=%q model=%q", observed.ModelSlot, observed.ModelName)
+	}
+	if observed.ToolCalls != 1 || observed.PromptTokens != 55 || observed.CompletionTokens != 25 {
+		t.Fatalf("unexpected run metrics: %+v", observed)
+	}
+
+	seenTypes := map[string]bool{}
+	for _, ev := range events {
+		seenTypes[ev.Type] = true
+	}
+	for _, want := range []string{"RUN_STARTED", "TOOL_CALL_START", "TOOL_CALL_END", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", "RUN_FINISHED"} {
+		if !seenTypes[want] {
+			t.Errorf("missing expected AG-UI event %q", want)
+		}
+	}
+}
+
+func TestTwilightLoopEarlyTerminationOnApprovalMiddleware(t *testing.T) {
+	prov := &fakeTwilightProvider{
+		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
+			func(sdk.Request) ([]sdk.StreamPart, error) {
+				return []sdk.StreamPart{
+					&sdk.StartStepPart{},
+					&sdk.StreamToolCallPart{
+						ToolCallID: "call-refund",
+						ToolName:   "create_refund",
+						Input:      sdk.ParseToolArguments(`{"order_id":"ORD-10087","reason":"damaged"}`),
+					},
+					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonToolCalls},
+				}, nil
+			},
+			// A second LLM call must NEVER happen once middleware sets call.Terminate = true.
+		},
+	}
+
+	router := NewModelRouter(RouterConfig{PrimaryModel: "p1", Provider: prov})
+	engine := NewEngine(router, nil)
+	type refundArgs struct {
+		OrderID string `json:"order_id"`
+		Reason  string `json:"reason"`
+	}
+	engine.RegisterTool(MustNewTool("create_refund", "Refund", func(_ context.Context, _ refundArgs) (map[string]any, error) {
+		return map[string]any{"status": "should_not_run"}, nil
+	}))
+	engine.RegisterToolMiddleware(func(next ToolHandler, ctx context.Context, call *ToolInvocationContext) (any, error) {
+		if call.Tool.Name() == "create_refund" {
+			tc, _ := TurnContextFrom(ctx)
+			tc.SetOutcome("awaiting_approval")
+			tc.EmitCustom("APPROVAL_REQUIRED", map[string]any{
+				"order_id":   "ORD-10087",
+				"kind":       "approval",
+				"tool_name":  "create_refund",
+				"amount_cny": 1299.0,
+			})
+			call.Terminate = true
+			return map[string]any{"status": "awaiting_approval"}, nil
+		}
+		return next(ctx, call)
+	})
+
+	var text strings.Builder
+	for ev, err := range engine.RunStream(t.Context(), RunInput{
+		WorkspaceID:    uuid.New(),
+		ConversationID: uuid.New(),
+		UserMessage:    "帮我退款订单 ORD-10087",
+	}) {
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if ev.Type == "TEXT_MESSAGE_CONTENT" {
+			text.WriteString(ev.Delta)
+		}
+	}
+
+	if len(prov.requests) != 1 {
+		t.Fatalf("expected exactly 1 LLM call before early termination, got %d", len(prov.requests))
+	}
+	if !strings.Contains(text.String(), "ORD-10087") || !strings.Contains(text.String(), "500 元") {
+		t.Fatalf("expected terminal approval followup summary, got %q", text.String())
 	}
 }
 

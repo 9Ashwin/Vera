@@ -7,9 +7,7 @@ import (
 	"strings"
 
 	"github.com/9Ashwin/vera/internal/telemetry"
-	"github.com/microsoft/agent-framework-go/agent"
-	"github.com/microsoft/agent-framework-go/message"
-	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
+	"github.com/felinics/twilight/sdk"
 )
 
 // JudgeInput carries the case context for LLM-as-a-Judge semantic rubric evaluation.
@@ -78,27 +76,17 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 		telemetry.FinishChildObservation(span, outStr, nil)
 	}()
 
-	ag := openaiprovider.NewChatCompletionsAgent(e.router.Client(), openaiprovider.AgentConfig{
-		Config:       agent.Config{Name: "VeraEvalJudge"},
-		Instructions: judgeSystemPrompt,
-		Model:        modelName,
+	model := e.router.ChatModel(modelName)
+	res, err := streamAndCollect(spanCtx, model, sdk.Request{
+		System:         judgeSystemPrompt,
+		Messages:       []sdk.Message{sdk.UserMessage(prompt.String())},
+		ResponseFormat: &sdk.ResponseFormat{Type: sdk.ResponseFormatJSONObject},
 	})
-	var sb strings.Builder
-	for upd, err := range ag.RunText(spanCtx, prompt.String(), agent.Stream(true)) {
-		if err != nil {
-			return JudgeRubric{}, false
-		}
-		if upd == nil {
-			continue
-		}
-		for _, c := range upd.Contents {
-			if tc, ok := c.(*message.TextContent); ok && tc.Text != "" {
-				sb.WriteString(tc.Text)
-			}
-		}
+	if err != nil || res == nil {
+		return JudgeRubric{}, false
 	}
 
-	raw := cleanJSONFence(sb.String())
+	raw := cleanJSONFence(res.Text)
 	if raw == "" {
 		return JudgeRubric{}, false
 	}

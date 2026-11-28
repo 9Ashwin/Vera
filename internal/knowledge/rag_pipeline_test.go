@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/microsoft/agent-framework-go/agent/textsearch"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -291,7 +290,7 @@ func TestChunkMarkdownWithBreadcrumbsAndOverlap(t *testing.T) {
 }
 
 func TestFormatRetrievedPoliciesAndFollowUpDisambiguation(t *testing.T) {
-	formatted := FormatRetrievedPolicies([]textsearch.Result{
+	formatted := FormatRetrievedPolicies([]RetrievedPolicy{
 		{SourceName: "Return Policy", SourceLink: "/desk/knowledge/return", Text: "7-day return window"},
 	})
 	if !strings.Contains(formatted, "<retrieved_policy") || !strings.Contains(formatted, "</retrieved_policy>") {

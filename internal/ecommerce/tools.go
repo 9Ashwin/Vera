@@ -8,9 +8,6 @@ import (
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/google/uuid"
-	"github.com/microsoft/agent-framework-go/agent"
-	"github.com/microsoft/agent-framework-go/tool"
-	"github.com/microsoft/agent-framework-go/tool/functool"
 )
 
 type queryOrderInput struct {
@@ -29,63 +26,67 @@ type returnInput struct {
 
 // RegisterTools registers read and write e-commerce tools plus the sequencing & two-tier approval middleware on engine.
 func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.ApprovalService) {
-	queryOrderTool := functool.MustNew(functool.Config{
-		Name:        "query_order",
-		Description: "Look up an e-commerce order owned by the current Visitor by order_id.",
-	}, func(ctx context.Context, in queryOrderInput) (map[string]any, error) {
-		tc, _ := assistant.TurnContextFrom(ctx)
-		ord, err := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID)
-		if err != nil {
-			return nil, err
-		}
-		card := OrderCardPayload(ord)
-		if tc.RecordCard != nil {
-			tc.RecordCard(card)
-		}
-		return card, nil
-	})
-
-	queryShippingTool := functool.MustNew(functool.Config{
-		Name:        "query_shipping",
-		Description: "Look up carrier and shipping tracking status for an order owned by the current Visitor.",
-	}, func(ctx context.Context, in queryOrderInput) (map[string]any, error) {
-		tc, _ := assistant.TurnContextFrom(ctx)
-		res, err := ecom.QueryShipping(ctx, tc.BuyerExternalID, in.OrderID)
-		if err == nil && tc.RecordCard != nil {
-			if ord, oErr := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID); oErr == nil {
-				tc.RecordCard(OrderCardPayload(ord))
+	queryOrderTool := assistant.MustNewTool(
+		"query_order",
+		"Look up an e-commerce order owned by the current Visitor by order_id.",
+		func(ctx context.Context, in queryOrderInput) (map[string]any, error) {
+			tc, _ := assistant.TurnContextFrom(ctx)
+			ord, err := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID)
+			if err != nil {
+				return nil, err
 			}
-		}
-		return res, err
-	})
+			card := OrderCardPayload(ord)
+			if tc.RecordCard != nil {
+				tc.RecordCard(card)
+			}
+			return card, nil
+		},
+	)
 
-	createRefundTool := functool.MustNew(functool.Config{
-		Name:        "create_refund",
-		Description: "Request a refund for a delivered order. Always requires Confirmation (<= 500 CNY) or Operator Approval (> 500 CNY).",
-	}, func(_ context.Context, in refundInput) (map[string]any, error) {
-		// Intercepted by SequencingAndApprovalMiddleware before execution.
-		return map[string]any{"status": "intercepted", "order_id": in.OrderID}, nil
-	})
+	queryShippingTool := assistant.MustNewTool(
+		"query_shipping",
+		"Look up carrier and shipping tracking status for an order owned by the current Visitor.",
+		func(ctx context.Context, in queryOrderInput) (map[string]any, error) {
+			tc, _ := assistant.TurnContextFrom(ctx)
+			res, err := ecom.QueryShipping(ctx, tc.BuyerExternalID, in.OrderID)
+			if err == nil && tc.RecordCard != nil {
+				if ord, oErr := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID); oErr == nil {
+					tc.RecordCard(OrderCardPayload(ord))
+				}
+			}
+			return res, err
+		},
+	)
 
-	createReturnTool := functool.MustNew(functool.Config{
-		Name:        "create_return",
-		Description: "Request a return shipping authorization for a delivered order. Requires Confirmation or Operator Approval.",
-	}, func(_ context.Context, in returnInput) (map[string]any, error) {
-		return map[string]any{"status": "intercepted", "order_id": in.OrderID}, nil
-	})
+	createRefundTool := assistant.MustNewTool(
+		"create_refund",
+		"Request a refund for a delivered order. Always requires Confirmation (<= 500 CNY) or Operator Approval (> 500 CNY).",
+		func(_ context.Context, in refundInput) (map[string]any, error) {
+			// Intercepted by sequencingAndApprovalMiddleware before execution.
+			return map[string]any{"status": "intercepted", "order_id": in.OrderID}, nil
+		},
+	)
 
-	for _, t := range []tool.Tool{queryOrderTool, queryShippingTool, createRefundTool, createReturnTool} {
+	createReturnTool := assistant.MustNewTool(
+		"create_return",
+		"Request a return shipping authorization for a delivered order. Requires Confirmation or Operator Approval.",
+		func(_ context.Context, in returnInput) (map[string]any, error) {
+			return map[string]any{"status": "intercepted", "order_id": in.OrderID}, nil
+		},
+	)
+
+	for _, t := range []assistant.Tool{queryOrderTool, queryShippingTool, createRefundTool, createReturnTool} {
 		engine.RegisterTool(t)
 	}
 
-	engine.RegisterFunctionMiddleware(sequencingAndApprovalMiddleware(ecom, approvals))
+	engine.RegisterToolMiddleware(sequencingAndApprovalMiddleware(ecom, approvals))
 }
 
-func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalService) agent.FunctionInvocationMiddleware {
-	return func(next func(context.Context, *agent.FunctionInvocationContext) (any, error), ctx context.Context, fctx *agent.FunctionInvocationContext) (any, error) {
-		toolName := fctx.Function.Name()
+func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalService) assistant.ToolMiddleware {
+	return func(next assistant.ToolHandler, ctx context.Context, call *assistant.ToolInvocationContext) (any, error) {
+		toolName := call.Tool.Name()
 		if toolName != "create_refund" && toolName != "create_return" {
-			return next(ctx, fctx)
+			return next(ctx, call)
 		}
 
 		tc, ok := assistant.TurnContextFrom(ctx)
@@ -94,7 +95,7 @@ func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalSe
 		}
 
 		var args map[string]any
-		if err := json.Unmarshal([]byte(fctx.Arguments), &args); err != nil {
+		if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
 			return nil, fmt.Errorf("parse write tool arguments: %w", err)
 		}
 		orderID := fmt.Sprint(args["order_id"])
@@ -122,7 +123,7 @@ func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalSe
 			tc.WorkspaceID,
 			tc.ConversationID,
 			kind,
-			fctx.CallID,
+			call.CallID,
 			toolName,
 			summary,
 			args,
@@ -149,8 +150,8 @@ func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalSe
 			})
 		}
 
-		// Pause the MAF tool loop immediately without executing the side effect yet.
-		fctx.Terminate = true
+		// Pause the tool loop immediately without executing the side effect yet.
+		call.Terminate = true
 		return map[string]any{
 			"status":      "awaiting_approval",
 			"approval_id": appID,

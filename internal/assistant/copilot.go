@@ -8,9 +8,7 @@ import (
 	"time"
 
 	"github.com/9Ashwin/vera/internal/telemetry"
-	"github.com/microsoft/agent-framework-go/agent"
-	"github.com/microsoft/agent-framework-go/message"
-	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
+	"github.com/felinics/twilight/sdk"
 )
 
 // AssistCitation represents a policy document chunk surfaced to the Operator Copilot.
@@ -68,8 +66,9 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 		ModelName: modelName,
 	})
 	var finalOut AssistSuggestion
+	var inTokens, outTokens int
 	defer func() {
-		telemetry.FinishObservation(span, finalOut.SuggestedReply, finalOut.ModelName, 0, 0, nil)
+		telemetry.FinishObservation(span, finalOut.SuggestedReply, finalOut.ModelName, inTokens, outTokens, nil)
 	}()
 
 	var prompt strings.Builder
@@ -100,51 +99,38 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 		ModelName:  modelName,
 		Confidence: "medium",
 	}
-
 	if len(in.Citations) > 0 {
 		out.Confidence = "high"
 	}
 
-	ag := openaiprovider.NewChatCompletionsAgent(e.router.Client(), openaiprovider.AgentConfig{
-		Config: agent.Config{
-			Name: "VeraCopilot",
-		},
-		Instructions: copilotSystemPrompt,
-		Model:        modelName,
+	model := e.router.ChatModel(modelName)
+	res, err := streamAndCollect(spanCtx, model, sdk.Request{
+		System:         copilotSystemPrompt,
+		Messages:       []sdk.Message{sdk.UserMessage(prompt.String())},
+		ResponseFormat: &sdk.ResponseFormat{Type: sdk.ResponseFormatJSONObject},
 	})
-	var sb strings.Builder
-	for upd, sErr := range ag.RunText(spanCtx, prompt.String(), agent.Stream(true)) {
-		if sErr != nil {
-			sb.Reset()
-			break
-		}
-		if upd == nil {
-			continue
-		}
-		for _, c := range upd.Contents {
-			if tc, ok := c.(*message.TextContent); ok && tc.Text != "" {
-				sb.WriteString(tc.Text)
+	if err == nil && res != nil {
+		inTokens = res.Usage.InputTokens
+		outTokens = res.Usage.OutputTokens
+		raw := cleanJSONFence(res.Text)
+		if raw != "" {
+			var parsed struct {
+				Summary            string   `json:"summary"`
+				SuggestedReply     string   `json:"suggested_reply"`
+				RecommendedActions []string `json:"recommended_actions"`
+				Confidence         string   `json:"confidence"`
 			}
-		}
-	}
-	raw := cleanJSONFence(sb.String())
-	if raw != "" {
-		var parsed struct {
-			Summary            string   `json:"summary"`
-			SuggestedReply     string   `json:"suggested_reply"`
-			RecommendedActions []string `json:"recommended_actions"`
-			Confidence         string   `json:"confidence"`
-		}
-		if jErr := json.Unmarshal([]byte(raw), &parsed); jErr == nil && strings.TrimSpace(parsed.SuggestedReply) != "" {
-			out.Summary = strings.TrimSpace(parsed.Summary)
-			out.SuggestedReply = strings.TrimSpace(parsed.SuggestedReply)
-			out.RecommendedActions = parsed.RecommendedActions
-			if parsed.Confidence == "high" || parsed.Confidence == "medium" || parsed.Confidence == "low" {
-				out.Confidence = parsed.Confidence
+			if jErr := json.Unmarshal([]byte(raw), &parsed); jErr == nil && strings.TrimSpace(parsed.SuggestedReply) != "" {
+				out.Summary = strings.TrimSpace(parsed.Summary)
+				out.SuggestedReply = strings.TrimSpace(parsed.SuggestedReply)
+				out.RecommendedActions = parsed.RecommendedActions
+				if parsed.Confidence == "high" || parsed.Confidence == "medium" || parsed.Confidence == "low" {
+					out.Confidence = parsed.Confidence
+				}
+				out.LatencyMs = time.Since(start).Milliseconds()
+				finalOut = out
+				return out
 			}
-			out.LatencyMs = time.Since(start).Milliseconds()
-			finalOut = out
-			return out
 		}
 	}
 

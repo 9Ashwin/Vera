@@ -16,8 +16,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/microsoft/agent-framework-go/agent"
-	"github.com/microsoft/agent-framework-go/tool/functool"
 )
 
 // Explicit human-request triggers honored immediately on the first ask (avoiding the retry trap).
@@ -157,56 +155,57 @@ type escalateToolInput struct {
 	SuggestedNextStep string   `json:"suggested_next_step" jsonschema:"Recommended action for the human Operator"`
 }
 
-// RegisterTool registers the escalate_to_human MAF tool and termination middleware.
+// RegisterTool registers the escalate_to_human tool and termination middleware.
 func RegisterTool(engine *assistant.Engine, svc *Service) {
-	escalateTool := functool.MustNew(functool.Config{
-		Name:        "escalate_to_human",
-		Description: "Transfer the Conversation to a human Operator with a structured Handoff Package when the Visitor requests human support, hits a policy exception, or cannot be resolved autonomously.",
-	}, func(ctx context.Context, in escalateToolInput) (map[string]any, error) {
-		tc, ok := assistant.TurnContextFrom(ctx)
-		if !ok {
-			return nil, errors.New("missing turn context")
-		}
-		pkg, err := svc.Escalate(ctx, EscalateInput{
-			WorkspaceID:       tc.WorkspaceID,
-			ConversationID:    tc.ConversationID,
-			Reason:            in.Reason,
-			Intent:            in.Intent,
-			VerifiedEntities:  map[string]any{"buyer_external_id": tc.BuyerExternalID},
-			ActionsTaken:      in.ActionsTaken,
-			SuggestedNextStep: in.SuggestedNextStep,
-		})
-		if err != nil {
-			return nil, err
-		}
-		pkgID := uuid.UUID(pkg.ID.Bytes).String()
-		if tc.SetOutcome != nil {
-			tc.SetOutcome("handed_off")
-		}
-		if tc.EmitCustom != nil {
-			tc.EmitCustom("HANDOFF_CREATED", map[string]any{
-				"handoff_package_id":  pkgID,
-				"reason":              pkg.Reason,
-				"intent":              pkg.Intent,
-				"suggested_next_step": pkg.SuggestedNextStep,
+	escalateTool := assistant.MustNewTool(
+		"escalate_to_human",
+		"Transfer the Conversation to a human Operator with a structured Handoff Package when the Visitor requests human support, hits a policy exception, or cannot be resolved autonomously.",
+		func(ctx context.Context, in escalateToolInput) (map[string]any, error) {
+			tc, ok := assistant.TurnContextFrom(ctx)
+			if !ok {
+				return nil, errors.New("missing turn context")
+			}
+			pkg, err := svc.Escalate(ctx, EscalateInput{
+				WorkspaceID:       tc.WorkspaceID,
+				ConversationID:    tc.ConversationID,
+				Reason:            in.Reason,
+				Intent:            in.Intent,
+				VerifiedEntities:  map[string]any{"buyer_external_id": tc.BuyerExternalID},
+				ActionsTaken:      in.ActionsTaken,
+				SuggestedNextStep: in.SuggestedNextStep,
 			})
-		}
-		return map[string]any{
-			"status":             "handed_off",
-			"handoff_package_id": pkgID,
-		}, nil
-	})
+			if err != nil {
+				return nil, err
+			}
+			pkgID := uuid.UUID(pkg.ID.Bytes).String()
+			if tc.SetOutcome != nil {
+				tc.SetOutcome("handed_off")
+			}
+			if tc.EmitCustom != nil {
+				tc.EmitCustom("HANDOFF_CREATED", map[string]any{
+					"handoff_package_id":  pkgID,
+					"reason":              pkg.Reason,
+					"intent":              pkg.Intent,
+					"suggested_next_step": pkg.SuggestedNextStep,
+				})
+			}
+			return map[string]any{
+				"status":             "handed_off",
+				"handoff_package_id": pkgID,
+			}, nil
+		},
+	)
 
 	engine.RegisterTool(escalateTool)
-	engine.RegisterFunctionMiddleware(func(
-		next func(context.Context, *agent.FunctionInvocationContext) (any, error),
+	engine.RegisterToolMiddleware(func(
+		next assistant.ToolHandler,
 		ctx context.Context,
-		fctx *agent.FunctionInvocationContext,
+		call *assistant.ToolInvocationContext,
 	) (any, error) {
-		res, err := next(ctx, fctx)
-		if fctx.Function.Name() == "escalate_to_human" && err == nil {
-			// Immediately halt the MAF tool loop without an extra LLM round-trip.
-			fctx.Terminate = true
+		res, err := next(ctx, call)
+		if call.Tool.Name() == "escalate_to_human" && err == nil {
+			// Immediately halt the tool loop without an extra LLM round-trip.
+			call.Terminate = true
 		}
 		return res, err
 	})

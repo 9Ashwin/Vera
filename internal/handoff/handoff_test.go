@@ -6,10 +6,9 @@ import (
 	"testing"
 
 	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/google/uuid"
-	"github.com/microsoft/agent-framework-go/agent"
-	"github.com/microsoft/agent-framework-go/tool/functool"
 )
 
 func TestIsExplicitHumanRequest(t *testing.T) {
@@ -63,61 +62,55 @@ func TestSendOperatorReplyValidation(t *testing.T) {
 }
 
 func TestTerminationMiddlewareBehavior(t *testing.T) {
-	escalateTool := functool.MustNew(functool.Config{
-		Name:        "escalate_to_human",
-		Description: "test stub",
-	}, func(ctx context.Context, _ struct{}) (string, error) {
+	escalateTool := assistant.MustNewTool("escalate_to_human", "test stub", func(_ context.Context, _ struct{}) (string, error) {
 		return "ok", nil
 	})
-	otherTool := functool.MustNew(functool.Config{
-		Name:        "query_order",
-		Description: "test stub",
-	}, func(ctx context.Context, _ struct{}) (string, error) {
+	otherTool := assistant.MustNewTool("query_order", "test stub", func(_ context.Context, _ struct{}) (string, error) {
 		return "ok", nil
 	})
 
 	mw := func(
-		next func(context.Context, *agent.FunctionInvocationContext) (any, error),
+		next assistant.ToolHandler,
 		ctx context.Context,
-		fctx *agent.FunctionInvocationContext,
+		call *assistant.ToolInvocationContext,
 	) (any, error) {
-		res, err := next(ctx, fctx)
-		if fctx.Function.Name() == "escalate_to_human" && err == nil {
-			fctx.Terminate = true
+		res, err := next(ctx, call)
+		if call.Tool.Name() == "escalate_to_human" && err == nil {
+			call.Terminate = true
 		}
 		return res, err
 	}
 
 	// 1. Successful escalate_to_human sets Terminate=true.
-	fctx := &agent.FunctionInvocationContext{Function: escalateTool}
-	if _, err := mw(func(context.Context, *agent.FunctionInvocationContext) (any, error) {
+	call := &assistant.ToolInvocationContext{Tool: escalateTool}
+	if _, err := mw(func(context.Context, *assistant.ToolInvocationContext) (any, error) {
 		return map[string]any{"status": "handed_off"}, nil
-	}, context.Background(), fctx); err != nil {
+	}, context.Background(), call); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !fctx.Terminate {
+	if !call.Terminate {
 		t.Fatalf("expected Terminate=true after successful escalate_to_human")
 	}
 
 	// 2. Failed escalate_to_human does NOT terminate early.
-	fctxErr := &agent.FunctionInvocationContext{Function: escalateTool}
-	if _, err := mw(func(context.Context, *agent.FunctionInvocationContext) (any, error) {
+	callErr := &assistant.ToolInvocationContext{Tool: escalateTool}
+	if _, err := mw(func(context.Context, *assistant.ToolInvocationContext) (any, error) {
 		return nil, errors.New("db write failed")
-	}, context.Background(), fctxErr); err == nil {
+	}, context.Background(), callErr); err == nil {
 		t.Fatalf("expected error to propagate")
 	}
-	if fctxErr.Terminate {
+	if callErr.Terminate {
 		t.Fatalf("expected Terminate=false when escalate_to_human errors")
 	}
 
 	// 3. Non-handoff tool does NOT set Terminate=true.
-	fctxOther := &agent.FunctionInvocationContext{Function: otherTool}
-	if _, err := mw(func(context.Context, *agent.FunctionInvocationContext) (any, error) {
+	callOther := &assistant.ToolInvocationContext{Tool: otherTool}
+	if _, err := mw(func(context.Context, *assistant.ToolInvocationContext) (any, error) {
 		return map[string]any{"order_id": "ORD-10086"}, nil
-	}, context.Background(), fctxOther); err != nil {
+	}, context.Background(), callOther); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if fctxOther.Terminate {
+	if callOther.Terminate {
 		t.Fatalf("expected Terminate=false for non-handoff tool")
 	}
 }

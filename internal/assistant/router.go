@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/openai/openai-go/v3"
-	"github.com/openai/openai-go/v3/option"
+	"github.com/felinics/twilight/provider/openai/completions"
+	"github.com/felinics/twilight/sdk"
 )
 
 // ModelSlot identifies a logical model routing role.
@@ -27,11 +27,12 @@ type RouterConfig struct {
 	FastModel     string
 	FallbackModel string
 	HTTPClient    *http.Client
+	Provider      sdk.Provider // Optional custom sdk.Provider override (e.g. Anthropic, Gemini, or unit-test stub).
 }
 
-// ModelRouter routes requests across primary, fast, and fallback model slots with simple circuit-breaker failover.
+// ModelRouter routes requests across primary, fast, and fallback model slots with circuit-breaker failover.
 type ModelRouter struct {
-	client        openai.Client
+	provider      sdk.Provider
 	primaryModel  string
 	fastModel     string
 	fallbackModel string
@@ -42,31 +43,42 @@ type ModelRouter struct {
 }
 
 func NewModelRouter(cfg RouterConfig) *ModelRouter {
-	opts := []option.RequestOption{
-		option.WithAPIKey(cmp.Or(cfg.APIKey, "sk-placeholder")),
-		option.WithMaxRetries(0), // Router handles deterministic fallback explicitly.
+	prov := cfg.Provider
+	if prov == nil {
+		opts := []completions.Option{
+			completions.WithAPIKey(cmp.Or(cfg.APIKey, "sk-placeholder")),
+		}
+		if cfg.BaseURL != "" {
+			opts = append(opts, completions.WithBaseURL(cfg.BaseURL))
+		}
+		if cfg.HTTPClient != nil {
+			opts = append(opts, completions.WithHTTPClient(cfg.HTTPClient))
+		}
+		prov = completions.New(opts...)
 	}
-	if cfg.BaseURL != "" {
-		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
-	}
-	if cfg.HTTPClient != nil {
-		opts = append(opts, option.WithHTTPClient(cfg.HTTPClient))
-	}
-	client := openai.NewClient(opts...)
+
 	primary := cmp.Or(cfg.PrimaryModel, "gpt-4o-mini")
 	fast := cmp.Or(cfg.FastModel, primary)
 
 	return &ModelRouter{
-		client:        client,
+		provider:      prov,
 		primaryModel:  primary,
 		fastModel:     fast,
 		fallbackModel: cfg.FallbackModel,
 	}
 }
 
-// Client returns the underlying OpenAI-compatible SDK client.
-func (r *ModelRouter) Client() openai.Client {
-	return r.client
+// Provider returns the underlying Twilight SDK provider.
+func (r *ModelRouter) Provider() sdk.Provider {
+	return r.provider
+}
+
+// ChatModel binds a model ID to the router's provider for streaming or non-streaming calls.
+func (r *ModelRouter) ChatModel(modelID string) *sdk.Model {
+	return &sdk.Model{
+		ID:       modelID,
+		Provider: r.provider,
+	}
 }
 
 // Resolve picks the active slot and model name, honoring the primary circuit breaker.
