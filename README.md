@@ -20,7 +20,7 @@
   </p>
 </div>
 
-https://github.com/user-attachments/assets/e253d0dc-b3bb-4f9f-8982-3c644bf37c2d
+https://github.com/user-attachments/assets/e3881e09-56e7-44e7-abad-2fed4805d89e
 
 <p align="center">
   <sub>▲ <strong>48 秒全链路实录演示（1080p 有声）</strong>：混合 RAG 流式问答与政策溯源 · 订单核验与两级退款护栏 · 三栏坐席接管/切回 AI 双端同步 · 知识库 / 91 题评测 / 4 级 RBAC</sub>
