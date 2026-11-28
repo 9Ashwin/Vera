@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -41,6 +43,17 @@ func (s *Service) AuthenticateDesk(next http.Handler) http.Handler {
 		if err != nil {
 			apperror.WriteHTTP(w, err)
 			return
+		}
+		if s.queries != nil {
+			state, stateErr := s.queries.GetOperatorSecurityState(r.Context(), pgtype.UUID{Bytes: p.SubjectID, Valid: true})
+			if stateErr != nil || !state.IsActive || (p.TokenVersion > 0 && int(state.TokenVersion) != p.TokenVersion) {
+				apperror.WriteHTTP(w, apperror.Unauthorized("session_revoked", "session has been revoked or account disabled"))
+				return
+			}
+			// Always use live workspace role from operator_workspaces so role changes apply immediately.
+			if liveRole, roleErr := s.queries.GetOperatorWorkspaceRole(r.Context(), sqlcGetRoleParams(p)); roleErr == nil && liveRole != "" {
+				p.Role = Role(liveRole)
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
 	})
@@ -88,6 +101,24 @@ func RequireRoles(allowedRoles ...Role) func(http.Handler) http.Handler {
 	}
 }
 
+// RequireMinRole enforces hierarchical RBAC (owner > admin > operator > viewer).
+func RequireMinRole(min Role) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p, ok := PrincipalFromContext(r.Context())
+			if !ok {
+				apperror.WriteHTTP(w, apperror.Unauthorized("unauthenticated", "authentication required"))
+				return
+			}
+			if !p.Role.HasAtLeast(min) {
+				apperror.WriteHTTP(w, apperror.Forbidden("insufficient_role", "role does not have permission for this action"))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // RateLimitPublic enforces a fixed-window Redis rate limit per client IP on public endpoints.
 func RateLimitPublic(rdb *redis.Client, keyPrefix string, limit int64, window time.Duration) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -120,6 +151,13 @@ func extractBearer(r *http.Request) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(tok), true
+}
+
+func sqlcGetRoleParams(p Principal) sqlc.GetOperatorWorkspaceRoleParams {
+	return sqlc.GetOperatorWorkspaceRoleParams{
+		OperatorID:  pgtype.UUID{Bytes: p.SubjectID, Valid: true},
+		WorkspaceID: pgtype.UUID{Bytes: p.WorkspaceID, Valid: true},
+	}
 }
 
 func clientIP(r *http.Request) string {

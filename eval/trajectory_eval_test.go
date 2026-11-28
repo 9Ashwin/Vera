@@ -208,6 +208,8 @@ func TestOfflineTrajectoryEvalSuite(t *testing.T) {
 		cfg.LLMRerankModel = ""
 	}
 
+	cfg.VisitorMsgRateLimitMin = 0
+	cfg.VisitorMsgRateLimitDay = 0
 	app, err := boot.New(ctx, cfg, boot.Options{PublicRateLimit: 1000})
 	if err != nil {
 		t.Fatalf("boot.New: %v", err)

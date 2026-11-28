@@ -242,6 +242,8 @@ export const visitorApi = {
 }
 
 export const deskApi = {
+  getAuthConfig: () => requestJSON<import('./types').PublicAuthConfig>('/api/v1/auth/config'),
+
   login: (email: string, password: string) =>
     requestJSON<OperatorLoginResponse>('/api/v1/auth/login', {
       method: 'POST',
@@ -249,11 +251,109 @@ export const deskApi = {
       body: JSON.stringify({ email, password }),
     }),
 
-  createSandbox: (locale: 'zh' | 'en' = 'zh') =>
-    requestJSON<OperatorLoginResponse & { workspace_slug: string; sandbox: boolean }>('/api/v1/auth/sandbox', {
+  createSandbox: (locale: 'zh' | 'en' = 'zh', inviteCode = '') =>
+    requestJSON<OperatorLoginResponse & { workspace_slug: string; sandbox: boolean; ttl_hours?: number }>('/api/v1/auth/sandbox', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ locale }),
+      body: JSON.stringify({ locale, invite_code: inviteCode }),
+    }),
+
+  previewInvitation: (inviteToken: string) =>
+    requestJSON<import('./types').InvitationPreview>(`/api/v1/auth/invitations/${encodeURIComponent(inviteToken)}`),
+
+  acceptInvitation: (inviteToken: string, payload: { email: string; name: string; password: string }) =>
+    requestJSON<OperatorLoginResponse>(`/api/v1/auth/invitations/${encodeURIComponent(inviteToken)}/accept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  changeOwnPassword: (token: string, currentPassword: string, newPassword: string) =>
+    requestJSON<OperatorLoginResponse>('/api/v1/desk/profile/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    }),
+
+  listMembers: (token: string) =>
+    requestJSON<{ members: import('./types').MemberRecord[] }>('/api/v1/desk/members', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.members ?? []),
+
+  createMember: (
+    token: string,
+    payload: { email: string; name: string; role: import('./types').OperatorRole; password?: string },
+  ) =>
+    requestJSON<import('./types').CreatedMemberResult>('/api/v1/desk/members', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  updateMemberRole: (token: string, memberId: string, role: import('./types').OperatorRole) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/members/${memberId}/role`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ role }),
+    }),
+
+  updateMemberStatus: (token: string, memberId: string, isActive: boolean) =>
+    requestJSON<{ status: string; is_active: boolean }>(`/api/v1/desk/members/${memberId}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ is_active: isActive }),
+    }),
+
+  resetMemberPassword: (token: string, memberId: string, password = '') =>
+    requestJSON<{ status: string; temporary_password: string }>(`/api/v1/desk/members/${memberId}/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ password }),
+    }),
+
+  removeMember: (token: string, memberId: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/members/${memberId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listInvitations: (token: string) =>
+    requestJSON<{ invitations: import('./types').InvitationRecord[] }>('/api/v1/desk/invitations', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.invitations ?? []),
+
+  createInvitation: (
+    token: string,
+    payload: { role: import('./types').OperatorRole; note?: string; max_uses: number; expires_in_hours: number },
+  ) =>
+    requestJSON<import('./types').CreatedInvitationResult>('/api/v1/desk/invitations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  revokeInvitation: (token: string, id: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/invitations/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listAPIKeys: (token: string) =>
+    requestJSON<{ api_keys: import('./types').APIKeyRecord[] }>('/api/v1/desk/api-keys', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.api_keys ?? []),
+
+  createAPIKey: (token: string, payload: { name: string; scopes: string[] }) =>
+    requestJSON<import('./types').CreatedAPIKey>('/api/v1/desk/api-keys', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  revokeAPIKey: (token: string, id: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/api-keys/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
     }),
 
   me: (token: string) =>

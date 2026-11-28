@@ -48,13 +48,25 @@ var SeededDemoBuyers = []DemoBuyer{
 	{ExternalID: "buyer-chen", DisplayName: "周敏 (新客)", Description: "名下有 1 笔超时订单：ORD-30001 (¥89 已签收 15 天超 7 天无理由期)"},
 }
 
-// Service manages workspace seeding, operator/visitor/API-key auth, and audit logging.
+// Service manages workspace seeding, operator/visitor/API-key auth, members, invitations, and audit logging.
 type Service struct {
 	queries            *sqlc.Queries
 	jwtSecret          []byte
 	visitorTokenSecret []byte
 	defaultWorkspaceID uuid.UUID
 	globalWorkspaceID  uuid.UUID
+	bootstrapEmail     string
+	bootstrapPassword  string
+}
+
+// SetBootstrapAdmin configures the initial workspace owner email and password seeded on first boot.
+func (s *Service) SetBootstrapAdmin(email, password string) {
+	if e := strings.TrimSpace(email); e != "" {
+		s.bootstrapEmail = e
+	}
+	if password != "" {
+		s.bootstrapPassword = password
+	}
 }
 
 // GlobalWorkspaceSlug is the seeded English flagship store for multi-store & bilingual showcase.
@@ -89,7 +101,9 @@ func (s *Service) SeedDefaultWorkspace(ctx context.Context) error {
 	}
 	s.defaultWorkspaceID = ws.ID.Bytes
 
-	adminHash, err := bcrypt.GenerateFromPassword([]byte(DefaultAdminPassword), bcrypt.DefaultCost)
+	adminEmail := cmp.Or(s.bootstrapEmail, DefaultAdminEmail)
+	adminPassword := cmp.Or(s.bootstrapPassword, DefaultAdminPassword)
+	adminHash, err := bcrypt.GenerateFromPassword([]byte(adminPassword), bcrypt.DefaultCost)
 	if err != nil {
 		return fmt.Errorf("hash default admin password: %w", err)
 	}
@@ -99,7 +113,7 @@ func (s *Service) SeedDefaultWorkspace(ctx context.Context) error {
 		name  string
 		role  Role
 	}{
-		{DefaultAdminEmail, "Admin Operator", RoleAdmin},
+		{adminEmail, "Workspace Owner", RoleOwner},
 		{DefaultOperatorEmail, "Support Operator", RoleOperator},
 		{DefaultViewerEmail, "Audit Viewer", RoleViewer},
 	}
@@ -180,10 +194,12 @@ type TokenPair struct {
 }
 
 type operatorClaims struct {
-	WorkspaceID string `json:"wid"`
-	Email       string `json:"email"`
-	Name        string `json:"name"`
-	Role        string `json:"role"`
+	WorkspaceID        string `json:"wid"`
+	Email              string `json:"email"`
+	Name               string `json:"name"`
+	Role               string `json:"role"`
+	TokenVersion       int    `json:"tv,omitzero"`
+	MustChangePassword bool   `json:"mcp,omitzero"`
 	jwt.RegisteredClaims
 }
 
@@ -195,8 +211,18 @@ type visitorClaims struct {
 }
 
 // CreateIsolatedSandbox provisions a brand-new, completely isolated demo workspace and ephemeral admin operator
-// so every public evaluator gets their own private dataset, conversations, approvals, tickets, and eval runs.
-func (s *Service) CreateIsolatedSandbox(ctx context.Context, locale string) (TokenPair, uuid.UUID, string, error) {
+// with a hard TTL and active sandbox capacity limit so public deployments cannot be abused.
+func (s *Service) CreateIsolatedSandbox(ctx context.Context, locale string, ttlHours, maxActive int) (TokenPair, uuid.UUID, string, error) {
+	if maxActive > 0 {
+		activeCount, err := s.queries.CountActiveSandboxes(ctx)
+		if err == nil && int(activeCount) >= maxActive {
+			return TokenPair{}, uuid.Nil, "", apperror.TooManyRequests("sandbox_capacity_reached", "active demo sandboxes reached capacity; please try again later")
+		}
+	}
+	if ttlHours <= 0 {
+		ttlHours = 24
+	}
+
 	tag := uuid.NewString()[:6]
 	slug := "sandbox-" + tag
 	isEN := strings.EqualFold(strings.TrimSpace(locale), "en")
@@ -207,9 +233,11 @@ func (s *Service) CreateIsolatedSandbox(ctx context.Context, locale string) (Tok
 		opName = "Sandbox Admin #" + tag
 	}
 
-	ws, err := s.queries.UpsertWorkspace(ctx, sqlc.UpsertWorkspaceParams{
-		Slug: slug,
-		Name: name,
+	expiresAt := time.Now().Add(time.Duration(ttlHours) * time.Hour)
+	ws, err := s.queries.CreateSandboxWorkspace(ctx, sqlc.CreateSandboxWorkspaceParams{
+		Slug:      slug,
+		Name:      name,
+		ExpiresAt: pgtype.Timestamptz{Time: expiresAt, Valid: true},
 	})
 	if err != nil {
 		return TokenPair{}, uuid.Nil, "", apperror.Internal("create sandbox workspace", err)
@@ -237,34 +265,143 @@ func (s *Service) CreateIsolatedSandbox(ctx context.Context, locale string) (Tok
 		Role:        string(RoleAdmin),
 	})
 
-	pair, err := s.issueOperatorTokens(ctx, op)
+	pair, err := s.issueOperatorTokensForWorkspace(ctx, op, wsID, RoleAdmin)
 	if err != nil {
 		return TokenPair{}, uuid.Nil, "", err
 	}
 	return pair, wsID, slug, nil
 }
 
-// LoginOperator authenticates an operator by email/password within a workspace.
+// CleanupExpiredSandboxes deletes expired isolated sandbox workspaces (cascading all child rows).
+func (s *Service) CleanupExpiredSandboxes(ctx context.Context) (int64, error) {
+	if s.queries == nil {
+		return 0, nil
+	}
+	return s.queries.DeleteExpiredSandboxes(ctx)
+}
+
+// CheckSandboxAIQuota enforces a turn cap on ephemeral sandbox workspaces so public demos cannot drain LLM credits.
+func (s *Service) CheckSandboxAIQuota(ctx context.Context, workspaceID uuid.UUID, maxTurns int) error {
+	if s.queries == nil || maxTurns <= 0 {
+		return nil
+	}
+	ws, err := s.queries.GetWorkspaceGovernance(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+	if err != nil || !ws.IsSandbox {
+		return nil
+	}
+	if ws.ExpiresAt.Valid && time.Now().After(ws.ExpiresAt.Time) {
+		return apperror.Forbidden("sandbox_expired", "this demo sandbox has expired; please create a new one or sign in to a full workspace")
+	}
+	runs, err := s.queries.CountAgentRunsByWorkspace(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+	if err == nil && int(runs) >= maxTurns {
+		return apperror.TooManyRequests("sandbox_quota_exceeded", fmt.Sprintf("demo sandbox AI turn limit (%d) reached; sign in to a workspace for unlimited access", maxTurns))
+	}
+	return nil
+}
+
+// IsSandboxWorkspace reports whether workspaceID is an ephemeral demo sandbox.
+func (s *Service) IsSandboxWorkspace(ctx context.Context, workspaceID uuid.UUID) bool {
+	if s.queries == nil {
+		return false
+	}
+	ws, err := s.queries.GetWorkspaceGovernance(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+	return err == nil && ws.IsSandbox
+}
+
+// LoginOperator authenticates an operator by email/password within a workspace (or across workspaces if workspaceSlug is omitted).
 func (s *Service) LoginOperator(ctx context.Context, workspaceSlug, email, password string) (TokenPair, error) {
-	wsSlug := cmp.Or(workspaceSlug, DefaultWorkspaceSlug)
-	ws, err := s.queries.GetWorkspaceBySlug(ctx, wsSlug)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return TokenPair{}, apperror.Unauthorized("invalid_credentials", "invalid email or password")
-		}
-		return TokenPair{}, apperror.Internal("lookup workspace", err)
+	email = strings.TrimSpace(email)
+	if email == "" || password == "" {
+		return TokenPair{}, apperror.Unauthorized("invalid_credentials", "invalid email or password")
 	}
 
-	op, err := s.queries.GetOperatorByEmail(ctx, sqlc.GetOperatorByEmailParams{
-		WorkspaceID: ws.ID,
-		Email:       email,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return TokenPair{}, apperror.Unauthorized("invalid_credentials", "invalid email or password")
+	var (
+		op       sqlc.Operator
+		targetWS uuid.UUID
+		role     Role
+	)
+
+	if strings.TrimSpace(workspaceSlug) != "" {
+		ws, err := s.queries.GetWorkspaceBySlug(ctx, strings.TrimSpace(workspaceSlug))
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return TokenPair{}, apperror.Unauthorized("invalid_credentials", "invalid email or password")
+			}
+			return TokenPair{}, apperror.Internal("lookup workspace", err)
 		}
-		return TokenPair{}, apperror.Internal("lookup operator", err)
+		targetWS = uuid.UUID(ws.ID.Bytes)
+		found, err := s.queries.GetOperatorByEmail(ctx, sqlc.GetOperatorByEmailParams{
+			WorkspaceID: ws.ID,
+			Email:       email,
+		})
+		if err != nil {
+			// Also allow cross-workspace member who belongs via operator_workspaces.
+			globalOp, gErr := s.queries.FindOperatorByEmailAnyWorkspace(ctx, email)
+			if gErr != nil {
+				return TokenPair{}, apperror.Unauthorized("invalid_credentials", "invalid email or password")
+			}
+			memRole, rErr := s.queries.GetOperatorWorkspaceRole(ctx, sqlc.GetOperatorWorkspaceRoleParams{
+				OperatorID:  globalOp.ID,
+				WorkspaceID: ws.ID,
+			})
+			if rErr != nil {
+				return TokenPair{}, apperror.Unauthorized("invalid_credentials", "invalid email or password")
+			}
+			op = globalOp
+			role = Role(memRole)
+		} else {
+			op = found
+			if memRole, rErr := s.queries.GetOperatorWorkspaceRole(ctx, sqlc.GetOperatorWorkspaceRoleParams{
+				OperatorID:  found.ID,
+				WorkspaceID: ws.ID,
+			}); rErr == nil && memRole != "" {
+				role = Role(memRole)
+			} else {
+				role = Role(found.Role)
+			}
+		}
+	} else {
+		// Default login without specifying a workspace slug: prefer default workspace, then any active membership.
+		var found sqlc.Operator
+		var err error
+		if defWS, wErr := s.queries.GetWorkspaceBySlug(ctx, DefaultWorkspaceSlug); wErr == nil {
+			found, err = s.queries.GetOperatorByEmail(ctx, sqlc.GetOperatorByEmailParams{
+				WorkspaceID: defWS.ID,
+				Email:       email,
+			})
+			if err == nil {
+				targetWS = uuid.UUID(defWS.ID.Bytes)
+			}
+		} else {
+			err = pgx.ErrNoRows
+		}
+		if err != nil {
+			found, err = s.queries.FindOperatorByEmailAnyWorkspace(ctx, email)
+			if err != nil {
+				if errors.Is(err, pgx.ErrNoRows) {
+					return TokenPair{}, apperror.Unauthorized("invalid_credentials", "invalid email or password")
+				}
+				return TokenPair{}, apperror.Internal("lookup operator", err)
+			}
+			targetWS = uuid.UUID(found.WorkspaceID.Bytes)
+		}
+		op = found
+		if memRole, rErr := s.queries.GetOperatorWorkspaceRole(ctx, sqlc.GetOperatorWorkspaceRoleParams{
+			OperatorID:  op.ID,
+			WorkspaceID: pgtype.UUID{Bytes: targetWS, Valid: true},
+		}); rErr == nil && memRole != "" {
+			role = Role(memRole)
+		} else {
+			// Fall back to first assigned workspace if removed from home workspace.
+			if wss, lErr := s.queries.ListWorkspacesForOperator(ctx, op.ID); lErr == nil && len(wss) > 0 {
+				targetWS = uuid.UUID(wss[0].ID.Bytes)
+				role = Role(wss[0].Role)
+			} else {
+				role = Role(op.Role)
+			}
+		}
 	}
+
 	if !op.IsActive {
 		return TokenPair{}, apperror.Forbidden("operator_disabled", "operator account is disabled")
 	}
@@ -272,11 +409,11 @@ func (s *Service) LoginOperator(ctx context.Context, workspaceSlug, email, passw
 		return TokenPair{}, apperror.Unauthorized("invalid_credentials", "invalid email or password")
 	}
 
-	pair, err := s.issueOperatorTokens(ctx, op)
+	pair, err := s.issueOperatorTokensForWorkspace(ctx, op, targetWS, role)
 	if err != nil {
 		return TokenPair{}, err
 	}
-	_ = s.RecordAudit(ctx, uuid.UUID(op.WorkspaceID.Bytes), "operator", uuid.UUID(op.ID.Bytes).String(), "operator.login", "operator", uuid.UUID(op.ID.Bytes).String(), map[string]any{"email": op.Email})
+	_ = s.RecordAudit(ctx, targetWS, "operator", uuid.UUID(op.ID.Bytes).String(), "operator.login", "operator", uuid.UUID(op.ID.Bytes).String(), map[string]any{"email": op.Email})
 	return pair, nil
 }
 
@@ -320,16 +457,24 @@ func (s *Service) LogoutOperator(ctx context.Context, rawRefresh string) error {
 }
 
 func (s *Service) issueOperatorTokens(ctx context.Context, op sqlc.Operator) (TokenPair, error) {
+	return s.issueOperatorTokensForWorkspace(ctx, op, uuid.UUID(op.WorkspaceID.Bytes), Role(op.Role))
+}
+
+func (s *Service) issueOperatorTokensForWorkspace(ctx context.Context, op sqlc.Operator, wsID uuid.UUID, role Role) (TokenPair, error) {
 	now := time.Now()
 	exp := now.Add(accessTokenTTL)
 	opID := uuid.UUID(op.ID.Bytes)
-	wsID := uuid.UUID(op.WorkspaceID.Bytes)
+	if !role.IsValid() {
+		role = Role(op.Role)
+	}
 
 	claims := operatorClaims{
-		WorkspaceID: wsID.String(),
-		Email:       op.Email,
-		Name:        op.Name,
-		Role:        op.Role,
+		WorkspaceID:        wsID.String(),
+		Email:              op.Email,
+		Name:               op.Name,
+		Role:               string(role),
+		TokenVersion:       int(op.TokenVersion),
+		MustChangePassword: op.MustChangePassword,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   opID.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -360,12 +505,14 @@ func (s *Service) issueOperatorTokens(ctx context.Context, op sqlc.Operator) (To
 		RefreshToken: rawRefresh,
 		ExpiresAt:    exp,
 		Operator: Principal{
-			Kind:        PrincipalOperator,
-			WorkspaceID: wsID,
-			SubjectID:   opID,
-			Email:       op.Email,
-			Name:        op.Name,
-			Role:        Role(op.Role),
+			Kind:               PrincipalOperator,
+			WorkspaceID:        wsID,
+			SubjectID:          opID,
+			Email:              op.Email,
+			Name:               op.Name,
+			Role:               role,
+			TokenVersion:       int(op.TokenVersion),
+			MustChangePassword: op.MustChangePassword,
 		},
 	}, nil
 }
@@ -391,12 +538,14 @@ func (s *Service) ParseOperatorToken(raw string) (Principal, error) {
 		return Principal{}, apperror.Unauthorized("invalid_token", "malformed subject claim")
 	}
 	return Principal{
-		Kind:        PrincipalOperator,
-		WorkspaceID: wsID,
-		SubjectID:   subID,
-		Email:       claims.Email,
-		Name:        claims.Name,
-		Role:        Role(claims.Role),
+		Kind:               PrincipalOperator,
+		WorkspaceID:        wsID,
+		SubjectID:          subID,
+		Email:              claims.Email,
+		Name:               claims.Name,
+		Role:               Role(claims.Role),
+		TokenVersion:       claims.TokenVersion,
+		MustChangePassword: claims.MustChangePassword,
 	}, nil
 }
 

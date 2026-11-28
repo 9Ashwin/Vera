@@ -45,3 +45,16 @@ export function getVisitorPortalUrl(locale?: Locale, workspaceSlug?: string): st
   }
   return appendParams('/', locale, workspaceSlug)
 }
+
+export function getVisitorEmbedUrl(locale?: Locale, workspaceSlug?: string): string {
+  const base = getVisitorPortalUrl(locale, workspaceSlug)
+  try {
+    const u = new URL(base, typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:5173')
+    if (u.pathname === '/' || u.pathname === '/chat') {
+      u.pathname = '/embed'
+    }
+    return u.toString()
+  } catch {
+    return appendParams('/embed', locale, workspaceSlug)
+  }
+}

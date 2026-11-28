@@ -1,10 +1,10 @@
 -- name: GetOperatorByEmail :one
-SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status
+SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password
 FROM operators
-WHERE workspace_id = $1 AND email = $2;
+WHERE workspace_id = $1 AND LOWER(email) = LOWER(sqlc.arg(email)::text);
 
 -- name: GetOperatorByID :one
-SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status
+SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password
 FROM operators
 WHERE id = $1;
 
@@ -13,7 +13,7 @@ INSERT INTO operators (workspace_id, email, name, role, password_hash)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (workspace_id, email) DO UPDATE
 SET name = EXCLUDED.name, role = EXCLUDED.role, updated_at = NOW()
-RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status;
+RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password;
 
 -- name: CreateRefreshToken :one
 INSERT INTO refresh_tokens (operator_id, token_hash, expires_at)

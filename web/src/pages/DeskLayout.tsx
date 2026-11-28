@@ -8,9 +8,11 @@ import {
   Check,
   ClipboardList,
   Compass,
+  ExternalLink,
   FlaskConical,
   Globe,
   Inbox,
+  KeyRound,
   LogOut,
   MessageCircle,
   Plus,
@@ -23,8 +25,8 @@ import {
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/lib/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
-import { getVisitorPortalUrl } from '@/lib/portal'
-import type { OperatorProfile, Principal, WorkspaceMembership } from '@/lib/types'
+import { getVisitorEmbedUrl, getVisitorPortalUrl } from '@/lib/portal'
+import type { OperatorLoginResponse, OperatorProfile, Principal, WorkspaceMembership } from '@/lib/types'
 import {
   CommandPalette,
   PRESET_AVATARS,
@@ -61,7 +63,13 @@ export function DeskLayout() {
   const [creatingWs, setCreatingWs] = useState(false)
   const [newWsName, setNewWsName] = useState('')
   const [wsNotice, setWsNotice] = useState<string | null>(null)
+  const [visitorPreviewOpen, setVisitorPreviewOpen] = useState(false)
   const avatarInputRef = useRef<HTMLInputElement>(null)
+
+  const handleTokenRotated = useCallback((pair: OperatorLoginResponse) => {
+    setToken(pair.access_token)
+    setOperator(pair.operator)
+  }, [])
 
   const loadWorkspaceMeta = useCallback(
     async (tok: string) => {
@@ -404,11 +412,13 @@ export function DeskLayout() {
                   <div className="min-w-0">
                     <div className="truncate">{w.name}</div>
                     <div className="text-[10px] text-zinc-400">
-                      {w.role === 'admin'
-                        ? t('layout.roleAdmin')
-                        : w.role === 'operator'
-                          ? t('layout.roleOperator')
-                          : t('layout.roleViewer')}
+                      {w.role === 'owner'
+                        ? t('layout.roleOwner')
+                        : w.role === 'admin'
+                          ? t('layout.roleAdmin')
+                          : w.role === 'operator'
+                            ? t('layout.roleOperator')
+                            : t('layout.roleViewer')}
                     </div>
                   </div>
                   {active && <Check className="h-3.5 w-3.5 shrink-0 text-zinc-900" />}
@@ -417,7 +427,7 @@ export function DeskLayout() {
             })}
           </div>
 
-          {operator?.role === 'admin' && (
+          {(operator?.role === 'owner' || operator?.role === 'admin') && (
             <form onSubmit={(e) => void handleCreateWorkspace(e)} className="mt-3 border-t border-zinc-100 pt-2.5">
               <div className="mb-1.5 text-[11px] font-medium text-zinc-500">
                 {t('layout.createStoreTitle')}
@@ -495,7 +505,7 @@ export function DeskLayout() {
           })}
         </div>
 
-        {/* Bottom Utility Zone: Quick Search (⌘K), Visitor Portal, Settings, Operator Avatar */}
+        {/* Bottom Utility Zone: Quick Search (⌘K), Settings, Operator Avatar */}
         <div className="flex flex-col items-center gap-1.5 border-t border-zinc-200/70 pt-3">
           <button
             type="button"
@@ -504,24 +514,6 @@ export function DeskLayout() {
             className="flex h-8 w-10 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-zinc-200/60 hover:text-zinc-900 active:scale-[0.97]"
           >
             <Search className="h-3.5 w-3.5" />
-          </button>
-          <a
-            href={getVisitorPortalUrl(locale, currentWs?.slug)}
-            title={t('nav.switchToVisitor')}
-            className="flex w-12 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium text-zinc-500 transition hover:bg-zinc-200/60 hover:text-zinc-950 active:scale-[0.97]"
-          >
-            <MessageCircle className="h-4 w-4" />
-            <span>{t('nav.visitorPortal')}</span>
-          </a>
-
-          <button
-            type="button"
-            onClick={() => setOnboardingOpen(true)}
-            title={t('onboarding.title')}
-            className="flex w-12 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium text-zinc-500 transition-colors hover:bg-zinc-200/50 hover:text-zinc-900"
-          >
-            <Compass className="h-4 w-4" />
-            <span>{t('nav.guide')}</span>
           </button>
 
           <NavLink
@@ -686,14 +678,92 @@ export function DeskLayout() {
         </PopoverPanel>
       </nav>
 
-      <div key={operator?.workspace_id ?? 'ws'} className="min-w-0 flex-1 overflow-hidden">
-        <Outlet context={{ token, operator, profile }} />
+      <div key={operator?.workspace_id ?? 'ws'} className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        {operator?.must_change_password && (
+          <div className="flex items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+              <span>{t('layout.mustChangePasswordBanner')}</span>
+            </div>
+            <Link
+              to="/desk/settings?tab=security"
+              className="shrink-0 rounded-lg bg-amber-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-800"
+            >
+              {t('layout.mustChangePasswordCta')}
+            </Link>
+          </div>
+        )}
+
+        {/* Top-Right Subtle Visitor Preview Test Trigger */}
+        <div className="pointer-events-none absolute top-3 right-3 z-30 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setVisitorPreviewOpen((v) => !v)}
+            title={t('nav.switchToVisitor')}
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-zinc-200/90 bg-white/90 px-3 py-1.5 text-[11px] font-medium text-zinc-700 shadow-xs backdrop-blur-sm transition hover:border-zinc-300 hover:bg-white hover:text-zinc-950"
+          >
+            <MessageCircle className="h-3.5 w-3.5 text-zinc-500" />
+            <span>{t('layout.visitorPreviewBtn')}</span>
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <Outlet
+            context={{
+              token,
+              operator,
+              profile,
+              openOnboarding: () => setOnboardingOpen(true),
+              openVisitorPreview: () => setVisitorPreviewOpen(true),
+              onTokenRotated: handleTokenRotated,
+            }}
+          />
+        </div>
+
+        {/* Slide-Over Visitor Chat Preview Drawer (Side-by-Side Testing) */}
+        {visitorPreviewOpen && (
+          <div className="fixed inset-y-0 right-0 z-40 flex w-[410px] max-w-[94vw] flex-col border-l border-zinc-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-zinc-100 bg-[#FAFAFA] px-4 py-2.5">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="h-4 w-4 text-zinc-700" />
+                <div>
+                  <div className="text-xs font-semibold text-zinc-900">{t('layout.visitorPreviewTitle')}</div>
+                  <div className="text-[10px] text-zinc-400">{currentWs?.name ?? t('layout.defaultStoreName')}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <a
+                  href={getVisitorPortalUrl(locale, currentWs?.slug)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={t('layout.visitorOpenNewTab')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>{t('layout.visitorOpenNewTab')}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setVisitorPreviewOpen(false)}
+                  className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-200/60 hover:text-zinc-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <iframe
+              src={getVisitorEmbedUrl(locale, currentWs?.slug)}
+              title={t('layout.visitorPreviewTitle')}
+              className="h-full w-full flex-1 border-0 bg-white"
+            />
+          </div>
+        )}
       </div>
 
       <OnboardingWizard
         open={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
-        visitorPortalUrl={getVisitorPortalUrl()}
+        visitorPortalUrl={getVisitorPortalUrl(locale, currentWs?.slug)}
       />
     </div>
   )

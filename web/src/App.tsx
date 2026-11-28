@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { I18nProvider, useI18n } from '@/lib/i18n'
 import { VisitorChatPage } from '@/pages/VisitorChatPage'
 import { DeskLoginPage } from '@/pages/DeskLoginPage'
+import { DeskInvitePage } from '@/pages/DeskInvitePage'
 import { DeskLayout } from '@/pages/DeskLayout'
 import { DeskWorkbenchPage } from '@/pages/DeskWorkbenchPage'
 import { DeskApprovalsPage } from '@/pages/DeskApprovalsPage'
@@ -52,6 +53,7 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route path="/desk/login" element={<DeskLoginPage />} />
+            <Route path="/desk/invite" element={<DeskInvitePage />} />
             <Route path="/desk" element={<DeskLayout />}>
               <Route index element={<DeskWorkbenchPage />} />
               <Route path="tickets" element={<DeskTicketsPage />} />
@@ -77,6 +79,7 @@ export function App() {
           <Route path="/chat" element={<VisitorChatPage />} />
           <Route path="/embed" element={<VisitorChatPage embedMode />} />
           <Route path="/desk/login" element={<DeskLoginPage />} />
+          <Route path="/desk/invite" element={<DeskInvitePage />} />
           <Route path="/desk" element={<DeskLayout />}>
             <Route index element={<DeskWorkbenchPage />} />
             <Route path="tickets" element={<DeskTicketsPage />} />

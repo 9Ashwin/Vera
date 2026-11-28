@@ -33,6 +33,8 @@ export default withMermaid({
         items: [
           { text: '项目介绍与定位', link: '/01-getting-started/01-introduction' },
           { text: '5 分钟本地部署与体验', link: '/01-getting-started/02-quickstart' },
+          { text: '配置详解与公网部署', link: '/01-getting-started/03-configuration' },
+          { text: '常见问题与排障 FAQ', link: '/01-getting-started/04-troubleshooting' },
         ],
       },
       {
@@ -52,7 +54,8 @@ export default withMermaid({
       {
         text: 'API 与集成',
         items: [
-          { text: 'REST / AG-UI SSE 与外部电商接入', link: '/04-api/01-api-overview' },
+          { text: 'REST / AG-UI SSE 接口参考', link: '/04-api/01-api-overview' },
+          { text: '挂件嵌入、多渠道与电商接入', link: '/04-api/02-integrations' },
         ],
       },
       {

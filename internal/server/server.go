@@ -13,21 +13,26 @@ import (
 
 // Dependencies groups HTTP handlers and middleware dependencies mounted onto the pure API router.
 type Dependencies struct {
-	Health           *handlers.HealthHandler
-	Auth             *handlers.AuthHandler
-	Chat             *handlers.ChatHandler
-	Approvals        *handlers.ApprovalHandler
-	Handoff          *handlers.HandoffHandler
-	Knowledge        *handlers.KnowledgeHandler
-	Metrics          *handlers.MetricsHandler
-	OpsPhase2        *handlers.OpsPhase2Handler
-	EvalStudio       *handlers.EvalStudioHandler
-	Phase4           *handlers.Phase4Handler
-	OpsPro           *handlers.OpsProHandler
-	AuthService      *auth.Service
-	Redis            *redis.Client
-	PublicRateLimit  int64
-	PublicRateWindow time.Duration
+	Health                     *handlers.HealthHandler
+	Auth                       *handlers.AuthHandler
+	Chat                       *handlers.ChatHandler
+	Approvals                  *handlers.ApprovalHandler
+	Handoff                    *handlers.HandoffHandler
+	Knowledge                  *handlers.KnowledgeHandler
+	Metrics                    *handlers.MetricsHandler
+	OpsPhase2                  *handlers.OpsPhase2Handler
+	EvalStudio                 *handlers.EvalStudioHandler
+	Phase4                     *handlers.Phase4Handler
+	OpsPro                     *handlers.OpsProHandler
+	AuthService                *auth.Service
+	Redis                      *redis.Client
+	PublicRateLimit            int64
+	PublicRateWindow           time.Duration
+	SandboxRateLimitHour       int64
+	SandboxRateLimitDay        int64
+	VisitorMsgRateLimitMin     int64
+	VisitorMsgRateLimitDay     int64
+	VisitorUploadRateLimitHour int64
 }
 
 // NewRouter creates the decoupled chi API router for Vera (no embedded SPA).
@@ -56,15 +61,28 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	r.Route("/api/v1", func(r chi.Router) {
 		// Public auth endpoints
+		r.Get("/auth/config", deps.Auth.PublicAuthConfig)
 		r.Post("/auth/login", deps.Auth.Login)
 		r.Post("/auth/refresh", deps.Auth.Refresh)
 		r.Post("/auth/logout", deps.Auth.Logout)
+		r.Get("/auth/invitations/{token}", deps.Auth.PreviewInvitation)
 
-		// Public visitor token, isolated sandbox provisioning, widget config, attachments, and channel inbound webhooks
+		// Dedicated strict rate-limited sandbox provisioning (hourly + daily windows per IP)
+		r.Group(func(r chi.Router) {
+			if deps.SandboxRateLimitHour > 0 {
+				r.Use(auth.RateLimitPublic(deps.Redis, "sandbox_hour", deps.SandboxRateLimitHour, time.Hour))
+			}
+			if deps.SandboxRateLimitDay > 0 {
+				r.Use(auth.RateLimitPublic(deps.Redis, "sandbox_day", deps.SandboxRateLimitDay, 24*time.Hour))
+			}
+			r.Post("/auth/sandbox", deps.Auth.CreateSandbox)
+		})
+
+		// Public visitor token & invite redemption rate-limited group
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RateLimitPublic(deps.Redis, "visitor_token", publicLimit, publicWindow))
-			r.Post("/auth/sandbox", deps.Auth.CreateSandbox)
 			r.Post("/visitor/token", deps.Auth.IssueVisitorToken)
+			r.Post("/auth/invitations/{token}/accept", deps.Auth.AcceptInvitation)
 		})
 		r.Get("/visitor/demos", deps.Auth.ListDemoBuyers)
 
@@ -80,7 +98,15 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Post("/conversations", deps.Chat.CreateVisitorConversation)
 			r.Get("/conversations", deps.Chat.ListVisitorConversations)
 			r.Get("/conversations/{id}/messages", deps.Chat.ListVisitorMessages)
-			r.Post("/conversations/{id}/messages", deps.Chat.SendVisitorMessage)
+			r.Group(func(r chi.Router) {
+				if deps.VisitorMsgRateLimitMin > 0 {
+					r.Use(auth.RateLimitPublic(deps.Redis, "visitor_msg_min", deps.VisitorMsgRateLimitMin, time.Minute))
+				}
+				if deps.VisitorMsgRateLimitDay > 0 {
+					r.Use(auth.RateLimitPublic(deps.Redis, "visitor_msg_day", deps.VisitorMsgRateLimitDay, 24*time.Hour))
+				}
+				r.Post("/conversations/{id}/messages", deps.Chat.SendVisitorMessage)
+			})
 			r.Get("/conversations/{id}/stream/resume", deps.Chat.ResumeVisitorStream)
 			r.Post("/conversations/{id}/request-human", deps.Chat.RequestHumanHandoff)
 			r.Post("/conversations/{id}/messages/{messageId}/feedback", deps.OpsPhase2.SubmitMessageFeedback)
@@ -91,7 +117,12 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Get("/orders", deps.OpsPhase2.ListVisitorOrders)
 			r.Get("/proactive-prompts", deps.OpsPhase2.GetProactivePrompts)
 			if deps.Phase4 != nil {
-				r.Post("/attachments", deps.Phase4.UploadVisitorAttachment)
+				r.Group(func(r chi.Router) {
+					if deps.VisitorUploadRateLimitHour > 0 {
+						r.Use(auth.RateLimitPublic(deps.Redis, "visitor_upload_hr", deps.VisitorUploadRateLimitHour, time.Hour))
+					}
+					r.Post("/attachments", deps.Phase4.UploadVisitorAttachment)
+				})
 			}
 			if deps.OpsPro != nil {
 				r.Get("/conversations/{id}/queue-status", deps.OpsPro.GetVisitorQueueStatus)
@@ -117,6 +148,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/feedback", deps.OpsPhase2.ListFeedback)
 				r.Get("/fallback-rules", deps.OpsPhase2.ListFallbackRules)
 				r.Get("/operators", deps.OpsPhase2.ListOperators)
+				r.Get("/members", deps.Auth.ListMembers)
+				r.Post("/profile/password", deps.Auth.ChangeOwnPassword)
 				r.Get("/knowledge", deps.Knowledge.ListDocs)
 				r.Get("/knowledge/search", deps.Knowledge.SearchDocs)
 				r.Get("/knowledge/{id}/chunks", deps.Knowledge.ListChunks)
@@ -149,8 +182,9 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/workspace-skills", deps.OpsPro.ListWorkspaceSkills)
 				}
 
+				// Operator+ routes (operator, admin, owner)
 				r.Group(func(r chi.Router) {
-					r.Use(auth.RequireRoles(auth.RoleAdmin, auth.RoleOperator))
+					r.Use(auth.RequireMinRole(auth.RoleOperator))
 					r.Post("/approvals/{id}/decide", deps.Approvals.DecideOperatorApproval)
 					r.Post("/conversations/{id}/claim", deps.Handoff.ClaimConversation)
 					r.Post("/conversations/{id}/reply", deps.Handoff.OperatorReply)
@@ -183,9 +217,9 @@ func NewRouter(deps Dependencies) http.Handler {
 					}
 				})
 
-				// Admin-only routes
+				// Admin+ routes (admin, owner)
 				r.Group(func(r chi.Router) {
-					r.Use(auth.RequireRoles(auth.RoleAdmin))
+					r.Use(auth.RequireMinRole(auth.RoleAdmin))
 					r.Post("/knowledge", deps.Knowledge.UpsertDoc)
 					r.Post("/knowledge/upload", deps.Knowledge.UploadDoc)
 					r.Post("/knowledge/reindex", deps.Knowledge.ReindexDocs)
@@ -194,10 +228,15 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Delete("/knowledge/{id}", deps.Knowledge.DeleteDoc)
 					r.Post("/fallback-rules", deps.OpsPhase2.UpsertFallbackRule)
 					r.Patch("/fallback-rules/{id}", deps.OpsPhase2.ToggleFallbackRule)
-					r.Post("/api-keys", deps.Auth.CreateAPIKey)
-					r.Get("/api-keys", deps.Auth.ListAPIKeys)
-					r.Delete("/api-keys/{id}", deps.Auth.RevokeAPIKey)
 					r.Get("/audit-logs", deps.Auth.ListAuditLogs)
+					r.Post("/members", deps.Auth.CreateMember)
+					r.Patch("/members/{id}/role", deps.Auth.UpdateMemberRole)
+					r.Patch("/members/{id}/status", deps.Auth.UpdateMemberStatus)
+					r.Post("/members/{id}/reset-password", deps.Auth.ResetMemberPassword)
+					r.Delete("/members/{id}", deps.Auth.RemoveMember)
+					r.Get("/invitations", deps.Auth.ListInvitations)
+					r.Post("/invitations", deps.Auth.CreateInvitation)
+					r.Delete("/invitations/{id}", deps.Auth.RevokeInvitation)
 					if deps.Phase4 != nil {
 						r.Put("/settings", deps.Phase4.UpdateSettings)
 						r.Post("/settings/test-model", deps.Phase4.TestModelConnection)
@@ -217,6 +256,14 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Post("/workspace-skills", deps.OpsPro.UpsertWorkspaceSkill)
 						r.Delete("/workspace-skills/{id}", deps.OpsPro.DeleteWorkspaceSkill)
 					}
+				})
+
+				// Owner-only routes (workspace API keys & high-privilege governance)
+				r.Group(func(r chi.Router) {
+					r.Use(auth.RequireMinRole(auth.RoleOwner))
+					r.Post("/api-keys", deps.Auth.CreateAPIKey)
+					r.Get("/api-keys", deps.Auth.ListAPIKeys)
+					r.Delete("/api-keys/{id}", deps.Auth.RevokeAPIKey)
 				})
 			})
 		})

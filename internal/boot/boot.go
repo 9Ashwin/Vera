@@ -73,6 +73,7 @@ type App struct {
 	Broker              *realtime.Broker
 	AssistantEngine     *assistant.Engine
 	skillsProvider      *skills.ContextProvider
+	stopSandboxReaper   context.CancelFunc
 	Handler             http.Handler
 }
 
@@ -136,6 +137,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	queries := sqlc.New(pool)
 	authSvc := auth.NewService(queries, cfg.JWTSecret, cfg.VisitorTokenSecret)
+	authSvc.SetBootstrapAdmin(cfg.BootstrapAdminEmail, cfg.BootstrapAdminPassword)
 	if err := authSvc.SeedDefaultWorkspace(ctx); err != nil {
 		_ = rdb.Close()
 		pool.Close()
@@ -317,9 +319,18 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
+	authHandler.SetPolicy(handlers.AuthPolicy{
+		DemoQuickLogin:    cfg.EnableDemoQuickLogin,
+		SandboxEnabled:    cfg.SandboxEnabled,
+		SandboxInviteCode: cfg.SandboxInviteCode,
+		SandboxTTLHours:   cfg.SandboxTTLHours,
+		SandboxMaxActive:  cfg.SandboxMaxActive,
+		SandboxMaxAITurns: cfg.SandboxMaxAITurns,
+	})
 	chatHandler := handlers.NewChatHandler(convSvc, engine, handoffSvc, broker)
 	chatHandler.ConfigurePhase4(memorySvc, settingsSvc, queries)
 	chatHandler.ConfigureOpsPro(opsProSvc)
+	chatHandler.ConfigureSandboxGuard(authSvc, cfg.SandboxMaxAITurns)
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
@@ -333,22 +344,46 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	opsProHandler := handlers.NewOpsProHandler(opsProSvc)
 
 	router := server.NewRouter(server.Dependencies{
-		Health:           healthHandler,
-		Auth:             authHandler,
-		Chat:             chatHandler,
-		Approvals:        approvalHandler,
-		Handoff:          handoffHandler,
-		Knowledge:        knowledgeHandler,
-		Metrics:          metricsHandler,
-		OpsPhase2:        opsPhase2Handler,
-		EvalStudio:       evalStudioHandler,
-		Phase4:           phase4Handler,
-		OpsPro:           opsProHandler,
-		AuthService:      authSvc,
-		Redis:            rdb,
-		PublicRateLimit:  opt.PublicRateLimit,
-		PublicRateWindow: opt.PublicRateWindow,
+		Health:                     healthHandler,
+		Auth:                       authHandler,
+		Chat:                       chatHandler,
+		Approvals:                  approvalHandler,
+		Handoff:                    handoffHandler,
+		Knowledge:                  knowledgeHandler,
+		Metrics:                    metricsHandler,
+		OpsPhase2:                  opsPhase2Handler,
+		EvalStudio:                 evalStudioHandler,
+		Phase4:                     phase4Handler,
+		OpsPro:                     opsProHandler,
+		AuthService:                authSvc,
+		Redis:                      rdb,
+		PublicRateLimit:            opt.PublicRateLimit,
+		PublicRateWindow:           opt.PublicRateWindow,
+		SandboxRateLimitHour:       int64(cfg.SandboxRateLimitHour),
+		SandboxRateLimitDay:        int64(cfg.SandboxRateLimitDay),
+		VisitorMsgRateLimitMin:     int64(cfg.VisitorMsgRateLimitMin),
+		VisitorMsgRateLimitDay:     int64(cfg.VisitorMsgRateLimitDay),
+		VisitorUploadRateLimitHour: int64(cfg.VisitorUploadRateLimitHour),
 	})
+
+	reaperCtx, stopReaper := context.WithCancel(context.Background())
+	go func() {
+		if n, rErr := authSvc.CleanupExpiredSandboxes(reaperCtx); rErr == nil && n > 0 {
+			logger.Info("cleaned up expired demo sandboxes", "count", n)
+		}
+		ticker := time.NewTicker(15 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-reaperCtx.Done():
+				return
+			case <-ticker.C:
+				if n, rErr := authSvc.CleanupExpiredSandboxes(reaperCtx); rErr == nil && n > 0 {
+					logger.Info("cleaned up expired demo sandboxes", "count", n)
+				}
+			}
+		}
+	}()
 
 	app := &App{
 		Config:              cfg,
@@ -376,6 +411,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Broker:              broker,
 		AssistantEngine:     engine,
 		skillsProvider:      skillsProv,
+		stopSandboxReaper:   stopReaper,
 		Handler:             router,
 	}
 	authHandler.SetSandboxSeeder(func(sCtx context.Context, wsID uuid.UUID, locale string) error {
@@ -394,6 +430,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 // Close releases all infrastructure connections gracefully.
 func (a *App) Close(ctx context.Context) error {
 	var firstErr error
+	if a.stopSandboxReaper != nil {
+		a.stopSandboxReaper()
+	}
 	if a.AutomationService != nil {
 		a.AutomationService.Stop()
 	}

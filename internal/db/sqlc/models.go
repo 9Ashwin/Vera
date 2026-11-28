@@ -366,17 +366,19 @@ type MessageFeedback struct {
 }
 
 type Operator struct {
-	ID           pgtype.UUID        `json:"id"`
-	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
-	Email        string             `json:"email"`
-	Name         string             `json:"name"`
-	Role         string             `json:"role"`
-	PasswordHash string             `json:"password_hash"`
-	IsActive     bool               `json:"is_active"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	AvatarUrl    string             `json:"avatar_url"`
-	Status       string             `json:"status"`
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	Email              string             `json:"email"`
+	Name               string             `json:"name"`
+	Role               string             `json:"role"`
+	PasswordHash       string             `json:"password_hash"`
+	IsActive           bool               `json:"is_active"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	AvatarUrl          string             `json:"avatar_url"`
+	Status             string             `json:"status"`
+	TokenVersion       int32              `json:"token_version"`
+	MustChangePassword bool               `json:"must_change_password"`
 }
 
 type OperatorWorkspace struct {
@@ -483,6 +485,22 @@ type Workspace struct {
 	Name      string             `json:"name"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	IsSandbox bool               `json:"is_sandbox"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+type WorkspaceInvitation struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	TokenHash   string             `json:"token_hash"`
+	Role        string             `json:"role"`
+	Note        string             `json:"note"`
+	MaxUses     int32              `json:"max_uses"`
+	UsedCount   int32              `json:"used_count"`
+	CreatedBy   pgtype.UUID        `json:"created_by"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	RevokedAt   pgtype.Timestamptz `json:"revoked_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type WorkspaceSetting struct {

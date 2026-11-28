@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useOutletContext, useSearchParams } from 'react-router-dom'
 import {
   Bot,
   Camera,
   Check,
+  Compass,
   Copy,
   Globe,
+  MessageCircle,
   Play,
   Plug,
   Plus,
@@ -13,13 +15,17 @@ import {
   Search,
   Send,
   Settings2,
+  ShieldCheck,
   Sliders,
   Sparkles,
   Trash2,
+  Users,
   Zap,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { AgentProfilesPanel } from '@/components/AgentProfilesPanel'
+import { TeamMembersPanel } from '@/components/TeamMembersPanel'
+import { SecurityAuditPanel } from '@/components/SecurityAuditPanel'
 import { useI18n } from '@/lib/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
 import {
@@ -39,19 +45,35 @@ import type {
   AutomationRule,
   ChannelRecord,
   MCPServerConfig,
+  OperatorLoginResponse,
   Principal,
   WorkspaceSettings,
 } from '@/lib/types'
 
-type SettingsTab = 'general' | 'policy' | 'agents' | 'channels' | 'tools' | 'automations'
+type SettingsTab =
+  | 'general'
+  | 'members'
+  | 'security'
+  | 'policy'
+  | 'agents'
+  | 'channels'
+  | 'tools'
+  | 'automations'
 
 const COLOR_SWATCHES = ['#4F46E5', '#18181B', '#2563EB', '#7C3AED', '#E11D48', '#D97706']
 
 export function DeskSettingsPage() {
-  const { token, operator } = useOutletContext<{ token: string; operator: Principal | null }>()
+  const { token, operator, openOnboarding, openVisitorPreview, onTokenRotated } = useOutletContext<{
+    token: string
+    operator: Principal | null
+    openOnboarding?: () => void
+    openVisitorPreview?: () => void
+    onTokenRotated?: (pair: OperatorLoginResponse) => void
+  }>()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { locale, setLocale, t } = useI18n()
   const { prefs, updatePref } = useDeskPreferences()
-  const isAdmin = operator?.role === 'admin'
+  const isAdmin = operator?.role === 'owner' || operator?.role === 'admin'
 
   const channelLabel = (kind: ChannelRecord['kind']): string => {
     switch (kind) {
@@ -75,7 +97,21 @@ export function DeskSettingsPage() {
     { value: 'webhook', label: t('settings.chWebhook') },
   ]
 
-  const [tab, setTab] = useState<SettingsTab>('general')
+  const validTabs: SettingsTab[] = ['general', 'members', 'security', 'policy', 'agents', 'channels', 'tools', 'automations']
+  const queryTab = searchParams.get('tab') as SettingsTab | null
+  const [tab, setTabState] = useState<SettingsTab>(() =>
+    queryTab && validTabs.includes(queryTab) ? queryTab : 'general',
+  )
+  const setTab = (next: SettingsTab) => {
+    setTabState(next)
+    setSearchParams(next === 'general' ? {} : { tab: next }, { replace: true })
+  }
+  useEffect(() => {
+    if (queryTab && validTabs.includes(queryTab) && queryTab !== tab) {
+      setTabState(queryTab)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryTab])
   const [settings, setSettings] = useState<WorkspaceSettings | null>(null)
   const [workspaceSlug, setWorkspaceSlug] = useState('default')
   const [apiKeyInput, setApiKeyInput] = useState('')
@@ -351,15 +387,18 @@ export function DeskSettingsPage() {
         </div>
 
         <div className="mt-4 space-y-5">
-          {matchesSearch(t('settings.tabGeneral'), 'language locale minimap density shortcuts 语言 密度 快捷键 时间线') && (
-            <div>
-              <div className="mb-1.5 px-3 text-[10px] font-medium tracking-wider text-zinc-400 uppercase">
-                {t('settings.groupPrefs')}
-              </div>
-              <nav className="space-y-0.5">
-                {[
-                  { id: 'general' as const, label: t('settings.tabGeneral'), icon: Settings2 },
-                ].map((item) => {
+          <div>
+            <div className="mb-1.5 px-3 text-[10px] font-medium tracking-wider text-zinc-400 uppercase">
+              {t('settings.groupPrefs')}
+            </div>
+            <nav className="space-y-0.5">
+              {[
+                { id: 'general' as const, label: t('settings.tabGeneral'), icon: Settings2, kw: 'language locale minimap density shortcuts guide visitor 语言 密度 快捷键 引导 访客端' },
+                { id: 'members' as const, label: t('settings.tabMembers'), icon: Users, kw: 'team members roles invite owner admin operator viewer 团队 成员 角色 权限 邀请' },
+                { id: 'security' as const, label: t('settings.tabSecurity'), icon: ShieldCheck, kw: 'password api key audit log security 密码 密钥 审计 安全' },
+              ]
+                .filter((item) => matchesSearch(item.label, item.kw))
+                .map((item) => {
                   const Icon = item.icon
                   return (
                     <button
@@ -378,9 +417,8 @@ export function DeskSettingsPage() {
                     </button>
                   )
                 })}
-              </nav>
-            </div>
-          )}
+            </nav>
+          </div>
 
           <div>
             <div className="mb-1.5 px-3 text-[10px] font-medium tracking-wider text-zinc-400 uppercase">
@@ -438,15 +476,19 @@ export function DeskSettingsPage() {
                 <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
                   {tab === 'general'
                     ? t('settings.tabGeneral')
-                    : tab === 'policy'
-                      ? t('settings.headingPolicy')
-                      : tab === 'agents'
-                        ? t('settings.headingAgents')
-                        : tab === 'channels'
-                          ? t('settings.headingChannels')
-                          : tab === 'tools'
-                            ? t('settings.headingTools')
-                            : t('settings.headingAutomations')}
+                    : tab === 'members'
+                      ? t('settings.tabMembers')
+                      : tab === 'security'
+                        ? t('settings.tabSecurity')
+                        : tab === 'policy'
+                          ? t('settings.headingPolicy')
+                          : tab === 'agents'
+                            ? t('settings.headingAgents')
+                            : tab === 'channels'
+                              ? t('settings.headingChannels')
+                              : tab === 'tools'
+                                ? t('settings.headingTools')
+                                : t('settings.headingAutomations')}
                 </h2>
               </div>
               {isAdmin && (tab === 'policy' || tab === 'channels') && (
@@ -581,7 +623,85 @@ export function DeskSettingsPage() {
                       />
                     </SettingsGroup>
                   </section>
+
+                  <section className="py-6">
+                    <div className="mb-3">
+                      <h3 className="text-xs font-semibold text-zinc-900">
+                        {t('settings.quickActionsTitle')}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                        {t('settings.quickActionsDesc')}
+                      </p>
+                    </div>
+                    <SettingsGroup>
+                      <SettingsRow
+                        title={t('onboarding.title')}
+                        description={t('settings.reopenGuideDesc')}
+                        control={
+                          <button
+                            type="button"
+                            onClick={() => openOnboarding?.()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                          >
+                            <Compass className="h-3.5 w-3.5 text-zinc-500" />
+                            {t('settings.reopenGuideBtn')}
+                          </button>
+                        }
+                      />
+                      <SettingsRow
+                        title={t('layout.visitorPreviewTitle')}
+                        description={t('settings.openVisitorPreviewDesc')}
+                        control={
+                          <button
+                            type="button"
+                            onClick={() => openVisitorPreview?.()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5 text-zinc-500" />
+                            {t('layout.visitorPreviewBtn')}
+                          </button>
+                        }
+                      />
+                    </SettingsGroup>
+                  </section>
                 </>
+              )}
+
+              {/* TAB: Team Members & Invitations */}
+              {tab === 'members' && (
+                <section className="py-6">
+                  <TeamMembersPanel
+                    token={token}
+                    operator={operator}
+                    onNotice={(msg) => {
+                      setErrorMsg(null)
+                      setNotice(msg)
+                    }}
+                    onError={(msg) => {
+                      setNotice(null)
+                      setErrorMsg(msg)
+                    }}
+                  />
+                </section>
+              )}
+
+              {/* TAB: Security, Password, API Keys & Audit Logs */}
+              {tab === 'security' && (
+                <section className="py-6">
+                  <SecurityAuditPanel
+                    token={token}
+                    operator={operator}
+                    onTokenRotated={onTokenRotated}
+                    onNotice={(msg) => {
+                      setErrorMsg(null)
+                      setNotice(msg)
+                    }}
+                    onError={(msg) => {
+                      setNotice(null)
+                      setErrorMsg(msg)
+                    }}
+                  />
+                </section>
               )}
 
               {/* TAB 1: Model & Support Policy */}

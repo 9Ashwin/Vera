@@ -302,3 +302,42 @@ func TestHelpersAndNilSafeRateLimiter(t *testing.T) {
 		t.Fatalf("hashToken collision on distinct inputs")
 	}
 }
+
+func TestRoleHierarchyAndRequireMinRole(t *testing.T) {
+	if !RoleOwner.HasAtLeast(RoleOwner) || !RoleOwner.HasAtLeast(RoleAdmin) || !RoleOwner.HasAtLeast(RoleViewer) {
+		t.Fatalf("owner must satisfy all minimum role tiers")
+	}
+	if RoleAdmin.HasAtLeast(RoleOwner) || !RoleAdmin.HasAtLeast(RoleAdmin) || !RoleAdmin.HasAtLeast(RoleOperator) {
+		t.Fatalf("unexpected admin tier comparisons")
+	}
+	if !RoleOwner.CanManage(RoleAdmin) || !RoleOwner.CanManage(RoleOwner) {
+		t.Fatalf("owner must be able to manage admin and owner")
+	}
+	if RoleAdmin.CanManage(RoleOwner) || RoleAdmin.CanManage(RoleAdmin) || !RoleAdmin.CanManage(RoleOperator) || !RoleAdmin.CanManage(RoleViewer) {
+		t.Fatalf("admin must manage operator/viewer only")
+	}
+	if RoleOperator.CanManage(RoleViewer) || Role("unknown").IsValid() {
+		t.Fatalf("operator cannot manage members and unknown role must be invalid")
+	}
+
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	adminGate := RequireMinRole(RoleAdmin)(okHandler)
+
+	for _, tc := range []struct {
+		role Role
+		want int
+	}{
+		{RoleOwner, http.StatusOK},
+		{RoleAdmin, http.StatusOK},
+		{RoleOperator, http.StatusForbidden},
+		{RoleViewer, http.StatusForbidden},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/desk/members", nil)
+		req = req.WithContext(WithPrincipal(req.Context(), Principal{Kind: PrincipalOperator, Role: tc.role}))
+		adminGate.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("RequireMinRole(admin) for %s: got %d, want %d", tc.role, rec.Code, tc.want)
+		}
+	}
+}

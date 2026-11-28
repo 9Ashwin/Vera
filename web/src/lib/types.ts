@@ -6,7 +6,92 @@ export type ConversationStatus =
 
 export type ApprovalKind = 'confirmation' | 'approval'
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired'
-export type OperatorRole = 'admin' | 'operator' | 'viewer'
+export type OperatorRole = 'owner' | 'admin' | 'operator' | 'viewer'
+
+export interface PublicAuthConfig {
+  demo_quick_login: boolean
+  sandbox_enabled: boolean
+  sandbox_requires_code: boolean
+  sandbox_ttl_hours: number
+  sandbox_max_ai_turns: number
+}
+
+export interface MemberRecord {
+  id: string
+  email: string
+  name: string
+  avatar_url: string
+  status: string
+  is_active: boolean
+  must_change_password: boolean
+  role: OperatorRole
+  joined_at: string
+  created_at: string
+}
+
+export interface CreatedMemberResult {
+  member: MemberRecord
+  initial_password?: string
+  existing_account: boolean
+}
+
+export interface InvitationRecord {
+  id: string
+  workspace_id: string
+  role: OperatorRole
+  note: string
+  max_uses: number
+  used_count: number
+  created_by_name?: string
+  expires_at: string
+  revoked_at?: string | null
+  created_at: string
+  status: 'active' | 'expired' | 'exhausted' | 'revoked'
+}
+
+export interface CreatedInvitationResult {
+  invitation: InvitationRecord
+  token: string
+}
+
+export interface InvitationPreview {
+  workspace_name: string
+  workspace_slug: string
+  role: OperatorRole
+  note: string
+  expires_at: string
+}
+
+export interface APIKeyRecord {
+  id: string
+  name: string
+  key_prefix: string
+  scopes: string[]
+  revoked_at?: string | null
+  last_used_at?: string | null
+  created_at: string
+}
+
+export interface CreatedAPIKey {
+  id: string
+  name: string
+  key_prefix: string
+  key: string
+  scopes: string[]
+  created_at: string
+}
+
+export interface AuditLogRecord {
+  id: string
+  actor_type: string
+  actor_id: string
+  action: string
+  resource_type: string
+  resource_id: string
+  payload?: Record<string, unknown>
+  trace_id?: string
+  created_at: string
+}
 
 export interface DemoBuyer {
   external_id: string
@@ -22,6 +107,7 @@ export interface Principal {
   email?: string
   name?: string
   role?: OperatorRole
+  must_change_password?: boolean
 }
 
 export interface VisitorTokenResponse {

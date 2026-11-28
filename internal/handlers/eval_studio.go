@@ -168,6 +168,12 @@ func (h *EvalStudioHandler) RunExperiment(w http.ResponseWriter, r *http.Request
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_dataset_id", "valid dataset_id is required"))
 		return
 	}
+	if h.authSvc != nil && h.authSvc.IsSandboxWorkspace(r.Context(), p.WorkspaceID) {
+		if cases, cErr := h.svc.ListCases(r.Context(), p.WorkspaceID, dsID); cErr == nil && len(cases) > 10 {
+			apperror.WriteHTTP(w, apperror.Forbidden("sandbox_eval_limit", "bulk eval runs (>10 cases) are restricted in demo sandboxes; create a small custom dataset (<=10 cases) or sign in to a workspace"))
+			return
+		}
+	}
 	judgeEnabled := true
 	if req.JudgeEnabled != nil {
 		judgeEnabled = *req.JudgeEnabled

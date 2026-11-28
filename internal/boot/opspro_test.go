@@ -117,6 +117,9 @@ func TestOpsPro_AutoQA_KnowledgeMining_QueueAndAPIToolGroup(t *testing.T) {
 		ID string `json:"id"`
 	}
 	_ = json.Unmarshal(tgRec.Body.Bytes(), &tg)
+	t.Cleanup(func() {
+		_ = doJSON(t, app.Handler, http.MethodDelete, "/api/v1/desk/api-tool-groups/"+tg.ID, nil, deskAuth)
+	})
 
 	testRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/api-tool-groups/"+tg.ID+"/test", map[string]any{
 		"method": "POST",

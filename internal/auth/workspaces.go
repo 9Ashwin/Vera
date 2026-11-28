@@ -67,7 +67,7 @@ func (s *Service) CreateWorkspace(ctx context.Context, actor Principal, name, sl
 	if err := s.queries.AddOperatorWorkspace(ctx, sqlc.AddOperatorWorkspaceParams{
 		OperatorID:  pgtype.UUID{Bytes: actor.SubjectID, Valid: true},
 		WorkspaceID: ws.ID,
-		Role:        string(RoleAdmin),
+		Role:        string(RoleOwner),
 	}); err != nil {
 		return sqlc.Workspace{}, apperror.Internal("link operator workspace", err)
 	}
@@ -88,16 +88,21 @@ func (s *Service) SwitchWorkspace(ctx context.Context, actor Principal, targetWo
 	if err != nil {
 		return TokenPair{}, apperror.Unauthorized("operator_not_found", "账号状态异常")
 	}
+	if !op.IsActive {
+		return TokenPair{}, apperror.Forbidden("operator_disabled", "账号已停用")
+	}
 
 	now := time.Now()
 	exp := now.Add(accessTokenTTL)
 	opID := uuid.UUID(op.ID.Bytes)
 
 	claims := operatorClaims{
-		WorkspaceID: targetWorkspaceID.String(),
-		Email:       op.Email,
-		Name:        op.Name,
-		Role:        cmp.Or(role, op.Role),
+		WorkspaceID:        targetWorkspaceID.String(),
+		Email:              op.Email,
+		Name:               op.Name,
+		Role:               cmp.Or(role, op.Role),
+		TokenVersion:       int(op.TokenVersion),
+		MustChangePassword: op.MustChangePassword,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   opID.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -127,12 +132,14 @@ func (s *Service) SwitchWorkspace(ctx context.Context, actor Principal, targetWo
 		RefreshToken: rawRefresh,
 		ExpiresAt:    exp,
 		Operator: Principal{
-			Kind:        PrincipalOperator,
-			WorkspaceID: targetWorkspaceID,
-			SubjectID:   opID,
-			Email:       op.Email,
-			Name:        op.Name,
-			Role:        Role(cmp.Or(role, op.Role)),
+			Kind:               PrincipalOperator,
+			WorkspaceID:        targetWorkspaceID,
+			SubjectID:          opID,
+			Email:              op.Email,
+			Name:               op.Name,
+			Role:               Role(cmp.Or(role, op.Role)),
+			TokenVersion:       int(op.TokenVersion),
+			MustChangePassword: op.MustChangePassword,
 		},
 	}, nil
 }

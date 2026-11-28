@@ -27,14 +27,16 @@ import (
 
 // ChatHandler serves Visitor and Operator conversation endpoints plus AG-UI SSE streaming.
 type ChatHandler struct {
-	convSvc     *conversation.Service
-	engine      *assistant.Engine
-	handoffSvc  *handoff.Service
-	broker      *realtime.Broker
-	memorySvc   *memory.Service
-	settingsSvc *settings.Service
-	opsProSvc   *opspro.Service
-	queries     *sqlc.Queries
+	convSvc         *conversation.Service
+	engine          *assistant.Engine
+	handoffSvc      *handoff.Service
+	broker          *realtime.Broker
+	memorySvc       *memory.Service
+	settingsSvc     *settings.Service
+	opsProSvc       *opspro.Service
+	authSvc         *auth.Service
+	sandboxMaxTurns int
+	queries         *sqlc.Queries
 }
 
 func NewChatHandler(convSvc *conversation.Service, engine *assistant.Engine, handoffSvc *handoff.Service, broker *realtime.Broker) *ChatHandler {
@@ -56,6 +58,12 @@ func (h *ChatHandler) ConfigurePhase4(memSvc *memory.Service, setSvc *settings.S
 // ConfigureOpsPro wires declarative Agent Profiles & editable Workspace Skills enforcement into chat turns.
 func (h *ChatHandler) ConfigureOpsPro(svc *opspro.Service) {
 	h.opsProSvc = svc
+}
+
+// ConfigureSandboxGuard enforces per-sandbox AI turn quotas on ephemeral demo workspaces.
+func (h *ChatHandler) ConfigureSandboxGuard(authSvc *auth.Service, maxTurns int) {
+	h.authSvc = authSvc
+	h.sandboxMaxTurns = maxTurns
 }
 
 func (h *ChatHandler) CreateVisitorConversation(w http.ResponseWriter, r *http.Request) {
@@ -213,6 +221,12 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 	if uuid.UUID(conv.VisitorID.Bytes) != p.SubjectID {
 		apperror.WriteHTTP(w, apperror.Forbidden("forbidden", "conversation belongs to another visitor"))
 		return
+	}
+	if h.authSvc != nil && h.sandboxMaxTurns > 0 {
+		if qErr := h.authSvc.CheckSandboxAIQuota(r.Context(), p.WorkspaceID, h.sandboxMaxTurns); qErr != nil {
+			apperror.WriteHTTP(w, qErr)
+			return
+		}
 	}
 
 	visitorMeta := map[string]any{}

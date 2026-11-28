@@ -364,9 +364,17 @@ FROM workspaces
 WHERE id = $1
 `
 
-func (q *Queries) GetWorkspaceByID(ctx context.Context, id pgtype.UUID) (Workspace, error) {
+type GetWorkspaceByIDRow struct {
+	ID        pgtype.UUID        `json:"id"`
+	Slug      string             `json:"slug"`
+	Name      string             `json:"name"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetWorkspaceByID(ctx context.Context, id pgtype.UUID) (GetWorkspaceByIDRow, error) {
 	row := q.db.QueryRow(ctx, getWorkspaceByID, id)
-	var i Workspace
+	var i GetWorkspaceByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Slug,
@@ -458,15 +466,23 @@ FROM workspaces
 ORDER BY created_at ASC
 `
 
-func (q *Queries) ListAllWorkspaces(ctx context.Context) ([]Workspace, error) {
+type ListAllWorkspacesRow struct {
+	ID        pgtype.UUID        `json:"id"`
+	Slug      string             `json:"slug"`
+	Name      string             `json:"name"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListAllWorkspaces(ctx context.Context) ([]ListAllWorkspacesRow, error) {
 	rows, err := q.db.Query(ctx, listAllWorkspaces)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Workspace{}
+	items := []ListAllWorkspacesRow{}
 	for rows.Next() {
-		var i Workspace
+		var i ListAllWorkspacesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,

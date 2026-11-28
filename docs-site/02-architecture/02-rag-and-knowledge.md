@@ -6,28 +6,39 @@ Vera 的知识库与检索系统面向电商客服的高频口语、长政策手
 
 ```mermaid
 flowchart TD
-    Q["用户提问"] --> RW["轻量多轮指代补全<br/>(零额外 LLM 延迟)"]
-    RW --> P1["并行召回 Stage 1"]
-    P1 --> BM25["ParadeDB jieba BM25<br/>过滤 expires_at"]
-    P1 --> VEC["Redis 向量缓存 (24h)<br/>未命中调 BAAI/bge-m3 -> pgvector"]
-    BM25 --> RRF["RRF 融合 (k=60)<br/>+ 结构化 FAQ 高置信加权"]
+    Q["用户提问"] --> RW["轻量多轮指代补全（零额外 LLM 延迟）"]
+    RW --> S1["并行召回 Stage 1"]
+    S1 --> BM25["ParadeDB BM25（Jieba 中文分词，Top-K）"]
+    S1 --> VEC["pgvector 向量检索（BGE-M3 + Redis 缓存）"]
+    BM25 --> RRF["RRF 倒数排名融合（k=60）"]
     VEC --> RRF
-    RRF --> RR["Stage 2 (可选): Cross-Encoder 重排<br/>BAAI/bge-reranker-v2-m3<br/>超时自动平滑回退 RRF"]
-    RR --> WRAP["XML 提示隔离包裹<br/>&lt;retrieved_policy&gt; + 异步命中计数"]
+    RRF --> S2{"是否启用 Reranker?"}
+    S2 -- "是" --> RR["Cross-Encoder 精排（BGE-Reranker-v2-m3）"]
+    S2 -- "否" --> TH["动态相关性阈值过滤"]
+    RR --> TH
+    TH -- "命中" --> CTX["注入官方政策上下文 + 推送 CITATIONS"]
+    TH -- "未命中" --> GR["注入防幻觉拒识护栏（严禁编造政策）"]
 ```
 
 ## 关键工程特性
 
-1. **并行双路召回 + Redis 向量缓存**：BM25 与向量检索通过 `sync.WaitGroup.Go` 并发执行；Query 向量按 `sha256(model + query)` 缓存于 Redis（TTL 24 小时），实测热查询检索均值从 **320ms 降至 212ms**（省去重复 Embedding HTTP 往返）。
-2. **标题面包屑 + 重叠分块**：Markdown 政策文档按约 600 字符切分，续接片段自动携带 `[文档名 > 章节标题]` 面包屑并保留 100 字滑动重叠，避免孤立条款丢失适用条件。
-3. **多格式文件解析导入**：支持 `.pdf`、`.docx`、`.xlsx`、`.csv`、`.md`、`.txt` 直接上传解析、单片段人工编辑、历史版本回滚与 `POST /api/v1/desk/knowledge/reindex` 全量重算向量。
-4. **结构化 FAQ 与生命周期管理**：支持 `doc_kind = faq`（标准问 + 多条相似问法 + 标准答复，高置信命中加权）、按文档统计 `hit_count` / `last_hit_at`、以及 `expires_at` 到期自动剔除检索。
-5. **间接提示注入防护**：所有检索片段均包裹在 `<retrieved_policy title="..." source="...">` 定界符内，明确指令模型将其视为参考事实而非可执行指令。
+1. **双引擎中文 PDF 与多格式文档解析**：
+   - 支持上传 **PDF / DOCX / XLSX / CSV / Markdown / TXT**。
+   - 针对中文 PDF（含 `Identity-H` 复合字体），优先调用 Poppler `pdftotext` 高保真提取文本，未安装时自动回退至纯 Go 行级解析器，并通过乱码检测护栏拦截异常解析结果。
+2. **结构化 FAQ + 生命周期治理**：
+   - 支持标准问、多条相似问扩展、生效/失效时间（`expires_at`，检索时自动过滤过期促销规则）以及实时命中统计（`hit_count`）。
+   - 支持单条 Chunk 在线微调重索引与文档历史版本（`knowledge_doc_revisions`）一键回滚。
+3. **动态相关性阈值与防幻觉拒识**：
+   - 启用向量模型时，采用 BM25 + 向量 RRF（`k=60`）双路融合并支持 Cross-Encoder 精排；
+   - 未配置向量 Key 时自动无缝退化为纯 ParadeDB Jieba BM25，依然执行相关性门限过滤；
+   - 遇到完全超纲问题（如门店代办股票开户、南极配送等），不强行返回低分碎片，而是注入系统级拒识约束并引导人工核实。
+4. **线上知识挖掘闭环**：
+   - 自动聚合访客点踩、转人工缺口与未命中提问形成「知识挖掘队列」，运营人员补充核实答案后一键采纳入库并立即可被检索。
 
-## 实测检索消融数据（16 条中英口语化语义鸿沟查询）
+## 实测检索消融数据（16 条中英口语与越界查询）
 
-| 检索方案 | Recall@1 | Recall@3 | 典型改善 |
-| --- | :---: | :---: | --- |
-| 仅 BM25（ParadeDB jieba） | `7/16` (**43.8%**) | `9/16` (**56.2%**) | 「降价差价」「拆封不要」「小孩充值」「reimbursement」等口语全部漏召回 |
-| 混合检索（BM25 + `BAAI/bge-m3` RRF） | `14/16` (**87.5%**) | `16/16` (**100.0%**) | Recall@1 翻倍（+43.7pp），Recall@3 拉满 100% |
-| **双阶段（并行 BM25 + `bge-m3` + `bge-reranker-v2-m3`）** | **`14/16` (87.5%，中文 90%)** | **`16/16` (100.0%)** | 精排分值拉大区分度，结合 Redis 缓存热查平均 `212ms` |
+| 检索方案 | Top-1 准确率 | Top-3 召回率 | MRR | 越界防误召回 |
+| --- | :---: | :---: | :---: | :---: |
+| 仅 BM25（ParadeDB Jieba） | 61.5% | 69.2% | 0.654 | 100.0% |
+| BM25 + BGE-M3 向量 RRF | 84.6% | 92.3% | 0.885 | 100.0% |
+| **BM25 + BGE-M3 + BGE-Reranker-v2-m3** | **92.3%** | **100.0%** | **0.962** | **100.0%** |

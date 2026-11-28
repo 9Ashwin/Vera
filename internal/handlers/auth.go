@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -13,14 +14,39 @@ import (
 	"github.com/google/uuid"
 )
 
-// AuthHandler exposes Operator auth, isolated sandbox provisioning, Visitor token issuance, API keys, and audit logs.
+// AuthPolicy controls public login UI capabilities and isolated sandbox anti-abuse governance.
+type AuthPolicy struct {
+	DemoQuickLogin    bool
+	SandboxEnabled    bool
+	SandboxInviteCode string
+	SandboxTTLHours   int
+	SandboxMaxActive  int
+	SandboxMaxAITurns int
+}
+
+// AuthHandler exposes Operator auth, isolated sandbox provisioning, team member/invitation governance,
+// Visitor token issuance, API keys, and audit logs.
 type AuthHandler struct {
 	svc           *auth.Service
 	sandboxSeeder func(ctx context.Context, wsID uuid.UUID, locale string) error
+	policy        AuthPolicy
 }
 
 func NewAuthHandler(svc *auth.Service) *AuthHandler {
-	return &AuthHandler{svc: svc}
+	return &AuthHandler{
+		svc: svc,
+		policy: AuthPolicy{
+			SandboxEnabled:    true,
+			SandboxTTLHours:   24,
+			SandboxMaxActive:  50,
+			SandboxMaxAITurns: 30,
+		},
+	}
+}
+
+// SetPolicy configures login quick-demo visibility and sandbox anti-abuse limits.
+func (h *AuthHandler) SetPolicy(p AuthPolicy) {
+	h.policy = p
 }
 
 // SetSandboxSeeder registers the callback that populates an isolated sandbox workspace with fresh showcase data.
@@ -28,18 +54,43 @@ func (h *AuthHandler) SetSandboxSeeder(fn func(ctx context.Context, wsID uuid.UU
 	h.sandboxSeeder = fn
 }
 
+// PublicAuthConfig returns safe login/sandbox capabilities for the frontend login screen.
+func (h *AuthHandler) PublicAuthConfig(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"demo_quick_login":      h.policy.DemoQuickLogin,
+		"sandbox_enabled":       h.policy.SandboxEnabled,
+		"sandbox_requires_code": h.policy.SandboxInviteCode != "",
+		"sandbox_ttl_hours":     h.policy.SandboxTTLHours,
+		"sandbox_max_ai_turns":  h.policy.SandboxMaxAITurns,
+	})
+}
+
 // CreateSandbox provisions a brand-new isolated workspace with its own seed data, policies, profiles, and showcase dialogs.
 func (h *AuthHandler) CreateSandbox(w http.ResponseWriter, r *http.Request) {
+	if !h.policy.SandboxEnabled {
+		apperror.WriteHTTP(w, apperror.Forbidden("sandbox_disabled", "isolated demo sandbox is disabled on this server"))
+		return
+	}
 	var req struct {
-		Locale string `json:"locale"`
+		Locale     string `json:"locale"`
+		InviteCode string `json:"invite_code"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	if h.policy.SandboxInviteCode != "" {
+		provided := strings.TrimSpace(req.InviteCode)
+		if subtle.ConstantTimeCompare([]byte(provided), []byte(h.policy.SandboxInviteCode)) != 1 {
+			apperror.WriteHTTP(w, apperror.Forbidden("invalid_invite_code", "valid sandbox invite code is required"))
+			return
+		}
+	}
+
 	locale := "zh"
 	if strings.EqualFold(strings.TrimSpace(req.Locale), "en") {
 		locale = "en"
 	}
 
-	pair, wsID, slug, err := h.svc.CreateIsolatedSandbox(r.Context(), locale)
+	pair, wsID, slug, err := h.svc.CreateIsolatedSandbox(r.Context(), locale, h.policy.SandboxTTLHours, h.policy.SandboxMaxActive)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
@@ -56,6 +107,7 @@ func (h *AuthHandler) CreateSandbox(w http.ResponseWriter, r *http.Request) {
 		"operator":       pair.Operator,
 		"workspace_slug": slug,
 		"sandbox":        true,
+		"ttl_hours":      h.policy.SandboxTTLHours,
 	})
 }
 
@@ -207,4 +259,213 @@ func (h *AuthHandler) ListAuditLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"audit_logs": logs})
+}
+
+func (h *AuthHandler) ChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	pair, err := h.svc.ChangeOwnPassword(r.Context(), p, req.CurrentPassword, req.NewPassword)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pair)
+}
+
+func (h *AuthHandler) ListMembers(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	members, err := h.svc.ListMembers(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"members": members})
+}
+
+func (h *AuthHandler) CreateMember(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Email    string    `json:"email"`
+		Name     string    `json:"name"`
+		Role     auth.Role `json:"role"`
+		Password string    `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	res, err := h.svc.CreateMember(r.Context(), p, auth.CreateMemberInput{
+		Email:    req.Email,
+		Name:     req.Name,
+		Role:     req.Role,
+		Password: req.Password,
+	})
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func (h *AuthHandler) UpdateMemberRole(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid member id"))
+		return
+	}
+	var req struct {
+		Role auth.Role `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	if err := h.svc.UpdateMemberRole(r.Context(), p, targetID, req.Role); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "updated"})
+}
+
+func (h *AuthHandler) UpdateMemberStatus(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid member id"))
+		return
+	}
+	var req struct {
+		IsActive bool `json:"is_active"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	if err := h.svc.SetMemberActive(r.Context(), p, targetID, req.IsActive); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "is_active": req.IsActive})
+}
+
+func (h *AuthHandler) ResetMemberPassword(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid member id"))
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	tempPassword, err := h.svc.ResetMemberPassword(r.Context(), p, targetID, req.Password)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":             "reset",
+		"temporary_password": tempPassword,
+	})
+}
+
+func (h *AuthHandler) RemoveMember(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid member id"))
+		return
+	}
+	if err := h.svc.RemoveMember(r.Context(), p, targetID); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "removed"})
+}
+
+func (h *AuthHandler) ListInvitations(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	invs, err := h.svc.ListInvitations(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"invitations": invs})
+}
+
+func (h *AuthHandler) CreateInvitation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Role           auth.Role `json:"role"`
+		Note           string    `json:"note"`
+		MaxUses        int       `json:"max_uses"`
+		ExpiresInHours int       `json:"expires_in_hours"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	res, err := h.svc.CreateInvitation(r.Context(), p, auth.CreateInvitationInput{
+		Role:           req.Role,
+		Note:           req.Note,
+		MaxUses:        req.MaxUses,
+		ExpiresInHours: req.ExpiresInHours,
+	})
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, res)
+}
+
+func (h *AuthHandler) RevokeInvitation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	invID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid invitation id"))
+		return
+	}
+	if err := h.svc.RevokeInvitation(r.Context(), p, invID); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
+}
+
+func (h *AuthHandler) PreviewInvitation(w http.ResponseWriter, r *http.Request) {
+	tok := chi.URLParam(r, "token")
+	preview, err := h.svc.PreviewInvitation(r.Context(), tok)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (h *AuthHandler) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
+	tok := chi.URLParam(r, "token")
+	var req struct {
+		Email    string `json:"email"`
+		Name     string `json:"name"`
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	pair, err := h.svc.AcceptInvitation(r.Context(), tok, req.Email, req.Name, req.Password)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, pair)
 }

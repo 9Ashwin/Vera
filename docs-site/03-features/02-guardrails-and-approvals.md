@@ -1,26 +1,51 @@
-# 安全护栏、两级审批与幂等账本
+# 安全护栏、两级审批、幂等账本与企业 RBAC
 
-交易型客服的核心原则是：**绝不把资金执行权与安全红线交给概率模型**。Vera 采用纵深防御设计：
+面向真实订单与资金的客服系统，不能仅靠 Prompt 约束。Vera 将**输入防御、写操作审批、双键幂等账本、零代码沙箱与企业级 4 级 RBAC**全部下沉到 Go 代码与 PostgreSQL 约束层执行。
 
-## 1. 四层安全防线
-
-1. **前置确定性注入拦截**：在调用 LLM 之前拦截越狱、提示词套取与伪造管理员指令，约 `12ms` 返回中性商用拒答，零 Token 消耗、零内部术语泄露。
-2. **结构化提示隔离**：知识库召回片段强制包裹在 `<retrieved_policy>` 标签内，防止文档或备注中的间接提示注入劫持系统指令。
-3. **订单归属强校验（防 IDOR）**：`query_order` / `create_refund` / `create_return` 均强制绑定会话层已认证的 `buyer_external_id`，严格拒绝代查、代退他人订单。
-4. **工具白名单与零沙箱边界**：每个 `AgentProfile` 在运行时按 `allowed_tools` 过滤工具集（例如 `pre-sales-advisor` 物理移除退款/退货写工具），客户侧彻底禁止代码/Shell 执行。
-
-## 2. 两级资金审批与双键幂等账本
+## 1. 两级审批与双键幂等状态机
 
 ```mermaid
-flowchart LR
-    Call["AI 调用 create_refund / create_return"] --> Verify["中间件前置校验<br/>订单归属 + 状态 + 金额"]
-    Verify -->|"金额 ≤ ¥500"| Confirm["挂起访客确认卡片<br/>(KindConfirmation)"]
-    Verify -->|"金额 > ¥500"| Approve["路由人工坐席审批<br/>(KindApproval)"]
-    Confirm --> Term["fctx.Terminate = true<br/>输出结构化核验说明"]
-    Approve --> Term
-    Confirm -->|"访客点击确认"| Ledger["双键幂等账本执行<br/>(workspace_id + idempotency_key)"]
-    Approve -->|"坐席点击批准"| Ledger
+stateDiagram-v2
+    [*] --> ReadOrder: AI 调用 query_order 校验订单归属
+    ReadOrder --> WriteIntercept: AI 发起 create_refund / create_return
+    WriteIntercept --> VisitorConfirm: 金额 <= ¥500（生成 confirmation）
+    WriteIntercept --> OperatorReview: 金额 > ¥500（生成 approval）
+
+    VisitorConfirm --> LedgerPending: 买家点击「确认申请」
+    VisitorConfirm --> Rejected: 买家取消
+    OperatorReview --> LedgerPending: 坐席审核批准
+    OperatorReview --> Rejected: 坐席驳回
+
+    LedgerPending --> Succeeded: 外部电商返回成功（缓存结果）
+    LedgerPending --> Failed: 明确业务失败
+    LedgerPending --> Uncertain: 上游超时 / 504（结果未知）
+    Uncertain --> [*]: 严禁自动重试，转人工与财务对账
+    Succeeded --> [*]: 相同幂等键直接返回缓存结果
 ```
 
-- 无论模型如何循环或重试，写资金工具在确认/批准前**永远不会产生真实副作用**；
-- 终止循环后，引擎自动补发带真实订单号、商品名、金额与政策分支的结构化确认块，避免访客看到空消息或占位句。
+### 核心安全不变量
+
+1. **订单归属强制隔离**：所有只读与写工具从服务端校验后的 `TurnContext.BuyerExternalID` 读取当前买家身份，完全忽略模型传入的越权买家参数。
+2. **两级审批硬拦截**：通过 MAF Go `FunctionInvocationMiddleware` 在工具真正执行前拦截，创建 `approvals` 记录并立即置 `fctx.Terminate = true` 停止本轮推理，避免模型虚报“已退款成功”。
+3. **双键幂等账本（`tool_executions`）**：以 `(workspace_id, idempotency_key)` 建唯一约束，其中 `idempotency_key = <tool>:<order_id>:<sha256_prefix(conv_id|tool|order_id)>`：
+   - 已 `succeeded` 的写操作再次触发时直接返回缓存结果，杜绝重复打款；
+   - 上游超时/结果未知时标记 `uncertain`，返回 `ErrUncertainExecution` 并禁止任何自动重试。
+4. **首问转人工直通**：检测到显式人工诉求（如「转人工」「talk to a human」）或高风险政策例外，立即生成结构化交接包（`HandoffPackage`）并将控制权移交坐席，不把用户困在机器人循环中。
+5. **零代码 / Shell 沙箱边界**：访客面向的 Agent Profile 仅允许勾选经过审计的声明式白名单工具，架构层面不引入任意脚本或 Shell 执行环境。
+
+## 2. 企业级 4 级 RBAC 权限体系
+
+Vera 在工作区维度实行 **4 级层级权限模型（`owner > admin > operator > viewer`）**，一个账号可归属多个店铺并在不同店铺拥有独立角色：
+
+| 角色 | 权限等级 | 典型职责与可执行范围 | 严格边界 |
+| --- | :---: | --- | --- |
+| **`owner`（所有者）** | 40 | 最高治理权：管理所有成员（含 `admin`）、工作区 API Keys、新建店铺、全部配置 | 不可降级或停用工作区最后一位活跃 `owner` |
+| **`admin`（管理员）** | 30 | 管理 `operator` / `viewer` 成员与邀请链接、维护知识库/SOP/Agent/渠道/模型策略、查看审计日志 | 不可操作 `owner`、不可管理工作区 API Keys |
+| **`operator`（坐席）** | 20 | 接待会话、转人工接管、审批超限退款、工单流转、AI Copilot、知识挖掘采纳、运行评测 | 不可修改系统配置、不可管理团队成员、不可删改知识库 |
+| **`viewer`（观察员）** | 10 | 只读查看会话、工单、指标大盘、质检报告、评测结果与知识库 | 所有写接口返回 `403 Forbidden` |
+
+### 成员入驻与会话即时吊销
+
+- **直接建号**：管理员在 **「设置 → 团队成员与邀请」** 直接输入邮箱与角色（留空密码自动生成 14 位强临时密码，同事首次登录后由顶部横幅引导立即改密）。
+- **受控邀请链接（免 SMTP 依赖）**：管理员选择角色、最大使用次数与有效期，生成 `/desk/invite?token=...` 链接发给同事自助设密入驻，支持随时撤销。
+- **离职/改密即时下线**：停用账号或重置密码时递增 `operators.token_version` 并撤销全部 `refresh_tokens`，鉴权中间件实时校验状态，旧 JWT 立刻失效，全部操作自动写入 `audit_logs`。
