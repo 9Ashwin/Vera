@@ -20,6 +20,10 @@ export default defineConfig({
         target: apiTarget,
         changeOrigin: true,
       },
+      '/widget.js': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
       '/healthz': {
         target: apiTarget,
         changeOrigin: true,

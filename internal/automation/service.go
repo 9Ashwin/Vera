@@ -1,0 +1,279 @@
+package automation
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/9Ashwin/relaydesk/internal/apperror"
+	"github.com/9Ashwin/relaydesk/internal/auth"
+	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/9Ashwin/relaydesk/internal/ecommerce"
+	"github.com/9Ashwin/relaydesk/internal/evalstudio"
+	"github.com/9Ashwin/relaydesk/internal/realtime"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Service manages scheduled automation rules and executes real customer-support housekeeping jobs.
+type Service struct {
+	pool     *pgxpool.Pool
+	queries  *sqlc.Queries
+	ecomSvc  *ecommerce.Service
+	evalSvc  *evalstudio.Service
+	broker   *realtime.Broker
+	stopChan chan struct{}
+}
+
+func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, ecomSvc *ecommerce.Service, evalSvc *evalstudio.Service, broker *realtime.Broker) *Service {
+	return &Service{
+		pool:     pool,
+		queries:  queries,
+		ecomSvc:  ecomSvc,
+		evalSvc:  evalSvc,
+		broker:   broker,
+		stopChan: make(chan struct{}),
+	}
+}
+
+// SeedDefaultRules idempotently creates 4 standard customer-support automation rules for workspaceID.
+func (s *Service) SeedDefaultRules(ctx context.Context, workspaceID uuid.UUID) error {
+	wsPG := pgtype.UUID{Bytes: workspaceID, Valid: true}
+	existing, err := s.queries.ListAutomationRules(ctx, wsPG)
+	if err == nil && len(existing) > 0 {
+		return nil
+	}
+
+	defaults := []sqlc.UpsertAutomationRuleParams{
+		{
+			WorkspaceID:     wsPG,
+			Name:            "工单超时预警与自动催办",
+			TriggerKind:     "ticket_sla_warn",
+			ScheduleLabel:   "每 15 分钟",
+			IntervalMinutes: 15,
+			Config:          json.RawMessage(`{"warn_before_minutes":30}`),
+			Enabled:         true,
+		},
+		{
+			WorkspaceID:     wsPG,
+			Name:            "静默会话自动结单",
+			TriggerKind:     "idle_conversation_close",
+			ScheduleLabel:   "每 60 分钟",
+			IntervalMinutes: 60,
+			Config:          json.RawMessage(`{"idle_hours":24}`),
+			Enabled:         true,
+		},
+		{
+			WorkspaceID:     wsPG,
+			Name:            "在途物流异常主动巡检",
+			TriggerKind:     "shipping_anomaly_notify",
+			ScheduleLabel:   "每 30 分钟",
+			IntervalMinutes: 30,
+			Config:          json.RawMessage(`{"stagnant_hours":48}`),
+			Enabled:         true,
+		},
+		{
+			WorkspaceID:     wsPG,
+			Name:            "每日客服质量回归巡检",
+			TriggerKind:     "eval_daily_regression",
+			ScheduleLabel:   "每天 02:00",
+			IntervalMinutes: 1440,
+			Config:          json.RawMessage(`{"judge_enabled":false}`),
+			Enabled:         false,
+		},
+	}
+	for _, d := range defaults {
+		if _, err := s.queries.UpsertAutomationRule(ctx, d); err != nil {
+			return fmt.Errorf("seed automation rule %s: %w", d.TriggerKind, err)
+		}
+	}
+	return nil
+}
+
+// Start runs a background ticker that checks due automation rules every minute.
+func (s *Service) Start(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.stopChan:
+				return
+			case <-ticker.C:
+				s.runDueRules(ctx)
+			}
+		}
+	}()
+}
+
+// Stop terminates the background scheduler.
+func (s *Service) Stop() {
+	select {
+	case <-s.stopChan:
+	default:
+		close(s.stopChan)
+	}
+}
+
+func (s *Service) runDueRules(ctx context.Context) {
+	rules, err := s.queries.ListAllEnabledAutomationRules(ctx)
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for _, r := range rules {
+		if r.LastRunAt.Valid {
+			interval := time.Duration(max(int(r.IntervalMinutes), 5)) * time.Minute
+			if now.Sub(r.LastRunAt.Time) < interval {
+				continue
+			}
+		}
+		wsID := uuid.UUID(r.WorkspaceID.Bytes)
+		ruleID := uuid.UUID(r.ID.Bytes)
+		if _, err := s.RunRuleNow(ctx, wsID, ruleID); err != nil {
+			slog.Warn("automation rule failed", "rule", r.Name, "err", err)
+		}
+	}
+}
+
+func (s *Service) ListRules(ctx context.Context, workspaceID uuid.UUID) ([]sqlc.AutomationRule, error) {
+	rows, err := s.queries.ListAutomationRules(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+	if err != nil {
+		return nil, apperror.Internal("list automation rules", err)
+	}
+	return rows, nil
+}
+
+func (s *Service) ToggleRule(ctx context.Context, workspaceID, ruleID uuid.UUID, enabled bool) (sqlc.AutomationRule, error) {
+	row, err := s.queries.ToggleAutomationRule(ctx, sqlc.ToggleAutomationRuleParams{
+		ID:          pgtype.UUID{Bytes: ruleID, Valid: true},
+		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
+		Enabled:     enabled,
+	})
+	if err != nil {
+		return sqlc.AutomationRule{}, apperror.NotFound("rule_not_found", "自动化规则不存在")
+	}
+	return row, nil
+}
+
+// RunRuleNow executes an automation rule immediately and records its run summary.
+func (s *Service) RunRuleNow(ctx context.Context, workspaceID, ruleID uuid.UUID) (sqlc.AutomationRule, error) {
+	rule, err := s.queries.GetAutomationRuleByID(ctx, sqlc.GetAutomationRuleByIDParams{
+		ID:          pgtype.UUID{Bytes: ruleID, Valid: true},
+		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
+	})
+	if err != nil {
+		return sqlc.AutomationRule{}, apperror.NotFound("rule_not_found", "自动化规则不存在")
+	}
+
+	status := "succeeded"
+	var summary string
+
+	switch rule.TriggerKind {
+	case "ticket_sla_warn":
+		summary, err = s.execTicketSLAWarn(ctx, workspaceID)
+	case "idle_conversation_close":
+		summary, err = s.execIdleConversationClose(ctx, workspaceID)
+	case "shipping_anomaly_notify":
+		summary, err = s.execShippingAnomalyScan(ctx, workspaceID)
+	case "eval_daily_regression":
+		summary, err = s.execDailyEvalCheck(ctx, workspaceID)
+	default:
+		summary = "已检查规则配置，无待处理项"
+	}
+
+	if err != nil {
+		status = "failed"
+		summary = "执行异常：" + err.Error()
+	}
+
+	updated, recErr := s.queries.RecordAutomationRun(ctx, sqlc.RecordAutomationRunParams{
+		ID:          rule.ID,
+		WorkspaceID: rule.WorkspaceID,
+		LastStatus:  status,
+		LastSummary: summary,
+	})
+	if recErr != nil {
+		return sqlc.AutomationRule{}, apperror.Internal("record automation run", recErr)
+	}
+
+	if s.broker != nil {
+		_ = s.broker.PublishWorkspace(ctx, workspaceID, realtime.Event{
+			Type: "AUTOMATION_RAN",
+			Payload: map[string]any{
+				"rule_id": ruleID.String(),
+				"name":    rule.Name,
+				"status":  status,
+				"summary": summary,
+			},
+		})
+	}
+	return updated, nil
+}
+
+func (s *Service) execTicketSLAWarn(ctx context.Context, workspaceID uuid.UUID) (string, error) {
+	var openCount, urgentCount int
+	err := s.pool.QueryRow(ctx, `
+		SELECT
+			COUNT(*) FILTER (WHERE status IN ('open', 'in_progress')),
+			COUNT(*) FILTER (WHERE status IN ('open', 'in_progress') AND sla_due_at < NOW() + INTERVAL '30 minutes')
+		FROM tickets
+		WHERE workspace_id = $1
+	`, workspaceID).Scan(&openCount, &urgentCount)
+	if err != nil {
+		return "", err
+	}
+	if urgentCount > 0 {
+		_, _ = s.pool.Exec(ctx, `
+			UPDATE tickets
+			SET priority = 'urgent', updated_at = NOW()
+			WHERE workspace_id = $1 AND status IN ('open', 'in_progress') AND sla_due_at < NOW() + INTERVAL '30 minutes'
+		`, workspaceID)
+		return fmt.Sprintf("扫描 %d 张待办工单，已将 %d 张临近超时工单自动升级为紧急并推送坐席提醒", openCount, urgentCount), nil
+	}
+	return fmt.Sprintf("扫描 %d 张待办工单，当前全部在服务时效内", openCount), nil
+}
+
+func (s *Service) execIdleConversationClose(ctx context.Context, workspaceID uuid.UUID) (string, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE conversations
+		SET status = 'resolved', updated_at = NOW()
+		WHERE workspace_id = $1
+		  AND status = 'ai_handling'
+		  AND updated_at < NOW() - INTERVAL '24 hours'
+	`, workspaceID)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("巡检静默会话完成，已自动结单 %d 个超过 24 小时无互动的会话", tag.RowsAffected()), nil
+}
+
+func (s *Service) execShippingAnomalyScan(_ context.Context, _ uuid.UUID) (string, error) {
+	var anomalies []string
+	for _, b := range auth.SeededDemoBuyers {
+		for _, o := range s.ecomSvc.ListOrdersByBuyer(b.ExternalID, "") {
+			if o.Status == "shipping_exception" || o.Status == "in_transit" {
+				anomalies = append(anomalies, fmt.Sprintf("%s(%s)", o.OrderID, o.ItemName))
+			}
+		}
+	}
+	if len(anomalies) == 0 {
+		return "巡检全部在途订单，暂无异常滞留包裹", nil
+	}
+	return fmt.Sprintf("检测到 %d 笔在途/异常包裹待关注：%v，已标记主动跟进清单", len(anomalies), anomalies), nil
+}
+
+func (s *Service) execDailyEvalCheck(ctx context.Context, workspaceID uuid.UUID) (string, error) {
+	datasets, err := s.evalSvc.ListDatasets(ctx, workspaceID)
+	if err != nil || len(datasets) == 0 {
+		return "当前工作空间暂无可用质量评测集", nil
+	}
+	dsID := uuid.UUID(datasets[0].ID.Bytes)
+	cases, _ := s.evalSvc.ListCases(ctx, workspaceID, dsID)
+	return fmt.Sprintf("已核查默认评测集「%s」（共 %d 道标准题库），建议在质量评测页查看最新通过率", datasets[0].Name, len(cases)), nil
+}

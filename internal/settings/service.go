@@ -1,0 +1,389 @@
+package settings
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/9Ashwin/relaydesk/internal/apperror"
+	"github.com/9Ashwin/relaydesk/internal/auth"
+	"github.com/9Ashwin/relaydesk/internal/config"
+	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// MCPServerConfig represents an administrator-configured external tool/MCP endpoint.
+type MCPServerConfig struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Endpoint    string `json:"endpoint"`
+	Description string `json:"description"`
+	Enabled     bool   `json:"enabled"`
+	AuthHeader  string `json:"auth_header,omitempty"`
+}
+
+// WorkspaceSettingsDTO is the clean product-facing settings payload (redacting raw API keys).
+type WorkspaceSettingsDTO struct {
+	WorkspaceID        string            `json:"workspace_id"`
+	BrandName          string            `json:"brand_name"`
+	PrimaryColor       string            `json:"primary_color"`
+	WelcomeMessage     string            `json:"welcome_message"`
+	QuickPrompts       []string          `json:"quick_prompts"`
+	RefundAutoLimitCNY int32             `json:"refund_auto_limit_cny"`
+	SystemPrompt       string            `json:"system_prompt"`
+	PrimaryModel       string            `json:"primary_model"`
+	VisionModel        string            `json:"vision_model"`
+	EmbeddingModel     string            `json:"embedding_model"`
+	LLMBaseURL         string            `json:"llm_base_url"`
+	HasAPIKey          bool              `json:"has_api_key"`
+	WidgetEnabled      bool              `json:"widget_enabled"`
+	WidgetPosition     string            `json:"widget_position"`
+	MCPServers         []MCPServerConfig `json:"mcp_servers"`
+	UpdatedAt          time.Time         `json:"updated_at"`
+}
+
+// UpdateInput carries settings fields editable from the Desk Settings Center.
+type UpdateInput struct {
+	BrandName          string            `json:"brand_name"`
+	PrimaryColor       string            `json:"primary_color"`
+	WelcomeMessage     string            `json:"welcome_message"`
+	QuickPrompts       []string          `json:"quick_prompts"`
+	RefundAutoLimitCNY int32             `json:"refund_auto_limit_cny"`
+	SystemPrompt       string            `json:"system_prompt"`
+	PrimaryModel       string            `json:"primary_model"`
+	VisionModel        string            `json:"vision_model"`
+	EmbeddingModel     string            `json:"embedding_model"`
+	LLMBaseURL         string            `json:"llm_base_url"`
+	LLMAPIKey          string            `json:"llm_api_key"`
+	WidgetEnabled      bool              `json:"widget_enabled"`
+	WidgetPosition     string            `json:"widget_position"`
+	MCPServers         []MCPServerConfig `json:"mcp_servers"`
+}
+
+// Service manages workspace settings, embed widget config, external tool connections, and multi-channel adapters.
+type Service struct {
+	queries    *sqlc.Queries
+	authSvc    *auth.Service
+	cfg        config.Config
+	httpClient *http.Client
+}
+
+func NewService(queries *sqlc.Queries, authSvc *auth.Service, cfg config.Config) *Service {
+	return &Service{
+		queries: queries,
+		authSvc: authSvc,
+		cfg:     cfg,
+		httpClient: &http.Client{
+			Timeout: 10 * time.Second,
+		},
+	}
+}
+
+// EnsureDefaults idempotently creates default settings and default channels for workspaceID.
+func (s *Service) EnsureDefaults(ctx context.Context, workspaceID uuid.UUID, brandName string) error {
+	wsPG := pgtype.UUID{Bytes: workspaceID, Valid: true}
+	if _, err := s.queries.GetWorkspaceSettings(ctx, wsPG); err != nil {
+		prompts, _ := json.Marshal([]string{
+			"退货运费险怎么赔付？",
+			"商品破损怎么理赔？",
+			"七天无理由退货条件是什么？",
+			"如何补开电子发票？",
+		})
+		_, err = s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
+			WorkspaceID:        wsPG,
+			BrandName:          cmp.Or(brandName, "RelayDesk 智能客服"),
+			PrimaryColor:       "#4F46E5",
+			WelcomeMessage:     "您好！有什么可以帮您？支持查订单、问政策或发送商品照片办理售后。",
+			QuickPrompts:       prompts,
+			RefundAutoLimitCny: 500,
+			SystemPrompt:       "",
+			PrimaryModel:       s.cfg.LLMPrimaryModel,
+			VisionModel:        s.cfg.LLMVisionModel,
+			EmbeddingModel:     s.cfg.LLMEmbedModel,
+			LlmBaseUrl:         s.cfg.LLMBaseURL,
+			LlmApiKey:          "",
+			WidgetEnabled:      true,
+			WidgetPosition:     "bottom-right",
+			McpServers:         json.RawMessage("[]"),
+		})
+		if err != nil {
+			return fmt.Errorf("seed workspace settings: %w", err)
+		}
+	}
+
+	channels, _ := s.queries.ListChannelsByWorkspace(ctx, wsPG)
+	if len(channels) == 0 {
+		_, _ = s.queries.CreateChannel(ctx, sqlc.CreateChannelParams{
+			WorkspaceID:   wsPG,
+			Kind:          "web_widget",
+			Name:          "官网悬浮客服挂件",
+			Status:        "active",
+			Config:        json.RawMessage(`{"position":"bottom-right"}`),
+			WebhookSecret: "ch_" + uuid.NewString()[:12],
+		})
+	}
+	return nil
+}
+
+// GetRaw returns the raw database row (including secret API key for backend runtime calls).
+func (s *Service) GetRaw(ctx context.Context, workspaceID uuid.UUID) (sqlc.WorkspaceSetting, error) {
+	row, err := s.queries.GetWorkspaceSettings(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+	if err != nil {
+		_ = s.EnsureDefaults(ctx, workspaceID, "")
+		return s.queries.GetWorkspaceSettings(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+	}
+	return row, nil
+}
+
+// Get returns the safe DTO for workspaceID.
+func (s *Service) Get(ctx context.Context, workspaceID uuid.UUID) (WorkspaceSettingsDTO, error) {
+	row, err := s.GetRaw(ctx, workspaceID)
+	if err != nil {
+		return WorkspaceSettingsDTO{}, apperror.Internal("load workspace settings", err)
+	}
+	return s.toDTO(row), nil
+}
+
+// GetByWorkspaceSlug returns public widget configuration for an external site embedding /widget.js.
+func (s *Service) GetByWorkspaceSlug(ctx context.Context, slug string) (WorkspaceSettingsDTO, string, error) {
+	slug = cmp.Or(strings.TrimSpace(slug), "default")
+	ws, err := s.queries.GetWorkspaceBySlug(ctx, slug)
+	if err != nil {
+		// Fall back to default workspace so demo embeds always work cleanly.
+		wsID := s.authSvc.DefaultWorkspaceID()
+		dto, gErr := s.Get(ctx, wsID)
+		return dto, "default", gErr
+	}
+	dto, err := s.Get(ctx, uuid.UUID(ws.ID.Bytes))
+	return dto, ws.Slug, err
+}
+
+// Update saves workspace settings and records an audit entry.
+func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInput) (WorkspaceSettingsDTO, error) {
+	if in.RefundAutoLimitCNY <= 0 {
+		in.RefundAutoLimitCNY = 500
+	}
+	if in.WidgetPosition != "bottom-left" {
+		in.WidgetPosition = "bottom-right"
+	}
+	prompts := in.QuickPrompts
+	if prompts == nil {
+		prompts = []string{}
+	}
+	promptsJSON, _ := json.Marshal(prompts)
+
+	servers := in.MCPServers
+	if servers == nil {
+		servers = []MCPServerConfig{}
+	}
+	for i := range servers {
+		if strings.TrimSpace(servers[i].ID) == "" {
+			servers[i].ID = "ext-" + uuid.NewString()[:8]
+		}
+	}
+	mcpJSON, _ := json.Marshal(servers)
+
+	row, err := s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
+		WorkspaceID:        pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
+		BrandName:          cmp.Or(strings.TrimSpace(in.BrandName), "RelayDesk 智能客服"),
+		PrimaryColor:       cmp.Or(strings.TrimSpace(in.PrimaryColor), "#4F46E5"),
+		WelcomeMessage:     cmp.Or(strings.TrimSpace(in.WelcomeMessage), "您好！有什么可以帮您？"),
+		QuickPrompts:       promptsJSON,
+		RefundAutoLimitCny: in.RefundAutoLimitCNY,
+		SystemPrompt:       strings.TrimSpace(in.SystemPrompt),
+		PrimaryModel:       strings.TrimSpace(in.PrimaryModel),
+		VisionModel:        strings.TrimSpace(in.VisionModel),
+		EmbeddingModel:     strings.TrimSpace(in.EmbeddingModel),
+		LlmBaseUrl:         strings.TrimSpace(in.LLMBaseURL),
+		LlmApiKey:          strings.TrimSpace(in.LLMAPIKey),
+		WidgetEnabled:      in.WidgetEnabled,
+		WidgetPosition:     in.WidgetPosition,
+		McpServers:         mcpJSON,
+	})
+	if err != nil {
+		return WorkspaceSettingsDTO{}, apperror.Internal("update workspace settings", err)
+	}
+	if s.authSvc != nil {
+		_ = s.authSvc.RecordAudit(ctx, actor.WorkspaceID, string(actor.Kind), actor.SubjectID.String(), "settings.update", "workspace_settings", actor.WorkspaceID.String(), map[string]any{
+			"brand_name":            row.BrandName,
+			"refund_auto_limit_cny": row.RefundAutoLimitCny,
+			"primary_model":         row.PrimaryModel,
+		})
+	}
+	return s.toDTO(row), nil
+}
+
+// TestModelConnection sends a tiny probe request to verify model endpoint reachability.
+func (s *Service) TestModelConnection(ctx context.Context, workspaceID uuid.UUID, baseURL, apiKey, model string) (int64, string, error) {
+	raw, _ := s.GetRaw(ctx, workspaceID)
+	baseURL = cmp.Or(strings.TrimSpace(baseURL), raw.LlmBaseUrl, s.cfg.LLMBaseURL)
+	apiKey = cmp.Or(strings.TrimSpace(apiKey), raw.LlmApiKey, s.cfg.LLMAPIKey)
+	model = cmp.Or(strings.TrimSpace(model), raw.PrimaryModel, s.cfg.LLMPrimaryModel)
+
+	start := time.Now()
+	body, _ := json.Marshal(map[string]any{
+		"model":      model,
+		"messages":   []map[string]string{{"role": "user", "content": "回复 OK"}},
+		"max_tokens": 16,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return 0, "", apperror.BadRequest("invalid_url", "接口地址格式无效")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	resp, err := s.httpClient.Do(req)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return latency, "", fmt.Errorf("连接失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return latency, "", fmt.Errorf("模型服务返回状态码 %d", resp.StatusCode)
+	}
+	return latency, model, nil
+}
+
+// TestExternalEndpoint probes an external tool server URL via HTTP GET/HEAD.
+func (s *Service) TestExternalEndpoint(ctx context.Context, endpoint string) (int64, int, error) {
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return 0, 0, apperror.BadRequest("invalid_url", "服务地址不能为空")
+	}
+	start := time.Now()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return 0, 0, apperror.BadRequest("invalid_url", "服务地址格式无效")
+	}
+	resp, err := s.httpClient.Do(req)
+	latency := time.Since(start).Milliseconds()
+	if err != nil {
+		return latency, 0, err
+	}
+	defer resp.Body.Close()
+	return latency, resp.StatusCode, nil
+}
+
+// Channel CRUD
+
+func (s *Service) ListChannels(ctx context.Context, workspaceID uuid.UUID) ([]sqlc.Channel, error) {
+	rows, err := s.queries.ListChannelsByWorkspace(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+	if err != nil {
+		return nil, apperror.Internal("list channels", err)
+	}
+	return rows, nil
+}
+
+func (s *Service) CreateChannel(ctx context.Context, actor auth.Principal, kind, name string, cfg map[string]any) (sqlc.Channel, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return sqlc.Channel{}, apperror.BadRequest("invalid_input", "渠道名称不能为空")
+	}
+	switch kind {
+	case "web_widget", "wecom", "feishu", "wechat_mp", "webhook":
+	default:
+		return sqlc.Channel{}, apperror.BadRequest("invalid_kind", "不支持的渠道类型")
+	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfgJSON, _ := json.Marshal(cfg)
+	row, err := s.queries.CreateChannel(ctx, sqlc.CreateChannelParams{
+		WorkspaceID:   pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
+		Kind:          kind,
+		Name:          name,
+		Status:        "active",
+		Config:        cfgJSON,
+		WebhookSecret: "ch_" + uuid.NewString()[:16],
+	})
+	if err != nil {
+		return sqlc.Channel{}, apperror.Internal("create channel", err)
+	}
+	return row, nil
+}
+
+func (s *Service) UpdateChannel(ctx context.Context, actor auth.Principal, id uuid.UUID, name, status string, cfg map[string]any) (sqlc.Channel, error) {
+	if status != "paused" {
+		status = "active"
+	}
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfgJSON, _ := json.Marshal(cfg)
+	row, err := s.queries.UpdateChannel(ctx, sqlc.UpdateChannelParams{
+		ID:          pgtype.UUID{Bytes: id, Valid: true},
+		WorkspaceID: pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
+		Name:        cmp.Or(strings.TrimSpace(name), "未命名渠道"),
+		Status:      status,
+		Config:      cfgJSON,
+	})
+	if err != nil {
+		return sqlc.Channel{}, apperror.NotFound("channel_not_found", "渠道不存在")
+	}
+	return row, nil
+}
+
+func (s *Service) DeleteChannel(ctx context.Context, actor auth.Principal, id uuid.UUID) error {
+	n, err := s.queries.DeleteChannel(ctx, sqlc.DeleteChannelParams{
+		ID:          pgtype.UUID{Bytes: id, Valid: true},
+		WorkspaceID: pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
+	})
+	if err != nil {
+		return apperror.Internal("delete channel", err)
+	}
+	if n == 0 {
+		return apperror.NotFound("channel_not_found", "渠道不存在")
+	}
+	return nil
+}
+
+func (s *Service) GetChannel(ctx context.Context, id uuid.UUID) (sqlc.Channel, error) {
+	row, err := s.queries.GetChannelByID(ctx, pgtype.UUID{Bytes: id, Valid: true})
+	if err != nil {
+		return sqlc.Channel{}, apperror.NotFound("channel_not_found", "渠道不存在")
+	}
+	return row, nil
+}
+
+func (s *Service) TouchChannelEvent(ctx context.Context, id uuid.UUID) {
+	_ = s.queries.TouchChannelEvent(ctx, pgtype.UUID{Bytes: id, Valid: true})
+}
+
+func (s *Service) toDTO(row sqlc.WorkspaceSetting) WorkspaceSettingsDTO {
+	var prompts []string
+	_ = json.Unmarshal(row.QuickPrompts, &prompts)
+	if prompts == nil {
+		prompts = []string{}
+	}
+	var servers []MCPServerConfig
+	_ = json.Unmarshal(row.McpServers, &servers)
+	if servers == nil {
+		servers = []MCPServerConfig{}
+	}
+	return WorkspaceSettingsDTO{
+		WorkspaceID:        uuid.UUID(row.WorkspaceID.Bytes).String(),
+		BrandName:          row.BrandName,
+		PrimaryColor:       row.PrimaryColor,
+		WelcomeMessage:     row.WelcomeMessage,
+		QuickPrompts:       prompts,
+		RefundAutoLimitCNY: row.RefundAutoLimitCny,
+		SystemPrompt:       row.SystemPrompt,
+		PrimaryModel:       cmp.Or(row.PrimaryModel, s.cfg.LLMPrimaryModel),
+		VisionModel:        cmp.Or(row.VisionModel, s.cfg.LLMVisionModel),
+		EmbeddingModel:     cmp.Or(row.EmbeddingModel, s.cfg.LLMEmbedModel),
+		LLMBaseURL:         cmp.Or(row.LlmBaseUrl, s.cfg.LLMBaseURL),
+		HasAPIKey:          row.LlmApiKey != "" || s.cfg.LLMAPIKey != "",
+		WidgetEnabled:      row.WidgetEnabled,
+		WidgetPosition:     row.WidgetPosition,
+		MCPServers:         servers,
+		UpdatedAt:          row.UpdatedAt.Time,
+	}
+}

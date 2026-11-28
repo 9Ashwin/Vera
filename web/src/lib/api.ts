@@ -3,6 +3,8 @@ import type {
   ApprovalRecord,
   AssistSuggestion,
   AuditLogRow,
+  AutomationRule,
+  ChannelRecord,
   ChatMessage,
   Conversation,
   CRMProfileResponse,
@@ -16,20 +18,28 @@ import type {
   FeedbackRow,
   FeedbackStats,
   HandoffPackage,
+  KnowledgeChunk,
   KnowledgeDoc,
+  KnowledgeRevision,
   KnowledgeSearchHit,
+  MCPServerConfig,
   MetricsResponse,
   OperatorLoginResponse,
   OrderCard,
   Principal,
   ProactivePromptsResponse,
+  PublicWidgetConfig,
   SkillSummary,
   TicketEvent,
   TicketRecord,
   TicketStats,
   ToolExecutionRecord,
+  UploadedAttachment,
+  VisitorMemory,
   VisitorTokenResponse,
+  WorkspaceMembership,
   WorkspaceOperator,
+  WorkspaceSettings,
 } from './types'
 
 async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -51,11 +61,20 @@ export const visitorApi = {
   listDemoBuyers: () =>
     requestJSON<{ buyers: DemoBuyer[] }>('/api/v1/visitor/demos').then((r) => r.buyers),
 
-  issueToken: (externalId?: string, displayName?: string) =>
+  getWidgetConfig: (workspace = 'default') =>
+    requestJSON<PublicWidgetConfig>(
+      `/api/v1/public/widget-config?workspace=${encodeURIComponent(workspace)}`,
+    ),
+
+  issueToken: (externalId?: string, displayName?: string, workspaceSlug?: string) =>
     requestJSON<VisitorTokenResponse>('/api/v1/visitor/token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ external_id: externalId ?? '', display_name: displayName ?? '' }),
+      body: JSON.stringify({
+        external_id: externalId ?? '',
+        display_name: displayName ?? '',
+        workspace_slug: workspaceSlug ?? '',
+      }),
     }),
 
   listConversations: (token: string) =>
@@ -63,11 +82,37 @@ export const visitorApi = {
       headers: { 'X-Visitor-Token': token },
     }).then((r) => r.conversations ?? []),
 
-  createConversation: (token: string) =>
+  createConversation: (token: string, channelKind = 'web') =>
     requestJSON<Conversation>('/api/v1/visitor/conversations', {
       method: 'POST',
-      headers: { 'X-Visitor-Token': token },
+      headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
+      body: JSON.stringify({ channel_kind: channelKind }),
     }),
+
+  requestHumanHandoff: (token: string, convId: string, reason = '') =>
+    requestJSON<{ status: string; handoff_package: HandoffPackage }>(
+      `/api/v1/visitor/conversations/${convId}/request-human`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
+        body: JSON.stringify({ reason }),
+      },
+    ),
+
+  uploadAttachment: async (
+    token: string,
+    file: File,
+    conversationId?: string,
+  ): Promise<UploadedAttachment> => {
+    const fd = new FormData()
+    fd.append('file', file)
+    if (conversationId) fd.append('conversation_id', conversationId)
+    return requestJSON<UploadedAttachment>('/api/v1/visitor/attachments', {
+      method: 'POST',
+      headers: { 'X-Visitor-Token': token },
+      body: fd,
+    })
+  },
 
   getMessages: (token: string, convId: string) =>
     requestJSON<{ conversation: Conversation; messages: ChatMessage[] }>(
@@ -133,11 +178,15 @@ export const visitorApi = {
     content: string,
     onEvent: (evt: AGUIEvent) => void,
     card?: OrderCard,
+    attachments?: UploadedAttachment[],
   ): Promise<void> => {
+    const payload: Record<string, unknown> = { content }
+    if (card) payload.card = card
+    if (attachments && attachments.length > 0) payload.attachments = attachments
     const res = await fetch(`/api/v1/visitor/conversations/${convId}/messages`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
-      body: JSON.stringify(card ? { content, card } : { content }),
+      body: JSON.stringify(payload),
     })
     if (!res.ok || !res.body) {
       throw new Error(`Stream failed (${res.status})`)
@@ -252,11 +301,51 @@ export const deskApi = {
       { headers: { Authorization: `Bearer ${token}` } },
     ).then((r) => r.hits ?? []),
 
-  upsertKnowledge: (token: string, title: string, slug: string, content: string) =>
+  upsertKnowledge: (
+    token: string,
+    title: string,
+    slug: string,
+    content: string,
+    category = '通用政策',
+  ) =>
     requestJSON<KnowledgeDoc>('/api/v1/desk/knowledge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ title, slug, content }),
+      body: JSON.stringify({ title, slug, content, category }),
+    }),
+
+  uploadKnowledgeFile: async (token: string, file: File, category = '通用政策') => {
+    const fd = new FormData()
+    fd.append('file', file)
+    fd.append('category', category)
+    return requestJSON<KnowledgeDoc>('/api/v1/desk/knowledge/upload', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: fd,
+    })
+  },
+
+  listKnowledgeChunks: (token: string, docId: string) =>
+    requestJSON<{ chunks: KnowledgeChunk[] }>(`/api/v1/desk/knowledge/${docId}/chunks`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.chunks ?? []),
+
+  updateKnowledgeChunk: (token: string, chunkId: string, content: string) =>
+    requestJSON<KnowledgeChunk>(`/api/v1/desk/knowledge/chunks/${chunkId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ content }),
+    }),
+
+  listKnowledgeRevisions: (token: string, docId: string) =>
+    requestJSON<{ revisions: KnowledgeRevision[] }>(`/api/v1/desk/knowledge/${docId}/revisions`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.revisions ?? []),
+
+  rollbackKnowledgeRevision: (token: string, docId: string, revId: string) =>
+    requestJSON<KnowledgeDoc>(`/api/v1/desk/knowledge/${docId}/revisions/${revId}/rollback`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
     }),
 
   deleteKnowledge: (token: string, id: string) =>
@@ -462,4 +551,154 @@ export const deskApi = {
       `/api/v1/desk/evals/compare?run_a=${encodeURIComponent(runA)}&run_b=${encodeURIComponent(runB)}`,
       { headers: { Authorization: `Bearer ${token}` } },
     ),
+
+  // --- Phase 4: Settings, Channels, Memories, Automations, Workspaces ---
+
+  getSettings: (token: string) =>
+    requestJSON<{ settings: WorkspaceSettings; workspace_slug: string; visitor_app_url: string }>(
+      '/api/v1/desk/settings',
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
+
+  updateSettings: (
+    token: string,
+    payload: Omit<WorkspaceSettings, 'workspace_id' | 'has_api_key' | 'updated_at'> & {
+      llm_api_key?: string
+      mcp_servers: MCPServerConfig[]
+    },
+  ) =>
+    requestJSON<{ settings: WorkspaceSettings }>('/api/v1/desk/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  testModelConnection: (
+    token: string,
+    payload: { llm_base_url?: string; llm_api_key?: string; primary_model?: string },
+  ) =>
+    requestJSON<{ ok: boolean; latency_ms: number; model?: string; message: string }>(
+      '/api/v1/desk/settings/test-model',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  testToolServer: (token: string, endpoint: string) =>
+    requestJSON<{ ok: boolean; latency_ms: number; status_code?: number; message: string }>(
+      '/api/v1/desk/settings/test-tool',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ endpoint }),
+      },
+    ),
+
+  listChannels: (token: string) =>
+    requestJSON<{ channels: ChannelRecord[] }>('/api/v1/desk/channels', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.channels ?? []),
+
+  createChannel: (
+    token: string,
+    payload: { kind: ChannelRecord['kind']; name: string; config?: Record<string, unknown> },
+  ) =>
+    requestJSON<ChannelRecord>('/api/v1/desk/channels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  updateChannel: (
+    token: string,
+    id: string,
+    payload: { name: string; status: 'active' | 'paused'; config?: Record<string, unknown> },
+  ) =>
+    requestJSON<ChannelRecord>(`/api/v1/desk/channels/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteChannel: (token: string, id: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/channels/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  simulateChannelMessage: (
+    channelId: string,
+    secret: string,
+    payload: { user_id: string; user_name: string; text: string },
+  ) =>
+    requestJSON<{ conversation_id: string; channel_kind: string; reply: string }>(
+      `/api/v1/channels/${channelId}/webhook`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Channel-Secret': secret },
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  listConversationMemories: (token: string, convId: string) =>
+    requestJSON<{ memories: VisitorMemory[] }>(`/api/v1/desk/conversations/${convId}/memories`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.memories ?? []),
+
+  addConversationMemory: (
+    token: string,
+    convId: string,
+    category: VisitorMemory['category'],
+    content: string,
+  ) =>
+    requestJSON<VisitorMemory>(`/api/v1/desk/conversations/${convId}/memories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ category, content }),
+    }),
+
+  deleteVisitorMemory: (token: string, memoryId: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/memories/${memoryId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listAutomations: (token: string) =>
+    requestJSON<{ rules: AutomationRule[] }>('/api/v1/desk/automations', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.rules ?? []),
+
+  toggleAutomation: (token: string, id: string, enabled: boolean) =>
+    requestJSON<AutomationRule>(`/api/v1/desk/automations/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ enabled }),
+    }),
+
+  runAutomationNow: (token: string, id: string) =>
+    requestJSON<AutomationRule>(`/api/v1/desk/automations/${id}/run`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listWorkspaces: (token: string) =>
+    requestJSON<{ workspaces: WorkspaceMembership[]; current_workspace_id: string }>(
+      '/api/v1/desk/workspaces',
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
+
+  createWorkspace: (token: string, name: string, slug = '') =>
+    requestJSON<{ id: string; slug: string; name: string }>('/api/v1/desk/workspaces', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name, slug }),
+    }),
+
+  switchWorkspace: (token: string, workspaceId: string) =>
+    requestJSON<OperatorLoginResponse>(`/api/v1/desk/workspaces/${workspaceId}/switch`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
 }

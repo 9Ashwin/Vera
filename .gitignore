@@ -4,8 +4,11 @@
 *.log
 bin/
 dist/
+data/
 coverage.out
 web/node_modules/
-web/dist/*
-!web/dist/.gitkeep
+web/dist/
+web/dist-visitor/
+web/dist-desk/
+web/tsconfig.tsbuildinfo
 .DS_Store

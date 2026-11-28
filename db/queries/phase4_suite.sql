@@ -1,0 +1,160 @@
+-- Phase 4: Attachments, Settings, Channels, Visitor Memories, Automation Rules, Workspaces
+
+-- name: CreateAttachment :one
+INSERT INTO attachments (
+    workspace_id, conversation_id, uploader_type, uploader_id,
+    filename, mime_type, size_bytes, storage_path, analysis_text
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, workspace_id, conversation_id, uploader_type, uploader_id,
+          filename, mime_type, size_bytes, storage_path, analysis_text, created_at;
+
+-- name: GetAttachmentByID :one
+SELECT id, workspace_id, conversation_id, uploader_type, uploader_id,
+       filename, mime_type, size_bytes, storage_path, analysis_text, created_at
+FROM attachments
+WHERE id = $1;
+
+-- name: UpsertWorkspaceSettings :one
+INSERT INTO workspace_settings (
+    workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
+    refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
+    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+ON CONFLICT (workspace_id) DO UPDATE SET
+    brand_name = EXCLUDED.brand_name,
+    primary_color = EXCLUDED.primary_color,
+    welcome_message = EXCLUDED.welcome_message,
+    quick_prompts = EXCLUDED.quick_prompts,
+    refund_auto_limit_cny = EXCLUDED.refund_auto_limit_cny,
+    system_prompt = EXCLUDED.system_prompt,
+    primary_model = EXCLUDED.primary_model,
+    vision_model = EXCLUDED.vision_model,
+    embedding_model = EXCLUDED.embedding_model,
+    llm_base_url = EXCLUDED.llm_base_url,
+    llm_api_key = CASE WHEN EXCLUDED.llm_api_key = '' THEN workspace_settings.llm_api_key ELSE EXCLUDED.llm_api_key END,
+    widget_enabled = EXCLUDED.widget_enabled,
+    widget_position = EXCLUDED.widget_position,
+    mcp_servers = EXCLUDED.mcp_servers,
+    updated_at = NOW()
+RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
+          refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
+          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at;
+
+-- name: GetWorkspaceSettings :one
+SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
+       refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
+       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at
+FROM workspace_settings
+WHERE workspace_id = $1;
+
+-- name: CreateChannel :one
+INSERT INTO channels (workspace_id, kind, name, status, config, webhook_secret)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, workspace_id, kind, name, status, config, webhook_secret, last_event_at, created_at, updated_at;
+
+-- name: ListChannelsByWorkspace :many
+SELECT id, workspace_id, kind, name, status, config, webhook_secret, last_event_at, created_at, updated_at
+FROM channels
+WHERE workspace_id = $1
+ORDER BY created_at DESC;
+
+-- name: GetChannelByID :one
+SELECT id, workspace_id, kind, name, status, config, webhook_secret, last_event_at, created_at, updated_at
+FROM channels
+WHERE id = $1;
+
+-- name: UpdateChannel :one
+UPDATE channels
+SET name = $3, status = $4, config = $5, updated_at = NOW()
+WHERE id = $1 AND workspace_id = $2
+RETURNING id, workspace_id, kind, name, status, config, webhook_secret, last_event_at, created_at, updated_at;
+
+-- name: TouchChannelEvent :exec
+UPDATE channels SET last_event_at = NOW(), updated_at = NOW() WHERE id = $1;
+
+-- name: DeleteChannel :execrows
+DELETE FROM channels WHERE id = $1 AND workspace_id = $2;
+
+-- name: UpdateConversationChannelKind :exec
+UPDATE conversations SET channel_kind = $2, updated_at = NOW() WHERE id = $1;
+
+-- name: ListVisitorMemories :many
+SELECT id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at
+FROM visitor_memories
+WHERE workspace_id = $1 AND visitor_id = $2
+ORDER BY updated_at DESC
+LIMIT 50;
+
+-- name: CreateVisitorMemory :one
+INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at;
+
+-- name: DeleteVisitorMemory :execrows
+DELETE FROM visitor_memories WHERE id = $1 AND workspace_id = $2;
+
+-- name: ListAutomationRules :many
+SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+FROM automation_rules
+WHERE workspace_id = $1
+ORDER BY created_at ASC;
+
+-- name: ListAllEnabledAutomationRules :many
+SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+FROM automation_rules
+WHERE enabled = TRUE
+ORDER BY created_at ASC;
+
+-- name: UpsertAutomationRule :one
+INSERT INTO automation_rules (workspace_id, name, trigger_kind, schedule_label, interval_minutes, config, enabled)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at;
+
+-- name: ToggleAutomationRule :one
+UPDATE automation_rules
+SET enabled = $3, updated_at = NOW()
+WHERE id = $1 AND workspace_id = $2
+RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at;
+
+-- name: RecordAutomationRun :one
+UPDATE automation_rules
+SET last_run_at = NOW(), last_status = $3, last_summary = $4, updated_at = NOW()
+WHERE id = $1 AND workspace_id = $2
+RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at;
+
+-- name: GetAutomationRuleByID :one
+SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+FROM automation_rules
+WHERE id = $1 AND workspace_id = $2;
+
+-- name: ListWorkspacesForOperator :many
+SELECT w.id, w.slug, w.name, ow.role, w.created_at
+FROM workspaces w
+JOIN operator_workspaces ow ON ow.workspace_id = w.id
+WHERE ow.operator_id = $1
+ORDER BY w.created_at ASC;
+
+-- name: AddOperatorWorkspace :exec
+INSERT INTO operator_workspaces (operator_id, workspace_id, role)
+VALUES ($1, $2, $3)
+ON CONFLICT (operator_id, workspace_id) DO UPDATE SET role = EXCLUDED.role;
+
+-- name: GetOperatorWorkspaceRole :one
+SELECT role FROM operator_workspaces
+WHERE operator_id = $1 AND workspace_id = $2;
+
+-- name: GetWorkspaceByID :one
+SELECT id, slug, name, created_at, updated_at
+FROM workspaces
+WHERE id = $1;
+
+-- name: ListAllWorkspaces :many
+SELECT id, slug, name, created_at, updated_at
+FROM workspaces
+ORDER BY created_at ASC;

@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/9Ashwin/relaydesk/internal/assistant"
+	"github.com/9Ashwin/relaydesk/internal/attachments"
 	"github.com/9Ashwin/relaydesk/internal/auth"
+	"github.com/9Ashwin/relaydesk/internal/automation"
 	"github.com/9Ashwin/relaydesk/internal/config"
 	"github.com/9Ashwin/relaydesk/internal/conversation"
 	internaldb "github.com/9Ashwin/relaydesk/internal/db"
@@ -20,8 +22,10 @@ import (
 	"github.com/9Ashwin/relaydesk/internal/handoff"
 	"github.com/9Ashwin/relaydesk/internal/knowledge"
 	"github.com/9Ashwin/relaydesk/internal/ledger"
+	"github.com/9Ashwin/relaydesk/internal/memory"
 	"github.com/9Ashwin/relaydesk/internal/realtime"
 	"github.com/9Ashwin/relaydesk/internal/server"
+	"github.com/9Ashwin/relaydesk/internal/settings"
 	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/9Ashwin/relaydesk/internal/ticket"
 	"github.com/exaring/otelpgx"
@@ -58,13 +62,17 @@ type App struct {
 	TicketService       *ticket.Service
 	FallbackService     *fallback.Service
 	EvalStudioService   *evalstudio.Service
+	AttachmentService   *attachments.Service
+	MemoryService       *memory.Service
+	SettingsService     *settings.Service
+	AutomationService   *automation.Service
 	Broker              *realtime.Broker
 	AssistantEngine     *assistant.Engine
 	skillsProvider      *skills.ContextProvider
 	Handler             http.Handler
 }
 
-// New initializes infrastructure, runs optional migrations, seeds default data, and builds the HTTP handler.
+// New initializes infrastructure, runs optional migrations, seeds default data, and builds the pure API HTTP handler.
 func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) {
 	var opt Options
 	if len(opts) > 0 {
@@ -144,13 +152,30 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("seed default fallback rules: %w", err)
 	}
-	knowledgeSvc := knowledge.NewService(pool, queries, authSvc)
+
+	embedder := knowledge.NewEmbedder(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMEmbedModel)
+	knowledgeSvc := knowledge.NewService(pool, queries, authSvc, embedder)
 	if err := knowledgeSvc.SeedDefaultPolicies(ctx, authSvc.DefaultWorkspaceID()); err != nil {
 		_ = rdb.Close()
 		pool.Close()
 		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("seed default policies: %w", err)
 	}
+
+	attachSvc := attachments.NewService(queries, cfg.UploadDir, attachments.VisionConfig{
+		BaseURL: cfg.LLMBaseURL,
+		APIKey:  cfg.LLMAPIKey,
+		Model:   cfg.LLMVisionModel,
+	})
+	memorySvc := memory.NewService(queries)
+	settingsSvc := settings.NewService(queries, authSvc, cfg)
+	if err := settingsSvc.EnsureDefaults(ctx, authSvc.DefaultWorkspaceID(), "RelayDesk 旗舰店客服"); err != nil {
+		_ = rdb.Close()
+		pool.Close()
+		_ = tp.Shutdown(ctx)
+		return nil, fmt.Errorf("seed default workspace settings: %w", err)
+	}
+
 	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error) {
 		orderID := fmt.Sprint(args["order_id"])
 		reason := fmt.Sprint(args["reason"])
@@ -225,6 +250,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	ecommerce.RegisterTools(engine, ecomSvc, approvalSvc)
 	handoff.RegisterTool(engine, handoffSvc)
 	skillsProv, _ := knowledge.RegisterMAFProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
+	engine.RegisterContextProvider(memorySvc.NewMAFContextProvider())
 
 	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine)
 	if err := evalStudioSvc.SeedDefaultDataset(ctx, authSvc.DefaultWorkspaceID()); err != nil {
@@ -234,15 +260,29 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		return nil, fmt.Errorf("seed default eval dataset: %w", err)
 	}
 
+	automationSvc := automation.NewService(pool, queries, ecomSvc, evalStudioSvc, broker)
+	if err := automationSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
+		_ = rdb.Close()
+		pool.Close()
+		_ = tp.Shutdown(ctx)
+		return nil, fmt.Errorf("seed default automation rules: %w", err)
+	}
+	automationSvc.Start(ctx)
+
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
 	chatHandler := handlers.NewChatHandler(convSvc, engine, handoffSvc, broker)
+	chatHandler.ConfigurePhase4(memorySvc, settingsSvc, queries)
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
 	metricsHandler := handlers.NewMetricsHandler(queries)
 	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, ecomSvc, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
+	phase4Handler := handlers.NewPhase4Handler(
+		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,
+		knowledgeSvc, fallbackSvc, convSvc, engine, broker, cfg.VisitorAppURL,
+	)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
@@ -254,11 +294,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Metrics:          metricsHandler,
 		OpsPhase2:        opsPhase2Handler,
 		EvalStudio:       evalStudioHandler,
+		Phase4:           phase4Handler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
 		PublicRateWindow: opt.PublicRateWindow,
-		ServeEmbeddedSPA: cfg.ServeEmbeddedSPA,
 	})
 
 	return &App{
@@ -278,6 +318,10 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		TicketService:       ticketSvc,
 		FallbackService:     fallbackSvc,
 		EvalStudioService:   evalStudioSvc,
+		AttachmentService:   attachSvc,
+		MemoryService:       memorySvc,
+		SettingsService:     settingsSvc,
+		AutomationService:   automationSvc,
 		Broker:              broker,
 		AssistantEngine:     engine,
 		skillsProvider:      skillsProv,
@@ -288,6 +332,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 // Close releases all infrastructure connections gracefully.
 func (a *App) Close(ctx context.Context) error {
 	var firstErr error
+	if a.AutomationService != nil {
+		a.AutomationService.Stop()
+	}
 	if a.skillsProvider != nil {
 		_ = a.skillsProvider.Close()
 	}

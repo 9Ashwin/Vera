@@ -42,11 +42,21 @@ export interface Conversation {
   workspace_id: string
   visitor_id: string
   status: ConversationStatus
+  channel_kind?: string
   assigned_operator_id?: string | null
   visitor_external_id?: string
   visitor_display_name?: string
   created_at: string
   updated_at: string
+}
+
+export interface UploadedAttachment {
+  id: string
+  filename: string
+  mime_type: string
+  size_bytes?: number
+  url: string
+  analysis_text: string
 }
 
 export interface ToolStep {
@@ -103,6 +113,7 @@ export interface MessageMetadata {
   citations?: Citation[]
   card?: OrderCard
   cards?: OrderCard[]
+  attachments?: UploadedAttachment[]
   fallback_rule?: string
   menu_options?: string[]
   handoff_package_id?: string
@@ -164,9 +175,30 @@ export interface KnowledgeDoc {
   id: string
   title: string
   slug: string
+  category?: string
+  file_type?: string
   content: string
   source: string
   updated_at: string
+}
+
+export interface KnowledgeChunk {
+  id: string
+  doc_id: string
+  chunk_index: number
+  title: string
+  content: string
+  created_at: string
+}
+
+export interface KnowledgeRevision {
+  id: string
+  doc_id: string
+  title: string
+  category: string
+  content: string
+  saved_by: string
+  created_at: string
 }
 
 export interface KnowledgeSearchHit {
@@ -174,8 +206,10 @@ export interface KnowledgeSearchHit {
   doc_id: string
   title: string
   slug: string
+  category?: string
   content: string
   score: number
+  match_type?: 'hybrid' | 'keyword' | 'semantic'
 }
 
 export interface SkillSummary {
@@ -445,3 +479,91 @@ export type AGUIEvent =
   | { type: 'CUSTOM'; name: string; delta?: string; value?: Record<string, unknown> }
   | { type: 'RUN_FINISHED'; value?: Record<string, unknown> }
   | { type: 'RUN_ERROR'; message: string }
+
+export interface MCPServerConfig {
+  id: string
+  name: string
+  endpoint: string
+  description: string
+  enabled: boolean
+  auth_header?: string
+}
+
+export interface WorkspaceSettings {
+  workspace_id: string
+  brand_name: string
+  primary_color: string
+  welcome_message: string
+  quick_prompts: string[]
+  refund_auto_limit_cny: number
+  system_prompt: string
+  primary_model: string
+  vision_model: string
+  embedding_model: string
+  llm_base_url: string
+  has_api_key: boolean
+  widget_enabled: boolean
+  widget_position: 'bottom-right' | 'bottom-left'
+  mcp_servers: MCPServerConfig[]
+  updated_at: string
+}
+
+export interface PublicWidgetConfig {
+  workspace: string
+  brand_name: string
+  primary_color: string
+  welcome_message: string
+  quick_prompts: string[]
+  widget_enabled: boolean
+  widget_position: 'bottom-right' | 'bottom-left'
+  visitor_app_url: string
+}
+
+export interface ChannelRecord {
+  id: string
+  workspace_id: string
+  kind: 'web_widget' | 'wecom' | 'feishu' | 'wechat_mp' | 'webhook'
+  name: string
+  status: 'active' | 'paused'
+  config: Record<string, unknown>
+  webhook_secret: string
+  last_event_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface VisitorMemory {
+  id: string
+  workspace_id: string
+  visitor_id: string
+  category: 'preference' | 'fact' | 'invoice' | 'risk'
+  content: string
+  source: 'auto' | 'operator'
+  confidence: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AutomationRule {
+  id: string
+  workspace_id: string
+  name: string
+  trigger_kind: 'ticket_sla_warn' | 'idle_conversation_close' | 'eval_daily_regression' | 'shipping_anomaly_notify'
+  schedule_label: string
+  interval_minutes: number
+  config: Record<string, unknown>
+  enabled: boolean
+  last_run_at?: string | null
+  last_status: string
+  last_summary: string
+  created_at: string
+  updated_at: string
+}
+
+export interface WorkspaceMembership {
+  id: string
+  slug: string
+  name: string
+  role: OperatorRole
+  created_at: string
+}

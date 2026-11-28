@@ -1,17 +1,22 @@
 -- name: UpsertKnowledgeDoc :one
-INSERT INTO knowledge_docs (workspace_id, title, slug, content, source)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO knowledge_docs (workspace_id, title, slug, content, source, category, file_type)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (workspace_id, slug) DO UPDATE
-SET title = EXCLUDED.title, content = EXCLUDED.content, source = EXCLUDED.source, updated_at = NOW()
-RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at;
+SET title = EXCLUDED.title,
+    content = EXCLUDED.content,
+    source = EXCLUDED.source,
+    category = EXCLUDED.category,
+    file_type = EXCLUDED.file_type,
+    updated_at = NOW()
+RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type;
 
 -- name: GetKnowledgeDocByID :one
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
 FROM knowledge_docs
 WHERE id = $1 AND workspace_id = $2;
 
 -- name: ListKnowledgeDocsByWorkspace :many
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
 FROM knowledge_docs
 WHERE workspace_id = $1
 ORDER BY updated_at DESC;
@@ -25,8 +30,37 @@ DELETE FROM knowledge_chunks
 WHERE doc_id = $1;
 
 -- name: InsertKnowledgeChunk :one
-INSERT INTO knowledge_chunks (workspace_id, doc_id, chunk_index, title, content)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO knowledge_chunks (workspace_id, doc_id, chunk_index, title, content, embedding)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (doc_id, chunk_index) DO UPDATE
-SET title = EXCLUDED.title, content = EXCLUDED.content
+SET title = EXCLUDED.title, content = EXCLUDED.content, embedding = EXCLUDED.embedding
 RETURNING id, workspace_id, doc_id, chunk_index, title, content, created_at;
+
+-- name: ListChunksByDocID :many
+SELECT id, workspace_id, doc_id, chunk_index, title, content, created_at
+FROM knowledge_chunks
+WHERE doc_id = $1 AND workspace_id = $2
+ORDER BY chunk_index ASC;
+
+-- name: UpdateKnowledgeChunkContent :one
+UPDATE knowledge_chunks
+SET content = $3, embedding = $4
+WHERE id = $1 AND workspace_id = $2
+RETURNING id, workspace_id, doc_id, chunk_index, title, content, created_at;
+
+-- name: InsertKnowledgeDocRevision :one
+INSERT INTO knowledge_doc_revisions (workspace_id, doc_id, title, category, content, saved_by)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, workspace_id, doc_id, title, category, content, saved_by, created_at;
+
+-- name: ListKnowledgeDocRevisions :many
+SELECT id, workspace_id, doc_id, title, category, content, saved_by, created_at
+FROM knowledge_doc_revisions
+WHERE doc_id = $1 AND workspace_id = $2
+ORDER BY created_at DESC
+LIMIT 20;
+
+-- name: GetKnowledgeDocRevision :one
+SELECT id, workspace_id, doc_id, title, category, content, saved_by, created_at
+FROM knowledge_doc_revisions
+WHERE id = $1 AND workspace_id = $2;

@@ -94,15 +94,21 @@ func (s *Service) SeedDefaultWorkspace(ctx context.Context) error {
 		{DefaultViewerEmail, "Audit Viewer", RoleViewer},
 	}
 	for _, op := range seedOps {
-		if _, err := s.queries.UpsertOperator(ctx, sqlc.UpsertOperatorParams{
+		row, err := s.queries.UpsertOperator(ctx, sqlc.UpsertOperatorParams{
 			WorkspaceID:  ws.ID,
 			Email:        op.email,
 			Name:         op.name,
 			Role:         string(op.role),
 			PasswordHash: string(adminHash),
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("seed operator %s: %w", op.email, err)
 		}
+		_ = s.queries.AddOperatorWorkspace(ctx, sqlc.AddOperatorWorkspaceParams{
+			OperatorID:  row.ID,
+			WorkspaceID: ws.ID,
+			Role:        string(op.role),
+		})
 	}
 
 	for _, buyer := range SeededDemoBuyers {

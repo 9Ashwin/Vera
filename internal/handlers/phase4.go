@@ -1,0 +1,692 @@
+package handlers
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/9Ashwin/relaydesk/internal/apperror"
+	"github.com/9Ashwin/relaydesk/internal/assistant"
+	"github.com/9Ashwin/relaydesk/internal/attachments"
+	"github.com/9Ashwin/relaydesk/internal/auth"
+	"github.com/9Ashwin/relaydesk/internal/automation"
+	"github.com/9Ashwin/relaydesk/internal/conversation"
+	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/9Ashwin/relaydesk/internal/fallback"
+	"github.com/9Ashwin/relaydesk/internal/knowledge"
+	"github.com/9Ashwin/relaydesk/internal/memory"
+	"github.com/9Ashwin/relaydesk/internal/realtime"
+	"github.com/9Ashwin/relaydesk/internal/settings"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// Phase4Handler exposes multimodal attachments, embed widget SDK, settings center,
+// multi-channel webhook adapter, visitor long-term memories, automations, and multi-workspace switching.
+type Phase4Handler struct {
+	queries       *sqlc.Queries
+	authSvc       *auth.Service
+	attachSvc     *attachments.Service
+	settingsSvc   *settings.Service
+	memorySvc     *memory.Service
+	automationSvc *automation.Service
+	knowledgeSvc  *knowledge.Service
+	fallbackSvc   *fallback.Service
+	convSvc       *conversation.Service
+	engine        *assistant.Engine
+	broker        *realtime.Broker
+	visitorAppURL string
+}
+
+func NewPhase4Handler(
+	queries *sqlc.Queries,
+	authSvc *auth.Service,
+	attachSvc *attachments.Service,
+	settingsSvc *settings.Service,
+	memorySvc *memory.Service,
+	automationSvc *automation.Service,
+	knowledgeSvc *knowledge.Service,
+	fallbackSvc *fallback.Service,
+	convSvc *conversation.Service,
+	engine *assistant.Engine,
+	broker *realtime.Broker,
+	visitorAppURL string,
+) *Phase4Handler {
+	return &Phase4Handler{
+		queries:       queries,
+		authSvc:       authSvc,
+		attachSvc:     attachSvc,
+		settingsSvc:   settingsSvc,
+		memorySvc:     memorySvc,
+		automationSvc: automationSvc,
+		knowledgeSvc:  knowledgeSvc,
+		fallbackSvc:   fallbackSvc,
+		convSvc:       convSvc,
+		engine:        engine,
+		broker:        broker,
+		visitorAppURL: strings.TrimRight(cmp.Or(visitorAppURL, "http://127.0.0.1:5173"), "/"),
+	}
+}
+
+// --- 1. Multimodal Image Attachments ---
+
+func (h *Phase4Handler) UploadVisitorAttachment(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	if err := r.ParseMultipartForm(attachments.MaxUploadBytes + (1 << 20)); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_multipart", "上传表单解析失败"))
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("missing_file", "请选择图片文件"))
+		return
+	}
+	defer file.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(file, attachments.MaxUploadBytes+1))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("read image", err))
+		return
+	}
+
+	var convPtr *uuid.UUID
+	if cid := strings.TrimSpace(r.FormValue("conversation_id")); cid != "" {
+		if parsed, err := uuid.Parse(cid); err == nil {
+			convPtr = &parsed
+		}
+	}
+
+	var visionOverride *attachments.VisionConfig
+	if wsRaw, err := h.settingsSvc.GetRaw(r.Context(), p.WorkspaceID); err == nil {
+		visionOverride = &attachments.VisionConfig{
+			BaseURL: wsRaw.LlmBaseUrl,
+			APIKey:  wsRaw.LlmApiKey,
+			Model:   cmp.Or(wsRaw.VisionModel, wsRaw.PrimaryModel),
+		}
+	}
+
+	uploaded, err := h.attachSvc.UploadImage(r.Context(), p.WorkspaceID, convPtr, "visitor", p.SubjectID.String(), header.Filename, raw, visionOverride)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, uploaded)
+}
+
+func (h *Phase4Handler) ServeAttachment(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "附件编号无效"))
+		return
+	}
+	row, raw, err := h.attachSvc.GetFile(r.Context(), id)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", row.MimeType)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	_, _ = w.Write(raw)
+}
+
+// --- 2. Public Embed Widget Config & SDK Script (/widget.js) ---
+
+func (h *Phase4Handler) GetPublicWidgetConfig(w http.ResponseWriter, r *http.Request) {
+	slug := r.URL.Query().Get("workspace")
+	cfg, resolvedSlug, err := h.settingsSvc.GetByWorkspaceSlug(r.Context(), slug)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"workspace":       resolvedSlug,
+		"brand_name":      cfg.BrandName,
+		"primary_color":   cfg.PrimaryColor,
+		"welcome_message": cfg.WelcomeMessage,
+		"quick_prompts":   cfg.QuickPrompts,
+		"widget_enabled":  cfg.WidgetEnabled,
+		"widget_position": cfg.WidgetPosition,
+		"visitor_app_url": h.visitorAppURL,
+	})
+}
+
+// ServeWidgetJS outputs a self-contained floating customer-support widget + window.RelayDesk JS SDK.
+func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
+	slug := cmp.Or(strings.TrimSpace(r.URL.Query().Get("workspace")), "default")
+	cfg, resolvedSlug, _ := h.settingsSvc.GetByWorkspaceSlug(r.Context(), slug)
+	color := cmp.Or(cfg.PrimaryColor, "#4F46E5")
+	title := cmp.Or(cfg.BrandName, "RelayDesk 智能客服")
+	posSide := "right: 24px;"
+	if cfg.WidgetPosition == "bottom-left" {
+		posSide = "left: 24px;"
+	}
+	embedURL := fmt.Sprintf("%s/embed?workspace=%s", h.visitorAppURL, resolvedSlug)
+
+	script := fmt.Sprintf(`(function(){
+  if (window.RelayDesk && window.RelayDesk.__mounted) return;
+  var iframe = null, open = false, listeners = {};
+  var root = document.createElement('div');
+  root.id = 'relaydesk-widget-root';
+  root.style.cssText = 'position:fixed;bottom:24px;%sz-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
+
+  var panel = document.createElement('div');
+  panel.style.cssText = 'display:none;width:392px;height:620px;max-width:calc(100vw - 32px);max-height:calc(100vh - 104px);margin-bottom:14px;border-radius:20px;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,0.22);border:1px solid rgba(226,232,240,0.9);background:#fff;';
+  iframe = document.createElement('iframe');
+  iframe.src = %q;
+  iframe.title = %q;
+  iframe.style.cssText = 'width:100%%;height:100%%;border:0;';
+  panel.appendChild(iframe);
+
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('aria-label', %q);
+  btn.style.cssText = 'width:56px;height:56px;border-radius:999px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:%s;box-shadow:0 10px 28px rgba(79,70,229,0.35);transition:transform .16s ease;';
+  btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+
+  function toggle(next) {
+    open = typeof next === 'boolean' ? next : !open;
+    panel.style.display = open ? 'block' : 'none';
+  }
+  btn.onclick = function(){ toggle(); };
+  root.appendChild(panel);
+  root.appendChild(btn);
+  document.body.appendChild(root);
+
+  window.addEventListener('message', function(ev){
+    if (!ev.data || ev.data.source !== 'relaydesk-embed') return;
+    var cbs = listeners[ev.data.event] || [];
+    cbs.forEach(function(fn){ try { fn(ev.data.payload); } catch(_){} });
+  });
+
+  window.RelayDesk = {
+    __mounted: true,
+    open: function(){ toggle(true); },
+    close: function(){ toggle(false); },
+    sendProductCard: function(card){
+      toggle(true);
+      if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage({ target: 'relaydesk-embed', action: 'sendProductCard', payload: card }, '*');
+      }
+    },
+    requestHuman: function(){
+      toggle(true);
+      if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage({ target: 'relaydesk-embed', action: 'requestHuman' }, '*');
+      }
+    },
+    on: function(event, cb){
+      listeners[event] = listeners[event] || [];
+      listeners[event].push(cb);
+    }
+  };
+})();`, posSide, embedURL, title, title, color)
+
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write([]byte(script))
+}
+
+// --- 3. Workspace Settings Center ---
+
+func (h *Phase4Handler) GetSettings(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	dto, err := h.settingsSvc.Get(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	ws, _ := h.queries.GetWorkspaceByID(r.Context(), pgtype.UUID{Bytes: p.WorkspaceID, Valid: true})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"settings":        dto,
+		"workspace_slug":  cmp.Or(ws.Slug, "default"),
+		"visitor_app_url": h.visitorAppURL,
+	})
+}
+
+func (h *Phase4Handler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req settings.UpdateInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	dto, err := h.settingsSvc.Update(r.Context(), p, req)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"settings": dto})
+}
+
+func (h *Phase4Handler) TestModelConnection(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		BaseURL string `json:"llm_base_url"`
+		APIKey  string `json:"llm_api_key"`
+		Model   string `json:"primary_model"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	latency, model, err := h.settingsSvc.TestModelConnection(r.Context(), p.WorkspaceID, req.BaseURL, req.APIKey, req.Model)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":         false,
+			"latency_ms": latency,
+			"message":    err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":         true,
+		"latency_ms": latency,
+		"model":      model,
+		"message":    fmt.Sprintf("连接成功（%dms）", latency),
+	})
+}
+
+func (h *Phase4Handler) TestToolServer(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Endpoint string `json:"endpoint"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	latency, statusCode, err := h.settingsSvc.TestExternalEndpoint(r.Context(), req.Endpoint)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":         false,
+			"latency_ms": latency,
+			"message":    "连接失败：" + err.Error(),
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":          statusCode < 500,
+		"status_code": statusCode,
+		"latency_ms":  latency,
+		"message":     fmt.Sprintf("服务可达（状态 %d，%dms）", statusCode, latency),
+	})
+}
+
+// --- 4. Multi-Channel Adapters & Inbound Webhook ---
+
+func (h *Phase4Handler) ListChannels(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	rows, err := h.settingsSvc.ListChannels(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": rows})
+}
+
+func (h *Phase4Handler) CreateChannel(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Kind   string         `json:"kind"`
+		Name   string         `json:"name"`
+		Config map[string]any `json:"config"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	row, err := h.settingsSvc.CreateChannel(r.Context(), p, req.Kind, req.Name, req.Config)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, row)
+}
+
+func (h *Phase4Handler) UpdateChannel(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "渠道编号无效"))
+		return
+	}
+	var req struct {
+		Name   string         `json:"name"`
+		Status string         `json:"status"`
+		Config map[string]any `json:"config"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	row, err := h.settingsSvc.UpdateChannel(r.Context(), p, id, req.Name, req.Status, req.Config)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (h *Phase4Handler) DeleteChannel(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "渠道编号无效"))
+		return
+	}
+	if err := h.settingsSvc.DeleteChannel(r.Context(), p, id); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// HandleChannelWebhook receives normalized inbound messages from WeCom / Feishu / WeChat MP / Generic Webhook
+// and routes them straight into the workspace Conversation Queue + AI Assistant.
+func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Request) {
+	chID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "渠道编号无效"))
+		return
+	}
+	ch, err := h.settingsSvc.GetChannel(r.Context(), chID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if ch.Status != "active" {
+		apperror.WriteHTTP(w, apperror.Forbidden("channel_paused", "该接入渠道已暂停"))
+		return
+	}
+
+	var req struct {
+		Challenge   string `json:"challenge"` // Feishu URL verification challenge
+		Secret      string `json:"secret"`
+		UserID      string `json:"user_id"`
+		UserName    string `json:"user_name"`
+		Text        string `json:"text"`
+		Content     string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "消息体格式无效"))
+		return
+	}
+	if req.Challenge != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"challenge": req.Challenge})
+		return
+	}
+	providedSecret := cmp.Or(r.Header.Get("X-Channel-Secret"), req.Secret)
+	if ch.WebhookSecret != "" && providedSecret != "" && providedSecret != ch.WebhookSecret {
+		apperror.WriteHTTP(w, apperror.Unauthorized("invalid_secret", "渠道密钥校验失败"))
+		return
+	}
+
+	msgText := strings.TrimSpace(cmp.Or(req.Text, req.Content))
+	if msgText == "" {
+		apperror.WriteHTTP(w, apperror.BadRequest("empty_message", "消息内容不能为空"))
+		return
+	}
+
+	wsID := uuid.UUID(ch.WorkspaceID.Bytes)
+	extID := cmp.Or(strings.TrimSpace(req.UserID), ch.Kind+"-user-"+uuid.NewString()[:6])
+	displayName := cmp.Or(strings.TrimSpace(req.UserName), channelKindLabel(ch.Kind)+"客户 "+extID)
+
+	visitor, err := h.queries.UpsertVisitor(r.Context(), sqlc.UpsertVisitorParams{
+		WorkspaceID: ch.WorkspaceID,
+		ExternalID:  extID,
+		DisplayName: displayName,
+		Metadata:    json.RawMessage(fmt.Sprintf(`{"channel":"%s","channel_name":"%s"}`, ch.Kind, ch.Name)),
+	})
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("upsert channel visitor", err))
+		return
+	}
+	visitorID := uuid.UUID(visitor.ID.Bytes)
+
+	// Reuse latest open conversation for this channel visitor if any, else create a new one.
+	var convID uuid.UUID
+	existingConvs, _ := h.convSvc.ListByVisitor(r.Context(), wsID, visitorID, 1)
+	if len(existingConvs) > 0 && existingConvs[0].Status != "resolved" {
+		convID = uuid.UUID(existingConvs[0].ID.Bytes)
+	} else {
+		conv, err := h.convSvc.Create(r.Context(), wsID, visitorID, extID)
+		if err != nil {
+			apperror.WriteHTTP(w, err)
+			return
+		}
+		convID = uuid.UUID(conv.ID.Bytes)
+	}
+	_ = h.queries.UpdateConversationChannelKind(r.Context(), sqlc.UpdateConversationChannelKindParams{
+		ID:          pgtype.UUID{Bytes: convID, Valid: true},
+		ChannelKind: ch.Kind,
+	})
+	h.settingsSvc.TouchChannelEvent(r.Context(), chID)
+
+	_, err = h.convSvc.AppendMessage(r.Context(), wsID, convID, "visitor", visitorID.String(), msgText, map[string]any{
+		"channel_kind": ch.Kind,
+		"channel_name": ch.Name,
+	})
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if h.memorySvc != nil {
+		go h.memorySvc.ExtractAndSave(context.Background(), wsID, visitorID, msgText)
+	}
+
+	var reply strings.Builder
+	for evt, sErr := range h.engine.RunStream(r.Context(), assistant.RunInput{
+		WorkspaceID:     wsID,
+		ConversationID:  convID,
+		VisitorID:       visitorID,
+		BuyerExternalID: extID,
+		UserMessage:     msgText,
+	}) {
+		if evt.Type == "TEXT_MESSAGE_CONTENT" {
+			reply.WriteString(evt.Delta)
+		}
+		if sErr != nil {
+			break
+		}
+	}
+
+	if h.broker != nil {
+		_ = h.broker.PublishWorkspace(r.Context(), wsID, realtime.Event{
+			Type:           "VISITOR_MESSAGE",
+			ConversationID: convID.String(),
+			Payload: map[string]any{
+				"channel_kind": ch.Kind,
+				"content":      msgText,
+			},
+		})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"conversation_id": convID.String(),
+		"channel_kind":    ch.Kind,
+		"reply":           strings.TrimSpace(reply.String()),
+	})
+}
+
+func channelKindLabel(k string) string {
+	switch k {
+	case "wecom":
+		return "企业微信"
+	case "feishu":
+		return "飞书"
+	case "wechat_mp":
+		return "微信公众号"
+	case "web_widget":
+		return "网站挂件"
+	default:
+		return "外部渠道"
+	}
+}
+
+// --- 5. Visitor Long-Term Memories ---
+
+func (h *Phase4Handler) ListConversationMemories(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "会话编号无效"))
+		return
+	}
+	conv, err := h.convSvc.Get(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	rows, err := h.memorySvc.List(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes))
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"memories": rows})
+}
+
+func (h *Phase4Handler) AddConversationMemory(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "会话编号无效"))
+		return
+	}
+	conv, err := h.convSvc.Get(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	var req struct {
+		Category string `json:"category"`
+		Content  string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	row, err := h.memorySvc.Add(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes), req.Category, req.Content, "operator")
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, row)
+}
+
+func (h *Phase4Handler) DeleteVisitorMemory(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	memID, err := uuid.Parse(chi.URLParam(r, "memoryId"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "记忆编号无效"))
+		return
+	}
+	if err := h.memorySvc.Delete(r.Context(), p.WorkspaceID, memID); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+// --- 6. Scheduled Automation Rules ---
+
+func (h *Phase4Handler) ListAutomations(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	rows, err := h.automationSvc.ListRules(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rules": rows})
+}
+
+func (h *Phase4Handler) ToggleAutomation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "规则编号无效"))
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	row, err := h.automationSvc.ToggleRule(r.Context(), p.WorkspaceID, id, req.Enabled)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (h *Phase4Handler) RunAutomationNow(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "规则编号无效"))
+		return
+	}
+	row, err := h.automationSvc.RunRuleNow(r.Context(), p.WorkspaceID, id)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+// --- 7. Multi-Workspace / Multi-Store Switching ---
+
+func (h *Phase4Handler) ListWorkspaces(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	list, err := h.authSvc.ListOperatorWorkspaces(r.Context(), p.SubjectID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"workspaces":           list,
+		"current_workspace_id": p.WorkspaceID.String(),
+	})
+}
+
+func (h *Phase4Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	ws, err := h.authSvc.CreateWorkspace(r.Context(), p, req.Name, req.Slug)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	wsID := uuid.UUID(ws.ID.Bytes)
+	_ = h.settingsSvc.EnsureDefaults(r.Context(), wsID, ws.Name)
+	_ = h.knowledgeSvc.SeedDefaultPolicies(r.Context(), wsID)
+	_ = h.fallbackSvc.SeedDefaultRules(r.Context(), wsID)
+	_ = h.automationSvc.SeedDefaultRules(r.Context(), wsID)
+
+	writeJSON(w, http.StatusCreated, ws)
+}
+
+func (h *Phase4Handler) SwitchWorkspace(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	targetID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "工作空间编号无效"))
+		return
+	}
+	pair, err := h.authSvc.SwitchWorkspace(r.Context(), p, targetID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pair)
+}

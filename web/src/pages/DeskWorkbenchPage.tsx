@@ -3,6 +3,7 @@ import { Link, useOutletContext } from 'react-router-dom'
 import {
   AlertTriangle,
   Bot,
+  Brain,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -12,9 +13,11 @@ import {
   Loader2,
   Lock,
   Package,
+  Plus,
   RotateCcw,
   Send,
   Sparkles,
+  Trash2,
   User,
   X,
 } from 'lucide-react'
@@ -27,6 +30,8 @@ import type {
   HandoffPackage,
   Principal,
   ToolExecutionRecord,
+  UploadedAttachment,
+  VisitorMemory,
 } from '@/lib/types'
 import { cn, formatTime, StatusBadge } from '@/components/ui'
 import { MarkdownBody } from '@/components/MarkdownMessage'
@@ -66,6 +71,10 @@ export function DeskWorkbenchPage() {
   const [composer, setComposer] = useState('')
   const [visibility, setVisibility] = useState<'public' | 'internal'>('public')
   const [busy, setBusy] = useState(false)
+  const [memories, setMemories] = useState<VisitorMemory[]>([])
+  const [newMemCat, setNewMemCat] = useState<VisitorMemory['category']>('preference')
+  const [newMemText, setNewMemText] = useState('')
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
 
   const refreshList = useCallback(async () => {
     if (!token) return
@@ -79,16 +88,18 @@ export function DeskWorkbenchPage() {
   const refreshDetail = useCallback(
     async (convId: string) => {
       if (!token || !convId) return
-      const [detail, trace, crmData] = await Promise.all([
+      const [detail, trace, crmData, memList] = await Promise.all([
         deskApi.getConversation(token, convId),
         deskApi.listToolExecutions(token, convId),
         deskApi.getConversationCRM(token, convId).catch(() => null),
+        deskApi.listConversationMemories(token, convId).catch(() => []),
       ])
       setActiveConv(detail.conversation)
       setMessages(detail.messages ?? [])
       setHandoffPkg(detail.handoff_package ?? null)
       setToolTrace(trace)
       setCrm(crmData)
+      setMemories(memList)
     },
     [token],
   )
@@ -238,8 +249,13 @@ export function DeskWorkbenchPage() {
                   {formatTime(c.updated_at)}
                 </span>
               </div>
-              <div className="mt-1.5 flex items-center justify-between">
-                <span className="font-mono text-[11px] text-slate-400">#{c.id.slice(0, 8)}</span>
+              <div className="mt-1.5 flex items-center justify-between gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[11px] text-slate-400">#{c.id.slice(0, 8)}</span>
+                  <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+                    {channelBadgeLabel(c.channel_kind)}
+                  </span>
+                </div>
                 <StatusBadge status={c.status} />
               </div>
             </button>
@@ -361,6 +377,37 @@ export function DeskWorkbenchPage() {
                       {isVisitor ? (
                         <div className="space-y-2">
                           {m.metadata?.card && <OrderCard order={m.metadata.card} compact />}
+                          {Array.isArray(m.metadata?.attachments) && m.metadata.attachments.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                {(m.metadata.attachments as UploadedAttachment[]).map((att) => (
+                                  <button
+                                    key={att.id}
+                                    type="button"
+                                    onClick={() => setLightboxUrl(att.url)}
+                                    className="overflow-hidden rounded-xl border border-zinc-200"
+                                  >
+                                    <img
+                                      src={att.url}
+                                      alt={att.filename}
+                                      className="h-24 w-24 object-cover transition hover:scale-105"
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                              {(m.metadata.attachments as UploadedAttachment[]).map(
+                                (att) =>
+                                  att.analysis_text && (
+                                    <div
+                                      key={`${att.id}-note`}
+                                      className="rounded-lg bg-indigo-50/70 px-2.5 py-1.5 text-[11px] text-indigo-900"
+                                    >
+                                      图片识别摘要：{att.analysis_text}
+                                    </div>
+                                  ),
+                              )}
+                            </div>
+                          )}
                           <div className="whitespace-pre-wrap">{m.content}</div>
                         </div>
                       ) : (
@@ -658,6 +705,80 @@ export function DeskWorkbenchPage() {
                     </div>
                   </div>
 
+                  {/* Cross-session Visitor Long-Term Memory */}
+                  <div className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3 text-xs">
+                    <h4 className="mb-2 flex items-center gap-1.5 font-semibold text-slate-900">
+                      <Brain className="h-3.5 w-3.5 text-indigo-600" />
+                      客户长期记忆 ({memories.length})
+                    </h4>
+                    <div className="space-y-1.5">
+                      {memories.length === 0 ? (
+                        <p className="text-[11px] text-slate-400">
+                          客户提供的邮箱、发票抬头、配送偏好等将自动沉淀在此，跨会话复用
+                        </p>
+                      ) : (
+                        memories.map((mem) => (
+                          <div
+                            key={mem.id}
+                            className="flex items-start justify-between gap-2 rounded-lg border border-indigo-100/80 bg-white px-2.5 py-1.5"
+                          >
+                            <div className="min-w-0">
+                              <span className="mr-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
+                                {memoryCategoryLabel(mem.category)}
+                              </span>
+                              <span className="text-[11px] text-slate-700">{mem.content}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await deskApi.deleteVisitorMemory(token, mem.id)
+                                if (activeId) await refreshDetail(activeId)
+                              }}
+                              className="shrink-0 text-slate-300 hover:text-rose-600"
+                              title="删除记忆"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault()
+                        if (!activeId || !newMemText.trim()) return
+                        await deskApi.addConversationMemory(token, activeId, newMemCat, newMemText.trim())
+                        setNewMemText('')
+                        await refreshDetail(activeId)
+                      }}
+                      className="mt-2.5 flex gap-1"
+                    >
+                      <select
+                        value={newMemCat}
+                        onChange={(e) => setNewMemCat(e.target.value as VisitorMemory['category'])}
+                        className="rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[11px]"
+                      >
+                        <option value="preference">偏好</option>
+                        <option value="invoice">开票</option>
+                        <option value="fact">事实</option>
+                        <option value="risk">关注</option>
+                      </select>
+                      <input
+                        value={newMemText}
+                        onChange={(e) => setNewMemText(e.target.value)}
+                        placeholder="添加客户备注记忆..."
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!newMemText.trim()}
+                        className="rounded-lg bg-zinc-900 px-2 py-1 text-[11px] font-medium text-white disabled:opacity-40"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </form>
+                  </div>
+
                   <div>
                     <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-900">
                       <Package className="h-3.5 w-3.5 text-indigo-600" />
@@ -887,6 +1008,48 @@ export function DeskWorkbenchPage() {
           </div>
         </div>
       )}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <img
+            src={lightboxUrl}
+            alt="图片凭证大图"
+            className="max-h-full max-w-full rounded-2xl object-contain"
+          />
+        </div>
+      )}
     </div>
   )
+}
+
+function channelBadgeLabel(kind?: string): string {
+  switch (kind) {
+    case 'web_widget':
+      return '网站挂件'
+    case 'wecom':
+      return '企微'
+    case 'feishu':
+      return '飞书'
+    case 'wechat_mp':
+      return '公众号'
+    case 'webhook':
+      return '外部渠道'
+    default:
+      return '网页'
+  }
+}
+
+function memoryCategoryLabel(cat: VisitorMemory['category']): string {
+  switch (cat) {
+    case 'preference':
+      return '偏好'
+    case 'invoice':
+      return '开票'
+    case 'risk':
+      return '关注'
+    default:
+      return '事实'
+  }
 }

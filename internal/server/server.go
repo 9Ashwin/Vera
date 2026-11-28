@@ -6,13 +6,12 @@ import (
 
 	"github.com/9Ashwin/relaydesk/internal/auth"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
-	"github.com/9Ashwin/relaydesk/web"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/redis/go-redis/v9"
 )
 
-// Dependencies groups HTTP handlers and middleware dependencies mounted onto the root router.
+// Dependencies groups HTTP handlers and middleware dependencies mounted onto the pure API router.
 type Dependencies struct {
 	Health           *handlers.HealthHandler
 	Auth             *handlers.AuthHandler
@@ -23,14 +22,14 @@ type Dependencies struct {
 	Metrics          *handlers.MetricsHandler
 	OpsPhase2        *handlers.OpsPhase2Handler
 	EvalStudio       *handlers.EvalStudioHandler
+	Phase4           *handlers.Phase4Handler
 	AuthService      *auth.Service
 	Redis            *redis.Client
 	PublicRateLimit  int64
 	PublicRateWindow time.Duration
-	ServeEmbeddedSPA bool
 }
 
-// NewRouter creates the configured chi router for RelayDesk.
+// NewRouter creates the decoupled chi API router for RelayDesk (no embedded SPA).
 func NewRouter(deps Dependencies) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -40,6 +39,11 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	r.Get("/healthz", deps.Health.Healthz)
 	r.Get("/readyz", deps.Health.Readyz)
+
+	// Self-contained Embed Widget SDK script for external websites.
+	if deps.Phase4 != nil {
+		r.Get("/widget.js", deps.Phase4.ServeWidgetJS)
+	}
 
 	publicLimit := deps.PublicRateLimit
 	if publicLimit <= 0 {
@@ -56,12 +60,18 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/auth/refresh", deps.Auth.Refresh)
 		r.Post("/auth/logout", deps.Auth.Logout)
 
-		// Public visitor token & demo buyer listing (rate-limited via Redis)
+		// Public visitor token, widget config, attachments, and channel inbound webhooks
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RateLimitPublic(deps.Redis, "visitor_token", publicLimit, publicWindow))
 			r.Post("/visitor/token", deps.Auth.IssueVisitorToken)
 		})
 		r.Get("/visitor/demos", deps.Auth.ListDemoBuyers)
+
+		if deps.Phase4 != nil {
+			r.Get("/public/widget-config", deps.Phase4.GetPublicWidgetConfig)
+			r.Get("/attachments/{id}", deps.Phase4.ServeAttachment)
+			r.Post("/channels/{id}/webhook", deps.Phase4.HandleChannelWebhook)
+		}
 
 		// Visitor-authenticated routes
 		r.Route("/visitor", func(r chi.Router) {
@@ -70,6 +80,7 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Get("/conversations", deps.Chat.ListVisitorConversations)
 			r.Get("/conversations/{id}/messages", deps.Chat.ListVisitorMessages)
 			r.Post("/conversations/{id}/messages", deps.Chat.SendVisitorMessage)
+			r.Post("/conversations/{id}/request-human", deps.Chat.RequestHumanHandoff)
 			r.Post("/conversations/{id}/messages/{messageId}/feedback", deps.OpsPhase2.SubmitMessageFeedback)
 			r.Get("/conversations/{id}/events", deps.Handoff.StreamVisitorEvents)
 			r.Get("/conversations/{id}/approvals", deps.Approvals.ListVisitorApprovals)
@@ -77,6 +88,9 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Post("/approvals/{id}/decide", deps.Approvals.DecideVisitorConfirmation)
 			r.Get("/orders", deps.OpsPhase2.ListVisitorOrders)
 			r.Get("/proactive-prompts", deps.OpsPhase2.GetProactivePrompts)
+			if deps.Phase4 != nil {
+				r.Post("/attachments", deps.Phase4.UploadVisitorAttachment)
+			}
 		})
 
 		// Operator / API Key authenticated routes
@@ -99,6 +113,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/operators", deps.OpsPhase2.ListOperators)
 				r.Get("/knowledge", deps.Knowledge.ListDocs)
 				r.Get("/knowledge/search", deps.Knowledge.SearchDocs)
+				r.Get("/knowledge/{id}/chunks", deps.Knowledge.ListChunks)
+				r.Get("/knowledge/{id}/revisions", deps.Knowledge.ListRevisions)
 				r.Get("/skills", deps.Knowledge.ListSkills)
 				r.Get("/metrics", deps.Metrics.GetDeskMetrics)
 				r.Get("/evals/datasets", deps.EvalStudio.ListDatasets)
@@ -106,6 +122,15 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/evals/runs", deps.EvalStudio.ListRuns)
 				r.Get("/evals/runs/{id}", deps.EvalStudio.GetRun)
 				r.Get("/evals/compare", deps.EvalStudio.CompareRuns)
+
+				if deps.Phase4 != nil {
+					r.Get("/conversations/{id}/memories", deps.Phase4.ListConversationMemories)
+					r.Get("/settings", deps.Phase4.GetSettings)
+					r.Get("/channels", deps.Phase4.ListChannels)
+					r.Get("/automations", deps.Phase4.ListAutomations)
+					r.Get("/workspaces", deps.Phase4.ListWorkspaces)
+					r.Post("/workspaces/{id}/switch", deps.Phase4.SwitchWorkspace)
+				}
 
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireRoles(auth.RoleAdmin, auth.RoleOperator))
@@ -127,12 +152,20 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/datasets/{id}/cases", deps.EvalStudio.CreateCase)
 					r.Delete("/evals/cases/{id}", deps.EvalStudio.DeleteCase)
 					r.Post("/evals/runs", deps.EvalStudio.RunExperiment)
+					if deps.Phase4 != nil {
+						r.Post("/conversations/{id}/memories", deps.Phase4.AddConversationMemory)
+						r.Delete("/memories/{memoryId}", deps.Phase4.DeleteVisitorMemory)
+						r.Post("/automations/{id}/run", deps.Phase4.RunAutomationNow)
+					}
 				})
 
 				// Admin-only routes
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireRoles(auth.RoleAdmin))
 					r.Post("/knowledge", deps.Knowledge.UpsertDoc)
+					r.Post("/knowledge/upload", deps.Knowledge.UploadDoc)
+					r.Patch("/knowledge/chunks/{chunkId}", deps.Knowledge.UpdateChunk)
+					r.Post("/knowledge/{id}/revisions/{revId}/rollback", deps.Knowledge.RollbackRevision)
 					r.Delete("/knowledge/{id}", deps.Knowledge.DeleteDoc)
 					r.Post("/fallback-rules", deps.OpsPhase2.UpsertFallbackRule)
 					r.Patch("/fallback-rules/{id}", deps.OpsPhase2.ToggleFallbackRule)
@@ -140,15 +173,20 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/api-keys", deps.Auth.ListAPIKeys)
 					r.Delete("/api-keys/{id}", deps.Auth.RevokeAPIKey)
 					r.Get("/audit-logs", deps.Auth.ListAuditLogs)
+					if deps.Phase4 != nil {
+						r.Put("/settings", deps.Phase4.UpdateSettings)
+						r.Post("/settings/test-model", deps.Phase4.TestModelConnection)
+						r.Post("/settings/test-tool", deps.Phase4.TestToolServer)
+						r.Post("/channels", deps.Phase4.CreateChannel)
+						r.Patch("/channels/{id}", deps.Phase4.UpdateChannel)
+						r.Delete("/channels/{id}", deps.Phase4.DeleteChannel)
+						r.Patch("/automations/{id}", deps.Phase4.ToggleAutomation)
+						r.Post("/workspaces", deps.Phase4.CreateWorkspace)
+					}
 				})
 			})
 		})
 	})
-
-	// Optional embedded React 19 SPA (disable via SERVE_EMBEDDED_SPA=false for separated frontend deployments).
-	if deps.ServeEmbeddedSPA {
-		r.Handle("/*", web.SPAHandler())
-	}
 
 	return r
 }
@@ -157,7 +195,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Key, X-Visitor-Token")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Key, X-Visitor-Token, X-Channel-Secret")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

@@ -1,4 +1,4 @@
-.PHONY: up down sqlc web-build build run dev-api dev-visitor dev-desk test eval
+.PHONY: up down sqlc build-api build-web build dev-api dev-visitor dev-desk test eval
 
 up:
 	docker compose up -d
@@ -9,18 +9,19 @@ down:
 sqlc:
 	sqlc generate
 
-web-build:
-	cd web && pnpm typecheck && pnpm build
-
-build: web-build
+# Pure Go API Backend (no frontend embed)
+build-api:
 	go build -o bin/relaydesk ./cmd/relaydesk
 
-run:
-	go run ./cmd/relaydesk
+# Two decoupled frontend builds (Customer Portal + Operator Desk)
+build-web:
+	cd web && pnpm typecheck && pnpm build:visitor && pnpm build:desk
 
-# Separated Frontend / Backend Development
+build: build-api build-web
+
+# Decoupled Local Development
 dev-api:
-	SERVE_EMBEDDED_SPA=false APP_ADDR=:8088 go run ./cmd/relaydesk
+	APP_ADDR=:8088 go run ./cmd/relaydesk
 
 dev-visitor:
 	cd web && pnpm dev:visitor

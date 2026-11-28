@@ -1,22 +1,22 @@
 -- name: CreateConversation :one
 INSERT INTO conversations (workspace_id, visitor_id, status, verified_state, session_state)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at;
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind;
 
 -- name: GetConversationByID :one
-SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at
+SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind
 FROM conversations
 WHERE id = $1 AND workspace_id = $2;
 
 -- name: ListConversationsByVisitor :many
-SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at
+SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind
 FROM conversations
 WHERE workspace_id = $1 AND visitor_id = $2
 ORDER BY updated_at DESC
 LIMIT $3;
 
 -- name: ListConversationsByWorkspace :many
-SELECT c.id, c.workspace_id, c.visitor_id, c.status, c.assigned_operator_id, c.verified_state, c.session_state, c.created_at, c.updated_at,
+SELECT c.id, c.workspace_id, c.visitor_id, c.status, c.assigned_operator_id, c.verified_state, c.session_state, c.channel_kind, c.created_at, c.updated_at,
        v.external_id AS visitor_external_id, v.display_name AS visitor_display_name
 FROM conversations c
 JOIN visitors v ON v.id = c.visitor_id
@@ -31,7 +31,7 @@ SET status = $3,
     assigned_operator_id = $4,
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at;
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind;
 
 -- name: UpdateConversationState :exec
 UPDATE conversations

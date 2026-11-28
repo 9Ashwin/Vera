@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/pgvector/pgvector-go"
 )
 
 const deleteChunksByDocID = `-- name: DeleteChunksByDocID :exec
@@ -40,7 +41,7 @@ func (q *Queries) DeleteKnowledgeDoc(ctx context.Context, arg DeleteKnowledgeDoc
 }
 
 const getKnowledgeDocByID = `-- name: GetKnowledgeDocByID :one
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
 FROM knowledge_docs
 WHERE id = $1 AND workspace_id = $2
 `
@@ -62,24 +63,54 @@ func (q *Queries) GetKnowledgeDocByID(ctx context.Context, arg GetKnowledgeDocBy
 		&i.Source,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Category,
+		&i.FileType,
+	)
+	return i, err
+}
+
+const getKnowledgeDocRevision = `-- name: GetKnowledgeDocRevision :one
+SELECT id, workspace_id, doc_id, title, category, content, saved_by, created_at
+FROM knowledge_doc_revisions
+WHERE id = $1 AND workspace_id = $2
+`
+
+type GetKnowledgeDocRevisionParams struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) GetKnowledgeDocRevision(ctx context.Context, arg GetKnowledgeDocRevisionParams) (KnowledgeDocRevision, error) {
+	row := q.db.QueryRow(ctx, getKnowledgeDocRevision, arg.ID, arg.WorkspaceID)
+	var i KnowledgeDocRevision
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.DocID,
+		&i.Title,
+		&i.Category,
+		&i.Content,
+		&i.SavedBy,
+		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const insertKnowledgeChunk = `-- name: InsertKnowledgeChunk :one
-INSERT INTO knowledge_chunks (workspace_id, doc_id, chunk_index, title, content)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO knowledge_chunks (workspace_id, doc_id, chunk_index, title, content, embedding)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (doc_id, chunk_index) DO UPDATE
-SET title = EXCLUDED.title, content = EXCLUDED.content
+SET title = EXCLUDED.title, content = EXCLUDED.content, embedding = EXCLUDED.embedding
 RETURNING id, workspace_id, doc_id, chunk_index, title, content, created_at
 `
 
 type InsertKnowledgeChunkParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	DocID       pgtype.UUID `json:"doc_id"`
-	ChunkIndex  int32       `json:"chunk_index"`
-	Title       string      `json:"title"`
-	Content     string      `json:"content"`
+	WorkspaceID pgtype.UUID     `json:"workspace_id"`
+	DocID       pgtype.UUID     `json:"doc_id"`
+	ChunkIndex  int32           `json:"chunk_index"`
+	Title       string          `json:"title"`
+	Content     string          `json:"content"`
+	Embedding   pgvector.Vector `json:"embedding"`
 }
 
 type InsertKnowledgeChunkRow struct {
@@ -99,6 +130,7 @@ func (q *Queries) InsertKnowledgeChunk(ctx context.Context, arg InsertKnowledgeC
 		arg.ChunkIndex,
 		arg.Title,
 		arg.Content,
+		arg.Embedding,
 	)
 	var i InsertKnowledgeChunkRow
 	err := row.Scan(
@@ -113,8 +145,138 @@ func (q *Queries) InsertKnowledgeChunk(ctx context.Context, arg InsertKnowledgeC
 	return i, err
 }
 
+const insertKnowledgeDocRevision = `-- name: InsertKnowledgeDocRevision :one
+INSERT INTO knowledge_doc_revisions (workspace_id, doc_id, title, category, content, saved_by)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, workspace_id, doc_id, title, category, content, saved_by, created_at
+`
+
+type InsertKnowledgeDocRevisionParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	DocID       pgtype.UUID `json:"doc_id"`
+	Title       string      `json:"title"`
+	Category    string      `json:"category"`
+	Content     string      `json:"content"`
+	SavedBy     string      `json:"saved_by"`
+}
+
+func (q *Queries) InsertKnowledgeDocRevision(ctx context.Context, arg InsertKnowledgeDocRevisionParams) (KnowledgeDocRevision, error) {
+	row := q.db.QueryRow(ctx, insertKnowledgeDocRevision,
+		arg.WorkspaceID,
+		arg.DocID,
+		arg.Title,
+		arg.Category,
+		arg.Content,
+		arg.SavedBy,
+	)
+	var i KnowledgeDocRevision
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.DocID,
+		&i.Title,
+		&i.Category,
+		&i.Content,
+		&i.SavedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listChunksByDocID = `-- name: ListChunksByDocID :many
+SELECT id, workspace_id, doc_id, chunk_index, title, content, created_at
+FROM knowledge_chunks
+WHERE doc_id = $1 AND workspace_id = $2
+ORDER BY chunk_index ASC
+`
+
+type ListChunksByDocIDParams struct {
+	DocID       pgtype.UUID `json:"doc_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+type ListChunksByDocIDRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	DocID       pgtype.UUID        `json:"doc_id"`
+	ChunkIndex  int32              `json:"chunk_index"`
+	Title       string             `json:"title"`
+	Content     string             `json:"content"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListChunksByDocID(ctx context.Context, arg ListChunksByDocIDParams) ([]ListChunksByDocIDRow, error) {
+	rows, err := q.db.Query(ctx, listChunksByDocID, arg.DocID, arg.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChunksByDocIDRow{}
+	for rows.Next() {
+		var i ListChunksByDocIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.DocID,
+			&i.ChunkIndex,
+			&i.Title,
+			&i.Content,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKnowledgeDocRevisions = `-- name: ListKnowledgeDocRevisions :many
+SELECT id, workspace_id, doc_id, title, category, content, saved_by, created_at
+FROM knowledge_doc_revisions
+WHERE doc_id = $1 AND workspace_id = $2
+ORDER BY created_at DESC
+LIMIT 20
+`
+
+type ListKnowledgeDocRevisionsParams struct {
+	DocID       pgtype.UUID `json:"doc_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) ListKnowledgeDocRevisions(ctx context.Context, arg ListKnowledgeDocRevisionsParams) ([]KnowledgeDocRevision, error) {
+	rows, err := q.db.Query(ctx, listKnowledgeDocRevisions, arg.DocID, arg.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []KnowledgeDocRevision{}
+	for rows.Next() {
+		var i KnowledgeDocRevision
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.DocID,
+			&i.Title,
+			&i.Category,
+			&i.Content,
+			&i.SavedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKnowledgeDocsByWorkspace = `-- name: ListKnowledgeDocsByWorkspace :many
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
 FROM knowledge_docs
 WHERE workspace_id = $1
 ORDER BY updated_at DESC
@@ -138,6 +300,8 @@ func (q *Queries) ListKnowledgeDocsByWorkspace(ctx context.Context, workspaceID 
 			&i.Source,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Category,
+			&i.FileType,
 		); err != nil {
 			return nil, err
 		}
@@ -149,12 +313,61 @@ func (q *Queries) ListKnowledgeDocsByWorkspace(ctx context.Context, workspaceID 
 	return items, nil
 }
 
+const updateKnowledgeChunkContent = `-- name: UpdateKnowledgeChunkContent :one
+UPDATE knowledge_chunks
+SET content = $3, embedding = $4
+WHERE id = $1 AND workspace_id = $2
+RETURNING id, workspace_id, doc_id, chunk_index, title, content, created_at
+`
+
+type UpdateKnowledgeChunkContentParams struct {
+	ID          pgtype.UUID     `json:"id"`
+	WorkspaceID pgtype.UUID     `json:"workspace_id"`
+	Content     string          `json:"content"`
+	Embedding   pgvector.Vector `json:"embedding"`
+}
+
+type UpdateKnowledgeChunkContentRow struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	DocID       pgtype.UUID        `json:"doc_id"`
+	ChunkIndex  int32              `json:"chunk_index"`
+	Title       string             `json:"title"`
+	Content     string             `json:"content"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) UpdateKnowledgeChunkContent(ctx context.Context, arg UpdateKnowledgeChunkContentParams) (UpdateKnowledgeChunkContentRow, error) {
+	row := q.db.QueryRow(ctx, updateKnowledgeChunkContent,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.Content,
+		arg.Embedding,
+	)
+	var i UpdateKnowledgeChunkContentRow
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.DocID,
+		&i.ChunkIndex,
+		&i.Title,
+		&i.Content,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const upsertKnowledgeDoc = `-- name: UpsertKnowledgeDoc :one
-INSERT INTO knowledge_docs (workspace_id, title, slug, content, source)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO knowledge_docs (workspace_id, title, slug, content, source, category, file_type)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (workspace_id, slug) DO UPDATE
-SET title = EXCLUDED.title, content = EXCLUDED.content, source = EXCLUDED.source, updated_at = NOW()
-RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at
+SET title = EXCLUDED.title,
+    content = EXCLUDED.content,
+    source = EXCLUDED.source,
+    category = EXCLUDED.category,
+    file_type = EXCLUDED.file_type,
+    updated_at = NOW()
+RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
 `
 
 type UpsertKnowledgeDocParams struct {
@@ -163,6 +376,8 @@ type UpsertKnowledgeDocParams struct {
 	Slug        string      `json:"slug"`
 	Content     string      `json:"content"`
 	Source      string      `json:"source"`
+	Category    string      `json:"category"`
+	FileType    string      `json:"file_type"`
 }
 
 func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDocParams) (KnowledgeDoc, error) {
@@ -172,6 +387,8 @@ func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDoc
 		arg.Slug,
 		arg.Content,
 		arg.Source,
+		arg.Category,
+		arg.FileType,
 	)
 	var i KnowledgeDoc
 	err := row.Scan(
@@ -183,6 +400,8 @@ func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDoc
 		&i.Source,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Category,
+		&i.FileType,
 	)
 	return i, err
 }

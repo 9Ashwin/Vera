@@ -58,6 +58,20 @@ type Approval struct {
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
+type Attachment struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	UploaderType   string             `json:"uploader_type"`
+	UploaderID     string             `json:"uploader_id"`
+	Filename       string             `json:"filename"`
+	MimeType       string             `json:"mime_type"`
+	SizeBytes      int64              `json:"size_bytes"`
+	StoragePath    string             `json:"storage_path"`
+	AnalysisText   string             `json:"analysis_text"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type AuditLog struct {
 	ID           pgtype.UUID        `json:"id"`
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
@@ -71,6 +85,35 @@ type AuditLog struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type AutomationRule struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	Name            string             `json:"name"`
+	TriggerKind     string             `json:"trigger_kind"`
+	ScheduleLabel   string             `json:"schedule_label"`
+	IntervalMinutes int32              `json:"interval_minutes"`
+	Config          json.RawMessage    `json:"config"`
+	Enabled         bool               `json:"enabled"`
+	LastRunAt       pgtype.Timestamptz `json:"last_run_at"`
+	LastStatus      string             `json:"last_status"`
+	LastSummary     string             `json:"last_summary"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type Channel struct {
+	ID            pgtype.UUID        `json:"id"`
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	Kind          string             `json:"kind"`
+	Name          string             `json:"name"`
+	Status        string             `json:"status"`
+	Config        json.RawMessage    `json:"config"`
+	WebhookSecret string             `json:"webhook_secret"`
+	LastEventAt   pgtype.Timestamptz `json:"last_event_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Conversation struct {
 	ID                 pgtype.UUID        `json:"id"`
 	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
@@ -81,6 +124,7 @@ type Conversation struct {
 	SessionState       json.RawMessage    `json:"session_state"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	ChannelKind        string             `json:"channel_kind"`
 }
 
 type EvalCase struct {
@@ -208,6 +252,19 @@ type KnowledgeDoc struct {
 	Source      string             `json:"source"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Category    string             `json:"category"`
+	FileType    string             `json:"file_type"`
+}
+
+type KnowledgeDocRevision struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	DocID       pgtype.UUID        `json:"doc_id"`
+	Title       string             `json:"title"`
+	Category    string             `json:"category"`
+	Content     string             `json:"content"`
+	SavedBy     string             `json:"saved_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type Message struct {
@@ -245,6 +302,13 @@ type Operator struct {
 	IsActive     bool               `json:"is_active"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type OperatorWorkspace struct {
+	OperatorID  pgtype.UUID        `json:"operator_id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Role        string             `json:"role"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type RefreshToken struct {
@@ -315,10 +379,41 @@ type Visitor struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type VisitorMemory struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	VisitorID   pgtype.UUID        `json:"visitor_id"`
+	Category    string             `json:"category"`
+	Content     string             `json:"content"`
+	Source      string             `json:"source"`
+	Confidence  float64            `json:"confidence"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Workspace struct {
 	ID        pgtype.UUID        `json:"id"`
 	Slug      string             `json:"slug"`
 	Name      string             `json:"name"`
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WorkspaceSetting struct {
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	BrandName          string             `json:"brand_name"`
+	PrimaryColor       string             `json:"primary_color"`
+	WelcomeMessage     string             `json:"welcome_message"`
+	QuickPrompts       json.RawMessage    `json:"quick_prompts"`
+	RefundAutoLimitCny int32              `json:"refund_auto_limit_cny"`
+	SystemPrompt       string             `json:"system_prompt"`
+	PrimaryModel       string             `json:"primary_model"`
+	VisionModel        string             `json:"vision_model"`
+	EmbeddingModel     string             `json:"embedding_model"`
+	LlmBaseUrl         string             `json:"llm_base_url"`
+	LlmApiKey          string             `json:"llm_api_key"`
+	WidgetEnabled      bool               `json:"widget_enabled"`
+	WidgetPosition     string             `json:"widget_position"`
+	McpServers         json.RawMessage    `json:"mcp_servers"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }

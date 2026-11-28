@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS operator_workspaces;
+DROP TABLE IF EXISTS automation_rules;
+DROP TABLE IF EXISTS visitor_memories;
+ALTER TABLE conversations DROP COLUMN IF EXISTS channel_kind;
+DROP TABLE IF EXISTS channels;
+DROP TABLE IF EXISTS workspace_settings;
+DROP TABLE IF EXISTS attachments;
+DROP INDEX IF EXISTS idx_knowledge_chunks_embedding;
+DROP TABLE IF EXISTS knowledge_doc_revisions;
+ALTER TABLE knowledge_docs DROP COLUMN IF EXISTS file_type;
+ALTER TABLE knowledge_docs DROP COLUMN IF EXISTS category;

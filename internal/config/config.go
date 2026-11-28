@@ -10,12 +10,13 @@ import (
 	"strings"
 )
 
-// Config holds runtime configuration for the RelayDesk server.
+// Config holds runtime configuration for the RelayDesk API server.
 type Config struct {
-	AppAddr          string
-	AppEnv           string
-	AutoMigrate      bool
-	ServeEmbeddedSPA bool
+	AppAddr       string
+	AppEnv        string
+	AutoMigrate   bool
+	UploadDir     string
+	VisitorAppURL string
 
 	DBHost     string
 	DBPort     int
@@ -36,6 +37,8 @@ type Config struct {
 	LLMPrimaryModel  string
 	LLMFastModel     string
 	LLMFallbackModel string
+	LLMVisionModel   string
+	LLMEmbedModel    string
 
 	OTelServiceName   string
 	OTelEndpoint      string
@@ -59,10 +62,11 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		AppAddr:            cmp.Or(os.Getenv("APP_ADDR"), ":8080"),
+		AppAddr:            cmp.Or(os.Getenv("APP_ADDR"), ":8088"),
 		AppEnv:             cmp.Or(os.Getenv("APP_ENV"), "development"),
 		AutoMigrate:        envBool("AUTO_MIGRATE", true),
-		ServeEmbeddedSPA:   envBool("SERVE_EMBEDDED_SPA", true),
+		UploadDir:          cmp.Or(os.Getenv("UPLOAD_DIR"), "data/uploads"),
+		VisitorAppURL:      cmp.Or(os.Getenv("VISITOR_APP_URL"), "http://127.0.0.1:5173"),
 		DBHost:             cmp.Or(os.Getenv("DB_HOST"), "127.0.0.1"),
 		DBPort:             dbPort,
 		DBUser:             cmp.Or(os.Getenv("DB_USER"), "relaydesk"),
@@ -79,12 +83,14 @@ func Load() (Config, error) {
 		LLMPrimaryModel:    cmp.Or(os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),
 		LLMFastModel:       cmp.Or(os.Getenv("LLM_FAST_MODEL"), os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),
 		LLMFallbackModel:   os.Getenv("LLM_FALLBACK_MODEL"),
-		OTelServiceName:   cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "relaydesk"),
-		OTelEndpoint:      os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
-		OTelHeaders:       os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"),
-		LangfuseBaseURL:   os.Getenv("LANGFUSE_BASE_URL"),
-		LangfusePublicKey: os.Getenv("LANGFUSE_PUBLIC_KEY"),
-		LangfuseSecretKey: os.Getenv("LANGFUSE_SECRET_KEY"),
+		LLMVisionModel:     cmp.Or(os.Getenv("LLM_VISION_MODEL"), os.Getenv("LLM_PRIMARY_MODEL")),
+		LLMEmbedModel:      os.Getenv("LLM_EMBEDDING_MODEL"),
+		OTelServiceName:    cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "relaydesk"),
+		OTelEndpoint:       os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+		OTelHeaders:        os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"),
+		LangfuseBaseURL:    os.Getenv("LANGFUSE_BASE_URL"),
+		LangfusePublicKey:  os.Getenv("LANGFUSE_PUBLIC_KEY"),
+		LangfuseSecretKey:  os.Getenv("LANGFUSE_SECRET_KEY"),
 	}
 	return cfg, nil
 }
