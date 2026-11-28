@@ -17,19 +17,19 @@ export function MarkdownBody({ content, inverted = false }: { content: string; i
   return (
     <div
       className={cn(
-        'text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
-        '[&_p]:my-1.5 [&_ul]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5',
-        '[&_h1]:mt-3 [&_h1]:mb-1.5 [&_h1]:text-base [&_h1]:font-semibold',
-        '[&_h2]:mt-2.5 [&_h2]:mb-1 [&_h2]:text-sm [&_h2]:font-semibold',
-        '[&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-medium',
+        'text-[14px] leading-[1.7] [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+        '[&_p]:my-2 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5',
+        '[&_h1]:mt-3.5 [&_h1]:mb-1.5 [&_h1]:text-[15px] [&_h1]:font-semibold',
+        '[&_h2]:mt-3 [&_h2]:mb-1 [&_h2]:text-sm [&_h2]:font-semibold',
+        '[&_h3]:mt-2.5 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-medium',
         '[&_strong]:font-semibold',
-        '[&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_table]:text-xs',
-        '[&_th]:border [&_th]:border-slate-200 [&_th]:bg-slate-50 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left',
-        '[&_td]:border [&_td]:border-slate-200 [&_td]:px-2 [&_td]:py-1',
+        '[&_table]:my-2.5 [&_table]:w-full [&_table]:border-collapse [&_table]:overflow-hidden [&_table]:rounded-lg [&_table]:text-xs',
+        '[&_th]:border [&_th]:border-zinc-200/80 [&_th]:bg-zinc-50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_th]:text-zinc-700',
+        '[&_td]:border [&_td]:border-zinc-200/80 [&_td]:px-2.5 [&_td]:py-1.5',
         inverted
           ? '[&_code]:rounded [&_code]:bg-white/15 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs'
-          : '[&_code]:rounded [&_code]:bg-slate-100 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_code]:text-teal-800',
-        '[&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-lg [&_pre]:bg-slate-900 [&_pre]:p-3 [&_pre]:text-slate-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-slate-100',
+          : '[&_code]:rounded [&_code]:bg-indigo-50/80 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_code]:text-indigo-700',
+        '[&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-zinc-900 [&_pre]:p-3.5 [&_pre]:text-zinc-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-zinc-100',
       )}
     >
       <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
@@ -53,34 +53,34 @@ export function ExecutionTraceBlock({
   return (
     <details
       open={defaultOpen}
-      className="group mb-2.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3 py-2 text-xs text-slate-600"
+      className="group mb-3 rounded-xl bg-zinc-900/[0.03] px-3 py-2 text-xs text-zinc-600 transition-colors open:bg-zinc-900/[0.04]"
     >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-slate-700 select-none">
-        <ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-open:rotate-90" />
-        <Sparkles className="h-3.5 w-3.5 text-teal-700" />
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-zinc-600 select-none hover:text-zinc-900">
+        <ChevronRight className="h-3.5 w-3.5 text-zinc-400 transition-transform group-open:rotate-90" />
+        <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
         <span>
-          {hasTools ? `执行轨迹（${toolSteps!.length} 步工具调用）` : '思考过程'}
+          {hasTools ? `执行轨迹 · ${toolSteps!.length} 步工具调用` : '思考过程'}
         </span>
       </summary>
-      <div className="mt-2 space-y-2 border-t border-slate-200/70 pt-2">
+      <div className="mt-2.5 ml-1.5 space-y-2 border-l-2 border-zinc-200/90 pl-3.5">
         {hasTools && (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             {toolSteps!.map((step, idx) => (
               <div
                 key={`${step.call_id}-${idx}`}
-                className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[11px] ring-1 ring-slate-200/70"
+                className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[11px] shadow-2xs ring-1 ring-zinc-200/70"
               >
-                <span className="flex items-center gap-1.5 font-medium text-slate-700">
+                <span className="flex items-center gap-1.5 font-medium text-zinc-700">
                   {step.status === 'running' ? (
-                    <Wrench className="h-3 w-3 animate-spin text-teal-700" />
+                    <Wrench className="h-3 w-3 animate-spin text-indigo-600" />
                   ) : (
-                    <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                    <CheckCircle2 className="h-3 w-3 text-indigo-600" />
                   )}
                   {TOOL_DISPLAY[step.name] ?? step.name}
-                  <span className="font-mono text-[10px] text-slate-400">{step.name}</span>
+                  <span className="font-mono text-[10px] text-zinc-400">{step.name}</span>
                 </span>
                 {typeof step.duration_ms === 'number' && (
-                  <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                  <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
                     {step.duration_ms}ms
                   </span>
                 )}
@@ -89,7 +89,7 @@ export function ExecutionTraceBlock({
           </div>
         )}
         {hasReasoning && (
-          <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-slate-500">
+          <p className="whitespace-pre-wrap text-[11px] leading-relaxed text-zinc-500">
             {reasoning}
           </p>
         )}
@@ -107,18 +107,18 @@ export function CitationPills({
 }) {
   if (!citations || citations.length === 0) return null
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
-      <span className="text-[11px] text-slate-400">政策依据：</span>
+    <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] text-zinc-400">参考来源</span>
       {citations.map((c, idx) => (
         <button
           key={`${c.chunk_id}-${idx}`}
           type="button"
           onClick={() => onSelect(c)}
-          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 transition-colors hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800"
+          className="inline-flex items-center gap-1 rounded-full bg-zinc-900/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-zinc-600 transition-colors hover:bg-indigo-50 hover:text-indigo-700"
         >
-          <FileText className="h-3 w-3 text-teal-700" />
-          <span>{c.title}</span>
-          <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+          <FileText className="h-3 w-3 opacity-70" />
+          <span className="max-w-[180px] truncate">{c.title}</span>
+          <span className="font-mono text-[10px] opacity-60 tabular-nums">
             [{idx + 1}]
           </span>
         </button>

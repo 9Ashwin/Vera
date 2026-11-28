@@ -3,6 +3,8 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
 
+const apiTarget = process.env.VITE_API_TARGET || 'http://127.0.0.1:8088'
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -12,10 +14,20 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    host: '127.0.0.1',
     proxy: {
-      '/api': 'http://127.0.0.1:8080',
-      '/healthz': 'http://127.0.0.1:8080',
-      '/readyz': 'http://127.0.0.1:8080',
+      '/api': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
+      '/healthz': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
+      '/readyz': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
     },
   },
 })

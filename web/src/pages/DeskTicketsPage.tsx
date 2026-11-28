@@ -146,17 +146,17 @@ export function DeskTicketsPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-              <ClipboardList className="h-5 w-5 text-teal-700" />
+              <ClipboardList className="h-5 w-5 text-indigo-600" />
               工单管理中心
             </h1>
             <p className="mt-0.5 text-xs text-slate-500">
-              支持唯一键幂等创建、Redis 分布式锁防并发抢单、SLA 催办升级与全链路时间线审计
+              统一跟进售后工单创建、坐席认领、超时催办与完整处理进度记录
             </p>
           </div>
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-800"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
           >
             <Plus className="h-4 w-4" />
             新建工单
@@ -234,7 +234,7 @@ export function DeskTicketsPage() {
                     onClick={() => setActiveId(t.id)}
                     className={cn(
                       'w-full px-4 py-3 text-left transition-colors',
-                      activeId === t.id ? 'bg-teal-50/70' : 'hover:bg-slate-50',
+                      activeId === t.id ? 'bg-indigo-50/60' : 'hover:bg-slate-50',
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -417,7 +417,7 @@ export function DeskTicketsPage() {
                 {(detail?.events ?? []).map((ev) => (
                   <div key={ev.id} className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs">
                     <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <span className="font-mono font-semibold text-teal-800">{ev.event_type}</span>
+                      <span className="font-mono font-semibold text-indigo-700">{ev.event_type}</span>
                       <span>{formatTime(ev.created_at)}</span>
                     </div>
                     <div className="mt-1.5 whitespace-pre-wrap text-slate-800">{ev.body}</div>
@@ -434,7 +434,7 @@ export function DeskTicketsPage() {
                       value={replyBody}
                       onChange={(e) => setReplyBody(e.target.value)}
                       placeholder="记录工单跟进进展或处理结果..."
-                      className="flex-1 resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-teal-600 focus:bg-white focus:outline-none"
+                      className="flex-1 resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:border-indigo-600 focus:bg-white focus:outline-none"
                     />
                     <button
                       type="button"
@@ -445,7 +445,7 @@ export function DeskTicketsPage() {
                           setReplyBody('')
                         })
                       }
-                      className="inline-flex items-center gap-1.5 self-end rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 self-end rounded-xl bg-zinc-900 px-4 py-2.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                     >
                       <Send className="h-3.5 w-3.5" />
                       追加跟进
@@ -483,7 +483,7 @@ export function DeskTicketsPage() {
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="例如：订单 ORD-20001 顺丰滞留理赔核实"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -521,7 +521,7 @@ export function DeskTicketsPage() {
                   rows={3}
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
                 />
               </div>
             </div>
@@ -537,7 +537,7 @@ export function DeskTicketsPage() {
                 type="button"
                 disabled={busy || !newTitle.trim()}
                 onClick={() => void handleCreate()}
-                className="rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
               >
                 确认创建
               </button>

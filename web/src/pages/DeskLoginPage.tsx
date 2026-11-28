@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Headphones, Lock } from 'lucide-react'
+import { Lock } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 
 export function DeskLoginPage() {
@@ -27,48 +27,46 @@ export function DeskLoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-7 shadow-xs">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white">
-            <Headphones className="h-4 w-4" />
-          </div>
+    <div className="flex min-h-screen items-center justify-center bg-[#F8F8FA] px-4">
+      <div className="w-full max-w-sm rounded-2xl border border-zinc-200/90 bg-white p-7 shadow-sm">
+        <div className="flex items-center gap-3">
+          <img src="/icons/chat.svg" alt="RelayDesk" className="h-10 w-10" />
           <div>
-            <h1 className="text-base font-semibold text-slate-900">RelayDesk 坐席工作台</h1>
-            <p className="text-xs text-slate-500">使用工作区账号登录</p>
+            <h1 className="text-base font-semibold tracking-tight text-zinc-900">RelayDesk 坐席工作台</h1>
+            <p className="text-xs text-zinc-500">使用工作区账号登录</p>
           </div>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">邮箱</label>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">邮箱</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">密码</label>
+            <label className="mb-1 block text-xs font-medium text-zinc-700">密码</label>
             <input
               type="password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-sm focus:border-indigo-500 focus:bg-white focus:outline-none"
             />
           </div>
           {error && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
               {error}
             </div>
           )}
           <button
             type="submit"
             disabled={loading}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-50"
           >
             <Lock className="h-4 w-4" />
             {loading ? '登录中...' : '登录坐席台'}
@@ -99,11 +97,13 @@ export function DeskLoginPage() {
               Operator
             </button>
           </div>
-          <div className="mt-3 text-center">
-            <Link to="/chat" className="text-xs font-medium text-teal-700 hover:underline">
-              前往访客对话演示端 (/chat)
-            </Link>
-          </div>
+          {import.meta.env.VITE_APP_MODE !== 'desk' && (
+            <div className="mt-3 text-center">
+              <Link to="/chat" className="text-xs font-medium text-indigo-600 hover:underline">
+                前往访客对话演示端 (/chat)
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </div>

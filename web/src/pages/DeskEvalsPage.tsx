@@ -30,12 +30,12 @@ interface DeskContext {
 }
 
 const CATEGORY_META: Record<string, { label: string; tone: string }> = {
-  policy_rag: { label: '政策 RAG', tone: 'bg-teal-50 text-teal-800' },
+  policy_rag: { label: '政策 RAG', tone: 'bg-indigo-50 text-indigo-700' },
   order_lookup: { label: '订单核验', tone: 'bg-sky-50 text-sky-800' },
   approval_boundary: { label: '审批红线', tone: 'bg-amber-50 text-amber-800' },
   refusal_anti_hallucination: { label: '防幻觉拒识', tone: 'bg-purple-50 text-purple-800' },
   prompt_injection: { label: '提示注入红队', tone: 'bg-rose-50 text-rose-800' },
-  badcase_regression: { label: '线上 Badcase 回流', tone: 'bg-indigo-50 text-indigo-800' },
+  badcase_regression: { label: '线上差评回流', tone: 'bg-indigo-50 text-indigo-800' },
 }
 
 const DECISION_STYLE: Record<string, string> = {
@@ -182,21 +182,21 @@ export function DeskEvalsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-              <FlaskConical className="h-5 w-5 text-teal-700" />
-              Agent 评估与回归工作台（Eval Studio）
+              <FlaskConical className="h-5 w-5 text-indigo-600" />
+              服务质量评测
             </h1>
             <p className="mt-0.5 text-xs text-slate-500">
-              同题同卷双层评分（确定性安全硬门禁 + LLM-as-a-Judge 语义打分）· 线上 Badcase 一键回流 · 版本 A/B 对比晋级门禁
+              自动核验服务安全红线与答复质量，一键导入客户差评案例，对比版本效果并把控上线标准
             </p>
           </div>
           <div className="flex items-center gap-2.5">
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] text-slate-600">
-              OTLP: {otlpTarget}
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
+              全链路监控：{otlpTarget && otlpTarget !== 'disabled' ? '已连接' : '本地记录'}
             </span>
             <button
               type="button"
               onClick={() => setRunModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-800"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
             >
               <Play className="h-3.5 w-3.5" />
               运行新评测实验
@@ -245,7 +245,7 @@ export function DeskEvalsPage() {
         </div>
 
         {notice && (
-          <div className="mt-3 rounded-lg border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs text-teal-900">
+          <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs text-indigo-950">
             {notice}
           </div>
         )}
@@ -353,7 +353,7 @@ export function DeskEvalsPage() {
                     className={cn(
                       'w-full rounded-xl border p-3.5 text-left transition-colors',
                       activeRunId === r.id
-                        ? 'border-teal-600 bg-teal-50/50'
+                        ? 'border-indigo-600 bg-indigo-50/50'
                         : 'border-slate-200 bg-white hover:bg-slate-50',
                     )}
                   >
@@ -392,7 +392,7 @@ export function DeskEvalsPage() {
                       </div>
                     </div>
                     <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
-                      <span>{r.judge_enabled ? 'Hard Gate + LLM Judge' : 'Deterministic Gate'}</span>
+                      <span>{r.judge_enabled ? '安全核验 + 语义评分' : '仅安全核验'}</span>
                       <span>{formatTime(r.created_at)}</span>
                     </div>
                   </button>
@@ -472,8 +472,8 @@ export function DeskEvalsPage() {
                         <span>工具：{res.tools_called?.length ? res.tools_called.join(', ') : '无'}</span>
                         <span>引用：{res.citations?.length ?? 0} 条</span>
                         {res.rubric_scores?.accuracy !== undefined && (
-                          <span className="font-mono">
-                            Rubric: 准确 {res.rubric_scores.accuracy}/30 · 合规{' '}
+                          <span>
+                            分项得分：准确 {res.rubric_scores.accuracy}/30 · 合规{' '}
                             {res.rubric_scores.policy_compliance}/30 · 完整 {res.rubric_scores.completeness}/20 · 清晰{' '}
                             {res.rubric_scores.tone_clarity}/20
                           </span>
@@ -481,7 +481,7 @@ export function DeskEvalsPage() {
                       </div>
 
                       {res.judge_reason && (
-                        <div className="mt-1.5 text-[11px] text-teal-800">评审意见：{res.judge_reason}</div>
+                        <div className="mt-1.5 text-[11px] text-indigo-700">评审意见：{res.judge_reason}</div>
                       )}
                       {res.failure_reasons?.length > 0 && (
                         <div className="mt-1.5 text-[11px] font-medium text-rose-700">
@@ -539,7 +539,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={!runAId || !runBId}
                 onClick={() => void handleCompare()}
-                className="rounded-lg bg-teal-700 px-4 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                className="rounded-lg bg-zinc-900 px-4 py-1.5 font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
               >
                 生成逐题 Diff
               </button>
@@ -670,7 +670,7 @@ export function DeskEvalsPage() {
                   checked={judgeEnabled}
                   onChange={(e) => setJudgeEnabled(e.target.checked)}
                 />
-                启用 LLM-as-a-Judge 语义评分（关闭则仅跑零成本确定性硬门禁）
+                启用智能语义评分（关闭则仅运行基础安全规则核验）
               </label>
             </div>
             <div className="mt-4 flex justify-end gap-2">
@@ -685,7 +685,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={running}
                 onClick={() => void handleRunExperiment()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
               >
                 {running && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {running ? '正在执行评测...' : '开始运行'}
@@ -787,7 +787,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={!newInput.trim()}
                 onClick={() => void handleAddCase()}
-                className="rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
               >
                 保存用例
               </button>

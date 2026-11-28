@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
+  ArrowRight,
   Bot,
+  Check,
   CheckCircle2,
+  Copy,
   Headphones,
   MessageSquarePlus,
   Package,
   Send,
   ShieldAlert,
-  Sparkles,
   Star,
   ThumbsDown,
   ThumbsUp,
@@ -72,6 +74,7 @@ export function VisitorChatPage() {
   const [orderTabs, setOrderTabs] = useState<Array<{ id: string; label: string }>>([])
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'up' | 'down'>>({})
   const [downvoteTarget, setDownvoteTarget] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
   const [input, setInput] = useState('')
   const [streamingText, setStreamingText] = useState('')
   const [streamingReasoning, setStreamingReasoning] = useState('')
@@ -311,33 +314,43 @@ export function VisitorChatPage() {
     setCsatSubmitted(true)
   }
 
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedId(id)
+      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800)
+    } catch {
+      // ignore clipboard permission error
+    }
+  }
+
   const pendingApprovals = approvals.filter((a) => a.status === 'pending')
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900">
+    <div className="flex h-screen bg-[#F8F8FA] text-zinc-900">
       {/* Left Sidebar: Demo Buyer Switcher & Conversations */}
-      <aside className="hidden w-72 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
-        <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-700 text-white">
-              <Headphones className="h-4 w-4" />
-            </div>
+      <aside className="hidden w-72 shrink-0 flex-col border-r border-zinc-200/80 bg-white md:flex">
+        <div className="flex items-center justify-between border-b border-zinc-200/80 px-4 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <img src="/icons/chat.svg" alt="RelayDesk" className="h-8 w-8" />
             <div>
-              <div className="text-sm font-semibold tracking-tight">RelayDesk</div>
-              <div className="text-xs text-slate-500">智能售后服务中心</div>
+              <div className="text-sm font-semibold tracking-tight text-zinc-900">RelayDesk</div>
+              <div className="text-[11px] text-zinc-500">智能售后服务中心</div>
             </div>
           </div>
-          <Link
-            to="/desk"
-            className="rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-          >
-            坐席台
-          </Link>
+          {import.meta.env.VITE_APP_MODE !== 'visitor' && (
+            <Link
+              to="/desk"
+              className="rounded-lg border border-zinc-200 bg-zinc-50/70 px-2.5 py-1 text-xs font-medium text-zinc-600 transition-colors hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-900"
+            >
+              坐席台
+            </Link>
+          )}
         </div>
 
         {/* Demo Buyer Switcher */}
-        <div className="border-b border-slate-200 p-3">
-          <div className="mb-2 text-xs font-medium text-slate-500">演示买家身份切换</div>
+        <div className="border-b border-zinc-200/80 p-3">
+          <div className="mb-2 px-1 text-[11px] font-medium text-zinc-400">演示买家身份切换</div>
           <div className="space-y-1.5">
             {buyers.map((b) => {
               const active = visitor?.external_id === b.external_id
@@ -347,17 +360,17 @@ export function VisitorChatPage() {
                   type="button"
                   onClick={() => void switchBuyer(b.external_id, b.display_name)}
                   className={cn(
-                    'w-full rounded-lg border p-2 text-left transition-colors',
+                    'w-full rounded-xl border p-2.5 text-left transition-all',
                     active
-                      ? 'border-teal-600 bg-teal-50/70'
-                      : 'border-slate-200 bg-white hover:bg-slate-50',
+                      ? 'border-indigo-200 bg-indigo-50/60 shadow-2xs'
+                      : 'border-zinc-200/80 bg-white hover:border-zinc-300 hover:bg-zinc-50/70',
                   )}
                 >
-                  <div className="flex items-center justify-between text-xs font-medium text-slate-900">
+                  <div className="flex items-center justify-between text-xs font-medium text-zinc-900">
                     <span>{b.display_name}</span>
-                    {active && <span className="text-[11px] text-teal-700">当前</span>}
+                    {active && <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">当前</span>}
                   </div>
-                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-slate-500">
+                  <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-zinc-500">
                     {b.description}
                   </p>
                 </button>
@@ -368,12 +381,12 @@ export function VisitorChatPage() {
 
         {/* Visitor Conversations */}
         <div className="flex flex-1 flex-col overflow-hidden p-3">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">我的会话</span>
+          <div className="mb-2 flex items-center justify-between px-1">
+            <span className="text-[11px] font-medium text-zinc-400">我的会话</span>
             <button
               type="button"
               onClick={() => void handleNewConversation()}
-              className="inline-flex items-center gap-1 rounded-md bg-teal-700 px-2 py-1 text-xs font-medium text-white hover:bg-teal-800"
+              className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white transition-colors hover:bg-zinc-800"
             >
               <MessageSquarePlus className="h-3.5 w-3.5" />
               新咨询
@@ -386,10 +399,10 @@ export function VisitorChatPage() {
                 type="button"
                 onClick={() => token && void loadConversationDetail(token, c.id)}
                 className={cn(
-                  'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors',
+                  'flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition-colors',
                   activeConv?.id === c.id
-                    ? 'bg-slate-100 font-medium text-slate-900'
-                    : 'text-slate-600 hover:bg-slate-50',
+                    ? 'bg-zinc-100 font-medium text-zinc-900'
+                    : 'text-zinc-600 hover:bg-zinc-50',
                 )}
               >
                 <span className="truncate font-mono text-[11px]">#{c.id.slice(0, 8)}</span>
@@ -401,41 +414,55 @@ export function VisitorChatPage() {
       </aside>
 
       {/* Main Chat Pane */}
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
+      <main className="flex min-w-0 flex-1 flex-col bg-[#F8F8FA]">
+        <header className="flex items-center justify-between border-b border-zinc-200/80 bg-white/90 px-6 py-3 backdrop-blur-xs">
           <div className="flex items-center gap-3">
-            <h1 className="text-sm font-semibold text-slate-900">
+            <h1 className="text-sm font-semibold tracking-tight text-zinc-900">
               {visitor ? `${visitor.name} 的售后咨询` : '售后客服对话'}
             </h1>
             {activeConv && <StatusBadge status={activeConv.status} />}
           </div>
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <span>ParadeDB BM25 + MAF Guardrails</span>
+          <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-0.5 text-zinc-500">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              7×24h 在线 · 订单与售后直连
+            </span>
           </div>
         </header>
 
         {/* Message Feed */}
-        <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-          <div className="mx-auto max-w-3xl space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 py-7 sm:px-8">
+          <div className="mx-auto max-w-3xl space-y-5">
             {messages.length === 0 && !streamingText && (
-              <div className="rounded-xl border border-slate-200 bg-white p-6">
-                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Sparkles className="h-4 w-4 text-teal-700" />
-                  您好，我是 RelayDesk 智能售后助手
+              <div className="mx-auto max-w-xl pt-6 pb-2">
+                <div className="flex flex-col items-center text-center">
+                  <img src="/icons/chat.svg" alt="RelayDesk" className="h-14 w-14 drop-shadow-xs" />
+                  <h2 className="mt-4 text-xl font-semibold tracking-tight text-zinc-900">
+                    您好，有什么可以帮您？
+                  </h2>
+                  <p className="mt-1.5 max-w-md text-sm leading-relaxed text-zinc-500">
+                    {proactive?.greeting ??
+                      '我可以帮您实时核查订单与物流、解答退换货与运费险政策、办理限额内退款确认，或随时为您转接人工坐席。'}
+                  </p>
                 </div>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                  {proactive?.greeting ??
-                    '我可以帮您查询订单与物流、解答退换货与运费险政策、办理限额内退款确认，或随时一键为您转接人工坐席。'}
-                </p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {(proactive?.prompts?.length ? proactive.prompts : QUICK_PROMPTS.map((q) => ({ label: q, prompt: q, kind: 'policy' as const }))).map((item) => (
+
+                {/* Hairline Starter Prompt List */}
+                <div className="mt-7 overflow-hidden rounded-2xl border border-zinc-200/80 bg-white shadow-2xs">
+                  {(proactive?.prompts?.length
+                    ? proactive.prompts
+                    : QUICK_PROMPTS.map((q) => ({ label: q, prompt: q, kind: 'policy' as const }))
+                  ).map((item) => (
                     <button
                       key={item.label}
                       type="button"
                       onClick={() => void handleSend(item.prompt)}
-                      className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-teal-600 hover:bg-teal-50 hover:text-teal-800"
+                      className="starter-row group flex w-full items-center justify-between px-4 py-3 text-left text-sm text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
                     >
-                      {item.label}
+                      <span className="truncate">{item.label}</span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-indigo-600 opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100 -translate-x-1">
+                        发送
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -449,7 +476,7 @@ export function VisitorChatPage() {
               if (isSystem) {
                 return (
                   <div key={m.id} className="flex justify-center">
-                    <div className="rounded-full border border-slate-200 bg-white px-3.5 py-1 text-xs text-slate-600">
+                    <div className="rounded-full border border-zinc-200/80 bg-white px-3.5 py-1 text-xs text-zinc-500">
                       {m.content}
                     </div>
                   </div>
@@ -463,8 +490,10 @@ export function VisitorChatPage() {
                   {!isVisitor && (
                     <div
                       className={cn(
-                        'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-                        isOperator ? 'bg-blue-600 text-white' : 'bg-teal-700 text-white',
+                        'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-2xs',
+                        isOperator
+                          ? 'bg-zinc-900 text-white'
+                          : 'bg-indigo-600 text-white',
                       )}
                     >
                       {isOperator ? <Headphones className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
@@ -472,16 +501,16 @@ export function VisitorChatPage() {
                   )}
                   <div
                     className={cn(
-                      'max-w-[82%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed',
+                      'max-w-[84%] rounded-2xl px-4 py-3 text-sm leading-relaxed',
                       isVisitor
-                        ? 'bg-slate-900 text-white whitespace-pre-wrap'
+                        ? 'bg-zinc-900 text-white whitespace-pre-wrap shadow-2xs'
                         : isOperator
-                          ? 'border border-blue-200 bg-blue-50/70 text-slate-900'
-                          : 'border border-slate-200 bg-white text-slate-900 shadow-2xs',
+                          ? 'border border-zinc-200 bg-white text-zinc-900 shadow-2xs'
+                          : 'border border-zinc-200/80 bg-white text-zinc-900 shadow-2xs',
                     )}
                   >
                     {isOperator && (
-                      <div className="mb-1 text-[11px] font-medium text-blue-700">
+                      <div className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-semibold text-zinc-700">
                         人工坐席回复
                       </div>
                     )}
@@ -499,26 +528,26 @@ export function VisitorChatPage() {
                     ) : (
                       <>
                         {m.metadata?.fallback_rule && (
-                          <div className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                          <div className="mb-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-medium text-amber-800">
                             自助降级引导 · {m.metadata.fallback_rule}
                           </div>
                         )}
                         <MarkdownBody content={m.content} />
                         {Array.isArray(m.metadata?.cards) && m.metadata.cards.length > 0 && (
-                          <div className="mt-2.5 space-y-2">
+                          <div className="mt-3 space-y-2">
                             {m.metadata.cards.map((card) => (
                               <OrderCard key={card.order_id} order={card} compact />
                             ))}
                           </div>
                         )}
                         {Array.isArray(m.metadata?.menu_options) && m.metadata.menu_options.length > 0 && (
-                          <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          <div className="mt-3 flex flex-wrap gap-1.5">
                             {m.metadata.menu_options.map((opt) => (
                               <button
                                 key={opt}
                                 type="button"
                                 onClick={() => void handleSend(opt)}
-                                className="rounded-full border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-xs font-medium text-teal-800 hover:bg-teal-100"
+                                className="rounded-full border border-indigo-200 bg-indigo-50/70 px-3 py-1 text-xs font-medium text-indigo-700 transition-colors hover:bg-indigo-100"
                               >
                                 {opt}
                               </button>
@@ -533,24 +562,36 @@ export function VisitorChatPage() {
                         onSelect={setActiveCitation}
                       />
                     )}
-                    <div className="mt-1.5 flex items-center justify-between gap-3">
-                      <span className="text-[10px] text-slate-400">
+                    <div className="mt-2 flex items-center justify-between gap-3">
+                      <span className={cn('text-[10px]', isVisitor ? 'text-zinc-400' : 'text-zinc-400')}>
                         {formatTime(m.created_at)}
                       </span>
                       {!isVisitor && !isOperator && !m.id.startsWith('tmp-') && (
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
+                            title="复制回复"
+                            onClick={() => void handleCopy(m.id, m.content)}
+                            className="rounded-md p-1 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
+                          >
+                            {copiedId === m.id ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
                             title="有帮助"
                             onClick={() => void handleMessageFeedback(m.id, 'up')}
                             className={cn(
-                              'rounded p-1 transition-colors',
+                              'rounded-md p-1 transition-colors',
                               feedbackMap[m.id] === 'up'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600',
+                                ? 'bg-indigo-50 text-indigo-600'
+                                : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700',
                             )}
                           >
-                            <ThumbsUp className="h-3 w-3" />
+                            <ThumbsUp className="h-3.5 w-3.5" />
                           </button>
                           <button
                             type="button"
@@ -559,26 +600,26 @@ export function VisitorChatPage() {
                               setDownvoteTarget((cur) => (cur === m.id ? null : m.id))
                             }
                             className={cn(
-                              'rounded p-1 transition-colors',
+                              'rounded-md p-1 transition-colors',
                               feedbackMap[m.id] === 'down'
-                                ? 'bg-rose-50 text-rose-700'
-                                : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600',
+                                ? 'bg-rose-50 text-rose-600'
+                                : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700',
                             )}
                           >
-                            <ThumbsDown className="h-3 w-3" />
+                            <ThumbsDown className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       )}
                     </div>
                     {downvoteTarget === m.id && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
-                        <span className="text-[11px] text-slate-500">选择原因：</span>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-zinc-100 pt-2">
+                        <span className="text-[11px] text-zinc-500">选择原因：</span>
                         {['政策不够详细', '未解决问题', '信息有误'].map((reason) => (
                           <button
                             key={reason}
                             type="button"
                             onClick={() => void handleMessageFeedback(m.id, 'down', reason)}
-                            className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] text-rose-700 hover:bg-rose-100"
+                            className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] text-rose-700 hover:bg-rose-100"
                           >
                             {reason}
                           </button>
@@ -587,7 +628,7 @@ export function VisitorChatPage() {
                     )}
                   </div>
                   {isVisitor && (
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-700">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 text-zinc-700">
                       <User className="h-4 w-4" />
                     </div>
                   )}
@@ -598,7 +639,7 @@ export function VisitorChatPage() {
             {/* Semantic Tool Progress Pill */}
             {activeTool && (
               <div className="flex items-center gap-2 pl-11">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-700">
                   <Wrench className="h-3.5 w-3.5 animate-spin" />
                   {activeTool}
                 </span>
@@ -608,16 +649,16 @@ export function VisitorChatPage() {
             {/* Live Thinking / Reasoning Indicator */}
             {sending && !streamingText && !activeTool && (
               <div className="flex gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-white">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
                   <Bot className="h-4 w-4" />
                 </div>
-                <div className="max-w-[78%] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs text-slate-500">
-                  <div className="flex items-center gap-2 font-medium text-teal-800">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-teal-600" />
+                <div className="max-w-[78%] rounded-2xl border border-zinc-200/80 bg-white px-4 py-3 text-xs text-zinc-500 shadow-2xs">
+                  <div className="flex items-center gap-2 font-medium text-indigo-700">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-indigo-600" />
                     正在思考并核对政策...
                   </div>
                   {streamingReasoning && (
-                    <p className="mt-1.5 line-clamp-4 whitespace-pre-wrap text-[11px] leading-relaxed text-slate-400">
+                    <p className="mt-1.5 line-clamp-4 whitespace-pre-wrap text-[11px] leading-relaxed text-zinc-400">
                       {streamingReasoning}
                     </p>
                   )}
@@ -628,18 +669,18 @@ export function VisitorChatPage() {
             {/* Streaming Assistant Bubble */}
             {streamingText && (
               <div className="flex gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-700 text-white">
+                <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
                   <Bot className="h-4 w-4" />
                 </div>
-                <div className="max-w-[82%] rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm leading-relaxed text-slate-900 shadow-2xs">
+                <div className="max-w-[84%] rounded-2xl border border-zinc-200/80 bg-white px-4 py-3 text-sm leading-relaxed text-zinc-900 shadow-2xs">
                   <ExecutionTraceBlock
                     reasoning={streamingReasoning}
                     toolSteps={streamingTools}
                   />
                   <MarkdownBody content={streamingText} />
-                  <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-teal-600 align-middle" />
+                  <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-xs bg-indigo-600 align-middle" />
                   {streamingCards.length > 0 && (
-                    <div className="mt-2.5 space-y-2">
+                    <div className="mt-3 space-y-2">
                       {streamingCards.map((card) => (
                         <OrderCard key={card.order_id} order={card} compact />
                       ))}
@@ -661,7 +702,7 @@ export function VisitorChatPage() {
             {pendingApprovals.map((app) => (
               <div
                 key={app.id}
-                className="ml-11 rounded-xl border border-amber-300 bg-amber-50/80 p-4"
+                className="ml-11 rounded-2xl border border-amber-300/80 bg-amber-50/70 p-4"
               >
                 <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
                   <ShieldAlert className="h-4 w-4 text-amber-600" />
@@ -675,14 +716,14 @@ export function VisitorChatPage() {
                     <button
                       type="button"
                       onClick={() => void handleConfirm(app.id, true)}
-                      className="rounded-lg bg-teal-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-teal-800"
+                      className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
                     >
                       确认执行
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleConfirm(app.id, false)}
-                      className="rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      className="rounded-lg border border-zinc-300 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
                     >
                       取消
                     </button>
@@ -697,15 +738,15 @@ export function VisitorChatPage() {
 
             {/* 1-Click CSAT Rating when Resolved */}
             {activeConv?.status === 'resolved' && (
-              <div className="mx-auto max-w-md rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-center">
+              <div className="mx-auto max-w-md rounded-2xl border border-zinc-200 bg-white p-4 text-center shadow-2xs">
                 {csatSubmitted ? (
-                  <div className="flex items-center justify-center gap-1.5 text-sm font-medium text-emerald-800">
+                  <div className="flex items-center justify-center gap-1.5 text-sm font-medium text-emerald-700">
                     <CheckCircle2 className="h-4 w-4" />
                     感谢您的评价！
                   </div>
                 ) : (
                   <>
-                    <div className="text-xs font-medium text-emerald-900">
+                    <div className="text-xs font-medium text-zinc-800">
                       本次服务已结束，请为本次体验评分
                     </div>
                     <div className="mt-2.5 flex justify-center gap-2">
@@ -714,7 +755,7 @@ export function VisitorChatPage() {
                           key={score}
                           type="button"
                           onClick={() => void handleCSAT(score)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
+                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs font-medium text-zinc-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
                         >
                           <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                           {score}
@@ -727,7 +768,7 @@ export function VisitorChatPage() {
             )}
 
             {errorMsg && (
-              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
                 {errorMsg}
               </div>
             )}
@@ -735,25 +776,25 @@ export function VisitorChatPage() {
           </div>
         </div>
 
-        {/* Composer + Proactive Bar + Order Picker */}
-        <div className="relative border-t border-slate-200 bg-white px-4 py-3 sm:px-8">
+        {/* Floating Elevated Composer + Proactive Bar + Order Picker */}
+        <div className="relative px-4 pt-2 pb-4 sm:px-8">
           {/* Self-Service Order Picker Popover */}
           {orderPickerOpen && (
-            <div className="mx-auto mb-3 max-w-3xl rounded-xl border border-slate-200 bg-slate-50 p-3 shadow-sm">
+            <div className="mx-auto mb-3 max-w-3xl rounded-2xl border border-zinc-200/90 bg-white p-3.5 shadow-md">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
-                  <Package className="h-4 w-4 text-teal-700" />
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-800">
+                  <Package className="h-4 w-4 text-indigo-600" />
                   选择要咨询的订单（点击发送订单卡片）
                 </div>
                 <button
                   type="button"
                   onClick={() => setOrderPickerOpen(false)}
-                  className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
-              <div className="mt-2 flex gap-1.5">
+              <div className="mt-2.5 flex gap-1.5">
                 {(orderTabs.length
                   ? orderTabs
                   : [
@@ -768,19 +809,19 @@ export function VisitorChatPage() {
                     type="button"
                     onClick={() => void handleLoadOrderTab(t.id)}
                     className={cn(
-                      'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
+                      'rounded-full px-3 py-1 text-[11px] font-medium transition-colors',
                       orderTab === t.id
-                        ? 'bg-teal-700 text-white'
-                        : 'bg-white text-slate-600 hover:bg-slate-100',
+                        ? 'bg-zinc-900 text-white'
+                        : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
                     )}
                   >
                     {t.label}
                   </button>
                 ))}
               </div>
-              <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
                 {visitorOrders.length === 0 ? (
-                  <div className="col-span-2 py-4 text-center text-xs text-slate-400">
+                  <div className="col-span-2 py-4 text-center text-xs text-zinc-400">
                     该分类下暂无订单
                   </div>
                 ) : (
@@ -799,14 +840,14 @@ export function VisitorChatPage() {
 
           {/* Contextual Proactive Quick Chips */}
           {messages.length > 0 && proactive?.prompts?.length ? (
-            <div className="mx-auto mb-2 flex max-w-3xl gap-1.5 overflow-x-auto pb-0.5">
+            <div className="mx-auto mb-2.5 flex max-w-3xl gap-1.5 overflow-x-auto pb-0.5">
               {proactive.prompts.map((item) => (
                 <button
                   key={item.label}
                   type="button"
                   disabled={sending}
                   onClick={() => void handleSend(item.prompt)}
-                  className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:border-teal-500 hover:bg-teal-50 hover:text-teal-800 disabled:opacity-40"
+                  className="shrink-0 rounded-full border border-zinc-200/90 bg-white px-3 py-1 text-[11px] font-medium text-zinc-600 shadow-2xs transition-colors hover:border-indigo-300 hover:bg-indigo-50/70 hover:text-indigo-700 disabled:opacity-40"
                 >
                   {item.label}
                 </button>
@@ -814,23 +855,9 @@ export function VisitorChatPage() {
             </div>
           ) : null}
 
-          <div className="mx-auto flex max-w-3xl items-end gap-2">
-            <button
-              type="button"
-              onClick={() => setOrderPickerOpen((v) => !v)}
-              title="选择我的订单发送卡片"
-              className={cn(
-                'inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors',
-                orderPickerOpen
-                  ? 'border-teal-600 bg-teal-50 text-teal-800'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-              )}
-            >
-              <Package className="h-4 w-4 text-teal-700" />
-              <span className="hidden sm:inline">我的订单</span>
-            </button>
+          <div className="composer-shell mx-auto max-w-3xl rounded-2xl border border-zinc-200/90 bg-white p-2.5 transition-all focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100">
             <textarea
-              rows={1}
+              rows={2}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -840,35 +867,56 @@ export function VisitorChatPage() {
                 }
               }}
               placeholder="输入您的问题，例如：查订单 ORD-10086、退货运费险怎么赔、转人工..."
-              className="flex-1 resize-none rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-teal-600 focus:bg-white focus:outline-none"
+              className="w-full resize-none bg-transparent px-2 py-1 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
             />
-            <button
-              type="button"
-              disabled={sending || !input.trim()}
-              onClick={() => void handleSend()}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-teal-700 px-4 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-40"
-            >
-              <Send className="h-4 w-4" />
-              发送
-            </button>
+            <div className="mt-1.5 flex items-center justify-between border-t border-zinc-100 pt-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOrderPickerOpen((v) => !v)}
+                  title="选择我的订单发送卡片"
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors',
+                    orderPickerOpen
+                      ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                      : 'border-zinc-200 bg-zinc-50/80 text-zinc-700 hover:bg-zinc-100',
+                  )}
+                >
+                  <Package className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>我的订单</span>
+                </button>
+                <span className="hidden text-[11px] text-zinc-400 sm:inline">
+                  Enter 发送 · Shift+Enter 换行
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={sending || !input.trim()}
+                onClick={() => void handleSend()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-35"
+              >
+                <Send className="h-3.5 w-3.5" />
+                发送
+              </button>
+            </div>
           </div>
         </div>
       </main>
 
       {/* Citation Source Preview Drawer */}
       {activeCitation && (
-        <aside className="flex w-80 shrink-0 flex-col border-l border-slate-200 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+        <aside className="flex w-80 shrink-0 flex-col border-l border-zinc-200/80 bg-white">
+          <div className="flex items-center justify-between border-b border-zinc-200/80 px-4 py-3">
             <div>
-              <div className="text-xs font-semibold text-slate-900">{activeCitation.title}</div>
-              <div className="font-mono text-[10px] text-slate-400 tabular-nums">
-                {activeCitation.slug} · BM25 score: {activeCitation.score.toFixed(3)}
+              <div className="text-xs font-semibold text-zinc-900">{activeCitation.title}</div>
+              <div className="font-mono text-[10px] text-zinc-400 tabular-nums">
+                相关度 {activeCitation.score.toFixed(2)}
               </div>
             </div>
             <button
               type="button"
               onClick={() => setActiveCitation(null)}
-              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
             >
               <X className="h-4 w-4" />
             </button>
@@ -877,7 +925,7 @@ export function VisitorChatPage() {
             {activeCitation.excerpt ? (
               <MarkdownBody content={activeCitation.excerpt} />
             ) : (
-              <p className="text-xs text-slate-500">暂无原文摘录</p>
+              <p className="text-xs text-zinc-500">暂无原文摘录</p>
             )}
           </div>
         </aside>

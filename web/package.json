@@ -5,7 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:visitor": "VITE_APP_MODE=visitor vite --port 5173",
+    "dev:desk": "VITE_APP_MODE=desk vite --port 5174",
     "build": "tsc -b && vite build",
+    "build:visitor": "VITE_APP_MODE=visitor vite build --outDir dist-visitor",
+    "build:desk": "VITE_APP_MODE=desk vite build --outDir dist-desk",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview"
   },

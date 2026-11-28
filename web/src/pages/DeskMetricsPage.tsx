@@ -62,18 +62,18 @@ export function DeskMetricsPage() {
   }
 
   const handlePromoteToKB = async (row: FeedbackRow) => {
-    const slug = `badcase-${row.id.slice(0, 8)}`
-    const title = `Badcase 补充规范：${row.reason || row.id.slice(0, 8)}`
-    const content = `# ${title}\n\n- 关联会话：${row.conversation_id}\n- 访客反馈原因：${row.reason || '未填写'}\n\n## 原回复参考\n${row.assistant_content}\n\n## 修订标准答复\n请在此补充更准确、完整的官方答复口径。`
+    const slug = `feedback-${row.id.slice(0, 8)}`
+    const title = `服务答复补充：${row.reason || row.id.slice(0, 8)}`
+    const content = `# ${title}\n\n- 关联会话：${row.conversation_id}\n- 客户反馈原因：${row.reason || '未填写'}\n\n## 原回复参考\n${row.assistant_content}\n\n## 修订标准答复\n请在此补充更准确、完整的官方答复口径。`
     await deskApi.upsertKnowledge(token, title, slug, content)
     await deskApi.updateFeedbackStatus(token, row.id, 'resolved')
-    setNotice(`已沉淀至知识库（${slug}）并标记解决`)
+    setNotice('已沉淀至知识库并标记为已解决')
     await refresh()
   }
 
   const handlePromoteToEval = async (row: FeedbackRow) => {
     await deskApi.promoteFeedbackToEval(token, row.id)
-    setNotice('已将该 Badcase 回流加入默认回归评测集（/desk/evals）')
+    setNotice('已将该差评案例加入质量评测题库')
     await refresh()
   }
 
@@ -88,16 +88,16 @@ export function DeskMetricsPage() {
     <div className="h-full overflow-y-auto p-6">
       <div className="mx-auto max-w-5xl space-y-6">
         <div>
-          <h1 className="text-lg font-semibold text-slate-900">运行指标与审计日志</h1>
+          <h1 className="text-lg font-semibold text-slate-900">服务运营指标</h1>
           <p className="mt-0.5 text-xs text-slate-500">
-            由 MAF OpenTelemetry 中间件与 PostgreSQL agent_runs / audit_logs 实时采集
+            实时统计客服接待量、自动解决率、客户满意度与风险拦截情况
           </p>
         </div>
 
         {/* Summary Cards */}
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <MetricCard
-            icon={<Activity className="h-4 w-4 text-teal-700" />}
+            icon={<Activity className="h-4 w-4 text-indigo-600" />}
             label="累计 AI 轮次"
             value={String(s?.total_runs ?? 0)}
             sub={`解决率 ${((s?.resolution_rate ?? 0) * 100).toFixed(1)}%`}
@@ -149,7 +149,7 @@ export function DeskMetricsPage() {
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
               <ThumbsDown className="h-4 w-4 text-rose-600" />
-              负反馈 / Badcase 复盘队列 ({badcases.length})
+              客户差评复盘队列 ({badcases.length})
             </div>
             <span className="text-xs text-slate-500">支持一键沉淀到知识库形成数据闭环</span>
           </div>
@@ -202,7 +202,7 @@ export function DeskMetricsPage() {
                         <button
                           type="button"
                           onClick={() => void handlePromoteToKB(row)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-teal-800"
+                          className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-zinc-800"
                         >
                           <BookPlus className="h-3 w-3" />
                           沉淀到知识库
@@ -224,7 +224,7 @@ export function DeskMetricsPage() {
               高可用降级规则链 ({rules.length})
             </div>
             <span className="text-xs text-slate-500">
-              LLM 全熔断时按 关键词(ALL/PART+10x长度保护) → 菜单引导 → 自动转人工 降级
+              服务异常时按 兜底问答 → 菜单引导 → 自动转人工 顺序保障接待连续性
             </span>
           </div>
           <div className="divide-y divide-slate-100">

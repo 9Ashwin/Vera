@@ -27,6 +27,7 @@ type Dependencies struct {
 	Redis            *redis.Client
 	PublicRateLimit  int64
 	PublicRateWindow time.Duration
+	ServeEmbeddedSPA bool
 }
 
 // NewRouter creates the configured chi router for RelayDesk.
@@ -144,8 +145,10 @@ func NewRouter(deps Dependencies) http.Handler {
 		})
 	})
 
-	// Embedded React 19 SPA (/chat and /desk/*)
-	r.Handle("/*", web.SPAHandler())
+	// Optional embedded React 19 SPA (disable via SERVE_EMBEDDED_SPA=false for separated frontend deployments).
+	if deps.ServeEmbeddedSPA {
+		r.Handle("/*", web.SPAHandler())
+	}
 
 	return r
 }

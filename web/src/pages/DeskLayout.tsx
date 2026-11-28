@@ -5,7 +5,6 @@ import {
   BookOpen,
   ClipboardList,
   FlaskConical,
-  Headphones,
   Inbox,
   LogOut,
   MessageCircle,
@@ -56,12 +55,12 @@ export function DeskLayout() {
   }
 
   return (
-    <div className="flex h-screen bg-slate-50 text-slate-900">
+    <div className="flex h-screen bg-[#F8F8FA] text-zinc-900">
       {/* Compact Left Navigation Rail */}
-      <nav className="flex w-20 shrink-0 flex-col items-center border-r border-slate-200 bg-white py-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 text-white">
-          <Headphones className="h-5 w-5" />
-        </div>
+      <nav className="flex w-20 shrink-0 flex-col items-center border-r border-zinc-200/80 bg-white py-3.5">
+        <Link to="/desk" title="RelayDesk" className="transition-transform hover:scale-105">
+          <img src="/icons/chat.svg" alt="RelayDesk" className="h-10 w-10" />
+        </Link>
         <div className="mt-6 flex flex-1 flex-col gap-1.5">
           {navItems.map((item) => {
             const Icon = item.icon
@@ -74,8 +73,8 @@ export function DeskLayout() {
                   cn(
                     'relative flex w-14 flex-col items-center gap-1 rounded-xl py-2 text-[11px] font-medium transition-colors',
                     isActive
-                      ? 'bg-teal-50 text-teal-800'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900',
+                      ? 'bg-indigo-50 text-indigo-700'
+                      : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900',
                   )
                 }
               >
@@ -91,19 +90,21 @@ export function DeskLayout() {
           })}
         </div>
 
-        <div className="flex flex-col items-center gap-2 border-t border-slate-200 pt-3">
-          <Link
-            to="/chat"
-            title="访客对话演示端"
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-teal-700"
-          >
-            <MessageCircle className="h-4 w-4" />
-          </Link>
+        <div className="flex flex-col items-center gap-2 border-t border-zinc-200/80 pt-3">
+          {import.meta.env.VITE_APP_MODE !== 'desk' && (
+            <Link
+              to="/chat"
+              title="访客对话演示端"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-500 hover:bg-zinc-100 hover:text-indigo-600"
+            >
+              <MessageCircle className="h-4 w-4" />
+            </Link>
+          )}
           <button
             type="button"
             onClick={handleLogout}
             title={`退出 (${operator?.email ?? ''})`}
-            className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-zinc-500 hover:bg-rose-50 hover:text-rose-700"
           >
             <LogOut className="h-4 w-4" />
           </button>

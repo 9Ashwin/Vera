@@ -1,4 +1,4 @@
-.PHONY: up down sqlc web-build build run test eval
+.PHONY: up down sqlc web-build build run dev-api dev-visitor dev-desk test eval
 
 up:
 	docker compose up -d
@@ -17,6 +17,16 @@ build: web-build
 
 run:
 	go run ./cmd/relaydesk
+
+# Separated Frontend / Backend Development
+dev-api:
+	SERVE_EMBEDDED_SPA=false APP_ADDR=:8088 go run ./cmd/relaydesk
+
+dev-visitor:
+	cd web && pnpm dev:visitor
+
+dev-desk:
+	cd web && pnpm dev:desk
 
 test:
 	go vet ./...

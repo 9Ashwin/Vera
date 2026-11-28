@@ -258,6 +258,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
 		PublicRateWindow: opt.PublicRateWindow,
+		ServeEmbeddedSPA: cfg.ServeEmbeddedSPA,
 	})
 
 	return &App{

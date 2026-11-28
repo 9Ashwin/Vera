@@ -12,9 +12,10 @@ import (
 
 // Config holds runtime configuration for the RelayDesk server.
 type Config struct {
-	AppAddr     string
-	AppEnv      string
-	AutoMigrate bool
+	AppAddr          string
+	AppEnv           string
+	AutoMigrate      bool
+	ServeEmbeddedSPA bool
 
 	DBHost     string
 	DBPort     int
@@ -61,6 +62,7 @@ func Load() (Config, error) {
 		AppAddr:            cmp.Or(os.Getenv("APP_ADDR"), ":8080"),
 		AppEnv:             cmp.Or(os.Getenv("APP_ENV"), "development"),
 		AutoMigrate:        envBool("AUTO_MIGRATE", true),
+		ServeEmbeddedSPA:   envBool("SERVE_EMBEDDED_SPA", true),
 		DBHost:             cmp.Or(os.Getenv("DB_HOST"), "127.0.0.1"),
 		DBPort:             dbPort,
 		DBUser:             cmp.Or(os.Getenv("DB_USER"), "relaydesk"),

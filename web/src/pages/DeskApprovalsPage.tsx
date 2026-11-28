@@ -55,7 +55,7 @@ export function DeskApprovalsPage() {
           <div>
             <h1 className="text-lg font-semibold text-slate-900">分级审批队列</h1>
             <p className="mt-0.5 text-xs text-slate-500">
-              限额内（≤¥500）由访客自助 Confirmation；超限额（&gt;¥500）由坐席在此 Approval 并落审计日志
+              限额内（≤¥500）由客户自助确认；超限额（&gt;¥500）由人工坐席在此审批并留存记录
             </p>
           </div>
           <div className="flex gap-1.5">
@@ -83,7 +83,7 @@ export function DeskApprovalsPage() {
         </div>
 
         {notice && (
-          <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-xs text-teal-900">
+          <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-950">
             {notice}
           </div>
         )}
@@ -110,10 +110,10 @@ export function DeskApprovalsPage() {
                       'rounded-full px-2 py-0.5 text-[11px] font-medium',
                       app.kind === 'approval'
                         ? 'bg-amber-100 text-amber-900'
-                        : 'bg-teal-100 text-teal-900',
+                        : 'bg-indigo-100 text-indigo-900',
                     )}
                   >
-                    {app.kind === 'approval' ? '坐席 Approval' : '访客 Confirmation'}
+                    {app.kind === 'approval' ? '坐席审批' : '客户确认'}
                   </span>
                   <span className="text-xs text-slate-400 tabular-nums">
                     {formatTime(app.created_at)}
@@ -131,7 +131,7 @@ export function DeskApprovalsPage() {
                     type="button"
                     disabled={busyId === app.id}
                     onClick={() => void handleDecide(app.id, true)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                    className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                   >
                     <Check className="h-3.5 w-3.5" />
                     批准执行

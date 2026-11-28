@@ -12,8 +12,8 @@ const STATUS_META: Record<
 > = {
   ai_handling: {
     label: 'AI 接待中',
-    dot: 'bg-teal-600',
-    pill: 'bg-teal-50 text-teal-800 border-teal-200',
+    dot: 'bg-indigo-600',
+    pill: 'bg-indigo-50 text-indigo-700 border-indigo-200/80',
   },
   awaiting_approval: {
     label: '待确认 / 审批',

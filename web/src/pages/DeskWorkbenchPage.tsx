@@ -227,7 +227,7 @@ export function DeskWorkbenchPage() {
               onClick={() => setActiveId(c.id)}
               className={cn(
                 'w-full px-4 py-3 text-left transition-colors',
-                activeId === c.id ? 'bg-teal-50/70' : 'hover:bg-slate-50',
+                activeId === c.id ? 'bg-indigo-50/60' : 'hover:bg-slate-50',
               )}
             >
               <div className="flex items-center justify-between gap-2">
@@ -263,7 +263,7 @@ export function DeskWorkbenchPage() {
                   type="button"
                   disabled={assistLoading}
                   onClick={() => void handleGenerateAssist()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-medium text-teal-800 hover:bg-teal-100 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
                 >
                   {assistLoading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -346,15 +346,15 @@ export function DeskWorkbenchPage() {
                     )}
                     <div
                       className={cn(
-                        'max-w-[78%] rounded-2xl px-3.5 py-2 text-sm whitespace-pre-wrap',
+                        'max-w-[78%] rounded-2xl px-4 py-2.5 text-sm',
                         isVisitor
-                          ? 'border border-slate-200 bg-white text-slate-900'
+                          ? 'border border-zinc-200/90 bg-white text-zinc-900 shadow-2xs'
                           : m.role === 'operator'
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-teal-700 text-white',
+                            ? 'bg-zinc-900 text-white'
+                            : 'border border-indigo-200/70 bg-indigo-50/70 text-zinc-900',
                       )}
                     >
-                      <div className="mb-0.5 text-[10px] opacity-75">
+                      <div className={cn('mb-1 text-[10px]', m.role === 'operator' ? 'text-zinc-300' : 'text-zinc-400')}>
                         {isVisitor ? '访客' : m.role === 'operator' ? '人工坐席' : 'AI 助手'} ·{' '}
                         {formatTime(m.created_at)}
                       </div>
@@ -365,9 +365,9 @@ export function DeskWorkbenchPage() {
                         </div>
                       ) : (
                         <div className="space-y-2">
-                          <MarkdownBody content={m.content} inverted />
+                          <MarkdownBody content={m.content} inverted={m.role === 'operator'} />
                           {Array.isArray(m.metadata?.cards) && m.metadata.cards.length > 0 && (
-                            <div className="space-y-1.5 text-slate-900">
+                            <div className="space-y-1.5 text-zinc-900">
                               {m.metadata.cards.map((card) => (
                                 <OrderCard key={card.order_id} order={card} compact />
                               ))}
@@ -380,7 +380,7 @@ export function DeskWorkbenchPage() {
                       <div
                         className={cn(
                           'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white',
-                          m.role === 'operator' ? 'bg-blue-600' : 'bg-teal-700',
+                          m.role === 'operator' ? 'bg-zinc-900' : 'bg-indigo-600',
                         )}
                       >
                         {m.role === 'operator' ? (
@@ -438,7 +438,7 @@ export function DeskWorkbenchPage() {
                       key={idx}
                       type="button"
                       onClick={() => setComposer(tpl)}
-                      className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:border-teal-600 hover:text-teal-700"
+                      className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:border-indigo-600 hover:text-indigo-600"
                     >
                       快捷回复 {idx + 1}
                     </button>
@@ -459,7 +459,7 @@ export function DeskWorkbenchPage() {
                     'flex-1 resize-none rounded-xl border px-3 py-2 text-sm focus:outline-none',
                     visibility === 'internal'
                       ? 'border-amber-300 bg-white focus:border-amber-500'
-                      : 'border-slate-300 bg-slate-50 focus:border-teal-600 focus:bg-white',
+                      : 'border-slate-300 bg-slate-50 focus:border-indigo-600 focus:bg-white',
                   )}
                 />
                 <button
@@ -470,7 +470,7 @@ export function DeskWorkbenchPage() {
                     'inline-flex items-center gap-1.5 self-end rounded-xl px-4 py-2.5 text-xs font-medium text-white disabled:opacity-40',
                     visibility === 'internal'
                       ? 'bg-amber-600 hover:bg-amber-700'
-                      : 'bg-teal-700 hover:bg-teal-800',
+                      : 'bg-zinc-900 hover:bg-zinc-800',
                   )}
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -501,7 +501,7 @@ export function DeskWorkbenchPage() {
               className={cn(
                 'flex-1 border-b-2 pb-2 text-xs font-medium transition-colors',
                 rightTab === t.id
-                  ? 'border-teal-700 text-teal-800'
+                  ? 'border-indigo-600 text-indigo-700'
                   : 'border-transparent text-slate-500 hover:text-slate-800',
               )}
             >
@@ -524,14 +524,14 @@ export function DeskWorkbenchPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                  <Sparkles className="h-3.5 w-3.5 text-teal-700" />
-                  坐席 Copilot（只读推荐）
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+                  智能回复助手（仅推荐，不自动发送）
                 </h3>
                 <button
                   type="button"
                   disabled={!activeId || assistLoading}
                   onClick={() => void handleGenerateAssist()}
-                  className="inline-flex items-center gap-1 rounded-md bg-teal-700 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                 >
                   {assistLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
                   {assist ? '重新生成' : '生成推荐回复'}
@@ -540,9 +540,9 @@ export function DeskWorkbenchPage() {
 
               {assist ? (
                 <div className="space-y-3">
-                  <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3 text-xs">
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-teal-900">情况摘要</span>
+                      <span className="font-semibold text-indigo-950">情况摘要</span>
                       <span
                         className={cn(
                           'rounded-full px-2 py-0.5 text-[10px] font-semibold',
@@ -571,7 +571,7 @@ export function DeskWorkbenchPage() {
                           setVisibility('public')
                           setComposer(assist.suggested_reply)
                         }}
-                        className="flex-1 rounded-lg border border-teal-600 bg-white py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-50"
+                        className="flex-1 rounded-lg border border-indigo-600 bg-white py-1.5 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
                       >
                         填入输入框
                       </button>
@@ -588,7 +588,7 @@ export function DeskWorkbenchPage() {
                             setBusy(false)
                           }
                         }}
-                        className="flex-1 rounded-lg bg-teal-700 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                        className="flex-1 rounded-lg bg-zinc-900 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                       >
                         一键发送
                       </button>
@@ -612,7 +612,7 @@ export function DeskWorkbenchPage() {
                       <div className="mt-1.5 space-y-2">
                         {assist.citations.map((c) => (
                           <div key={c.doc_id} className="rounded-lg border border-slate-200 bg-white p-2">
-                            <div className="font-medium text-teal-800">《{c.title}》</div>
+                            <div className="font-medium text-indigo-700">《{c.title}》</div>
                             <p className="mt-0.5 line-clamp-3 text-[11px] text-slate-600">
                               {c.excerpt}
                             </p>
@@ -660,7 +660,7 @@ export function DeskWorkbenchPage() {
 
                   <div>
                     <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                      <Package className="h-3.5 w-3.5 text-teal-700" />
+                      <Package className="h-3.5 w-3.5 text-indigo-600" />
                       客户订单 ({crm.orders?.length ?? 0})
                     </h4>
                     <div className="space-y-2">
@@ -677,10 +677,10 @@ export function DeskWorkbenchPage() {
                   <div>
                     <div className="mb-2 flex items-center justify-between">
                       <h4 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                        <ClipboardList className="h-3.5 w-3.5 text-teal-700" />
+                        <ClipboardList className="h-3.5 w-3.5 text-indigo-600" />
                         关联工单 ({crm.tickets?.length ?? 0})
                       </h4>
-                      <Link to="/desk/tickets" className="text-[11px] font-medium text-teal-700 hover:underline">
+                      <Link to="/desk/tickets" className="text-[11px] font-medium text-indigo-600 hover:underline">
                         工单台 →
                       </Link>
                     </div>
@@ -690,7 +690,7 @@ export function DeskWorkbenchPage() {
                           <Link
                             key={t.id}
                             to="/desk/tickets"
-                            className="block rounded-lg border border-slate-200 bg-white p-2.5 text-xs hover:border-teal-400"
+                            className="block rounded-lg border border-slate-200 bg-white p-2.5 text-xs hover:border-indigo-400"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate font-medium text-slate-800">{t.title}</span>
@@ -758,8 +758,8 @@ export function DeskWorkbenchPage() {
                   className="flex w-full items-center justify-between text-xs font-semibold text-slate-900"
                 >
                   <span className="flex items-center gap-1.5">
-                    <Database className="h-3.5 w-3.5 text-teal-700" />
-                    写操作幂等账本 ({toolTrace.length})
+                    <Database className="h-3.5 w-3.5 text-indigo-600" />
+                    业务操作记录 ({toolTrace.length})
                   </span>
                   {showTrace ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                 </button>
@@ -825,7 +825,7 @@ export function DeskWorkbenchPage() {
                 <input
                   value={ticketTitle}
                   onChange={(e) => setTicketTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -834,7 +834,7 @@ export function DeskWorkbenchPage() {
                   <select
                     value={ticketCategory}
                     onChange={(e) => setTicketCategory(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-teal-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-600 focus:outline-none"
                   >
                     <option value="refund">退款/售后</option>
                     <option value="shipping">物流理赔</option>
@@ -848,7 +848,7 @@ export function DeskWorkbenchPage() {
                   <select
                     value={ticketPriority}
                     onChange={(e) => setTicketPriority(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-teal-600 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-600 focus:outline-none"
                   >
                     <option value="low">低 (SLA 72h)</option>
                     <option value="normal">一般 (SLA 24h)</option>
@@ -863,7 +863,7 @@ export function DeskWorkbenchPage() {
                   rows={3}
                   value={ticketDesc}
                   onChange={(e) => setTicketDesc(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
                 />
               </div>
             </div>
@@ -879,7 +879,7 @@ export function DeskWorkbenchPage() {
                 type="button"
                 disabled={busy || !ticketTitle.trim()}
                 onClick={() => void handleCreateTicket()}
-                className="rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:opacity-40"
+                className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
               >
                 确认创建工单
               </button>
