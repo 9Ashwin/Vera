@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"strings"
 	"sync/atomic"
@@ -142,6 +143,23 @@ func TestParseRealUploadedFormats_PDF_DOCX_XLSX_CSV_MD(t *testing.T) {
 		}
 		if isLikelyGarbledPDFText("Vera Global 2026 Return & Warranty Manual (14 days).") {
 			t.Fatalf("expected clean English PDF text to pass guard")
+		}
+	})
+
+	t.Run("RealSampleBilingualPDF", func(t *testing.T) {
+		if _, err := exec.LookPath("pdftotext"); err != nil {
+			t.Skip("pdftotext (poppler) not installed; skipping real CJK Identity-H PDF regression")
+		}
+		raw, err := os.ReadFile("../../examples/knowledge/vera-aftersales-guide.pdf")
+		if err != nil {
+			t.Fatalf("read sample PDF: %v", err)
+		}
+		doc, err := ParseUploadedFile("vera-aftersales-guide.pdf", raw)
+		if err != nil {
+			t.Fatalf("ParseUploadedFile sample CJK/EN PDF: %v", err)
+		}
+		if !strings.Contains(doc.Content, "24 个月官方硬件质保") || !strings.Contains(doc.Content, "Electronic VAT invoices") {
+			t.Fatalf("expected bilingual CJK+EN content from sample PDF, got:\n%s", doc.Content)
 		}
 	})
 

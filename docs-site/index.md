@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Vera
-  text: 生产级交易型 AI 智能客服与工单审批平台
-  tagline: Go + PostgreSQL (ParadeDB / pgvector) + Redis + React · 双阶段混合 RAG、声明式多智能体、两级资金审批账本与全链路评测飞轮
+  text: 开源的 AI 智能客服与售后工作台框架
+  tagline: 基于 Go、PostgreSQL (ParadeDB / pgvector)、Redis 与 React，把知识库检索、订单查询、退款审批与人工协同整合在同一套工作台中
   actions:
     - theme: brand
       text: 5 分钟快速开始

@@ -5,8 +5,8 @@
 <div align="center">
   <img src="./web/public/icons/vera-mascot.svg" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>AI-First Transactional Customer Support Desk &amp; Human Handoff Platform</strong><br/>
-  Decoupled Go API Backend + Mobile H5 Customer App / Embeddable Widget + 3-Column Operator Workbench</p>
+  <p><strong>An open-source AI customer support desk &amp; after-sales workflow framework</strong><br/>
+  Bringing policy retrieval, order lookup, approval guardrails, and human handoff into one workspace — Go API + Mobile H5 / Widget + 3-Column Operator Desk</p>
   <p>
     <a href="https://github.com/9Ashwin/vera/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-18181B?style=flat-square" alt="Release v0.1.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />

@@ -5,8 +5,8 @@
 <div align="center">
   <img src="./web/public/icons/vera-mascot.svg" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>AI 优先的交易型智能客服与人机协同工作台</strong><br/>
-  彻底前后端分离 · Go 纯 API 后端 + 手机版 H5 客户端/悬浮挂件 + 客服坐席三栏工作台</p>
+  <p><strong>开源的 AI 智能客服与售后工作台框架</strong><br/>
+  面向电商与售后业务场景，把知识库检索、订单查询、退款审批与人工协同整合在同一套工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
     <a href="https://github.com/9Ashwin/vera/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-18181B?style=flat-square" alt="Release v0.1.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
