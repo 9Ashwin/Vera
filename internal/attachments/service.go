@@ -44,7 +44,7 @@ func NewService(queries *sqlc.Queries, uploadDir string, visionCfg VisionConfig)
 		uploadDir: uploadDir,
 		visionCfg: visionCfg,
 		httpClient: &http.Client{
-			Timeout: 20 * time.Second,
+			Timeout: 35 * time.Second,
 		},
 	}
 }
@@ -180,7 +180,8 @@ func (s *Service) callVisionModel(ctx context.Context, cfg VisionConfig, mimeTyp
 				},
 			},
 		},
-		"max_tokens": 220,
+		"max_tokens":       1500,
+		"reasoning_effort": "low",
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -206,7 +207,8 @@ func (s *Service) callVisionModel(ctx context.Context, cfg VisionConfig, mimeTyp
 	var parsed struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
@@ -214,6 +216,9 @@ func (s *Service) callVisionModel(ctx context.Context, cfg VisionConfig, mimeTyp
 		return "", false
 	}
 	out := strings.TrimSpace(parsed.Choices[0].Message.Content)
+	if out == "" {
+		out = strings.TrimSpace(parsed.Choices[0].Message.ReasoningContent)
+	}
 	if out == "" {
 		return "", false
 	}
