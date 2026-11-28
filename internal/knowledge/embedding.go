@@ -3,6 +3,8 @@ package knowledge
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"hash/fnv"
 	"math"
@@ -11,12 +13,17 @@ import (
 	"time"
 
 	"github.com/pgvector/pgvector-go"
+	"github.com/redis/go-redis/v9"
 )
 
-const embeddingDims = 1536
+const (
+	embeddingDims     = 1536
+	embeddingCacheTTL = 24 * time.Hour
+)
 
 // Embedder produces 1536-dim vectors for pgvector cosine retrieval.
-// When an external OpenAI-compatible embedding endpoint & model are configured, it calls /embeddings;
+// When an external OpenAI-compatible embedding endpoint & model are configured, it calls /embeddings
+// (with optional Redis vector caching keyed by model + SHA-256 of normalized text);
 // otherwise (or on upstream failure) it falls back to a deterministic semantic-concept + CJK n-gram projection
 // so hybrid retrieval never breaks even offline.
 type Embedder struct {
@@ -24,6 +31,7 @@ type Embedder struct {
 	apiKey     string
 	model      string
 	httpClient *http.Client
+	cache      *redis.Client
 }
 
 func NewEmbedder(baseURL, apiKey, model string) *Embedder {
@@ -37,13 +45,46 @@ func NewEmbedder(baseURL, apiKey, model string) *Embedder {
 	}
 }
 
+// SetCache attaches an optional Redis client for caching remote embedding vectors.
+func (e *Embedder) SetCache(rdb *redis.Client) {
+	if e != nil {
+		e.cache = rdb
+	}
+}
+
+// Model returns the configured remote embedding model name or "local-semantic-fallback".
+func (e *Embedder) Model() string {
+	if e != nil && e.baseURL != "" && e.model != "" {
+		return e.model
+	}
+	return "local-semantic-fallback"
+}
+
+func (e *Embedder) cacheKey(text string) string {
+	sum := sha256.Sum256([]byte(e.model + "\x00" + text))
+	return "vera:emb:v1:" + hex.EncodeToString(sum[:16])
+}
+
 func (e *Embedder) Embed(ctx context.Context, text string) pgvector.Vector {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return pgvector.NewVector(make([]float32, embeddingDims))
 	}
 	if e != nil && e.baseURL != "" && e.model != "" {
+		if e.cache != nil {
+			if raw, err := e.cache.Get(ctx, e.cacheKey(text)).Bytes(); err == nil && len(raw) > 0 {
+				var vals []float32
+				if json.Unmarshal(raw, &vals) == nil && len(vals) == embeddingDims {
+					return pgvector.NewVector(vals)
+				}
+			}
+		}
 		if vec, ok := e.callRemote(ctx, text); ok {
+			if e.cache != nil {
+				if encoded, err := json.Marshal(vec.Slice()); err == nil {
+					_ = e.cache.Set(ctx, e.cacheKey(text), encoded, embeddingCacheTTL).Err()
+				}
+			}
 			return vec
 		}
 	}

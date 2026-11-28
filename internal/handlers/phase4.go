@@ -402,12 +402,12 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 	}
 
 	var req struct {
-		Challenge   string `json:"challenge"` // Feishu URL verification challenge
-		Secret      string `json:"secret"`
-		UserID      string `json:"user_id"`
-		UserName    string `json:"user_name"`
-		Text        string `json:"text"`
-		Content     string `json:"content"`
+		Challenge string `json:"challenge"` // Feishu URL verification challenge
+		Secret    string `json:"secret"`
+		UserID    string `json:"user_id"`
+		UserName  string `json:"user_name"`
+		Text      string `json:"text"`
+		Content   string `json:"content"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "消息体格式无效"))

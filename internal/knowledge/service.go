@@ -3,9 +3,12 @@ package knowledge
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -24,22 +27,24 @@ type SearchHit struct {
 	Title     string    `json:"title"`
 	Slug      string    `json:"slug"`
 	Category  string    `json:"category,omitempty"`
+	DocKind   string    `json:"doc_kind,omitempty"` // document | faq
 	Content   string    `json:"content"`
 	Score     float64   `json:"score"`
-	MatchType string    `json:"match_type,omitempty"` // hybrid | keyword | semantic
+	MatchType string    `json:"match_type,omitempty"` // hybrid | keyword | semantic | reranked
 }
 
-// Retriever is the pluggable knowledge search interface (Hybrid BM25 + pgvector RRF).
+// Retriever is the pluggable knowledge search interface (Hybrid BM25 + pgvector RRF + optional Cross-Encoder Rerank).
 type Retriever interface {
 	Search(ctx context.Context, workspaceID uuid.UUID, query string, topK int) ([]SearchHit, error)
 }
 
-// Service manages workspace policy documents, chunking, revisions, and hybrid BM25 + vector retrieval.
+// Service manages workspace policy documents, structured FAQs, chunking, revisions, lifecycle, and two-stage hybrid retrieval.
 type Service struct {
 	pool     *pgxpool.Pool
 	queries  *sqlc.Queries
 	authSvc  *auth.Service
 	embedder *Embedder
+	reranker *Reranker
 }
 
 func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, authSvc *auth.Service, embedders ...*Embedder) *Service {
@@ -50,6 +55,13 @@ func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, authSvc *auth.Service
 		emb = NewEmbedder("", "", "")
 	}
 	return &Service{pool: pool, queries: queries, authSvc: authSvc, embedder: emb}
+}
+
+// SetReranker attaches an optional cross-encoder reranker for second-stage precision scoring.
+func (s *Service) SetReranker(r *Reranker) {
+	if s != nil {
+		s.reranker = r
+	}
 }
 
 type seedPolicy struct {
@@ -179,9 +191,14 @@ var defaultPolicies = []seedPolicy{
 	},
 }
 
-// SeedDefaultPolicies idempotently seeds the 4 after-sales policies for workspaceID.
+// SeedDefaultPolicies idempotently seeds default after-sales policies for workspaceID,
+// skipping any slug that already exists so real embeddings and operator edits are preserved.
 func (s *Service) SeedDefaultPolicies(ctx context.Context, workspaceID uuid.UUID) error {
+	existing := s.existingDocSlugs(ctx, workspaceID)
 	for _, p := range defaultPolicies {
+		if existing[p.slug] {
+			continue
+		}
 		if _, err := s.upsertDocInternal(ctx, workspaceID, p.title, p.slug, p.content, "seed", p.category, "markdown", "system"); err != nil {
 			return fmt.Errorf("seed policy %s: %w", p.slug, err)
 		}
@@ -189,8 +206,10 @@ func (s *Service) SeedDefaultPolicies(ctx context.Context, workspaceID uuid.UUID
 	return nil
 }
 
-// SeedEnglishGlobalPolicies idempotently seeds English after-sales policies for the Global Flagship Store.
+// SeedEnglishGlobalPolicies idempotently seeds English after-sales policies for the Global Flagship Store,
+// skipping any slug that already exists so real embeddings and operator edits are preserved.
 func (s *Service) SeedEnglishGlobalPolicies(ctx context.Context, workspaceID uuid.UUID) error {
+	existing := s.existingDocSlugs(ctx, workspaceID)
 	enPolicies := []struct {
 		title, slug, category, content string
 	}{
@@ -227,11 +246,87 @@ func (s *Service) SeedEnglishGlobalPolicies(ctx context.Context, workspaceID uui
 		},
 	}
 	for _, p := range enPolicies {
+		if existing[p.slug] {
+			continue
+		}
 		if _, err := s.upsertDocInternal(ctx, workspaceID, p.title, p.slug, p.content, "seed", p.category, "markdown", "system"); err != nil {
 			return fmt.Errorf("seed english policy %s: %w", p.slug, err)
 		}
 	}
 	return nil
+}
+
+func (s *Service) existingDocSlugs(ctx context.Context, workspaceID uuid.UUID) map[string]bool {
+	docs, err := s.queries.ListKnowledgeDocsByWorkspace(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+	if err != nil {
+		return nil
+	}
+	existing := make(map[string]bool, len(docs))
+	for _, d := range docs {
+		existing[d.Slug] = true
+	}
+	return existing
+}
+
+// ReindexResult summarizes a workspace-wide vector re-embedding pass.
+type ReindexResult struct {
+	DocsReindexed   int    `json:"docs_reindexed"`
+	ChunksReindexed int    `json:"chunks_reindexed"`
+	EmbedModel      string `json:"embed_model"`
+}
+
+// ReindexWorkspace re-chunks and re-embeds every knowledge document in the actor's workspace
+// using the currently configured embedding provider (e.g., SiliconFlow BAAI/bge-m3).
+func (s *Service) ReindexWorkspace(ctx context.Context, actor auth.Principal) (ReindexResult, error) {
+	wsUUID := pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true}
+	docs, err := s.queries.ListKnowledgeDocsByWorkspace(ctx, wsUUID)
+	if err != nil {
+		return ReindexResult{}, apperror.Internal("list knowledge docs for reindex", err)
+	}
+	res := ReindexResult{EmbedModel: s.embedder.Model()}
+	for _, doc := range docs {
+		if err := s.queries.DeleteChunksByDocID(ctx, doc.ID); err != nil {
+			return res, apperror.Internal("clear chunks during reindex", err)
+		}
+		var similarQuestions []string
+		_ = json.Unmarshal(doc.SimilarQuestions, &similarQuestions)
+		chunks := buildIndexChunks(doc.Title, doc.Content, doc.DocKind, similarQuestions)
+		for i, chunk := range chunks {
+			vec := s.embedder.Embed(ctx, doc.Title+"\n"+chunk)
+			if _, err := s.queries.InsertKnowledgeChunk(ctx, sqlc.InsertKnowledgeChunkParams{
+				WorkspaceID: wsUUID,
+				DocID:       doc.ID,
+				ChunkIndex:  int32(i),
+				Title:       doc.Title,
+				Content:     chunk,
+				Embedding:   vec,
+			}); err != nil {
+				return res, apperror.Internal("insert chunk during reindex", err)
+			}
+			res.ChunksReindexed++
+		}
+		res.DocsReindexed++
+	}
+	if s.authSvc != nil {
+		_ = s.authSvc.RecordAudit(ctx, actor.WorkspaceID, string(actor.Kind), actor.SubjectID.String(), "knowledge.reindex", "workspace", actor.WorkspaceID.String(), map[string]any{
+			"docs_reindexed":   res.DocsReindexed,
+			"chunks_reindexed": res.ChunksReindexed,
+			"embed_model":      res.EmbedModel,
+		})
+	}
+	return res, nil
+}
+
+// UpsertDocumentInput carries structured metadata for creating/updating either a Policy Document or a Structured FAQ.
+type UpsertDocumentInput struct {
+	Title            string
+	Slug             string
+	Content          string
+	Category         string
+	FileType         string
+	DocKind          string     // document | faq
+	SimilarQuestions []string   // optional alternative phrasings for FAQ recall
+	ExpiresAt        *time.Time // optional expiration timestamp
 }
 
 // UpsertDocument creates or updates a knowledge document with default metadata.
@@ -241,19 +336,45 @@ func (s *Service) UpsertDocument(ctx context.Context, actor auth.Principal, titl
 
 // UpsertDocumentWithMeta creates or updates a knowledge document, stores a revision, re-chunks & embeds it, and audits.
 func (s *Service) UpsertDocumentWithMeta(ctx context.Context, actor auth.Principal, title, slug, content, category, fileType string) (sqlc.KnowledgeDoc, error) {
-	title = strings.TrimSpace(title)
-	content = strings.TrimSpace(content)
+	return s.UpsertDocumentFull(ctx, actor, UpsertDocumentInput{
+		Title:    title,
+		Slug:     slug,
+		Content:  content,
+		Category: category,
+		FileType: fileType,
+		DocKind:  "document",
+	})
+}
+
+// UpsertDocumentFull creates or updates a Policy Document or Structured FAQ with optional expiry & similar questions.
+func (s *Service) UpsertDocumentFull(ctx context.Context, actor auth.Principal, in UpsertDocumentInput) (sqlc.KnowledgeDoc, error) {
+	title := strings.TrimSpace(in.Title)
+	content := strings.TrimSpace(in.Content)
 	if title == "" || content == "" {
 		return sqlc.KnowledgeDoc{}, apperror.BadRequest("invalid_input", "title and content are required")
 	}
-	slug = strings.TrimSpace(slug)
+	slug := strings.TrimSpace(in.Slug)
 	if slug == "" {
-		slug = "doc-" + uuid.NewString()[:8]
+		prefix := "doc-"
+		if strings.EqualFold(strings.TrimSpace(in.DocKind), "faq") {
+			prefix = "faq-"
+		}
+		slug = prefix + uuid.NewString()[:8]
 	}
-	category = cmp.Or(strings.TrimSpace(category), "通用政策")
-	fileType = cmp.Or(strings.TrimSpace(fileType), "markdown")
+	category := cmp.Or(strings.TrimSpace(in.Category), "通用政策")
+	fileType := cmp.Or(strings.TrimSpace(in.FileType), "markdown")
+	docKind := "document"
+	if strings.EqualFold(strings.TrimSpace(in.DocKind), "faq") {
+		docKind = "faq"
+	}
+	cleanedSimilar := make([]string, 0, len(in.SimilarQuestions))
+	for _, sq := range in.SimilarQuestions {
+		if trimmed := strings.TrimSpace(sq); trimmed != "" {
+			cleanedSimilar = append(cleanedSimilar, trimmed)
+		}
+	}
 
-	doc, err := s.upsertDocInternal(ctx, actor.WorkspaceID, title, slug, content, "manual", category, fileType, actor.SubjectID.String())
+	doc, err := s.upsertDocFullInternal(ctx, actor.WorkspaceID, title, slug, content, "manual", category, fileType, docKind, cleanedSimilar, in.ExpiresAt, actor.SubjectID.String())
 	if err != nil {
 		return sqlc.KnowledgeDoc{}, err
 	}
@@ -263,21 +384,45 @@ func (s *Service) UpsertDocumentWithMeta(ctx context.Context, actor auth.Princip
 			"slug":      doc.Slug,
 			"category":  doc.Category,
 			"file_type": doc.FileType,
+			"doc_kind":  doc.DocKind,
 		})
 	}
 	return doc, nil
 }
 
 func (s *Service) upsertDocInternal(ctx context.Context, workspaceID uuid.UUID, title, slug, content, source, category, fileType, savedBy string) (sqlc.KnowledgeDoc, error) {
+	return s.upsertDocFullInternal(ctx, workspaceID, title, slug, content, source, category, fileType, "document", nil, nil, savedBy)
+}
+
+func (s *Service) upsertDocFullInternal(
+	ctx context.Context,
+	workspaceID uuid.UUID,
+	title, slug, content, source, category, fileType, docKind string,
+	similarQuestions []string,
+	expiresAt *time.Time,
+	savedBy string,
+) (sqlc.KnowledgeDoc, error) {
 	wsUUID := pgtype.UUID{Bytes: workspaceID, Valid: true}
+	if similarQuestions == nil {
+		similarQuestions = []string{}
+	}
+	similarJSON, _ := json.Marshal(similarQuestions)
+	var expTS pgtype.Timestamptz
+	if expiresAt != nil && !expiresAt.IsZero() {
+		expTS = pgtype.Timestamptz{Time: expiresAt.UTC(), Valid: true}
+	}
+
 	doc, err := s.queries.UpsertKnowledgeDoc(ctx, sqlc.UpsertKnowledgeDocParams{
-		WorkspaceID: wsUUID,
-		Title:       title,
-		Slug:        slug,
-		Content:     content,
-		Source:      source,
-		Category:    cmp.Or(category, "通用政策"),
-		FileType:    cmp.Or(fileType, "markdown"),
+		WorkspaceID:      wsUUID,
+		Title:            title,
+		Slug:             slug,
+		Content:          content,
+		Source:           source,
+		Category:         cmp.Or(category, "通用政策"),
+		FileType:         cmp.Or(fileType, "markdown"),
+		DocKind:          cmp.Or(docKind, "document"),
+		SimilarQuestions: similarJSON,
+		ExpiresAt:        expTS,
 	})
 	if err != nil {
 		return sqlc.KnowledgeDoc{}, apperror.Internal("upsert knowledge doc", err)
@@ -298,7 +443,7 @@ func (s *Service) upsertDocInternal(ctx context.Context, workspaceID uuid.UUID, 
 		return sqlc.KnowledgeDoc{}, apperror.Internal("clear old chunks", err)
 	}
 
-	chunks := chunkMarkdown(content)
+	chunks := buildIndexChunks(title, content, docKind, similarQuestions)
 	for i, chunk := range chunks {
 		vec := s.embedder.Embed(ctx, title+"\n"+chunk)
 		if _, err := s.queries.InsertKnowledgeChunk(ctx, sqlc.InsertKnowledgeChunkParams{
@@ -404,7 +549,9 @@ func (s *Service) DeleteDocument(ctx context.Context, actor auth.Principal, docI
 	return nil
 }
 
-// Search executes hybrid retrieval combining ParadeDB Chinese jieba BM25 + pgvector Cosine Similarity via RRF fusion.
+// Search executes two-stage hybrid retrieval:
+// Stage 1: Concurrent ParadeDB jieba BM25 + pgvector Cosine Similarity fused via RRF (with FAQ boost & expiry filtering).
+// Stage 2 (optional): Cross-Encoder Reranker over top-12 RRF candidates with graceful RRF fallback.
 func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query string, topK int) (resultHits []SearchHit, resultErr error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -420,15 +567,45 @@ func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query strin
 			titles = append(titles, fmt.Sprintf("%s (%.2f/%s)", h.Title, h.Score, h.MatchType))
 		}
 		telemetry.FinishChildObservation(span, strings.Join(titles, "; "), resultErr)
+		if len(resultHits) > 0 {
+			s.recordDocHitsAsync(workspaceID, resultHits)
+		}
 	}()
 
-	candidateLimit := max(topK*2, 8)
-	bm25Hits := s.searchBM25(ctx, workspaceID, query, candidateLimit)
-	vecHits := s.searchVector(ctx, workspaceID, query, candidateLimit)
+	candidateLimit := max(topK*3, 12)
+	var bm25Hits, vecHits []SearchHit
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		bm25Hits = s.searchBM25(ctx, workspaceID, query, candidateLimit)
+	})
+	wg.Go(func() {
+		vecHits = s.searchVector(ctx, workspaceID, query, candidateLimit)
+	})
+	wg.Wait()
 
 	if len(bm25Hits) > 0 || len(vecHits) > 0 {
-		fused := fuseRRF(bm25Hits, vecHits, topK)
+		stage1Limit := topK
+		if s.reranker.Enabled() {
+			stage1Limit = max(topK*3, 12)
+		}
+		fused := fuseRRF(bm25Hits, vecHits, stage1Limit)
 		if len(fused) > 0 {
+			if s.reranker.Enabled() && len(fused) > 1 {
+				rCtx, rSpan := telemetry.StartChildObservation(ctx, "cross-encoder-rerank", "retriever", query, "")
+				reranked, ok := s.reranker.Rerank(rCtx, query, fused, topK)
+				if ok && len(reranked) > 0 {
+					rTitles := make([]string, 0, len(reranked))
+					for _, h := range reranked {
+						rTitles = append(rTitles, fmt.Sprintf("%s (%.2f)", h.Title, h.Score))
+					}
+					telemetry.FinishChildObservation(rSpan, strings.Join(rTitles, "; "), nil)
+					return reranked, nil
+				}
+				telemetry.FinishChildObservation(rSpan, "fallback-to-rrf", nil)
+			}
+			if len(fused) > topK {
+				fused = fused[:topK]
+			}
 			return fused, nil
 		}
 	}
@@ -437,16 +614,44 @@ func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query strin
 	return s.searchBigramFallback(ctx, workspaceID, query, topK)
 }
 
+func (s *Service) recordDocHitsAsync(workspaceID uuid.UUID, hits []SearchHit) {
+	if s.queries == nil || len(hits) == 0 {
+		return
+	}
+	seen := make(map[uuid.UUID]bool, len(hits))
+	docIDs := make([]pgtype.UUID, 0, len(hits))
+	for _, h := range hits {
+		if h.DocID == uuid.Nil || seen[h.DocID] {
+			continue
+		}
+		seen[h.DocID] = true
+		docIDs = append(docIDs, pgtype.UUID{Bytes: h.DocID, Valid: true})
+	}
+	if len(docIDs) == 0 {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = s.queries.IncrementKnowledgeDocHits(ctx, sqlc.IncrementKnowledgeDocHitsParams{
+			WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
+			Column2:     docIDs,
+		})
+	}()
+}
+
 func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query string, limit int) []SearchHit {
 	bm25Query := sanitizeBM25Query(query)
 	if bm25Query == "" {
 		return nil
 	}
+	// sqlc:ignore ParadeDB ||| and pdb.score operators are not parsed by sqlc
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content, pdb.score(c.id)::float8
+		SELECT c.id, c.doc_id, c.title, d.slug, d.category, d.doc_kind, c.content, pdb.score(c.id)::float8
 		FROM knowledge_chunks c
 		JOIN knowledge_docs d ON d.id = c.doc_id
 		WHERE c.workspace_id = $1
+		  AND (d.expires_at IS NULL OR d.expires_at > NOW())
 		  AND (c.content ||| $2 OR c.title ||| $2)
 		ORDER BY pdb.score(c.id) DESC
 		LIMIT $3
@@ -459,7 +664,7 @@ func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query s
 	var hits []SearchHit
 	for rows.Next() {
 		var h SearchHit
-		if scanErr := rows.Scan(&h.ChunkID, &h.DocID, &h.Title, &h.Slug, &h.Category, &h.Content, &h.Score); scanErr == nil {
+		if scanErr := rows.Scan(&h.ChunkID, &h.DocID, &h.Title, &h.Slug, &h.Category, &h.DocKind, &h.Content, &h.Score); scanErr == nil {
 			if h.Score >= 6.0 {
 				h.MatchType = "keyword"
 				hits = append(hits, h)
@@ -488,6 +693,7 @@ func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query
 				Title:     r.Title,
 				Slug:      r.Slug,
 				Category:  r.Category,
+				DocKind:   r.DocKind,
 				Content:   r.Content,
 				Score:     r.Sim,
 				MatchType: "semantic",
@@ -497,16 +703,17 @@ func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query
 	return hits
 }
 
-// fuseRRF merges keyword (BM25) and semantic (pgvector) rankings via Reciprocal Rank Fusion (k=60).
+// fuseRRF merges keyword (BM25) and semantic (pgvector) rankings via Reciprocal Rank Fusion (k=60),
+// applying a controlled priority boost for high-confidence structured FAQ matches.
 func fuseRRF(bm25Hits, vecHits []SearchHit, topK int) []SearchHit {
 	const rrfK = 60.0
 	type acc struct {
-		hit        SearchHit
-		rrfScore   float64
-		hasBM25    bool
-		hasVec     bool
-		bm25Score  float64
-		vecScore   float64
+		hit       SearchHit
+		rrfScore  float64
+		hasBM25   bool
+		hasVec    bool
+		bm25Score float64
+		vecScore  float64
 	}
 	byChunk := make(map[uuid.UUID]*acc, len(bm25Hits)+len(vecHits))
 	for rank, h := range bm25Hits {
@@ -526,8 +733,12 @@ func fuseRRF(bm25Hits, vecHits []SearchHit, topK int) []SearchHit {
 	merged := make([]SearchHit, 0, len(byChunk))
 	for _, a := range byChunk {
 		h := a.hit
+		boost := 0.0
+		if h.DocKind == "faq" && (a.vecScore >= 0.72 || (a.hasBM25 && a.hasVec)) {
+			boost = 0.008
+		}
 		// Normalize RRF into a clear human-readable relevance score (roughly 0..10).
-		h.Score = a.rrfScore * 260.0
+		h.Score = (a.rrfScore + boost) * 260.0
 		switch {
 		case a.hasBM25 && a.hasVec:
 			h.MatchType = "hybrid"
@@ -591,18 +802,87 @@ func (s *Service) searchBigramFallback(ctx context.Context, workspaceID uuid.UUI
 	return scored, nil
 }
 
-func chunkMarkdown(content string) []string {
-	parts := strings.Split(content, "\n\n")
+// buildIndexChunks produces indexable chunks with heading breadcrumbs & sliding overlap
+// for documents, or unified Q&A + similar-question chunks for structured FAQs.
+func buildIndexChunks(title, content, docKind string, similarQuestions []string) []string {
+	if docKind == "faq" {
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "Standard Question: %s\n", strings.TrimSpace(title))
+		if len(similarQuestions) > 0 {
+			sb.WriteString("Similar Questions:\n")
+			for _, q := range similarQuestions {
+				if trimmed := strings.TrimSpace(q); trimmed != "" {
+					fmt.Fprintf(&sb, "- %s\n", trimmed)
+				}
+			}
+		}
+		fmt.Fprintf(&sb, "\nAnswer:\n%s", strings.TrimSpace(content))
+		return chunkMarkdownWithBreadcrumbs(title, sb.String())
+	}
+	return chunkMarkdownWithBreadcrumbs(title, content)
+}
+
+// chunkMarkdownWithBreadcrumbs splits Markdown into semantic chunks (~600 runes) while
+// preserving parent heading breadcrumbs (# Title > ## Section) and ~100-rune sliding overlap
+// across consecutive chunks in the same section.
+func chunkMarkdownWithBreadcrumbs(docTitle, content string) []string {
+	const (
+		maxChunkRunes = 600
+		overlapRunes  = 100
+	)
+	parts := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n\n")
 	var chunks []string
 	var cur strings.Builder
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
+	activeHeading := ""
+
+	flush := func(nextOverlap string) {
+		body := strings.TrimSpace(cur.String())
+		if body == "" {
+			cur.Reset()
+			return
+		}
+		breadcrumb := strings.TrimSpace(docTitle)
+		if activeHeading != "" && !strings.HasPrefix(body, "#") {
+			if breadcrumb != "" {
+				breadcrumb = breadcrumb + " > " + activeHeading
+			} else {
+				breadcrumb = activeHeading
+			}
+		}
+		if breadcrumb != "" && !strings.HasPrefix(body, "[") {
+			chunks = append(chunks, "["+breadcrumb+"]\n"+body)
+		} else {
+			chunks = append(chunks, body)
+		}
+		cur.Reset()
+		if nextOverlap != "" {
+			cur.WriteString(nextOverlap)
+		}
+	}
+
+	tailRunes := func(s string, n int) string {
+		r := []rune(strings.TrimSpace(s))
+		if len(r) <= n {
+			return string(r)
+		}
+		return string(r[len(r)-n:])
+	}
+
+	for _, raw := range parts {
+		p := strings.TrimSpace(raw)
 		if p == "" {
 			continue
 		}
-		if cur.Len()+len(p) > 600 && cur.Len() > 0 {
-			chunks = append(chunks, cur.String())
-			cur.Reset()
+		if strings.HasPrefix(p, "#") {
+			if cur.Len() > 0 {
+				flush("")
+			}
+			firstLine, _, _ := strings.Cut(p, "\n")
+			activeHeading = strings.TrimSpace(strings.TrimLeft(firstLine, "#"))
+		}
+		if len([]rune(cur.String()))+len([]rune(p)) > maxChunkRunes && cur.Len() > 0 {
+			ov := tailRunes(cur.String(), overlapRunes)
+			flush(ov)
 		}
 		if cur.Len() > 0 {
 			cur.WriteString("\n\n")
@@ -610,10 +890,10 @@ func chunkMarkdown(content string) []string {
 		cur.WriteString(p)
 	}
 	if cur.Len() > 0 {
-		chunks = append(chunks, cur.String())
+		flush("")
 	}
 	if len(chunks) == 0 {
-		chunks = append(chunks, content)
+		chunks = append(chunks, strings.TrimSpace(content))
 	}
 	return chunks
 }

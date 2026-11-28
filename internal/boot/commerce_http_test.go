@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	democommerce "github.com/9Ashwin/vera/examples/demo-commerce"
+	samplecommerce "github.com/9Ashwin/vera/examples/sample-commerce"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/boot"
 	"github.com/9Ashwin/vera/internal/ecommerce"
@@ -20,11 +20,11 @@ import (
 func TestDecoupledCommerceHTTP_HMACAndMultiStoreIsolation(t *testing.T) {
 	app := bootPhase2App(t, boot.Options{})
 
-	// 1. Start independent PostgreSQL-backed demo-commerce server with HMAC-SHA256 verification.
+	// 1. Start independent PostgreSQL-backed sample-commerce server with HMAC-SHA256 verification.
 	secret := "test-commerce-hmac-secret"
-	comSrv, err := democommerce.NewServer(t.Context(), app.Pool, secret)
+	comSrv, err := samplecommerce.NewServer(t.Context(), app.Pool, secret)
 	if err != nil {
-		t.Fatalf("init demo-commerce: %v", err)
+		t.Fatalf("init sample-commerce: %v", err)
 	}
 	ts := httptest.NewServer(comSrv.Router())
 	defer ts.Close()

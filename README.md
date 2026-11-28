@@ -3,18 +3,24 @@
 </div>
 
 <div align="center">
-  <img src="./web/public/icons/chat.svg" alt="Vera" width="76" height="76" />
+  <img src="./web/public/icons/vera-mascot.svg" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
   <p><strong>AI-First Transactional Customer Support Desk &amp; Human Handoff Platform</strong><br/>
   Decoupled Go API Backend + Mobile H5 Customer App / Embeddable Widget + 3-Column Operator Workbench</p>
   <p>
+    <a href="https://github.com/9Ashwin/vera/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-18181B?style=flat-square" alt="Release v0.1.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
     <img src="https://img.shields.io/badge/PostgreSQL_17-ParadeDB_%2B_pgvector-336791?style=flat-square&logo=postgresql&logoColor=white" alt="ParadeDB PG17" />
     <img src="https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis 7" />
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4F46E5?style=flat-square" alt="OTLP" />
   </p>
+  <p>
+    <a href="https://9ashwin.github.io/vera/">Documentation Site</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 Release Notes</a>
+  </p>
 </div>
+
+> **Why "Vera"?** — From Latin ***vera*** (*true, verified, faithful*). In customer support, sounding fluent is not enough: every answer must stay grounded in **verified store policies and real-time order state**, and every monetary action must pass through a **deterministic approval &amp; idempotency ledger** with seamless human handoff when judgment is required.
 
 ---
 
@@ -49,8 +55,8 @@
   <img src="./docs/screenshots/en/desk-settings.png" alt="Settings Center and Preferences" width="100%" />
 </p>
 
-### 5. Built-in Agent Evaluation Studio &amp; Langfuse Experiment Loop
-- Ships with a 22-case after-sales regression dataset covering policy RAG, order lookup, approval boundaries, human handoff, anti-hallucination refusal, and prompt-injection defense. Executes dual-layer grading (Deterministic Critical-Failure Hard Gate + LLM-as-a-Judge 100-point Rubric), side-by-side A/B run comparison, and automatic sync to **Langfuse Cloud**.
+### 5. Built-in Agent Evaluation Studio, Production Flywheel &amp; Langfuse Cloud Sync
+- Ships with desensitized bilingual regression suites under [`testdata/evals/`](./testdata/evals/) (20 ZH + 16 EN cases combining flagship policies, Bitext-adapted colloquial intents, τ-bench-style order/tool state assertions, and red-team hard gates), `pass^3` consistency verification, one-command live flywheel simulation (`make flywheel`), dual-layer grading (Hard Gate + LLM-as-a-Judge), A/B version diffing, and clean semantic **Langfuse Cloud** OTLP + Dataset/Score sync.
 
 <p align="center">
   <img src="./docs/screenshots/en/desk-evals.png" alt="Evaluation Studio and Version Diff" width="100%" />
@@ -65,12 +71,13 @@ Vera uses a **decoupled multi-service architecture** with four independent deplo
 | Service | Default Port | Responsibility |
 | --- | --- | --- |
 | **Go API Server** (`cmd/vera`) | `:8088` | Pure REST + SSE API, MAF Go assistant runtime, ParadeDB BM25 + pgvector hybrid retrieval, Redis locks/events, Online Auto-QA, Knowledge Mining, `/widget.js` SDK, scheduled automations |
-| **Persistent Demo Commerce API** (`cmd/demo-commerce`) | `:8090` | Independent PostgreSQL-backed e-commerce microservice (`commerce` schema) with 5-min anti-replay `HMAC-SHA256` verification and idempotent refunds |
+| **Reference Commerce API** (`cmd/sample-commerce`) | `:8090` | Modular PostgreSQL-backed reference e-commerce microservice (`examples/sample-commerce/`, `commerce` schema) with 5-min anti-replay `HMAC-SHA256` verification and idempotent refunds |
 | **Customer Portal Frontend** (`VITE_APP_MODE=visitor`) | `:5173` | Mobile H5 customer chat (`/`), frameless embed iframe (`/embed`), dual-store switcher (`CN` / `Global EN`), and storefront widget simulator |
 | **Operator Desk Frontend** (`VITE_APP_MODE=desk`) | `:5174` | 3-column workbench, SLA ticket desk with preset templates, approval queue, knowledge base &amp; mining, eval studio, Auto-QA metrics, and settings center |
 
 ### Key Engineering Highlights
 - **Transactional Safety**: Double-key PostgreSQL `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry) + two-tier write gates (Customer Confirmation ≤ ¥500 vs. Operator Approval > ¥500) + signed HTTP commerce adapter.
+- **Declarative Agent Profiles &amp; Editable SOP Playbooks**: Configure per-store and per-skill-group personas, safe tool allowlists, deterministic handoff triggers, and live Markdown SOP playbooks — intentionally excluding arbitrary code/shell sandboxes from customer-facing support.
 - **Resilient AI Runtime**: Built on **Microsoft Agent Framework for Go (MAF)** with PostgreSQL history persistence, `primary`/`fast`/`fallback` model router, deterministic OWASP prompt-injection guardrail, and OpenTelemetry / Langfuse OTLP semantic tracing.
 - **Online Auto-QA &amp; Offline Eval Studio**: 100% post-resolution QA scoring (policy accuracy, safety, etiquette, promise-fulfillment check) paired with a 22-case offline regression gate.
 - **Dual-Flagship Multi-Workspace Isolation**: Pre-seeded Chinese Flagship Store (`default`) and English Global Store (`global-flagship`) with isolated knowledge bases, settings, tickets, channels, RBAC, and synced bilingual UX.
@@ -85,7 +92,7 @@ cp .env.example .env
 make up
 ```
 
-### 2. Start Persistent Demo Commerce API (`:8090`) &amp; Vera API (`:8088`)
+### 2. Start Reference Commerce API (`:8090`) &amp; Vera API (`:8088`)
 ```bash
 # Terminal 1 — Independent PostgreSQL-backed Commerce Microservice
 make dev-commerce
@@ -113,7 +120,10 @@ make dev-desk
 ## Production Build &amp; Verification
 
 ```bash
-# Build pure Go API binary + two separate frontend bundles (dist-visitor / dist-desk)
+# Run Go + Web static lint, sqlc guard, i18n parity & typecheck
+make lint
+
+# Build pure Go API binaries + two separate frontend bundles (dist-visitor / dist-desk)
 make build
 
 # Run Go vet & race tests

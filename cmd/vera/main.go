@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -12,9 +14,16 @@ import (
 
 	"github.com/9Ashwin/vera/internal/boot"
 	"github.com/9Ashwin/vera/internal/config"
+	"github.com/9Ashwin/vera/internal/version"
 )
 
 func main() {
+	showVersion := flag.Bool("version", false, "print Vera version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println("vera", version.GetInfo())
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -43,7 +52,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("vera listening", "addr", cfg.AppAddr)
+		slog.Info("vera listening", "addr", cfg.AppAddr, "version", version.GetInfo())
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}

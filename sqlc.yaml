@@ -20,12 +20,12 @@ sql:
               import: "github.com/pgvector/pgvector-go"
               type: "Vector"
   - engine: "postgresql"
-    schema: "examples/demo-commerce/db/schema.sql"
-    queries: "examples/demo-commerce/db/queries"
+    schema: "examples/sample-commerce/db/schema.sql"
+    queries: "examples/sample-commerce/db/queries"
     gen:
       go:
         package: "commercesqlc"
-        out: "examples/demo-commerce/sqlc"
+        out: "examples/sample-commerce/sqlc"
         sql_package: "pgx/v5"
         emit_json_tags: true
         emit_empty_slices: true

@@ -7,6 +7,7 @@ import {
   Camera,
   Check,
   ClipboardList,
+  Compass,
   FlaskConical,
   Globe,
   Inbox,
@@ -32,12 +33,20 @@ import {
   type CommandPaletteItem,
 } from '@vera/ui'
 import { cn } from '@/components/ui'
+import { OnboardingWizard } from '@/components/OnboardingWizard'
 
 export function DeskLayout() {
   const navigate = useNavigate()
   const { locale, setLocale, toggleLocale, t } = useI18n()
   const { prefs, updatePref } = useDeskPreferences()
   const [cmdOpen, setCmdOpen] = useState(false)
+  const [onboardingOpen, setOnboardingOpen] = useState(() => {
+    if (sessionStorage.getItem('vera_open_onboarding') === '1') {
+      sessionStorage.removeItem('vera_open_onboarding')
+      return true
+    }
+    return false
+  })
   const [token, setToken] = useState(() => localStorage.getItem('vera_token') ?? '')
   const [operator, setOperator] = useState<Principal | null>(null)
   const [profile, setProfile] = useState<OperatorProfile | null>(null)
@@ -259,6 +268,15 @@ export function DeskLayout() {
         onSelect: () => navigate('/desk/settings'),
       },
       {
+        id: 'nav-onboarding',
+        label: t('onboarding.title'),
+        hint: t('nav.guide'),
+        group: t('layout.cmdGroupSystem'),
+        keywords: 'onboarding guide quickstart 新手 引导',
+        icon: <Compass className="h-4 w-4" />,
+        onSelect: () => setOnboardingOpen(true),
+      },
+      {
         id: 'act-visitor',
         label: t('nav.switchToVisitor'),
         hint: t('layout.cmdHintVisitor'),
@@ -318,8 +336,9 @@ export function DeskLayout() {
       />
       {/* Calm Minimal Navigation Rail */}
       <nav className="relative flex w-[68px] shrink-0 flex-col items-center border-r border-zinc-200/70 bg-[#FAFAFA] py-3.5">
-        <Link to="/desk" title="Vera" className="transition-transform hover:scale-105">
-          <img src="/icons/chat.svg" alt="Vera" className="h-8 w-8" />
+        <Link to="/desk" title="Vera" className="group flex flex-col items-center gap-0.5 transition-transform hover:scale-105">
+          <img src="/icons/vera-mascot.svg" alt="Vera" className="h-9 w-9" />
+          <span className="text-[9px] font-bold tracking-[0.14em] text-[#17253d] uppercase">Vera</span>
         </Link>
 
         {/* Multi-Store / Workspace Switcher Button */}
@@ -431,6 +450,7 @@ export function DeskLayout() {
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                data-tour={`nav-${item.to.replace(/^\/desk\/?/, '') || 'inbox'}`}
                 className={({ isActive }) =>
                   cn(
                     'relative flex w-12 flex-col items-center gap-1 rounded-xl py-2 text-[10px] font-medium transition-colors',
@@ -494,8 +514,19 @@ export function DeskLayout() {
             <span>{t('nav.visitorPortal')}</span>
           </a>
 
+          <button
+            type="button"
+            onClick={() => setOnboardingOpen(true)}
+            title={t('onboarding.title')}
+            className="flex w-12 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium text-zinc-500 transition-colors hover:bg-zinc-200/50 hover:text-zinc-900"
+          >
+            <Compass className="h-4 w-4" />
+            <span>{t('nav.guide')}</span>
+          </button>
+
           <NavLink
             to="/desk/settings"
+            data-tour="nav-settings"
             className={({ isActive }) =>
               cn(
                 'flex w-12 flex-col items-center gap-0.5 rounded-xl py-1.5 text-[10px] font-medium transition-colors',
@@ -658,6 +689,12 @@ export function DeskLayout() {
       <div key={operator?.workspace_id ?? 'ws'} className="min-w-0 flex-1 overflow-hidden">
         <Outlet context={{ token, operator, profile }} />
       </div>
+
+      <OnboardingWizard
+        open={onboardingOpen}
+        onClose={() => setOnboardingOpen(false)}
+        visitorPortalUrl={getVisitorPortalUrl()}
+      />
     </div>
   )
 }

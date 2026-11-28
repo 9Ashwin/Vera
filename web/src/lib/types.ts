@@ -181,6 +181,11 @@ export interface KnowledgeDoc {
   slug: string
   category?: string
   file_type?: string
+  doc_kind?: 'document' | 'faq'
+  similar_questions?: string[]
+  hit_count?: number
+  last_hit_at?: string | null
+  expires_at?: string | null
   content: string
   source: string
   updated_at: string
@@ -451,6 +456,8 @@ export interface MetricsResponse {
     resolution_rate: number
     handoff_rate: number
     avg_latency_ms: number
+    avg_ttft_ms?: number
+    p95_ttft_ms?: number
     total_prompt_tokens: number
     total_completion_tokens: number
     total_tool_calls: number
@@ -667,4 +674,38 @@ export interface APIToolTestResult {
   request_url: string
   response: string
   error_detail?: string
+}
+
+export interface ToolDescriptor {
+  name: string
+  category: 'read_only' | 'approval_guarded' | 'handoff' | string
+  description: string
+}
+
+export interface AgentProfile {
+  id: string
+  slug: string
+  name: string
+  description: string
+  skill_group_slug: string
+  system_prompt: string
+  allowed_tools: string[]
+  kb_categories: string[]
+  skill_slugs: string[]
+  handoff_triggers: string[]
+  max_turns_before_handoff: number
+  is_default: boolean
+  enabled: boolean
+  updated_at: string
+}
+
+export interface WorkspaceSkill {
+  id: string
+  slug: string
+  name: string
+  description: string
+  content: string
+  enabled: boolean
+  updated_by: string
+  updated_at: string
 }

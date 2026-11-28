@@ -11,12 +11,12 @@ import {
   RotateCcw,
   Save,
   Search,
-  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { WorkspaceSkillsPanel } from '@/components/WorkspaceSkillsPanel'
 import type {
   KnowledgeChunk,
   KnowledgeDoc,
@@ -24,25 +24,32 @@ import type {
   KnowledgeRevision,
   KnowledgeSearchHit,
   Principal,
-  SkillSummary,
+  WorkspaceSkill,
 } from '@/lib/types'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { cn, formatTime } from '@/components/ui'
 
-const CATEGORIES = ['全部', '退换货政策', '物流与运费', '理赔与补发', '发票与票据', '通用政策']
-
 export function DeskKnowledgePage() {
   const { token, operator } = useOutletContext<{ token: string; operator: Principal | null }>()
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const isAdmin = operator?.role === 'admin'
+
+  const categoryOptions = [
+    { id: '__all__', label: t('knowledge.catAll') },
+    { id: 'returns', label: t('knowledge.catReturns') },
+    { id: 'shipping', label: t('knowledge.catShipping') },
+    { id: 'claims', label: t('knowledge.catClaims') },
+    { id: 'invoice', label: t('knowledge.catInvoice') },
+    { id: 'general', label: t('knowledge.catGeneral') },
+  ]
 
   const [tab, setTab] = useState<'docs' | 'mining' | 'search' | 'skills'>('docs')
   const [docs, setDocs] = useState<KnowledgeDoc[]>([])
   const [miningItems, setMiningItems] = useState<KnowledgeMiningItem[]>([])
   const [adoptingId, setAdoptingId] = useState<string | null>(null)
   const [adoptAnswer, setAdoptAnswer] = useState('')
-  const [skills, setSkills] = useState<SkillSummary[]>([])
-  const [activeCategory, setActiveCategory] = useState('全部')
+  const [workspaceSkills, setWorkspaceSkills] = useState<WorkspaceSkill[]>([])
+  const [activeCategory, setActiveCategory] = useState('__all__')
   const [docFilter, setDocFilter] = useState('')
   const [activeDocId, setActiveDocId] = useState<string>('')
   const [editorMode, setEditorMode] = useState<'view' | 'edit' | 'create'>('view')
@@ -52,7 +59,10 @@ export function DeskKnowledgePage() {
   // Editor fields
   const [editTitle, setEditTitle] = useState('')
   const [editSlug, setEditSlug] = useState('')
-  const [editCategory, setEditCategory] = useState('通用政策')
+  const [editCategory, setEditCategory] = useState('')
+  const [editDocKind, setEditDocKind] = useState<'document' | 'faq'>('document')
+  const [editSimilarQuestions, setEditSimilarQuestions] = useState('')
+  const [editExpiresAt, setEditExpiresAt] = useState('')
   const [editContent, setEditContent] = useState('')
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -74,13 +84,13 @@ export function DeskKnowledgePage() {
 
   const refresh = useCallback(async () => {
     if (!token) return
-    const [d, s, m] = await Promise.all([
+    const [d, ws, m] = await Promise.all([
       deskApi.listKnowledge(token),
-      deskApi.listSkills(token),
+      deskApi.listWorkspaceSkills(token).catch(() => [] as WorkspaceSkill[]),
       deskApi.listKnowledgeMining(token).catch(() => [] as KnowledgeMiningItem[]),
     ])
     setDocs(d)
-    setSkills(s)
+    setWorkspaceSkills(ws)
     setMiningItems(m)
     setActiveDocId((cur) => {
       if (cur && d.some((doc) => doc.id === cur)) return cur
@@ -112,12 +122,20 @@ export function DeskKnowledgePage() {
     void loadDocExtras()
   }, [loadDocExtras])
 
+  // Dynamically derive unique categories from loaded docs plus defaults
+  const uniqueDocCategories = Array.from(
+    new Set(docs.map((d) => d.category || t('knowledge.catGeneral'))),
+  )
+
   const startCreate = () => {
     setTab('docs')
     setEditorMode('create')
     setEditTitle('')
     setEditSlug('')
-    setEditCategory(activeCategory !== '全部' ? activeCategory : '通用政策')
+    setEditCategory(activeCategory !== '__all__' ? activeCategory : t('knowledge.catGeneral'))
+    setEditDocKind('document')
+    setEditSimilarQuestions('')
+    setEditExpiresAt('')
     setEditContent('')
     setErrorMsg(null)
   }
@@ -128,7 +146,10 @@ export function DeskKnowledgePage() {
     setEditorMode('edit')
     setEditTitle(doc.title)
     setEditSlug(doc.slug)
-    setEditCategory(doc.category || '通用政策')
+    setEditCategory(doc.category || t('knowledge.catGeneral'))
+    setEditDocKind(doc.doc_kind === 'faq' ? 'faq' : 'document')
+    setEditSimilarQuestions((doc.similar_questions || []).join('\n'))
+    setEditExpiresAt(doc.expires_at ? doc.expires_at.slice(0, 10) : '')
     setEditContent(doc.content)
     setErrorMsg(null)
   }
@@ -139,16 +160,16 @@ export function DeskKnowledgePage() {
     setUploading(true)
     setErrorMsg(null)
     try {
-      const cat = activeCategory !== '全部' ? activeCategory : '通用政策'
+      const cat = activeCategory !== '__all__' ? activeCategory : t('knowledge.catGeneral')
       const saved = await deskApi.uploadKnowledgeFile(token, file, cat)
       await refresh()
       setTab('docs')
       setActiveDocId(saved.id)
       setEditorMode('view')
       setViewSubTab('article')
-      setNotice(`已自动解析并导入「${saved.title}」（支持 PDF/Word/Excel/CSV/Markdown）`)
+      setNotice(t('knowledge.uploadedNotice', { title: saved.title }))
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : '导入解析失败')
+      setErrorMsg(err instanceof Error ? err.message : t('knowledge.uploadFailed'))
     } finally {
       setUploading(false)
       e.target.value = ''
@@ -161,20 +182,29 @@ export function DeskKnowledgePage() {
     setSaving(true)
     setErrorMsg(null)
     try {
+      const similar = editSimilarQuestions
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean)
       const saved = await deskApi.upsertKnowledge(
         token,
         editTitle.trim(),
         editSlug.trim(),
         editContent,
-        editCategory,
+        editCategory || t('knowledge.catGeneral'),
+        {
+          doc_kind: editDocKind,
+          similar_questions: editDocKind === 'faq' ? similar : [],
+          expires_at: editExpiresAt.trim() || undefined,
+        },
       )
       await refresh()
       setActiveDocId(saved.id)
       setEditorMode('view')
       await loadDocExtras()
-      setNotice(`文档「${saved.title}」已保存并同步生效`)
+      setNotice(t('knowledge.savedNotice', { title: saved.title }))
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : '保存失败')
+      setErrorMsg(err instanceof Error ? err.message : t('knowledge.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -185,30 +215,30 @@ export function DeskKnowledgePage() {
     await deskApi.updateKnowledgeChunk(token, chunkId, editingChunkText)
     setEditingChunkId(null)
     await loadDocExtras()
-    setNotice('该检索段落已更新并重新生效')
+    setNotice(t('knowledge.chunkSaved'))
   }
 
   const handleRollback = async (rev: KnowledgeRevision) => {
     if (!token || !activeDoc) return
-    if (!window.confirm(`确定将文档「${activeDoc.title}」恢复到 ${formatTime(rev.created_at)} 的历史版本吗？`)) return
+    if (!window.confirm(t('knowledge.rollbackConfirm', { title: activeDoc.title, time: formatTime(rev.created_at) })))
+      return
     await deskApi.rollbackKnowledgeRevision(token, activeDoc.id, rev.id)
     await refresh()
     await loadDocExtras()
     setViewSubTab('article')
-    setNotice('已回滚至选定历史版本')
+    setNotice(t('knowledge.rollbackDone'))
   }
 
   const handleDelete = async (doc: KnowledgeDoc) => {
-    if (!window.confirm(`确定删除政策文档「${doc.title}」吗？删除后客服将不再引用该文档。`)) return
+    if (!window.confirm(t('knowledge.deleteConfirm', { title: doc.title }))) return
     setErrorMsg(null)
     try {
       await deskApi.deleteKnowledge(token, doc.id)
       setEditorMode('view')
-      setNotice(`已删除文档「${doc.title}」`)
       setActiveDocId('')
       await refresh()
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : '删除失败')
+      setErrorMsg(err instanceof Error ? err.message : t('knowledge.saveFailed'))
     }
   }
 
@@ -224,8 +254,51 @@ export function DeskKnowledgePage() {
     }
   }
 
+  const fileTypeLabel = (ft?: string): string => {
+    switch (ft) {
+      case 'pdf':
+        return 'PDF'
+      case 'docx':
+        return 'Word'
+      case 'xlsx':
+        return 'Excel'
+      case 'csv':
+        return 'CSV'
+      case 'text':
+        return t('knowledge.fileText')
+      default:
+        return t('knowledge.fileDoc')
+    }
+  }
+
+  const matchTypeLabel = (mt?: KnowledgeSearchHit['match_type']): string => {
+    switch (mt) {
+      case 'hybrid':
+        return t('knowledge.matchHybrid')
+      case 'semantic':
+        return t('knowledge.matchSemantic')
+      default:
+        return t('knowledge.matchKeyword')
+    }
+  }
+
+  const sampleQueries =
+    locale === 'en'
+      ? [
+          'How does 7-day no-reason return shipping work?',
+          'My parcel arrived damaged with a missing accessory',
+          'How do I request a corporate VAT invoice?',
+          'Are opened earbuds eligible for returns?',
+        ]
+      : [
+          '退货运费险怎么赔付',
+          '包裹摔碎少配件了怎么理赔',
+          '公司报销怎么开增值税专票',
+          '蓝牙耳机拆封了可以退货吗',
+        ]
+
   const filteredDocs = docs.filter((d) => {
-    if (activeCategory !== '全部' && (d.category || '通用政策') !== activeCategory) return false
+    if (activeCategory !== '__all__' && (d.category || t('knowledge.catGeneral')) !== activeCategory) return false
     const q = docFilter.trim().toLowerCase()
     if (!q) return true
     return (
@@ -251,7 +324,7 @@ export function DeskKnowledgePage() {
                 }),
               },
               { id: 'search' as const, label: t('knowledge.tabSearch') },
-              { id: 'skills' as const, label: t('knowledge.tabSkills', { count: skills.length }) },
+              { id: 'skills' as const, label: t('knowledge.tabSkills', { count: workspaceSkills.length }) },
             ].map((item) => (
               <button
                 key={item.id}
@@ -286,7 +359,7 @@ export function DeskKnowledgePage() {
               className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
             >
               <Upload className="h-3.5 w-3.5" />
-              {uploading ? '导入中...' : '导入文件'}
+              {uploading ? t('knowledge.importing') : t('knowledge.importDoc')}
             </button>
             <button
               type="button"
@@ -294,7 +367,7 @@ export function DeskKnowledgePage() {
               className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-zinc-800"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
-              新建文档
+              {t('knowledge.newDoc')}
             </button>
           </div>
         )}
@@ -318,7 +391,7 @@ export function DeskKnowledgePage() {
             }}
             className="text-zinc-500 hover:text-zinc-900"
           >
-            关闭
+            {t('common.close')}
           </button>
         </div>
       )}
@@ -326,7 +399,6 @@ export function DeskKnowledgePage() {
       {/* TAB 1: Documents Library */}
       {tab === 'docs' && (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          {/* Calm Left Document Rail */}
           <aside className="flex w-[284px] shrink-0 min-h-0 flex-col border-r border-zinc-200/70 bg-[#FAFAFA]">
             <div className="space-y-2 px-3.5 pt-3.5 pb-2.5">
               <div className="relative">
@@ -334,19 +406,22 @@ export function DeskKnowledgePage() {
                 <input
                   value={docFilter}
                   onChange={(e) => setDocFilter(e.target.value)}
-                  placeholder="搜索文档..."
+                  placeholder={t('knowledge.searchDocsPlaceholder')}
                   className="w-full rounded-lg border border-zinc-200/80 bg-white py-1.5 pl-8 pr-2.5 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
                 />
               </div>
               <select
                 value={activeCategory}
                 onChange={(e) => setActiveCategory(e.target.value)}
-                aria-label="文档分类筛选"
+                aria-label={t('knowledge.categoryLabel')}
                 className="w-full rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-xs text-zinc-700 focus:border-zinc-400 focus:outline-none"
               >
-                {CATEGORIES.map((cat) => (
+                <option value="__all__">
+                  {t('knowledge.catAll')} ({docs.length})
+                </option>
+                {uniqueDocCategories.map((cat) => (
                   <option key={cat} value={cat}>
-                    {cat === '全部' ? `全部分类 (${docs.length})` : cat}
+                    {cat}
                   </option>
                 ))}
               </select>
@@ -354,7 +429,7 @@ export function DeskKnowledgePage() {
 
             <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
               {filteredDocs.length === 0 ? (
-                <div className="py-10 text-center text-xs text-zinc-400">暂无匹配文档</div>
+                <div className="py-10 text-center text-xs text-zinc-400">{t('knowledge.noDocs')}</div>
               ) : (
                 filteredDocs.map((d) => {
                   const selected = editorMode !== 'create' && activeDocId === d.id
@@ -378,8 +453,8 @@ export function DeskKnowledgePage() {
                         {d.title}
                       </div>
                       <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-400">
-                        <span>{d.category || '通用政策'}</span>
-                        <span className="tabular-nums">{d.content.length} 字</span>
+                        <span>{d.category || t('knowledge.catGeneral')}</span>
+                        <span className="tabular-nums">{d.content.length} chars</span>
                       </div>
                     </button>
                   )
@@ -395,7 +470,7 @@ export function DeskKnowledgePage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-white px-5 py-3">
                   <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
                     <Pencil className="h-3.5 w-3.5 text-indigo-600" />
-                    {editorMode === 'create' ? '新建政策文档' : `编辑文档：${activeDoc?.title ?? ''}`}
+                    {editorMode === 'create' ? t('knowledge.newDoc') : `${t('knowledge.edit')}: ${activeDoc?.title ?? ''}`}
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -409,14 +484,14 @@ export function DeskKnowledgePage() {
                       )}
                     >
                       <Eye className="h-3.5 w-3.5" />
-                      {splitPreview ? '分屏预览中' : '开启预览'}
+                      {t('knowledge.splitPreview')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditorMode('view')}
                       className="rounded-lg border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
                     >
-                      取消
+                      {t('knowledge.cancel')}
                     </button>
                     <button
                       type="submit"
@@ -424,67 +499,116 @@ export function DeskKnowledgePage() {
                       className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                     >
                       <Save className="h-3.5 w-3.5" />
-                      {saving ? '保存中...' : '保存文档'}
+                      {saving ? t('knowledge.saving') : t('knowledge.saveDoc')}
                     </button>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-12 gap-3 border-b border-zinc-200/80 bg-white px-5 py-3">
                   <div className="col-span-6">
-                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">文档标题</label>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                      {t('knowledge.titleLabel')}
+                    </label>
                     <input
                       required
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
-                      placeholder="例如：保价服务与价保赔付规则"
                       className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-1.5 text-sm text-zinc-900 focus:border-indigo-400 focus:bg-white focus:outline-none"
                     />
                   </div>
                   <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">所属分类</label>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                      {t('knowledge.categoryLabel')}
+                    </label>
                     <select
                       value={editCategory}
                       onChange={(e) => setEditCategory(e.target.value)}
                       className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-1.5 text-xs text-zinc-900 focus:border-indigo-400 focus:bg-white focus:outline-none"
                     >
-                      {CATEGORIES.filter((c) => c !== '全部').map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
+                      {categoryOptions
+                        .filter((c) => c.id !== '__all__')
+                        .map((c) => (
+                          <option key={c.id} value={c.label}>
+                            {c.label}
+                          </option>
+                        ))}
                     </select>
                   </div>
                   <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">文档编号（选填）</label>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                      {t('knowledge.slugLabel')}
+                    </label>
                     <input
                       value={editSlug}
                       readOnly={editorMode === 'edit'}
                       onChange={(e) => setEditSlug(e.target.value)}
-                      placeholder="留空自动生成"
                       className={cn(
                         'w-full rounded-xl border border-zinc-200 px-3 py-1.5 font-mono text-xs focus:border-indigo-400 focus:outline-none',
                         editorMode === 'edit' ? 'bg-zinc-100 text-zinc-500' : 'bg-zinc-50/50 text-zinc-900 focus:bg-white',
                       )}
                     />
                   </div>
+                  <div className="col-span-3">
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                      {t('knowledge.docKindLabel')}
+                    </label>
+                    <select
+                      value={editDocKind}
+                      onChange={(e) => setEditDocKind(e.target.value === 'faq' ? 'faq' : 'document')}
+                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-1.5 text-xs text-zinc-900 focus:border-indigo-400 focus:bg-white focus:outline-none"
+                    >
+                      <option value="document">{t('knowledge.kindDocument')}</option>
+                      <option value="faq">{t('knowledge.kindFaq')}</option>
+                    </select>
+                  </div>
+                  <div className="col-span-3">
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                      {t('knowledge.expiresAtLabel')}
+                    </label>
+                    <input
+                      type="date"
+                      value={editExpiresAt}
+                      onChange={(e) => setEditExpiresAt(e.target.value)}
+                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-1.5 text-xs text-zinc-900 focus:border-indigo-400 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                  {editDocKind === 'faq' && (
+                    <div className="col-span-6">
+                      <label className="mb-1 block text-[11px] font-medium text-zinc-500">
+                        {t('knowledge.similarQuestionsLabel')}
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={editSimilarQuestions}
+                        onChange={(e) => setEditSimilarQuestions(e.target.value)}
+                        placeholder={t('knowledge.similarQuestionsPlaceholder')}
+                        className="w-full resize-none rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-1.5 text-xs text-zinc-900 focus:border-indigo-400 focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  )}
                 </div>
 
-                <div className={cn('grid min-h-0 flex-1 overflow-hidden', splitPreview ? 'grid-cols-2 divide-x divide-zinc-200/80' : 'grid-cols-1')}>
+                <div
+                  className={cn(
+                    'grid min-h-0 flex-1 overflow-hidden',
+                    splitPreview ? 'grid-cols-2 divide-x divide-zinc-200/80' : 'grid-cols-1',
+                  )}
+                >
                   <textarea
                     required
                     value={editContent}
                     onChange={(e) => setEditContent(e.target.value)}
-                    placeholder="# 一级标题&#10;&#10;编写售后政策与服务说明，支持标题、列表、加粗与表格，保存后客服将实时生效..."
+                    placeholder="# Policy Title"
                     className="h-full w-full resize-none bg-white p-5 font-mono text-xs leading-relaxed text-zinc-800 focus:outline-none"
                   />
                   {splitPreview && (
                     <div className="h-full overflow-y-auto bg-[#F8F8FA] p-5">
-                      <div className="mb-2 text-[11px] font-medium text-zinc-400">实时排版预览</div>
+                      <div className="mb-2 text-[11px] font-medium text-zinc-400">{t('knowledge.splitPreview')}</div>
                       <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
                         {editContent.trim() ? (
                           <MarkdownBody content={editContent} />
                         ) : (
-                          <p className="text-xs text-zinc-400">在左侧输入文档正文即可实时预览效果...</p>
+                          <p className="text-xs text-zinc-400">{t('knowledge.contentLabel')}</p>
                         )}
                       </div>
                     </div>
@@ -496,13 +620,42 @@ export function DeskKnowledgePage() {
                 <div className="mx-auto max-w-[740px] px-10 py-8">
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-[11px] text-zinc-400">
-                        <span>{activeDoc.category || '通用政策'}</span>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                        {activeDoc.doc_kind === 'faq' && (
+                          <span className="rounded bg-zinc-900 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                            FAQ
+                          </span>
+                        )}
+                        <span>{activeDoc.category || t('knowledge.catGeneral')}</span>
                         <span>·</span>
                         <span>{fileTypeLabel(activeDoc.file_type)}</span>
+                        {(activeDoc.hit_count ?? 0) > 0 && (
+                          <>
+                            <span>·</span>
+                            <span>{t('knowledge.hitsCount', { count: activeDoc.hit_count ?? 0 })}</span>
+                          </>
+                        )}
+                        {activeDoc.expires_at && (
+                          <>
+                            <span>·</span>
+                            <span>{t('knowledge.expiresOn', { date: activeDoc.expires_at.slice(0, 10) })}</span>
+                          </>
+                        )}
                         <span>·</span>
-                        <span>更新于 {formatTime(activeDoc.updated_at)}</span>
+                        <span>{formatTime(activeDoc.updated_at)}</span>
                       </div>
+                      {activeDoc.doc_kind === 'faq' && (activeDoc.similar_questions?.length ?? 0) > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {activeDoc.similar_questions?.map((sq) => (
+                            <span
+                              key={sq}
+                              className="rounded-md bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-600"
+                            >
+                              {sq}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-950">
                         {activeDoc.title}
                       </h2>
@@ -516,12 +669,12 @@ export function DeskKnowledgePage() {
                           className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
                         >
                           <Pencil className="h-3.5 w-3.5" />
-                          编辑
+                          {t('knowledge.edit')}
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleDelete(activeDoc)}
-                          title="删除文档"
+                          title={t('knowledge.delete')}
                           className="inline-flex items-center gap-1 rounded-lg p-1.5 text-zinc-400 transition hover:bg-rose-50 hover:text-rose-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -533,9 +686,9 @@ export function DeskKnowledgePage() {
                   {/* Quiet Underline Sub-Tabs */}
                   <div className="mt-5 flex items-center gap-5 border-b border-zinc-100">
                     {[
-                      { id: 'article' as const, label: '全文', icon: FileText },
-                      { id: 'chunks' as const, label: `分段 (${chunks.length})`, icon: Layers },
-                      { id: 'revisions' as const, label: `历史 (${revisions.length})`, icon: History },
+                      { id: 'article' as const, label: t('knowledge.subTabArticle'), icon: FileText },
+                      { id: 'chunks' as const, label: t('knowledge.subTabChunks', { count: chunks.length }), icon: Layers },
+                      { id: 'revisions' as const, label: t('knowledge.subTabRevisions', { count: revisions.length }), icon: History },
                     ].map((st) => (
                       <button
                         key={st.id}
@@ -562,78 +715,78 @@ export function DeskKnowledgePage() {
 
                     {viewSubTab === 'chunks' && (
                       <div className="divide-y divide-zinc-100">
-                        {chunks.map((c) => {
-                          const isEditing = editingChunkId === c.id
-                          return (
-                            <div key={c.id} className="py-5 first:pt-0">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-medium text-zinc-400">
-                                  段落 #{c.chunk_index + 1} · {c.content.length} 字
-                                </span>
-                                {isAdmin && !isEditing && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingChunkId(c.id)
-                                      setEditingChunkText(c.content)
-                                    }}
-                                    className="text-xs font-medium text-zinc-500 hover:text-zinc-900"
-                                  >
-                                    微调此段
-                                  </button>
+                        {chunks.length === 0 ? (
+                          <div className="py-12 text-center text-xs text-zinc-400">{t('knowledge.noChunks')}</div>
+                        ) : (
+                          chunks.map((c) => {
+                            const isEditing = editingChunkId === c.id
+                            return (
+                              <div key={c.id} className="py-5 first:pt-0">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[11px] font-medium text-zinc-400">
+                                    #{c.chunk_index + 1} · {c.content.length} chars
+                                  </span>
+                                  {isAdmin && !isEditing && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingChunkId(c.id)
+                                        setEditingChunkText(c.content)
+                                      }}
+                                      className="text-xs font-medium text-zinc-500 hover:text-zinc-900"
+                                    >
+                                      {t('knowledge.edit')}
+                                    </button>
+                                  )}
+                                </div>
+                                {isEditing ? (
+                                  <div className="mt-2.5 space-y-2">
+                                    <textarea
+                                      rows={5}
+                                      value={editingChunkText}
+                                      onChange={(e) => setEditingChunkText(e.target.value)}
+                                      className="w-full rounded-xl border border-zinc-300 p-3 font-mono text-xs focus:border-zinc-500 focus:outline-none"
+                                    />
+                                    <div className="flex justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingChunkId(null)}
+                                        className="rounded-lg px-3 py-1 text-xs text-zinc-500 hover:bg-zinc-100"
+                                      >
+                                        {t('knowledge.cancel')}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleSaveChunk(c.id)}
+                                        className="rounded-lg bg-zinc-900 px-3 py-1 text-xs font-medium text-white"
+                                      >
+                                        {t('common.save')}
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="mt-2 text-sm text-zinc-700">
+                                    <MarkdownBody content={c.content} />
+                                  </div>
                                 )}
                               </div>
-                              {isEditing ? (
-                                <div className="mt-2.5 space-y-2">
-                                  <textarea
-                                    rows={5}
-                                    value={editingChunkText}
-                                    onChange={(e) => setEditingChunkText(e.target.value)}
-                                    className="w-full rounded-xl border border-zinc-300 p-3 font-mono text-xs focus:border-zinc-500 focus:outline-none"
-                                  />
-                                  <div className="flex justify-end gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingChunkId(null)}
-                                      className="rounded-lg px-3 py-1 text-xs text-zinc-500 hover:bg-zinc-100"
-                                    >
-                                      取消
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleSaveChunk(c.id)}
-                                      className="rounded-lg bg-zinc-900 px-3 py-1 text-xs font-medium text-white"
-                                    >
-                                      保存
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <div className="mt-2 text-sm text-zinc-700">
-                                  <MarkdownBody content={c.content} />
-                                </div>
-                              )}
-                            </div>
-                          )
-                        })}
+                            )
+                          })
+                        )}
                       </div>
                     )}
 
                     {viewSubTab === 'revisions' && (
                       <div className="divide-y divide-zinc-100">
                         {revisions.length === 0 ? (
-                          <div className="py-12 text-center text-xs text-zinc-400">
-                            暂无修改历史，保存编辑后将自动生成版本快照
-                          </div>
+                          <div className="py-12 text-center text-xs text-zinc-400">{t('knowledge.noRevisions')}</div>
                         ) : (
                           revisions.map((rev) => (
                             <div key={rev.id} className="py-4 first:pt-0">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2 text-xs">
                                   <span className="font-medium text-zinc-900">{rev.title}</span>
-                                  <span className="text-zinc-400">
-                                    {new Date(rev.created_at).toLocaleString('zh-CN')}
-                                  </span>
+                                  <span className="text-zinc-400">{formatTime(rev.created_at)}</span>
                                 </div>
                                 {isAdmin && (
                                   <button
@@ -642,7 +795,7 @@ export function DeskKnowledgePage() {
                                     className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
                                   >
                                     <RotateCcw className="h-3 w-3" />
-                                    恢复此版本
+                                    {t('knowledge.rollbackBtn')}
                                   </button>
                                 )}
                               </div>
@@ -672,13 +825,17 @@ export function DeskKnowledgePage() {
         <div className="flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-4xl space-y-4">
             <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
+              <div className="mb-3">
+                <h2 className="text-sm font-semibold text-zinc-900">{t('knowledge.searchTitle')}</h2>
+                <p className="mt-0.5 text-xs text-zinc-500">{t('knowledge.searchDesc')}</p>
+              </div>
               <form onSubmit={(e) => void handleSearch(e)} className="flex gap-2">
                 <div className="relative flex-1">
                   <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-zinc-400" />
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="模拟客户口语提问，测试语义理解 + 关键词混合命中效果（如：买回来盒子压坏了怎么办）"
+                    placeholder={t('knowledge.searchInputPlaceholder')}
                     className="w-full rounded-xl border border-zinc-200 bg-zinc-50/70 py-2 pl-10 pr-3 text-sm text-zinc-900 focus:border-indigo-400 focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -687,17 +844,12 @@ export function DeskKnowledgePage() {
                   disabled={searching}
                   className="rounded-xl bg-zinc-900 px-5 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
                 >
-                  {searching ? '测试中...' : '测试命中'}
+                  {searching ? t('knowledge.searching') : t('knowledge.searchBtn')}
                 </button>
               </form>
 
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {[
-                  '退货运费险怎么赔付',
-                  '包裹摔碎少配件了怎么理赔',
-                  '公司报销怎么开增值税专票',
-                  '蓝牙耳机拆封了可以退货吗',
-                ].map((sample) => (
+                {sampleQueries.map((sample) => (
                   <button
                     key={sample}
                     type="button"
@@ -718,7 +870,11 @@ export function DeskKnowledgePage() {
               </div>
             </div>
 
-            {hits.length > 0 && (
+            {hits.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-zinc-200 py-12 text-center text-xs text-zinc-400">
+                {t('knowledge.searchEmpty')}
+              </div>
+            ) : (
               <div className="space-y-3">
                 {hits.map((h, idx) => (
                   <div key={h.chunk_id} className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
@@ -734,7 +890,7 @@ export function DeskKnowledgePage() {
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700 tabular-nums">
-                          相关度 {h.score.toFixed(2)}
+                          {t('wb.citationRelevance', { score: h.score.toFixed(2) })}
                         </span>
                         <button
                           type="button"
@@ -746,7 +902,7 @@ export function DeskKnowledgePage() {
                           }}
                           className="text-xs font-medium text-indigo-600 hover:underline"
                         >
-                          查看原文档 →
+                          {t('knowledge.subTabArticle')} →
                         </button>
                       </div>
                     </div>
@@ -761,25 +917,25 @@ export function DeskKnowledgePage() {
         </div>
       )}
 
-      {/* TAB 1.5: Knowledge Mining Loop (Thumbs-Down & Handoff Gaps -> One-Click KB Adoption) */}
+      {/* TAB 1.5: Knowledge Mining Loop */}
       {tab === 'mining' && (
         <div className="flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-4xl space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-100 pb-4">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-900">待补充问题挖掘队列</h2>
-                <p className="mt-0.5 text-xs text-zinc-500">
-                  自动汇总访客点踩与转人工前的未解决提问，支持一键补充标准答案并触发向量+全文重索引
-                </p>
+                <h2 className="text-sm font-semibold text-zinc-900">{t('knowledge.miningTitle')}</h2>
+                <p className="mt-0.5 text-xs text-zinc-500">{t('knowledge.miningDesc')}</p>
               </div>
               <span className="text-xs text-zinc-400 tabular-nums">
-                待处理 {miningItems.filter((i) => i.status === 'pending').length} 条
+                {t('knowledge.miningPendingCount', {
+                  count: miningItems.filter((i) => i.status === 'pending').length,
+                })}
               </span>
             </div>
 
             {miningItems.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-zinc-200 py-14 text-center text-xs text-zinc-400">
-                当前暂无待挖掘的未命中或差评问题
+                {t('knowledge.miningEmpty')}
               </div>
             ) : (
               <div className="divide-y divide-zinc-100 rounded-2xl border border-zinc-200/80 bg-white">
@@ -800,20 +956,18 @@ export function DeskKnowledgePage() {
                                     : 'bg-zinc-300',
                               )}
                             />
-                            <span className="text-xs font-semibold text-zinc-900">
-                              {item.question}
-                            </span>
+                            <span className="text-xs font-semibold text-zinc-900">{item.question}</span>
                             <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-500">
                               {item.source_kind === 'thumbs_down'
-                                ? '访客点踩'
+                                ? t('knowledge.miningSourceDown')
                                 : item.source_kind === 'handoff_gap'
-                                  ? '转人工缺口'
-                                  : '拒答未命中'}
+                                  ? t('knowledge.miningSourceGap')
+                                  : t('knowledge.miningSourceDeflect')}
                             </span>
                           </div>
                           {item.sample_reply && (
                             <p className="mt-1 line-clamp-2 text-[11px] text-zinc-500">
-                              参考上下文：{item.sample_reply}
+                              {t('knowledge.miningContext', { reply: item.sample_reply })}
                             </p>
                           )}
                         </div>
@@ -823,13 +977,11 @@ export function DeskKnowledgePage() {
                               type="button"
                               onClick={() => {
                                 setAdoptingId(isEditing ? null : item.id)
-                                setAdoptAnswer(
-                                  `# ${item.question}\n\n## 标准答复口径\n请在此填写经核实的官方处理规则与操作指引。`,
-                                )
+                                setAdoptAnswer(`# ${item.question}\n\n## Verified Policy Response\n`)
                               }}
                               className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-zinc-800"
                             >
-                              {isEditing ? '收起' : '采纳入库'}
+                              {isEditing ? t('knowledge.miningCollapse') : t('knowledge.miningAdopt')}
                             </button>
                             <button
                               type="button"
@@ -839,12 +991,14 @@ export function DeskKnowledgePage() {
                               }}
                               className="rounded-lg px-2 py-1 text-[11px] text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
                             >
-                              忽略
+                              {t('knowledge.miningIgnore')}
                             </button>
                           </div>
                         ) : (
                           <span className="text-[11px] text-zinc-400">
-                            {item.status === 'adopted' ? '已采纳入库' : '已忽略'}
+                            {item.status === 'adopted'
+                              ? t('knowledge.miningAdopted')
+                              : t('knowledge.miningIgnored')}
                           </span>
                         )}
                       </div>
@@ -863,24 +1017,24 @@ export function DeskKnowledgePage() {
                               onClick={() => setAdoptingId(null)}
                               className="rounded-lg px-2.5 py-1 text-xs text-zinc-500 hover:bg-zinc-200/60"
                             >
-                              取消
+                              {t('knowledge.cancel')}
                             </button>
                             <button
                               type="button"
                               disabled={!adoptAnswer.trim()}
                               onClick={async () => {
                                 await deskApi.adoptMiningItem(token, item.id, {
-                                  title: `常见问题：${item.question.slice(0, 28)}`,
-                                  category: '通用政策',
+                                  title: `FAQ: ${item.question.slice(0, 28)}`,
+                                  category: t('knowledge.catGeneral'),
                                   content: adoptAnswer.trim(),
                                 })
                                 setAdoptingId(null)
-                                setNotice('已采纳并发布至知识库，立即可检索命中')
+                                setNotice(t('knowledge.miningAdoptedNotice'))
                                 await refresh()
                               }}
                               className="rounded-lg bg-zinc-900 px-3 py-1 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                             >
-                              发布并重建索引
+                              {t('knowledge.miningPublish')}
                             </button>
                           </div>
                         </div>
@@ -894,50 +1048,16 @@ export function DeskKnowledgePage() {
         </div>
       )}
 
-      {/* TAB 3: Loaded Service Playbooks */}
+      {/* TAB 3: Editable Workspace SOP Playbooks */}
       {tab === 'skills' && (
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto grid max-w-4xl gap-4 sm:grid-cols-3">
-            {skills.map((s) => (
-              <div key={s.name} className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-indigo-600" />
-                  <span className="text-xs font-semibold text-zinc-900">{s.name}</span>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-500">{s.description}</p>
-              </div>
-            ))}
-          </div>
-        </div>
+        <WorkspaceSkillsPanel
+          token={token}
+          isAdmin={isAdmin}
+          skills={workspaceSkills}
+          onChanged={refresh}
+          onNotice={setNotice}
+        />
       )}
     </div>
   )
-}
-
-function fileTypeLabel(ft?: string): string {
-  switch (ft) {
-    case 'pdf':
-      return 'PDF'
-    case 'docx':
-      return 'Word'
-    case 'xlsx':
-      return 'Excel'
-    case 'csv':
-      return 'CSV'
-    case 'text':
-      return '纯文本'
-    default:
-      return '文档'
-  }
-}
-
-function matchTypeLabel(mt?: KnowledgeSearchHit['match_type']): string {
-  switch (mt) {
-    case 'hybrid':
-      return '语义+关键词双命中'
-    case 'semantic':
-      return '语义理解命中'
-    default:
-      return '关键词命中'
-  }
 }

@@ -11,6 +11,25 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+type AgentProfile struct {
+	ID                    pgtype.UUID        `json:"id"`
+	WorkspaceID           pgtype.UUID        `json:"workspace_id"`
+	Slug                  string             `json:"slug"`
+	Name                  string             `json:"name"`
+	Description           string             `json:"description"`
+	SkillGroupSlug        string             `json:"skill_group_slug"`
+	SystemPrompt          string             `json:"system_prompt"`
+	AllowedTools          json.RawMessage    `json:"allowed_tools"`
+	KbCategories          json.RawMessage    `json:"kb_categories"`
+	SkillSlugs            json.RawMessage    `json:"skill_slugs"`
+	HandoffTriggers       json.RawMessage    `json:"handoff_triggers"`
+	MaxTurnsBeforeHandoff int32              `json:"max_turns_before_handoff"`
+	IsDefault             bool               `json:"is_default"`
+	Enabled               bool               `json:"enabled"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AgentRun struct {
 	ID               pgtype.UUID        `json:"id"`
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
@@ -24,6 +43,7 @@ type AgentRun struct {
 	Outcome          string             `json:"outcome"`
 	TraceID          string             `json:"trace_id"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	TtftMs           int64              `json:"ttft_ms"`
 }
 
 type ApiKey struct {
@@ -278,16 +298,21 @@ type KnowledgeChunk struct {
 }
 
 type KnowledgeDoc struct {
-	ID          pgtype.UUID        `json:"id"`
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	Title       string             `json:"title"`
-	Slug        string             `json:"slug"`
-	Content     string             `json:"content"`
-	Source      string             `json:"source"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	Category    string             `json:"category"`
-	FileType    string             `json:"file_type"`
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	Title            string             `json:"title"`
+	Slug             string             `json:"slug"`
+	Content          string             `json:"content"`
+	Source           string             `json:"source"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	Category         string             `json:"category"`
+	FileType         string             `json:"file_type"`
+	DocKind          string             `json:"doc_kind"`
+	SimilarQuestions json.RawMessage    `json:"similar_questions"`
+	HitCount         int32              `json:"hit_count"`
+	LastHitAt        pgtype.Timestamptz `json:"last_hit_at"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
 }
 
 type KnowledgeDocRevision struct {
@@ -478,4 +503,17 @@ type WorkspaceSetting struct {
 	McpServers         json.RawMessage    `json:"mcp_servers"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	BotAvatarUrl       string             `json:"bot_avatar_url"`
+}
+
+type WorkspaceSkill struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Slug        string             `json:"slug"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Content     string             `json:"content"`
+	Enabled     bool               `json:"enabled"`
+	UpdatedBy   string             `json:"updated_by"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }

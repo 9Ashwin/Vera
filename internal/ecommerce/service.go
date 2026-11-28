@@ -13,17 +13,19 @@ import (
 // timeoutAfterCommitError implements ledger.UncertainError without importing ledger.
 type timeoutAfterCommitError struct{}
 
-func (timeoutAfterCommitError) Error() string           { return "upstream gateway timeout after commit (outcome uncertain)" }
+func (timeoutAfterCommitError) Error() string {
+	return "upstream gateway timeout after commit (outcome uncertain)"
+}
 func (timeoutAfterCommitError) IsUncertainOutcome() bool { return true }
 
 // Sentinel errors distinguishing retryable/uncertain upstream failures from business errors.
 var (
-	ErrOrderNotFound       = errors.New("order not found")
-	ErrOrderForbidden      = errors.New("order does not belong to current buyer")
-	ErrReturnWindowExpired = errors.New("order has exceeded the 7-day no-reason return window")
-	ErrAlreadyRefunded     = errors.New("order has already been refunded")
+	ErrOrderNotFound             = errors.New("order not found")
+	ErrOrderForbidden            = errors.New("order does not belong to current buyer")
+	ErrReturnWindowExpired       = errors.New("order has exceeded the 7-day no-reason return window")
+	ErrAlreadyRefunded           = errors.New("order has already been refunded")
 	ErrTimeoutAfterCommit  error = timeoutAfterCommitError{}
-	ErrTransientUpstream   = errors.New("upstream service temporarily unavailable")
+	ErrTransientUpstream         = errors.New("upstream service temporarily unavailable")
 )
 
 // FailureMode allows tests to inject deterministic upstream failures.

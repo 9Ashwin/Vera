@@ -58,15 +58,22 @@ interface DeskContext {
   profile?: OperatorProfile | null
 }
 
-const CANNED_REPLIES = [
+const CANNED_REPLIES_ZH = [
   '您好，人工坐席已接手处理，正在为您核实单据。',
   '已为您加急联系物流核查，结果将在 2 小时内同步您。',
   '您的退款审批已通过，款项将在 1-3 个工作日原路退回。',
 ]
 
+const CANNED_REPLIES_EN = [
+  'Hello! A human support specialist has taken over and is reviewing your order details now.',
+  'We have escalated your shipment with the carrier hub and will update you within 2 hours.',
+  'Your refund has been approved and will return to your original payment method within 1-3 business days.',
+]
+
 export function DeskWorkbenchPage() {
   const { token, profile } = useOutletContext<DeskContext>()
   const { locale, t } = useI18n()
+  const cannedReplies = locale === 'en' ? CANNED_REPLIES_EN : CANNED_REPLIES_ZH
   const { prefs } = useDeskPreferences()
   const [filter, setFilter] = useState<string>('')
   const [conversations, setConversations] = useState<Conversation[]>([])
@@ -507,7 +514,7 @@ export function DeskWorkbenchPage() {
                     className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
                   >
                     <Headphones className="h-3.5 w-3.5" />
-                    {isWaitingForHuman ? '立即接入' : t('wb.claim')}
+                    {isWaitingForHuman ? t('wb.claimNow') : t('wb.claim')}
                   </button>
                 )}
                 {isClaimedByHuman && (
@@ -839,7 +846,7 @@ export function DeskWorkbenchPage() {
                           onClose={() => setCannedOpen(false)}
                           className="absolute bottom-9 left-0 w-80 p-1.5"
                         >
-                          {CANNED_REPLIES.map((tpl, idx) => (
+                          {cannedReplies.map((tpl, idx) => (
                             <button
                               key={idx}
                               type="button"
@@ -1232,25 +1239,27 @@ export function DeskWorkbenchPage() {
                 <div className="pb-4">
                   <h3 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
                     <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
-                    人工交接摘要
+                    {locale === 'en' ? 'Human Handoff Summary' : '人工交接摘要'}
                   </h3>
                   {handoffPkg ? (
                     <div className="mt-2.5 space-y-2 rounded-xl bg-white p-3 text-xs ring-1 ring-zinc-200/70">
                       <div>
-                        <div className="text-[10px] text-zinc-400">触发原因</div>
+                        <div className="text-[10px] text-zinc-400">{locale === 'en' ? 'Trigger Reason' : '触发原因'}</div>
                         <div className="mt-0.5 font-medium text-zinc-900">{handoffPkg.reason}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-zinc-400">客户意图</div>
+                        <div className="text-[10px] text-zinc-400">{locale === 'en' ? 'Customer Intent' : '客户意图'}</div>
                         <div className="mt-0.5 text-zinc-700">{handoffPkg.intent || '—'}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-zinc-400">建议下一步</div>
+                        <div className="text-[10px] text-zinc-400">{locale === 'en' ? 'Suggested Next Step' : '建议下一步'}</div>
                         <div className="mt-0.5 text-zinc-700">{handoffPkg.suggested_next_step}</div>
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-2 text-[11px] text-zinc-400">当前会话未触发转人工</p>
+                    <p className="mt-2 text-[11px] text-zinc-400">
+                      {locale === 'en' ? 'No human handoff triggered in this conversation' : '当前会话未触发转人工'}
+                    </p>
                   )}
                 </div>
 
@@ -1262,14 +1271,16 @@ export function DeskWorkbenchPage() {
                   >
                     <span className="flex items-center gap-1.5">
                       <Database className="h-3.5 w-3.5 text-zinc-400" />
-                      业务操作记录 ({toolTrace.length})
+                      {locale === 'en' ? `Tool Executions (${toolTrace.length})` : `业务操作记录 (${toolTrace.length})`}
                     </span>
                     {showTrace ? <ChevronDown className="h-3.5 w-3.5 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />}
                   </button>
                   {showTrace && (
                     <div className="mt-2.5 space-y-1.5">
                       {toolTrace.length === 0 ? (
-                        <p className="text-[11px] text-zinc-400">暂无操作记录</p>
+                        <p className="text-[11px] text-zinc-400">
+                          {locale === 'en' ? 'No tool executions yet' : '暂无操作记录'}
+                        </p>
                       ) : (
                         toolTrace.map((t) => (
                           <div
@@ -1308,8 +1319,12 @@ export function DeskWorkbenchPage() {
       <ModalDialog
         open={ticketModalOpen}
         onClose={() => setTicketModalOpen(false)}
-        title="从会话创建工单"
-        description="关联当前客户与对话上下文，进入工单台跟进 SLA"
+        title={t('tickets.createModalTitle')}
+        description={
+          locale === 'en'
+            ? 'Link the current customer & transcript to track SLA resolution in Tickets.'
+            : '关联当前客户与对话上下文，进入工单台跟进 SLA'
+        }
         footer={
           <>
             <button
@@ -1317,7 +1332,7 @@ export function DeskWorkbenchPage() {
               onClick={() => setTicketModalOpen(false)}
               className="rounded-lg border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 active:scale-[0.97]"
             >
-              取消
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -1325,14 +1340,14 @@ export function DeskWorkbenchPage() {
               onClick={() => void handleCreateTicket()}
               className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white shadow-2xs transition hover:bg-zinc-800 active:scale-[0.97] disabled:opacity-40"
             >
-              确认创建
+              {t('tickets.createSubmit')}
             </button>
           </>
         }
       >
         <div className="space-y-3 text-xs">
           <div>
-            <label className="mb-1 block font-medium text-zinc-700">工单标题</label>
+            <label className="mb-1 block font-medium text-zinc-700">{t('tickets.fieldTitle')}</label>
             <input
               value={ticketTitle}
               onChange={(e) => setTicketTitle(e.target.value)}
@@ -1341,30 +1356,30 @@ export function DeskWorkbenchPage() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="mb-1 block font-medium text-zinc-700">工单分类</label>
+              <label className="mb-1 block font-medium text-zinc-700">{t('tickets.fieldCategory')}</label>
               <select
                 value={ticketCategory}
                 onChange={(e) => setTicketCategory(e.target.value)}
                 className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs focus:border-zinc-400 focus:outline-none"
               >
-                <option value="refund">退款/售后</option>
-                <option value="shipping">物流理赔</option>
-                <option value="invoice">发票补开</option>
-                <option value="complaint">客诉升级</option>
-                <option value="general">其他咨询</option>
+                <option value="refund">{t('tickets.catRefund')}</option>
+                <option value="shipping">{t('tickets.catShipping')}</option>
+                <option value="invoice">{t('tickets.catInvoice')}</option>
+                <option value="complaint">{t('tickets.catComplaint')}</option>
+                <option value="general">{t('tickets.catGeneral')}</option>
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-medium text-zinc-700">优先级</label>
+              <label className="mb-1 block font-medium text-zinc-700">{t('tickets.fieldPriority')}</label>
               <select
                 value={ticketPriority}
                 onChange={(e) => setTicketPriority(e.target.value)}
                 className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs focus:border-zinc-400 focus:outline-none"
               >
-                <option value="low">低 (SLA 72h)</option>
-                <option value="normal">一般 (SLA 24h)</option>
-                <option value="urgent">紧急 (SLA 4h)</option>
-                <option value="critical">非常紧急 (SLA 2h)</option>
+                <option value="low">{t('tickets.priorityLow')} (SLA 72h)</option>
+                <option value="normal">{t('tickets.priorityNormal')} (SLA 24h)</option>
+                <option value="urgent">{t('tickets.priorityUrgent')} (SLA 4h)</option>
+                <option value="critical">{t('tickets.priorityCritical')} (SLA 2h)</option>
               </select>
             </div>
           </div>

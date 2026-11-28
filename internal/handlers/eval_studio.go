@@ -35,8 +35,8 @@ func (h *EvalStudioHandler) ListDatasets(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"datasets":     rows,
-		"otlp_target":  h.tp.ExportTarget(),
+		"datasets":    rows,
+		"otlp_target": h.tp.ExportTarget(),
 	})
 }
 
@@ -127,7 +127,7 @@ func (h *EvalStudioHandler) PromoteFeedback(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if h.authSvc != nil {
-		h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "eval.promote_feedback", "eval_case", uuid.UUID(created.ID.Bytes).String(), map[string]any{
+		_ = h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "eval.promote_feedback", "eval_case", uuid.UUID(created.ID.Bytes).String(), map[string]any{
 			"feedback_id": fbID.String(),
 		})
 	}
@@ -185,7 +185,7 @@ func (h *EvalStudioHandler) RunExperiment(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if h.authSvc != nil {
-		h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "eval.run_experiment", "eval_run", uuid.UUID(detail.Run.ID.Bytes).String(), map[string]any{
+		_ = h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "eval.run_experiment", "eval_run", uuid.UUID(detail.Run.ID.Bytes).String(), map[string]any{
 			"candidate":         detail.Run.CandidateName,
 			"decision":          detail.Run.Decision,
 			"avg_score":         detail.Run.AvgScore,

@@ -19,6 +19,8 @@ SELECT
     COUNT(*) FILTER (WHERE outcome = 'awaiting_approval')::bigint AS awaiting_approval_runs,
     COUNT(*) FILTER (WHERE outcome = 'failed')::bigint AS failed_runs,
     COALESCE(AVG(latency_ms), 0)::float8 AS avg_latency_ms,
+    COALESCE(AVG(ttft_ms) FILTER (WHERE ttft_ms > 0), 0)::float8 AS avg_ttft_ms,
+    COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) FILTER (WHERE ttft_ms > 0), 0)::float8 AS p95_ttft_ms,
     COALESCE(SUM(prompt_tokens), 0)::bigint AS total_prompt_tokens,
     COALESCE(SUM(completion_tokens), 0)::bigint AS total_completion_tokens,
     COALESCE(SUM(tool_calls), 0)::bigint AS total_tool_calls
@@ -33,6 +35,8 @@ type GetWorkspaceMetricsSummaryRow struct {
 	AwaitingApprovalRuns  int64   `json:"awaiting_approval_runs"`
 	FailedRuns            int64   `json:"failed_runs"`
 	AvgLatencyMs          float64 `json:"avg_latency_ms"`
+	AvgTtftMs             float64 `json:"avg_ttft_ms"`
+	P95TtftMs             float64 `json:"p95_ttft_ms"`
 	TotalPromptTokens     int64   `json:"total_prompt_tokens"`
 	TotalCompletionTokens int64   `json:"total_completion_tokens"`
 	TotalToolCalls        int64   `json:"total_tool_calls"`
@@ -48,6 +52,8 @@ func (q *Queries) GetWorkspaceMetricsSummary(ctx context.Context, workspaceID pg
 		&i.AwaitingApprovalRuns,
 		&i.FailedRuns,
 		&i.AvgLatencyMs,
+		&i.AvgTtftMs,
+		&i.P95TtftMs,
 		&i.TotalPromptTokens,
 		&i.TotalCompletionTokens,
 		&i.TotalToolCalls,
@@ -58,10 +64,10 @@ func (q *Queries) GetWorkspaceMetricsSummary(ctx context.Context, workspaceID pg
 const insertAgentRun = `-- name: InsertAgentRun :one
 INSERT INTO agent_runs (
     workspace_id, conversation_id, model_slot, model_name,
-    prompt_tokens, completion_tokens, latency_ms, tool_calls, outcome, trace_id
+    prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-RETURNING id, workspace_id, conversation_id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, tool_calls, outcome, trace_id, created_at
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, workspace_id, conversation_id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id, created_at
 `
 
 type InsertAgentRunParams struct {
@@ -72,12 +78,29 @@ type InsertAgentRunParams struct {
 	PromptTokens     int32       `json:"prompt_tokens"`
 	CompletionTokens int32       `json:"completion_tokens"`
 	LatencyMs        int64       `json:"latency_ms"`
+	TtftMs           int64       `json:"ttft_ms"`
 	ToolCalls        int32       `json:"tool_calls"`
 	Outcome          string      `json:"outcome"`
 	TraceID          string      `json:"trace_id"`
 }
 
-func (q *Queries) InsertAgentRun(ctx context.Context, arg InsertAgentRunParams) (AgentRun, error) {
+type InsertAgentRunRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ConversationID   pgtype.UUID        `json:"conversation_id"`
+	ModelSlot        string             `json:"model_slot"`
+	ModelName        string             `json:"model_name"`
+	PromptTokens     int32              `json:"prompt_tokens"`
+	CompletionTokens int32              `json:"completion_tokens"`
+	LatencyMs        int64              `json:"latency_ms"`
+	TtftMs           int64              `json:"ttft_ms"`
+	ToolCalls        int32              `json:"tool_calls"`
+	Outcome          string             `json:"outcome"`
+	TraceID          string             `json:"trace_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) InsertAgentRun(ctx context.Context, arg InsertAgentRunParams) (InsertAgentRunRow, error) {
 	row := q.db.QueryRow(ctx, insertAgentRun,
 		arg.WorkspaceID,
 		arg.ConversationID,
@@ -86,11 +109,12 @@ func (q *Queries) InsertAgentRun(ctx context.Context, arg InsertAgentRunParams) 
 		arg.PromptTokens,
 		arg.CompletionTokens,
 		arg.LatencyMs,
+		arg.TtftMs,
 		arg.ToolCalls,
 		arg.Outcome,
 		arg.TraceID,
 	)
-	var i AgentRun
+	var i InsertAgentRunRow
 	err := row.Scan(
 		&i.ID,
 		&i.WorkspaceID,
@@ -100,6 +124,7 @@ func (q *Queries) InsertAgentRun(ctx context.Context, arg InsertAgentRunParams) 
 		&i.PromptTokens,
 		&i.CompletionTokens,
 		&i.LatencyMs,
+		&i.TtftMs,
 		&i.ToolCalls,
 		&i.Outcome,
 		&i.TraceID,
@@ -109,7 +134,7 @@ func (q *Queries) InsertAgentRun(ctx context.Context, arg InsertAgentRunParams) 
 }
 
 const listRecentAgentRuns = `-- name: ListRecentAgentRuns :many
-SELECT id, workspace_id, conversation_id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, tool_calls, outcome, trace_id, created_at
+SELECT id, workspace_id, conversation_id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id, created_at
 FROM agent_runs
 WHERE workspace_id = $1
 ORDER BY created_at DESC
@@ -121,15 +146,31 @@ type ListRecentAgentRunsParams struct {
 	Limit       int32       `json:"limit"`
 }
 
-func (q *Queries) ListRecentAgentRuns(ctx context.Context, arg ListRecentAgentRunsParams) ([]AgentRun, error) {
+type ListRecentAgentRunsRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ConversationID   pgtype.UUID        `json:"conversation_id"`
+	ModelSlot        string             `json:"model_slot"`
+	ModelName        string             `json:"model_name"`
+	PromptTokens     int32              `json:"prompt_tokens"`
+	CompletionTokens int32              `json:"completion_tokens"`
+	LatencyMs        int64              `json:"latency_ms"`
+	TtftMs           int64              `json:"ttft_ms"`
+	ToolCalls        int32              `json:"tool_calls"`
+	Outcome          string             `json:"outcome"`
+	TraceID          string             `json:"trace_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListRecentAgentRuns(ctx context.Context, arg ListRecentAgentRunsParams) ([]ListRecentAgentRunsRow, error) {
 	rows, err := q.db.Query(ctx, listRecentAgentRuns, arg.WorkspaceID, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []AgentRun{}
+	items := []ListRecentAgentRunsRow{}
 	for rows.Next() {
-		var i AgentRun
+		var i ListRecentAgentRunsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.WorkspaceID,
@@ -139,6 +180,7 @@ func (q *Queries) ListRecentAgentRuns(ctx context.Context, arg ListRecentAgentRu
 			&i.PromptTokens,
 			&i.CompletionTokens,
 			&i.LatencyMs,
+			&i.TtftMs,
 			&i.ToolCalls,
 			&i.Outcome,
 			&i.TraceID,

@@ -61,6 +61,8 @@ func (h *MetricsHandler) GetDeskMetrics(w http.ResponseWriter, r *http.Request) 
 			"resolution_rate":         resolutionRate,
 			"handoff_rate":            handoffRate,
 			"avg_latency_ms":          summary.AvgLatencyMs,
+			"avg_ttft_ms":             summary.AvgTtftMs,
+			"p95_ttft_ms":             summary.P95TtftMs,
 			"total_prompt_tokens":     summary.TotalPromptTokens,
 			"total_completion_tokens": summary.TotalCompletionTokens,
 			"total_tool_calls":        summary.TotalToolCalls,

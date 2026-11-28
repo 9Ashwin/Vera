@@ -12,6 +12,7 @@ type TurnContext struct {
 	ConversationID  uuid.UUID
 	VisitorID       uuid.UUID
 	BuyerExternalID string
+	RecentUserQuery string
 	EmitCustom      func(name string, value map[string]any)
 	SetOutcome      func(status string)
 	RecordCitations func(citations []map[string]any)

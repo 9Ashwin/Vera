@@ -20,6 +20,7 @@ import (
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/ticket"
@@ -164,16 +165,23 @@ func fromPGUUID(id pgtype.UUID) string {
 	return uuid.UUID(id.Bytes).String()
 }
 
-// EnsureDefaultSkillGroups seeds 3 standard support skill groups for workspaceID idempotently.
+// EnsureDefaultSkillGroups seeds 3 standard support skill groups for workspaceID idempotently using Chinese defaults.
 func (s *Service) EnsureDefaultSkillGroups(ctx context.Context, workspaceID uuid.UUID) error {
+	return s.EnsureDefaultSkillGroupsForLocale(ctx, workspaceID, i18n.LocaleZH)
+}
+
+// EnsureDefaultSkillGroupsForLocale seeds 3 standard support skill groups using templates from internal/i18n.
+func (s *Service) EnsureDefaultSkillGroupsForLocale(ctx context.Context, workspaceID uuid.UUID, locale i18n.Locale) error {
+	cat := i18n.Get(locale).SkillGroup
 	defaults := []struct {
 		slug, name, desc string
 		weight           int32
 		keywords         []string
 	}{
-		{"general", "通用接待组", "售前咨询、基础订单与发票查询", 10, []string{"发票", "咨询", "下单", "优惠"}},
-		{"after_sales", "售后理赔专组", "退换货、物流破损定损、超额退款复核", 20, []string{"退货", "退款", "破损", "少件", "理赔", "质量", "投诉"}},
-		{"vip", "VIP 尊享专席", "高价值会员与加急订单专属绿色通道", 30, []string{"vip", "加急", "旗舰"}},
+		{"general", cat.General.Name, cat.General.Description, 10, cat.General.Keywords},
+		{"pre_sales", cat.PreSales.Name, cat.PreSales.Description, 15, cat.PreSales.Keywords},
+		{"after_sales", cat.AfterSales.Name, cat.AfterSales.Description, 20, cat.AfterSales.Keywords},
+		{"vip", cat.VIP.Name, cat.VIP.Description, 30, cat.VIP.Keywords},
 	}
 	wsID := toPGUUID(workspaceID)
 	for _, d := range defaults {

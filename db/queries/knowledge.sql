@@ -1,25 +1,38 @@
 -- name: UpsertKnowledgeDoc :one
-INSERT INTO knowledge_docs (workspace_id, title, slug, content, source, category, file_type)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO knowledge_docs (
+    workspace_id, title, slug, content, source, category, file_type,
+    doc_kind, similar_questions, expires_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (workspace_id, slug) DO UPDATE
 SET title = EXCLUDED.title,
     content = EXCLUDED.content,
     source = EXCLUDED.source,
     category = EXCLUDED.category,
     file_type = EXCLUDED.file_type,
+    doc_kind = EXCLUDED.doc_kind,
+    similar_questions = EXCLUDED.similar_questions,
+    expires_at = EXCLUDED.expires_at,
     updated_at = NOW()
-RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type;
+RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at;
 
 -- name: GetKnowledgeDocByID :one
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
 FROM knowledge_docs
 WHERE id = $1 AND workspace_id = $2;
 
 -- name: ListKnowledgeDocsByWorkspace :many
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
 FROM knowledge_docs
 WHERE workspace_id = $1
 ORDER BY updated_at DESC;
+
+-- name: IncrementKnowledgeDocHits :exec
+UPDATE knowledge_docs
+SET hit_count = hit_count + 1,
+    last_hit_at = NOW()
+WHERE workspace_id = $1
+  AND id = ANY($2::uuid[]);
 
 -- name: DeleteKnowledgeDoc :execrows
 DELETE FROM knowledge_docs
@@ -66,16 +79,18 @@ FROM knowledge_doc_revisions
 WHERE id = $1 AND workspace_id = $2;
 
 -- name: SearchKnowledgeChunksVector :many
-SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
+SELECT c.id, c.doc_id, c.title, d.slug, d.category, d.doc_kind, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
 WHERE c.workspace_id = $1
   AND c.embedding IS NOT NULL
+  AND (d.expires_at IS NULL OR d.expires_at > NOW())
 ORDER BY c.embedding <=> $2 ASC
 LIMIT $3;
 
 -- name: ListKnowledgeChunksForFallback :many
-SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content
+SELECT c.id, c.doc_id, c.title, d.slug, d.category, d.doc_kind, c.content
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
-WHERE c.workspace_id = $1;
+WHERE c.workspace_id = $1
+  AND (d.expires_at IS NULL OR d.expires_at > NOW());

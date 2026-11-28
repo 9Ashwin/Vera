@@ -36,9 +36,9 @@ type ModelRouter struct {
 	fastModel     string
 	fallbackModel string
 
-	mu            sync.Mutex
-	primaryFails  int
-	openUntil     time.Time
+	mu           sync.Mutex
+	primaryFails int
+	openUntil    time.Time
 }
 
 func NewModelRouter(cfg RouterConfig) *ModelRouter {

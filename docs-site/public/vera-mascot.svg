@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="#F4F4F5" stroke="#E4E4E7" stroke-width="3"/>
+  <path d="M31 64C31 44.67 45.77 30 64 30C82.23 30 97 44.67 97 64" stroke="#18181B" stroke-width="4" stroke-linecap="round"/>
+  <path d="M38 56C38 49 39.5 41.5 43.2 39.4C46.5 37.5 51.8 41.2 55.2 44.2C58 43.4 61 43 64 43C67 43 70 43.4 72.8 44.2C76.2 41.2 81.5 37.5 84.8 39.4C88.5 41.5 90 49 90 56C94.5 60.5 96.5 66.8 95.8 73.6C94.5 87.2 81.6 97 64 97C46.4 97 33.5 87.2 32.2 73.6C31.5 66.8 33.5 60.5 38 56Z" fill="#FFFFFF" stroke="#18181B" stroke-width="3.8" stroke-linejoin="round"/>
+  <rect x="23" y="57" width="12" height="22" rx="6" fill="#818CF8" stroke="#18181B" stroke-width="3.6"/>
+  <rect x="93" y="57" width="12" height="22" rx="6" fill="#818CF8" stroke="#18181B" stroke-width="3.6"/>
+  <rect x="42" y="54" width="44" height="30" rx="14" fill="#27272A" stroke="#18181B" stroke-width="2.6"/>
+  <path d="M51.5 67.5C52.5 63.5 57.5 63.5 58.5 67.5" stroke="#D1FAE5" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M69.5 67.5C70.5 63.5 75.5 63.5 76.5 67.5" stroke="#D1FAE5" stroke-width="3.4" stroke-linecap="round"/>
+  <ellipse cx="50.5" cy="74" rx="3.8" ry="2.2" fill="#FDBA9B"/>
+  <ellipse cx="77.5" cy="74" rx="3.8" ry="2.2" fill="#FDBA9B"/>
+  <path d="M97 79C95.5 88.5 87.5 93.5 77.5 94" stroke="#18181B" stroke-width="3.2" stroke-linecap="round"/>
+  <rect x="70.5" y="90.5" width="10" height="6.8" rx="3.4" fill="#818CF8" stroke="#18181B" stroke-width="2.8"/>
+</svg>

@@ -1,0 +1,69 @@
+{
+  "fallback": {
+    "shipping": {
+      "name": "Shipping Status Self-Service",
+      "keywords": ["shipping", "tracking", "delivery", "parcel", "carrier"],
+      "response": "Our AI engine is temporarily under maintenance and has switched to self-service mode. Tap \"Orders\" next to the input bar to select your order, or choose an option below:",
+      "menus": ["Check Order Shipping", "Delayed / Damaged Parcel Claim", "Talk to Human Agent"]
+    },
+    "returns": {
+      "name": "Returns & Refunds Self-Service",
+      "keywords": ["refund", "return", "exchange", "shipping insurance"],
+      "response": "Our AI engine is temporarily under maintenance. Quick overview of our return policy:\n\n- **7-Day No-Reason Return**: Eligible within 7 days of delivery in original condition; refunds up to 500 CNY support fast confirmation.\n- **Return Shipping Protection**: Quality defects or insured orders qualify for automatic shipping reimbursement.\n\nChoose an option below or connect to a specialist:",
+      "menus": ["Request Order Refund", "Return Shipping Policy", "Talk to Human Agent"]
+    },
+    "invoice": {
+      "name": "E-Invoice Self-Service",
+      "keywords": ["invoice", "receipt", "vat", "tax"],
+      "response": "Our AI engine is temporarily under maintenance. Electronic standard invoices can be issued within 30 days of delivery; corporate VAT special invoices are processed by a human specialist.",
+      "menus": ["Request E-Invoice", "Talk to Human Agent"]
+    }
+  },
+  "skill_group": {
+    "general": {
+      "name": "General Support",
+      "description": "General store reception, order lookups, and invoice assistance",
+      "keywords": ["invoice", "order", "question", "account"]
+    },
+    "pre_sales": {
+      "name": "Pre-Sales & Shopping",
+      "description": "Product recommendations, presale deposits, promotions, and shipping threshold inquiries",
+      "keywords": ["presale", "deposit", "discount", "coupon", "stock", "recommend", "compatibility", "shipping fee"]
+    },
+    "after_sales": {
+      "name": "After-Sales & Claims",
+      "description": "Returns, damaged parcel claims, and high-value refund reviews",
+      "keywords": ["return", "refund", "damaged", "missing", "claim", "defect", "complaint"]
+    },
+    "vip": {
+      "name": "VIP Concierge",
+      "description": "Priority green-lane queue for VIP members and urgent shipments",
+      "keywords": ["vip", "urgent", "priority", "flagship"]
+    }
+  },
+  "agent_profile": {
+    "default_concierge": {
+      "name": "General Support Concierge",
+      "description": "Default store assistant for policy Q&A, order & shipment lookups, and standard after-sales guidance.",
+      "prompt": "Prioritize clear, concise policy-grounded answers. Always verify order status before discussing return eligibility."
+    },
+    "pre_sales_advisor": {
+      "name": "Pre-Sales Shopping Advisor",
+      "description": "Least-privilege pre-sales advisor for product guidance, presale rules, coupons, and shipping thresholds (no refund/return write permissions).",
+      "prompt": "Focus on pre-purchase guidance, presale deposit timelines, promotions, and delivery options. Never fabricate stock or unpublished discounts; escalate to a human sales specialist for bulk or custom B2B quotes."
+    },
+    "after_sales": {
+      "name": "After-Sales & Claims Specialist",
+      "description": "Focused on damaged items, missing parts, return shipping protection, and refund/return verification.",
+      "prompt": "Collect order ID and damage evidence clearly; follow the 48-hour claim window and two-tier refund approval policy strictly."
+    },
+    "vip_concierge": {
+      "name": "VIP Concierge",
+      "description": "High-touch white-glove support for VIP buyers with fast human escalation.",
+      "prompt": "Address VIP members warmly and proactively verify active orders. Offer immediate human specialist escalation whenever complex exceptions arise."
+    }
+  },
+  "handoff": {
+    "profile_trigger_next_step": "Conversation matched an Agent Profile escalation trigger. Review verified context and take over promptly."
+  }
+}

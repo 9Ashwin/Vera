@@ -8,6 +8,7 @@ import (
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -43,35 +44,41 @@ func NewService(queries *sqlc.Queries) *Service {
 	return &Service{queries: queries}
 }
 
-// SeedDefaultRules inserts baseline degradation rules for a workspace idempotently.
+// SeedDefaultRules inserts baseline degradation rules for a workspace idempotently (Chinese default).
 func (s *Service) SeedDefaultRules(ctx context.Context, workspaceID uuid.UUID) error {
+	return s.SeedDefaultRulesForLocale(ctx, workspaceID, i18n.LocaleZH)
+}
+
+// SeedDefaultRulesForLocale inserts localized baseline degradation rules from internal/i18n templates.
+func (s *Service) SeedDefaultRulesForLocale(ctx context.Context, workspaceID uuid.UUID, locale i18n.Locale) error {
+	cat := i18n.Get(locale).Fallback
 	defaults := []RuleInput{
 		{
-			Name:            "物流进度自助引导",
+			Name:            cat.Shipping.Name,
 			MatchMode:       "part",
-			Keywords:        []string{"物流", "快递", "发货", "派送"},
-			ResponseText:    "当前智能引擎正在维护中，已为您切换至自助服务模式。您可以点击输入框旁的「我的订单」选择对应订单，或点击下方快捷选项：",
-			MenuOptions:     []string{"查看我的订单物流", "包裹滞留/破损理赔", "转人工客服"},
+			Keywords:        cat.Shipping.Keywords,
+			ResponseText:    cat.Shipping.Response,
+			MenuOptions:     cat.Shipping.Menus,
 			EscalateToHuman: false,
 			Priority:        10,
 			Enabled:         true,
 		},
 		{
-			Name:            "退换货与退款自助引导",
+			Name:            cat.Returns.Name,
 			MatchMode:       "part",
-			Keywords:        []string{"退款", "退货", "运费险", "售后"},
-			ResponseText:    "当前智能引擎正在维护中，为您提供退换货标准政策速览：\n\n- **7天无理由退货**：签收 7 天内完好商品可申请退货，500 元以内支持快速确认退款。\n- **运费险**：质量问题或已购运费险的订单可享运费补贴。\n\n如需办理具体订单退款，请点击下方快捷选项或直接转人工：",
-			MenuOptions:     []string{"申请订单退款", "了解运费险规则", "转人工客服"},
+			Keywords:        cat.Returns.Keywords,
+			ResponseText:    cat.Returns.Response,
+			MenuOptions:     cat.Returns.Menus,
 			EscalateToHuman: false,
 			Priority:        20,
 			Enabled:         true,
 		},
 		{
-			Name:            "发票服务自助引导",
+			Name:            cat.Invoice.Name,
 			MatchMode:       "part",
-			Keywords:        []string{"发票", "开票", "抬头"},
-			ResponseText:    "当前智能引擎正在维护中，电子普通发票可在订单签收后 30 天内申请补开；增值税专用发票请联系人工坐席核对企业税号后开具。",
-			MenuOptions:     []string{"申请电子发票", "转人工客服"},
+			Keywords:        cat.Invoice.Keywords,
+			ResponseText:    cat.Invoice.Response,
+			MenuOptions:     cat.Invoice.Menus,
 			EscalateToHuman: false,
 			Priority:        30,
 			Enabled:         true,

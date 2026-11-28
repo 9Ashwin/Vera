@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import {
+  Bot,
   Camera,
   Check,
   Copy,
@@ -18,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { AgentProfilesPanel } from '@/components/AgentProfilesPanel'
 import { useI18n } from '@/lib/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
 import {
@@ -41,7 +43,7 @@ import type {
   WorkspaceSettings,
 } from '@/lib/types'
 
-type SettingsTab = 'general' | 'policy' | 'channels' | 'tools' | 'automations'
+type SettingsTab = 'general' | 'policy' | 'agents' | 'channels' | 'tools' | 'automations'
 
 const COLOR_SWATCHES = ['#4F46E5', '#18181B', '#2563EB', '#7C3AED', '#E11D48', '#D97706']
 
@@ -387,6 +389,7 @@ export function DeskSettingsPage() {
             <nav className="space-y-0.5">
               {[
                 { id: 'policy' as const, label: t('settings.tabPolicy'), icon: Sliders, kw: 'model llm prompt refund 模型 退款 提示词' },
+                { id: 'agents' as const, label: t('settings.tabAgents'), icon: Bot, kw: 'agent profile persona tools handoff 智能体 人设 工具白名单' },
                 { id: 'channels' as const, label: t('settings.tabChannels'), icon: Globe, kw: 'channel widget wecom feishu 渠道 挂件 飞书 企微' },
                 { id: 'tools' as const, label: t('settings.tabTools'), icon: Plug, kw: 'api mcp tool hmac webhook 外部工具 调试' },
                 { id: 'automations' as const, label: t('settings.tabAutomations'), icon: Zap, kw: 'automation cron sla 巡检 定时' },
@@ -437,11 +440,13 @@ export function DeskSettingsPage() {
                     ? t('settings.tabGeneral')
                     : tab === 'policy'
                       ? t('settings.headingPolicy')
-                      : tab === 'channels'
-                        ? t('settings.headingChannels')
-                        : tab === 'tools'
-                          ? t('settings.headingTools')
-                          : t('settings.headingAutomations')}
+                      : tab === 'agents'
+                        ? t('settings.headingAgents')
+                        : tab === 'channels'
+                          ? t('settings.headingChannels')
+                          : tab === 'tools'
+                            ? t('settings.headingTools')
+                            : t('settings.headingAutomations')}
                 </h2>
               </div>
               {isAdmin && (tab === 'policy' || tab === 'channels') && (
@@ -1235,6 +1240,22 @@ export function DeskSettingsPage() {
               </div>
             </section>
             </>
+          )}
+
+          {/* TAB 1.5: Declarative Agent Profiles */}
+          {tab === 'agents' && (
+            <AgentProfilesPanel
+              token={token}
+              isAdmin={isAdmin}
+              onNotice={(m) => {
+                setErrorMsg(null)
+                setNotice(m)
+              }}
+              onError={(m) => {
+                setNotice(null)
+                setErrorMsg(m)
+              }}
+            />
           )}
 
           {/* TAB 4: Scheduled Automations */}

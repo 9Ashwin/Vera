@@ -15,6 +15,7 @@ type Config struct {
 	AppAddr       string
 	AppEnv        string
 	AutoMigrate   bool
+	SeedDemoData  bool
 	UploadDir     string
 	VisitorAppURL string
 
@@ -39,10 +40,15 @@ type Config struct {
 	LLMFallbackModel string
 	LLMVisionModel   string
 	LLMEmbedModel    string
+	LLMEmbedBaseURL  string
+	LLMEmbedAPIKey   string
+	LLMRerankModel   string
+	LLMRerankBaseURL string
+	LLMRerankAPIKey  string
 
-	OTelServiceName   string
-	OTelEndpoint      string
-	OTelHeaders       string
+	OTelServiceName    string
+	OTelEndpoint       string
+	OTelHeaders        string
 	LangfuseBaseURL    string
 	LangfusePublicKey  string
 	LangfuseSecretKey  string
@@ -67,6 +73,7 @@ func Load() (Config, error) {
 		AppAddr:            cmp.Or(os.Getenv("APP_ADDR"), ":8088"),
 		AppEnv:             cmp.Or(os.Getenv("APP_ENV"), "development"),
 		AutoMigrate:        envBool("AUTO_MIGRATE", true),
+		SeedDemoData:       envBool("SEED_DEMO_DATA", false),
 		UploadDir:          cmp.Or(os.Getenv("UPLOAD_DIR"), "data/uploads"),
 		VisitorAppURL:      cmp.Or(os.Getenv("VISITOR_APP_URL"), "http://127.0.0.1:5173"),
 		DBHost:             cmp.Or(os.Getenv("DB_HOST"), "127.0.0.1"),
@@ -86,7 +93,12 @@ func Load() (Config, error) {
 		LLMFastModel:       cmp.Or(os.Getenv("LLM_FAST_MODEL"), os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),
 		LLMFallbackModel:   os.Getenv("LLM_FALLBACK_MODEL"),
 		LLMVisionModel:     cmp.Or(os.Getenv("LLM_VISION_MODEL"), os.Getenv("LLM_PRIMARY_MODEL")),
-		LLMEmbedModel:      os.Getenv("LLM_EMBEDDING_MODEL"),
+		LLMEmbedModel:      cmp.Or(os.Getenv("LLM_EMBEDDING_MODEL"), os.Getenv("LLM_EMBED_MODEL")),
+		LLMEmbedBaseURL:    cmp.Or(os.Getenv("LLM_EMBED_BASE_URL"), os.Getenv("LLM_BASE_URL")),
+		LLMEmbedAPIKey:     cmp.Or(os.Getenv("LLM_EMBED_API_KEY"), os.Getenv("LLM_API_KEY")),
+		LLMRerankModel:     strings.TrimSpace(os.Getenv("LLM_RERANK_MODEL")),
+		LLMRerankBaseURL:   cmp.Or(os.Getenv("LLM_RERANK_BASE_URL"), os.Getenv("LLM_EMBED_BASE_URL"), os.Getenv("LLM_BASE_URL")),
+		LLMRerankAPIKey:    cmp.Or(os.Getenv("LLM_RERANK_API_KEY"), os.Getenv("LLM_EMBED_API_KEY"), os.Getenv("LLM_API_KEY")),
 		OTelServiceName:    cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "vera"),
 		OTelEndpoint:       os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		OTelHeaders:        os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"),

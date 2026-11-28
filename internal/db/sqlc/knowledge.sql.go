@@ -7,6 +7,7 @@ package sqlc
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pgvector/pgvector-go"
@@ -41,7 +42,7 @@ func (q *Queries) DeleteKnowledgeDoc(ctx context.Context, arg DeleteKnowledgeDoc
 }
 
 const getKnowledgeDocByID = `-- name: GetKnowledgeDocByID :one
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
 FROM knowledge_docs
 WHERE id = $1 AND workspace_id = $2
 `
@@ -65,6 +66,11 @@ func (q *Queries) GetKnowledgeDocByID(ctx context.Context, arg GetKnowledgeDocBy
 		&i.UpdatedAt,
 		&i.Category,
 		&i.FileType,
+		&i.DocKind,
+		&i.SimilarQuestions,
+		&i.HitCount,
+		&i.LastHitAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
@@ -94,6 +100,24 @@ func (q *Queries) GetKnowledgeDocRevision(ctx context.Context, arg GetKnowledgeD
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const incrementKnowledgeDocHits = `-- name: IncrementKnowledgeDocHits :exec
+UPDATE knowledge_docs
+SET hit_count = hit_count + 1,
+    last_hit_at = NOW()
+WHERE workspace_id = $1
+  AND id = ANY($2::uuid[])
+`
+
+type IncrementKnowledgeDocHitsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	Column2     []pgtype.UUID `json:"column_2"`
+}
+
+func (q *Queries) IncrementKnowledgeDocHits(ctx context.Context, arg IncrementKnowledgeDocHitsParams) error {
+	_, err := q.db.Exec(ctx, incrementKnowledgeDocHits, arg.WorkspaceID, arg.Column2)
+	return err
 }
 
 const insertKnowledgeChunk = `-- name: InsertKnowledgeChunk :one
@@ -234,10 +258,11 @@ func (q *Queries) ListChunksByDocID(ctx context.Context, arg ListChunksByDocIDPa
 }
 
 const listKnowledgeChunksForFallback = `-- name: ListKnowledgeChunksForFallback :many
-SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content
+SELECT c.id, c.doc_id, c.title, d.slug, d.category, d.doc_kind, c.content
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
 WHERE c.workspace_id = $1
+  AND (d.expires_at IS NULL OR d.expires_at > NOW())
 `
 
 type ListKnowledgeChunksForFallbackRow struct {
@@ -246,6 +271,7 @@ type ListKnowledgeChunksForFallbackRow struct {
 	Title    string      `json:"title"`
 	Slug     string      `json:"slug"`
 	Category string      `json:"category"`
+	DocKind  string      `json:"doc_kind"`
 	Content  string      `json:"content"`
 }
 
@@ -264,6 +290,7 @@ func (q *Queries) ListKnowledgeChunksForFallback(ctx context.Context, workspaceI
 			&i.Title,
 			&i.Slug,
 			&i.Category,
+			&i.DocKind,
 			&i.Content,
 		); err != nil {
 			return nil, err
@@ -319,7 +346,7 @@ func (q *Queries) ListKnowledgeDocRevisions(ctx context.Context, arg ListKnowled
 }
 
 const listKnowledgeDocsByWorkspace = `-- name: ListKnowledgeDocsByWorkspace :many
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
 FROM knowledge_docs
 WHERE workspace_id = $1
 ORDER BY updated_at DESC
@@ -345,6 +372,11 @@ func (q *Queries) ListKnowledgeDocsByWorkspace(ctx context.Context, workspaceID 
 			&i.UpdatedAt,
 			&i.Category,
 			&i.FileType,
+			&i.DocKind,
+			&i.SimilarQuestions,
+			&i.HitCount,
+			&i.LastHitAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -357,11 +389,12 @@ func (q *Queries) ListKnowledgeDocsByWorkspace(ctx context.Context, workspaceID 
 }
 
 const searchKnowledgeChunksVector = `-- name: SearchKnowledgeChunksVector :many
-SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
+SELECT c.id, c.doc_id, c.title, d.slug, d.category, d.doc_kind, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
 WHERE c.workspace_id = $1
   AND c.embedding IS NOT NULL
+  AND (d.expires_at IS NULL OR d.expires_at > NOW())
 ORDER BY c.embedding <=> $2 ASC
 LIMIT $3
 `
@@ -378,6 +411,7 @@ type SearchKnowledgeChunksVectorRow struct {
 	Title    string      `json:"title"`
 	Slug     string      `json:"slug"`
 	Category string      `json:"category"`
+	DocKind  string      `json:"doc_kind"`
 	Content  string      `json:"content"`
 	Sim      float64     `json:"sim"`
 }
@@ -397,6 +431,7 @@ func (q *Queries) SearchKnowledgeChunksVector(ctx context.Context, arg SearchKno
 			&i.Title,
 			&i.Slug,
 			&i.Category,
+			&i.DocKind,
 			&i.Content,
 			&i.Sim,
 		); err != nil {
@@ -455,26 +490,35 @@ func (q *Queries) UpdateKnowledgeChunkContent(ctx context.Context, arg UpdateKno
 }
 
 const upsertKnowledgeDoc = `-- name: UpsertKnowledgeDoc :one
-INSERT INTO knowledge_docs (workspace_id, title, slug, content, source, category, file_type)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO knowledge_docs (
+    workspace_id, title, slug, content, source, category, file_type,
+    doc_kind, similar_questions, expires_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (workspace_id, slug) DO UPDATE
 SET title = EXCLUDED.title,
     content = EXCLUDED.content,
     source = EXCLUDED.source,
     category = EXCLUDED.category,
     file_type = EXCLUDED.file_type,
+    doc_kind = EXCLUDED.doc_kind,
+    similar_questions = EXCLUDED.similar_questions,
+    expires_at = EXCLUDED.expires_at,
     updated_at = NOW()
-RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type
+RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
 `
 
 type UpsertKnowledgeDocParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Title       string      `json:"title"`
-	Slug        string      `json:"slug"`
-	Content     string      `json:"content"`
-	Source      string      `json:"source"`
-	Category    string      `json:"category"`
-	FileType    string      `json:"file_type"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	Title            string             `json:"title"`
+	Slug             string             `json:"slug"`
+	Content          string             `json:"content"`
+	Source           string             `json:"source"`
+	Category         string             `json:"category"`
+	FileType         string             `json:"file_type"`
+	DocKind          string             `json:"doc_kind"`
+	SimilarQuestions json.RawMessage    `json:"similar_questions"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
 }
 
 func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDocParams) (KnowledgeDoc, error) {
@@ -486,6 +530,9 @@ func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDoc
 		arg.Source,
 		arg.Category,
 		arg.FileType,
+		arg.DocKind,
+		arg.SimilarQuestions,
+		arg.ExpiresAt,
 	)
 	var i KnowledgeDoc
 	err := row.Scan(
@@ -499,6 +546,11 @@ func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDoc
 		&i.UpdatedAt,
 		&i.Category,
 		&i.FileType,
+		&i.DocKind,
+		&i.SimilarQuestions,
+		&i.HitCount,
+		&i.LastHitAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }

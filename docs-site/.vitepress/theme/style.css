@@ -1,0 +1,74 @@
+/* ==========================================================================
+   Vera 文档站主题
+   墨蓝（主色）· 纸白（阅读底色）· 鎏金（细节点缀）
+   ========================================================================== */
+
+:root {
+  --vera-ink: #17253d;
+  --vera-ink-soft: #43526b;
+  --vera-ink-mute: #758399;
+  --vera-paper: #faf8f4;
+  --vera-paper-2: #f3efe7;
+  --vera-rule: rgba(23, 37, 61, 0.11);
+  --vera-gold: #b8863b;
+
+  --vp-font-family-base: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Inter", "Segoe UI", sans-serif;
+  --vp-font-family-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  --vp-c-brand-1: var(--vera-ink);
+  --vp-c-brand-2: #24395a;
+  --vp-c-brand-3: var(--vera-gold);
+  --vp-c-brand-soft: rgba(184, 134, 59, 0.14);
+
+  --vp-c-bg: var(--vera-paper);
+  --vp-c-bg-alt: var(--vera-paper-2);
+  --vp-c-bg-soft: var(--vera-paper-2);
+  --vp-c-bg-elv: #ffffff;
+
+  --vp-c-text-1: var(--vera-ink);
+  --vp-c-text-2: var(--vera-ink-soft);
+  --vp-c-text-3: var(--vera-ink-mute);
+
+  --vp-c-divider: var(--vera-rule);
+  --vp-c-gutter: var(--vera-rule);
+  --vp-c-border: var(--vera-rule);
+
+  --vp-nav-height: 64px;
+  --vp-sidebar-width: 280px;
+  --vp-code-block-bg: #f6f3ec;
+  --vp-home-hero-name-color: var(--vera-ink);
+  --vp-code-copy-copied-text-content: "已复制";
+}
+
+.dark {
+  --vp-c-brand-1: #e6ecf5;
+  --vp-c-brand-2: #c3d0e2;
+  --vp-c-brand-3: #d4a459;
+  --vp-c-bg: #0c1422;
+  --vp-c-bg-alt: #101a2b;
+  --vp-c-bg-soft: #132036;
+  --vp-c-bg-elv: #162540;
+  --vp-code-block-bg: #0f192a;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgba(184, 134, 59, 0.22);
+}
+
+.vp-doc img {
+  border-radius: 12px;
+  border: 1px solid var(--vera-rule);
+  box-shadow: 0 8px 28px rgba(23, 37, 61, 0.08);
+  margin: 16px 0;
+}
+
+.vp-doc table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+}

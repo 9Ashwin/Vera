@@ -251,3 +251,86 @@ func (h *OpsProHandler) TestAPITool(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, res)
 }
+
+// --- Desk Endpoints: Declarative Agent Profiles & Editable Workspace Skills ---
+
+func (h *OpsProHandler) ListAgentProfiles(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	profiles, err := h.svc.ListAgentProfiles(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"profiles":     profiles,
+		"tool_catalog": opspro.SupportedToolCatalog,
+	})
+}
+
+func (h *OpsProHandler) UpsertAgentProfile(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var in opspro.UpsertAgentProfileInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	saved, err := h.svc.UpsertAgentProfile(r.Context(), p.WorkspaceID, in)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (h *OpsProHandler) DeleteAgentProfile(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid profile id"))
+		return
+	}
+	if err := h.svc.DeleteAgentProfile(r.Context(), p.WorkspaceID, id); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (h *OpsProHandler) ListWorkspaceSkills(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	skills, err := h.svc.ListWorkspaceSkills(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"skills": skills})
+}
+
+func (h *OpsProHandler) UpsertWorkspaceSkill(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var in opspro.UpsertWorkspaceSkillInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	saved, err := h.svc.UpsertWorkspaceSkill(r.Context(), p, in)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (h *OpsProHandler) DeleteWorkspaceSkill(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid skill id"))
+		return
+	}
+	if err := h.svc.DeleteWorkspaceSkill(r.Context(), p.WorkspaceID, id); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}

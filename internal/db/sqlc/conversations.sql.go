@@ -171,6 +171,7 @@ SELECT c.id, c.workspace_id, c.visitor_id, c.status, c.assigned_operator_id, c.v
 FROM conversations c
 JOIN visitors v ON v.id = c.visitor_id
 WHERE c.workspace_id = $1
+  AND v.external_id <> 'eval-harness-runner'
   AND ($2::text = '' OR c.status = $2)
 ORDER BY c.updated_at DESC
 LIMIT $3

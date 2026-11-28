@@ -306,7 +306,7 @@ func (h *OpsPhase2Handler) GenerateCopilotAssist(w http.ResponseWriter, r *http.
 	})
 
 	if h.authSvc != nil {
-		h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "copilot.assist", "conversation", convID.String(), map[string]any{
+		_ = h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "copilot.assist", "conversation", convID.String(), map[string]any{
 			"confidence": suggestion.Confidence,
 			"model_name": suggestion.ModelName,
 		})
@@ -382,7 +382,7 @@ func (h *OpsPhase2Handler) CreateTicket(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if h.authSvc != nil {
-		h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "ticket.create", "ticket", uuid.UUID(created.ID.Bytes).String(), map[string]any{
+		_ = h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "ticket.create", "ticket", uuid.UUID(created.ID.Bytes).String(), map[string]any{
 			"priority": created.Priority,
 			"category": created.Category,
 		})

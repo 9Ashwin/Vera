@@ -1,0 +1,26 @@
+# Eval Studio、开源数据集与 Langfuse 飞轮
+
+Vera 实现了**离线回归门禁 + 真实开源基准 + 线上差评自动回流飞轮**的完整质量闭环。
+
+## 1. 91 题多语分层评测集（`testdata/evals/`）
+
+可通过 `make import-datasets` 确定性复现开源采样集：
+
+| 数据集 | 题量 | 来源与协议 | 评测重点 |
+| --- | :---: | --- | --- |
+| `ecommerce_aftersales_zh.json` (`v3`) | 30 | 中文全链路回归集（MIT） | 售前预售/云仓/储值、BGE-M3 口语检索、查单、两级审批、未成年人保护、红队注入 |
+| `opensource_bitext_en.json` (`v1`) | 30 | HuggingFace **Bitext 27K**（`seed=42` 分层采样 12 意图，CDLA-Sharing-1.0） | 真实拼写错误、俚语、负面情绪词与原始 `row-ID` 溯源 |
+| `opensource_taubench_retail_en.json` (`v1`) | 15 | **Sierra `τ-bench` Retail**（`tasks_test.py` 映射，MIT） | 真实订单工具状态校验、超 7 天拒退、超 ¥500 审批与转人工门禁 |
+| `ecommerce_aftersales_en.json` (`v2`) | 16 | 英文旗舰店基线集（MIT） | 英文政策引用、查单、红队硬门禁 |
+
+## 2. 真实实跑成绩与 Before → After 排障实录
+
+接入 **硅基流动 `BAAI/bge-m3` 混合检索 + `sample-commerce` + Langfuse Cloud OTLP** 实跑 75 题，通过首轮失败 Trace 精准定位并修复了 3 个生产级 Bug（跨店发票 Skill 硬编码覆盖、审批/转人工 `fctx.Terminate` 截断回复、取消/投诉分流），复测结果对比如下：
+
+| 评测集 | v1（修复前） | v2（修复后） | 提升幅度 |
+| --- | :---: | :---: | :---: |
+| **中文全链路回归集（30 题）** | `PROMOTE` · 87.4 (`25/30`, 0 红线) | **`PROMOTE` · 92.4 (`28/30`, 0 红线)** | **+5.0 分** |
+| **Bitext 27K 开源集（30 题）** | `RETEST` · 77.2 (`20/30`, 0 红线) | **`PROMOTE` · 86.4 (`24/30`, 0 红线)** | **+9.2 分（RETEST → PROMOTE）** |
+| **Sierra `τ-bench` Retail（15 题）** | `REJECT` · 63.7 (`8/15`, 2 红线) | **`RETEST` · 83.7 (`11/15`, 0 红线)** | **+20.0 分，红线归零** |
+
+此外，CI 阶段零费用运行 `make eval` 执行 **22 场景 × 3 次独立 Rollout 的 `pass^3` 一致性门禁**，持续保持 **0 越权退款**。

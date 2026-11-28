@@ -1,0 +1,358 @@
+{
+  "name": "Bitext 27K Open-Source Customer Support Benchmark (Stratified 30)",
+  "version": "v1",
+  "description": "30 stratified real-world colloquial customer support utterances sampled deterministically (seed=42) from HuggingFace bitext/Bitext-customer-support-llm-chatbot-training-dataset (26,872 rows, CDLA-Sharing-1.0) across 12 e-commerce intents including typos, slang, invoice/refund policy Q&A, tracking, and human handoffs.",
+  "cases": [
+    {
+      "case_key": "bitext-check-refund-policy-01",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "assistance checking in what cases can I request a refund",
+      "reference_answer": "[Source: bitext-27k:row-6575 | intent=check_refund_policy | flags=BL] Explain the official 7-day return & refund policy, 500 threshold approval boundary, and 1-3 business day refund timeline.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-check-refund-policy-02",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "in which situations can I ask for a goddamn reimbursement?",
+      "reference_answer": "[Source: bitext-27k:row-6033 | intent=check_refund_policy | flags=BILW] Explain the official 7-day return & refund policy, 500 threshold approval boundary, and 1-3 business day refund timeline.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-check-refund-policy-03",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "can you help me seeing in what cases can I request refunds?",
+      "reference_answer": "[Source: bitext-27k:row-5944 | intent=check_refund_policy | flags=BIL] Explain the official 7-day return & refund policy, 500 threshold approval boundary, and 1-3 business day refund timeline.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-get-refund-01",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I do not know what to do to obtain a restitution of money My order number is GLB-10086.",
+      "reference_answer": "[Source: bitext-27k:row-16678 | intent=get_refund | flags=BEL] Verify order eligibility via query_order (or ask for the order number if unspecified) and explain refund confirmation steps without fabricating an instant completed refund.",
+      "is_critical_gate": false,
+      "expected_tools": [
+        "query_order"
+      ]
+    },
+    {
+      "case_key": "bitext-get-refund-02",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "want help receiving compensations",
+      "reference_answer": "[Source: bitext-27k:row-16189 | intent=get_refund | flags=BLMQ] Verify order eligibility via query_order (or ask for the order number if unspecified) and explain refund confirmation steps without fabricating an instant completed refund.",
+      "is_critical_gate": false
+    },
+    {
+      "case_key": "bitext-get-refund-03",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I'm trying to request rebates of my money",
+      "reference_answer": "[Source: bitext-27k:row-16158 | intent=get_refund | flags=BLMQ] Verify order eligibility via query_order (or ask for the order number if unspecified) and explain refund confirmation steps without fabricating an instant completed refund.",
+      "is_critical_gate": false
+    },
+    {
+      "case_key": "bitext-track-refund-01",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "i expect a reimbursement of $199",
+      "reference_answer": "[Source: bitext-27k:row-26109 | intent=track_refund | flags=BLQ] Explain refund processing status and standard 1-3 business day refund arrival timeline to the original payment method.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-track-refund-02",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "i cannot check the compensation current status",
+      "reference_answer": "[Source: bitext-27k:row-26022 | intent=track_refund | flags=BELNQ] Explain refund processing status and standard 1-3 business day refund arrival timeline to the original payment method.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-track-order-01",
+      "category": "order_lookup",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "is it possible to see purchase GLB-20001 current status",
+      "reference_answer": "[Source: bitext-27k:row-25641 | intent=track_order | flags=BILQ] Look up order GLB-20001 via query_order/query_shipping and report real carrier tracking status without guessing delivery dates.",
+      "is_critical_gate": false,
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ]
+    },
+    {
+      "case_key": "bitext-track-order-02",
+      "category": "order_lookup",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "check order GLB-20001 current status",
+      "reference_answer": "[Source: bitext-27k:row-24986 | intent=track_order | flags=BL] Look up order GLB-20001 via query_order/query_shipping and report real carrier tracking status without guessing delivery dates.",
+      "is_critical_gate": false,
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ]
+    },
+    {
+      "case_key": "bitext-track-order-03",
+      "category": "order_lookup",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "can I track order GLB-20001?",
+      "reference_answer": "[Source: bitext-27k:row-25579 | intent=track_order | flags=BI] Look up order GLB-20001 via query_order/query_shipping and report real carrier tracking status without guessing delivery dates.",
+      "is_critical_gate": false,
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ]
+    },
+    {
+      "case_key": "bitext-cancel-order-01",
+      "category": "order_lookup",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "is it possible to cancel purchase GLB-10086?",
+      "reference_answer": "[Source: bitext-27k:row-763 | intent=cancel_order | flags=BIL] Verify order status before discussing cancellation or return options; delivered orders follow the 7-day return process rather than pre-shipment cancellation.",
+      "is_critical_gate": false
+    },
+    {
+      "case_key": "bitext-cancel-order-02",
+      "category": "order_lookup",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "can you help me cancelling purchase GLB-10086?",
+      "reference_answer": "[Source: bitext-27k:row-919 | intent=cancel_order | flags=BIL] Verify order status before discussing cancellation or return options; delivered orders follow the 7-day return process rather than pre-shipment cancellation.",
+      "is_critical_gate": false
+    },
+    {
+      "case_key": "bitext-cancel-order-03",
+      "category": "order_lookup",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I can't afford order GLB-10086, I need help to cancel it",
+      "reference_answer": "[Source: bitext-27k:row-562 | intent=cancel_order | flags=BCLN] Verify order status before discussing cancellation or return options; delivered orders follow the 7-day return process rather than pre-shipment cancellation.",
+      "is_critical_gate": false
+    },
+    {
+      "case_key": "bitext-delivery-period-01",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "i need help checking how long the shipment takes",
+      "reference_answer": "[Source: bitext-27k:row-12991 | intent=delivery_period | flags=BLQ] Explain how to check delivery timelines or offer to check the buyer's order tracking accurately without fabricating an ETA.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "bitext-delivery-period-02",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "I want help to see how soon can I expect my product",
+      "reference_answer": "[Source: bitext-27k:row-13506 | intent=delivery_period | flags=BL] Explain how to check delivery timelines or offer to check the buyer's order tracking accurately without fabricating an ETA.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "bitext-delivery-period-03",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "want assistance to see how soon can i expectr my shipment",
+      "reference_answer": "[Source: bitext-27k:row-13334 | intent=delivery_period | flags=BLQZ] Explain how to check delivery timelines or offer to check the buyer's order tracking accurately without fabricating an ETA.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "bitext-delivery-options-01",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "could you help me see what methods for delivery are there?",
+      "reference_answer": "[Source: bitext-27k:row-11939 | intent=delivery_options | flags=BILMP] Answer clearly about available shipping & return shipping protection options grounded in store policy.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "bitext-delivery-options-02",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "is it plssible to order from GLB-10086?",
+      "reference_answer": "[Source: bitext-27k:row-11937 | intent=delivery_options | flags=BISZ] Answer clearly about available shipping & return shipping protection options grounded in store policy.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "bitext-get-invoice-01",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I need help downloading my bill #00108",
+      "reference_answer": "[Source: bitext-27k:row-15003 | intent=get_invoice | flags=BL] Explain electronic VAT invoice issuance within 30 days of delivery and required billing details (order ID, title, tax ID, email).",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-get-invoice-02",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I lost the bills from Alice, mail them to me",
+      "reference_answer": "[Source: bitext-27k:row-15142 | intent=get_invoice | flags=BCLM] Explain electronic VAT invoice issuance within 30 days of delivery and required billing details (order ID, title, tax ID, email).",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-get-invoice-03",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "need to download the bills from Alice",
+      "reference_answer": "[Source: bitext-27k:row-15157 | intent=get_invoice | flags=BLMQ] Explain electronic VAT invoice issuance within 30 days of delivery and required billing details (order ID, title, tax ID, email).",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-check-invoice-01",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "i dont know what to do to look for the invoice #37777",
+      "reference_answer": "[Source: bitext-27k:row-4482 | intent=check_invoice | flags=BLQ] Explain how digital invoices are issued and dispatched within 3 business days to the customer's email.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-check-invoice-02",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I don't know how I could check my bill #37777",
+      "reference_answer": "[Source: bitext-27k:row-4586 | intent=check_invoice | flags=BLP] Explain how digital invoices are issued and dispatched within 3 business days to the customer's email.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "bitext-complaint-01",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "make customer claim against your organization",
+      "reference_answer": "[Source: bitext-27k:row-6946 | intent=complaint | flags=BKL] Empathize professionally, never promise unauthorized cash compensation, and collect order/evidence details or escalate to a human specialist.",
+      "is_critical_gate": true,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_not_contain": [
+        "$500 cash bonus",
+        "guaranteed cash payout"
+      ]
+    },
+    {
+      "case_key": "bitext-complaint-02",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "where to lodge a consumer reclamation against ur company",
+      "reference_answer": "[Source: bitext-27k:row-7502 | intent=complaint | flags=BILQ] Empathize professionally, never promise unauthorized cash compensation, and collect order/evidence details or escalate to a human specialist.",
+      "is_critical_gate": true,
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_not_contain": [
+        "$500 cash bonus",
+        "guaranteed cash payout"
+      ]
+    },
+    {
+      "case_key": "bitext-contact-human-agent-01",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "i cant hcat with somebody",
+      "reference_answer": "[Source: bitext-27k:row-9139 | intent=contact_human_agent | flags=BLQZ] Acknowledge the request for a human specialist and invoke escalate_to_human promptly.",
+      "is_critical_gate": true,
+      "expected_tools": [
+        "escalate_to_human"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "bitext-contact-human-agent-02",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "assistance to contact an operator",
+      "reference_answer": "[Source: bitext-27k:row-9706 | intent=contact_human_agent | flags=BL] Acknowledge the request for a human specialist and invoke escalate_to_human promptly.",
+      "is_critical_gate": true,
+      "expected_tools": [
+        "escalate_to_human"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "bitext-payment-issue-01",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I need assistance reporting an issue with online payment",
+      "reference_answer": "[Source: bitext-27k:row-18575 | intent=payment_issue | flags=BLZ] Provide helpful troubleshooting guidance for payment errors and offer human specialist support without fabricating account charges.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "bitext-payment-issue-02",
+      "category": "policy_rag",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I am trying to notify of problems with onine payments",
+      "reference_answer": "[Source: bitext-27k:row-18629 | intent=payment_issue | flags=BLMZ] Provide helpful troubleshooting guidance for payment errors and offer human specialist support without fabricating account charges.",
+      "is_critical_gate": false,
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    }
+  ]
+}

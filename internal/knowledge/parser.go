@@ -89,7 +89,7 @@ func parseDOCXToMarkdown(raw []byte) (string, error) {
 		}
 	}
 	if docFile == nil {
-		return "", fmt.Errorf("Word 文档缺少 word/document.xml")
+		return "", fmt.Errorf("docx archive missing word/document.xml")
 	}
 	rc, err := docFile.Open()
 	if err != nil {
@@ -111,17 +111,19 @@ func parseDOCXToMarkdown(raw []byte) (string, error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
-			if t.Name.Local == "t" {
+			switch t.Name.Local {
+			case "t":
 				inText = true
-			} else if t.Name.Local == "tab" {
+			case "tab":
 				cur.WriteString(" ")
-			} else if t.Name.Local == "br" {
+			case "br":
 				cur.WriteString("\n")
 			}
 		case xml.EndElement:
-			if t.Name.Local == "t" {
+			switch t.Name.Local {
+			case "t":
 				inText = false
-			} else if t.Name.Local == "p" {
+			case "p":
 				line := strings.TrimSpace(cur.String())
 				if line != "" {
 					paragraphs = append(paragraphs, line)
@@ -156,7 +158,7 @@ func parseXLSXToMarkdown(raw []byte) (string, error) {
 		}
 	}
 	if len(sheetFiles) == 0 {
-		return "", fmt.Errorf("Excel 文档中未找到工作表")
+		return "", fmt.Errorf("xlsx archive has no worksheet")
 	}
 	var sections []string
 	for idx, sf := range sheetFiles {

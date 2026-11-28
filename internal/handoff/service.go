@@ -434,7 +434,3 @@ func (s *Service) RecordCSAT(ctx context.Context, visitor auth.Principal, convID
 		"status":  conv.Status,
 	})
 }
-
-func formatHandoffSummary(pkg sqlc.HandoffPackage) string {
-	return fmt.Sprintf("Handoff(%s): %s", pkg.Reason, pkg.Intent)
-}

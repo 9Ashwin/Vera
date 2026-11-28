@@ -10,5 +10,17 @@ web/node_modules/
 web/dist/
 web/dist-visitor/
 web/dist-desk/
+web/test-results/
+web/playwright-report/
 web/tsconfig.tsbuildinfo
 .DS_Store
+
+# Docs Site
+docs-site/node_modules/
+docs-site/.vitepress/cache/
+docs-site/.vitepress/dist/
+
+# Local caches & test artifacts
+.local/
+web/test-results/
+web/playwright-report/

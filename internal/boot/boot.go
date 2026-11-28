@@ -20,6 +20,7 @@ import (
 	"github.com/9Ashwin/vera/internal/fallback"
 	"github.com/9Ashwin/vera/internal/handlers"
 	"github.com/9Ashwin/vera/internal/handoff"
+	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/9Ashwin/vera/internal/memory"
@@ -68,6 +69,7 @@ type App struct {
 	MemoryService       *memory.Service
 	SettingsService     *settings.Service
 	AutomationService   *automation.Service
+	OpsProService       *opspro.Service
 	Broker              *realtime.Broker
 	AssistantEngine     *assistant.Engine
 	skillsProvider      *skills.ContextProvider
@@ -160,8 +162,17 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		return nil, fmt.Errorf("seed default fallback rules: %w", err)
 	}
 
-	embedder := knowledge.NewEmbedder(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMEmbedModel)
+	embedder := knowledge.NewEmbedder(cfg.LLMEmbedBaseURL, cfg.LLMEmbedAPIKey, cfg.LLMEmbedModel)
+	embedder.SetCache(rdb)
+	if cfg.LLMEmbedModel != "" {
+		logger.Info("remote embedding configured", "model", cfg.LLMEmbedModel, "base_url", cfg.LLMEmbedBaseURL, "redis_cache", true)
+	}
 	knowledgeSvc := knowledge.NewService(pool, queries, authSvc, embedder)
+	if cfg.LLMRerankModel != "" {
+		reranker := knowledge.NewReranker(cfg.LLMRerankBaseURL, cfg.LLMRerankAPIKey, cfg.LLMRerankModel)
+		knowledgeSvc.SetReranker(reranker)
+		logger.Info("cross-encoder reranker configured", "model", cfg.LLMRerankModel, "base_url", cfg.LLMRerankBaseURL)
+	}
 	if err := knowledgeSvc.SeedDefaultPolicies(ctx, authSvc.DefaultWorkspaceID()); err != nil {
 		_ = rdb.Close()
 		pool.Close()
@@ -185,7 +196,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
 		_ = knowledgeSvc.SeedEnglishGlobalPolicies(ctx, gID)
 		_ = settingsSvc.EnsureEnglishGlobalDefaults(ctx, gID)
-		_ = fallbackSvc.SeedDefaultRules(ctx, gID)
+		_ = fallbackSvc.SeedDefaultRulesForLocale(ctx, gID, i18n.LocaleEN)
 	}
 
 	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error) {
@@ -223,6 +234,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 			PromptTokens:     int32(out.PromptTokens),
 			CompletionTokens: int32(out.CompletionTokens),
 			LatencyMs:        out.LatencyMs,
+			TtftMs:           out.TTFTMs,
 			ToolCalls:        int32(out.ToolCalls),
 			Outcome:          out.Status,
 			TraceID:          telemetry.TraceID(obsCtx),
@@ -272,6 +284,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("seed default eval dataset: %w", err)
 	}
+	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
+		_ = evalStudioSvc.SeedEnglishDefaultDataset(ctx, gID)
+	}
 
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	if err := automationSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
@@ -284,8 +299,10 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
 	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
+	_ = opsProSvc.EnsureDefaultAgentProfiles(ctx, authSvc.DefaultWorkspaceID())
 	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
-		_ = opsProSvc.EnsureDefaultSkillGroups(ctx, gID)
+		_ = opsProSvc.EnsureDefaultSkillGroupsForLocale(ctx, gID, i18n.LocaleEN)
+		_ = opsProSvc.EnsureDefaultAgentProfilesForLocale(ctx, gID, i18n.LocaleEN)
 	}
 	handoffSvc.SetLifecycleHooks(
 		func(hCtx context.Context, wsID, convID uuid.UUID, hint string) {
@@ -302,6 +319,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	authHandler := handlers.NewAuthHandler(authSvc)
 	chatHandler := handlers.NewChatHandler(convSvc, engine, handoffSvc, broker)
 	chatHandler.ConfigurePhase4(memorySvc, settingsSvc, queries)
+	chatHandler.ConfigureOpsPro(opsProSvc)
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
@@ -332,7 +350,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		PublicRateWindow: opt.PublicRateWindow,
 	})
 
-	return &App{
+	app := &App{
 		Config:              cfg,
 		Logger:              logger,
 		Telemetry:           tp,
@@ -354,11 +372,23 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		MemoryService:       memorySvc,
 		SettingsService:     settingsSvc,
 		AutomationService:   automationSvc,
+		OpsProService:       opsProSvc,
 		Broker:              broker,
 		AssistantEngine:     engine,
 		skillsProvider:      skillsProv,
 		Handler:             router,
-	}, nil
+	}
+	authHandler.SetSandboxSeeder(func(sCtx context.Context, wsID uuid.UUID, locale string) error {
+		return SeedIsolatedSandboxWorkspace(sCtx, app, wsID, locale)
+	})
+	if cfg.SeedDemoData {
+		if sum, sErr := SeedShowcaseDemoData(ctx, app); sErr != nil {
+			logger.Warn("showcase demo seed failed", "error", sErr)
+		} else if len(sum.SeededWorkspaces) > 0 {
+			logger.Info("showcase demo data seeded", "workspaces", sum.SeededWorkspaces, "conversations", sum.Conversations, "approvals", sum.Approvals, "tickets", sum.Tickets)
+		}
+	}
+	return app, nil
 }
 
 // Close releases all infrastructure connections gracefully.

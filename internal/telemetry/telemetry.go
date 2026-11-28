@@ -54,7 +54,11 @@ func BuildOTLPConfig(opt Options) (endpoint string, headers map[string]string, t
 		}
 	}
 	if opt.OTLPEndpoint != "" {
-		return opt.OTLPEndpoint, headers, "otlp_http"
+		target := "otlp_http"
+		if strings.Contains(strings.ToLower(opt.OTLPEndpoint), "langfuse") {
+			target = "langfuse_otlp"
+		}
+		return opt.OTLPEndpoint, headers, target
 	}
 	if opt.LangfuseBaseURL != "" && opt.LangfusePublicKey != "" && opt.LangfuseSecretKey != "" {
 		base := strings.TrimRight(opt.LangfuseBaseURL, "/")
@@ -92,7 +96,13 @@ func Setup(ctx context.Context, opt Options) (*Provider, error) {
 		if err != nil {
 			return nil, fmt.Errorf("create otlp trace exporter: %w", err)
 		}
-		opts = append(opts, sdktrace.WithBatcher(exp))
+		proc := sdktrace.NewBatchSpanProcessor(exp)
+		if target == "langfuse_otlp" {
+			// Filter noisy low-level database driver spans (e.g. otelpgx pool.acquire/INSERT)
+			// so Langfuse trace trees only show semantic agent, retriever, tool, and eval spans.
+			proc = &langfuseSpanFilterProcessor{next: proc}
+		}
+		opts = append(opts, sdktrace.WithSpanProcessor(proc))
 	}
 
 	tp := sdktrace.NewTracerProvider(opts...)
@@ -136,4 +146,35 @@ func TraceID(ctx context.Context) string {
 		return ""
 	}
 	return sc.TraceID().String()
+}
+
+type langfuseSpanFilterProcessor struct {
+	next sdktrace.SpanProcessor
+}
+
+func (p *langfuseSpanFilterProcessor) OnStart(parent context.Context, s sdktrace.ReadWriteSpan) {
+	if isNoisyDriverSpan(s.InstrumentationScope().Name) {
+		return
+	}
+	p.next.OnStart(parent, s)
+}
+
+func (p *langfuseSpanFilterProcessor) OnEnd(s sdktrace.ReadOnlySpan) {
+	if isNoisyDriverSpan(s.InstrumentationScope().Name) {
+		return
+	}
+	p.next.OnEnd(s)
+}
+
+func (p *langfuseSpanFilterProcessor) Shutdown(ctx context.Context) error {
+	return p.next.Shutdown(ctx)
+}
+
+func (p *langfuseSpanFilterProcessor) ForceFlush(ctx context.Context) error {
+	return p.next.ForceFlush(ctx)
+}
+
+func isNoisyDriverSpan(scopeName string) bool {
+	s := strings.ToLower(scopeName)
+	return strings.Contains(s, "otelpgx") || strings.Contains(s, "pgx") || strings.Contains(s, "redis")
 }

@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -11,13 +13,50 @@ import (
 	"github.com/google/uuid"
 )
 
-// AuthHandler exposes Operator auth, Visitor token issuance, API keys, and audit logs.
+// AuthHandler exposes Operator auth, isolated sandbox provisioning, Visitor token issuance, API keys, and audit logs.
 type AuthHandler struct {
-	svc *auth.Service
+	svc           *auth.Service
+	sandboxSeeder func(ctx context.Context, wsID uuid.UUID, locale string) error
 }
 
 func NewAuthHandler(svc *auth.Service) *AuthHandler {
 	return &AuthHandler{svc: svc}
+}
+
+// SetSandboxSeeder registers the callback that populates an isolated sandbox workspace with fresh showcase data.
+func (h *AuthHandler) SetSandboxSeeder(fn func(ctx context.Context, wsID uuid.UUID, locale string) error) {
+	h.sandboxSeeder = fn
+}
+
+// CreateSandbox provisions a brand-new isolated workspace with its own seed data, policies, profiles, and showcase dialogs.
+func (h *AuthHandler) CreateSandbox(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Locale string `json:"locale"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	locale := "zh"
+	if strings.EqualFold(strings.TrimSpace(req.Locale), "en") {
+		locale = "en"
+	}
+
+	pair, wsID, slug, err := h.svc.CreateIsolatedSandbox(r.Context(), locale)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if h.sandboxSeeder != nil {
+		if seedErr := h.sandboxSeeder(r.Context(), wsID, locale); seedErr != nil {
+			apperror.WriteHTTP(w, apperror.Internal("seed sandbox workspace", seedErr))
+			return
+		}
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"access_token":   pair.AccessToken,
+		"refresh_token":  pair.RefreshToken,
+		"operator":       pair.Operator,
+		"workspace_slug": slug,
+		"sandbox":        true,
+	})
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {

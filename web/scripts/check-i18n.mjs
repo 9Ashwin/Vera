@@ -54,11 +54,34 @@ for (const key of enKeys) {
   }
 }
 
-// Optional strict check: report any hardcoded CJK literals in specified files when --strict is passed
+// Ratchet guard: pages & components already migrated to @/i18n must never regress with hardcoded CJK.
+const cjkRe = /[\u4e00-\u9fff]/
+const allowLineRe = /(简体中文|keywords:|kw:|\/\/|^\s*\*)/
+const lockedZeroCJKFiles = [
+  'src/pages/DeskEvalsPage.tsx',
+  'src/pages/DeskTicketsPage.tsx',
+  'src/pages/DeskMetricsPage.tsx',
+  'src/pages/DeskApprovalsPage.tsx',
+  'src/pages/DeskLayout.tsx',
+  'src/components/AgentProfilesPanel.tsx',
+  'src/components/WorkspaceSkillsPanel.tsx',
+]
+
+for (const rel of lockedZeroCJKFiles) {
+  const full = path.join(webRoot, rel)
+  if (!fs.existsSync(full)) continue
+  const lines = fs.readFileSync(full, 'utf8').split('\n')
+  lines.forEach((line, idx) => {
+    if (cjkRe.test(line) && !allowLineRe.test(line)) {
+      console.error(`i18n regression (hardcoded CJK in locked file): ${rel}:${idx + 1}: ${line.trim().slice(0, 100)}`)
+      failed = true
+    }
+  })
+}
+
+// Optional strict check: report any hardcoded CJK literals across all components/pages when --strict is passed
 const strict = process.argv.includes('--strict')
 if (strict) {
-  const cjkRe = /[\u4e00-\u9fff]/
-  const allowLineRe = /(简体中文|keywords:|kw:|\/\/|^\s*\*)/
   const scanDirs = [path.join(webRoot, 'src', 'components'), path.join(webRoot, 'src', 'pages')]
   let leaks = 0
   for (const dir of scanDirs) {

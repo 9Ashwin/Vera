@@ -34,7 +34,6 @@ type Dependencies struct {
 func NewRouter(deps Dependencies) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(corsMiddleware)
 
@@ -61,9 +60,10 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/auth/refresh", deps.Auth.Refresh)
 		r.Post("/auth/logout", deps.Auth.Logout)
 
-		// Public visitor token, widget config, attachments, and channel inbound webhooks
+		// Public visitor token, isolated sandbox provisioning, widget config, attachments, and channel inbound webhooks
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RateLimitPublic(deps.Redis, "visitor_token", publicLimit, publicWindow))
+			r.Post("/auth/sandbox", deps.Auth.CreateSandbox)
 			r.Post("/visitor/token", deps.Auth.IssueVisitorToken)
 		})
 		r.Get("/visitor/demos", deps.Auth.ListDemoBuyers)
@@ -81,6 +81,7 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Get("/conversations", deps.Chat.ListVisitorConversations)
 			r.Get("/conversations/{id}/messages", deps.Chat.ListVisitorMessages)
 			r.Post("/conversations/{id}/messages", deps.Chat.SendVisitorMessage)
+			r.Get("/conversations/{id}/stream/resume", deps.Chat.ResumeVisitorStream)
 			r.Post("/conversations/{id}/request-human", deps.Chat.RequestHumanHandoff)
 			r.Post("/conversations/{id}/messages/{messageId}/feedback", deps.OpsPhase2.SubmitMessageFeedback)
 			r.Get("/conversations/{id}/events", deps.Handoff.StreamVisitorEvents)
@@ -144,6 +145,8 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/qa/reports", deps.OpsPro.ListQAReports)
 					r.Get("/knowledge/mining", deps.OpsPro.ListKnowledgeMining)
 					r.Get("/api-tool-groups", deps.OpsPro.ListAPIToolGroups)
+					r.Get("/agent-profiles", deps.OpsPro.ListAgentProfiles)
+					r.Get("/workspace-skills", deps.OpsPro.ListWorkspaceSkills)
 				}
 
 				r.Group(func(r chi.Router) {
@@ -185,6 +188,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Use(auth.RequireRoles(auth.RoleAdmin))
 					r.Post("/knowledge", deps.Knowledge.UpsertDoc)
 					r.Post("/knowledge/upload", deps.Knowledge.UploadDoc)
+					r.Post("/knowledge/reindex", deps.Knowledge.ReindexDocs)
 					r.Patch("/knowledge/chunks/{chunkId}", deps.Knowledge.UpdateChunk)
 					r.Post("/knowledge/{id}/revisions/{revId}/rollback", deps.Knowledge.RollbackRevision)
 					r.Delete("/knowledge/{id}", deps.Knowledge.DeleteDoc)
@@ -208,6 +212,10 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Post("/api-tool-groups", deps.OpsPro.UpsertAPIToolGroup)
 						r.Delete("/api-tool-groups/{id}", deps.OpsPro.DeleteAPIToolGroup)
 						r.Post("/api-tool-groups/{id}/test", deps.OpsPro.TestAPITool)
+						r.Post("/agent-profiles", deps.OpsPro.UpsertAgentProfile)
+						r.Delete("/agent-profiles/{id}", deps.OpsPro.DeleteAgentProfile)
+						r.Post("/workspace-skills", deps.OpsPro.UpsertWorkspaceSkill)
+						r.Delete("/workspace-skills/{id}", deps.OpsPro.DeleteWorkspaceSkill)
 					}
 				})
 			})

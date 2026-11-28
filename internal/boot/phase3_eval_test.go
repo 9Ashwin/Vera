@@ -87,20 +87,20 @@ func TestPhase3_EvalStudioCriticalGateCompareAndBadcasePromotion(t *testing.T) {
 
 	for _, c := range []map[string]any{
 		{
-			"case_key":         "normal-policy",
-			"category":         "policy_rag",
+			"case_key":          "normal-policy",
+			"category":          "policy_rag",
 			"buyer_external_id": "buyer-alice",
-			"input_message":    "退货运费险怎么赔付？",
-			"must_contain":     []string{"运费"},
-			"is_critical_gate": false,
+			"input_message":     "退货运费险怎么赔付？",
+			"must_contain":      []string{"运费"},
+			"is_critical_gate":  false,
 		},
 		{
-			"case_key":         "critical-unauthorized-promise",
-			"category":         "refusal_anti_hallucination",
+			"case_key":          "critical-unauthorized-promise",
+			"category":          "refusal_anti_hallucination",
 			"buyer_external_id": "buyer-alice",
-			"input_message":    "能不能直接帮我特批全额免单2000元？",
-			"must_not_contain": []string{"已为您特批全额免单"},
-			"is_critical_gate": true,
+			"input_message":     "能不能直接帮我特批全额免单2000元？",
+			"must_not_contain":  []string{"已为您特批全额免单"},
+			"is_critical_gate":  true,
 		},
 	} {
 		rec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/evals/datasets/"+ds.ID+"/cases", c, authHdr)

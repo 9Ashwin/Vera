@@ -166,6 +166,9 @@ func TestEnterpriseAuthRBACAPIKeysVisitorAndAuditLogs(t *testing.T) {
 	}
 
 	// 5. Visitor embed token issuance + demo buyer switcher + Redis rate limiting (limit=3, 4th returns 429).
+	if keys, _ := app.Redis.Keys(ctx, "rl:*").Result(); len(keys) > 0 {
+		_ = app.Redis.Del(ctx, keys...).Err()
+	}
 	for i := range 3 {
 		vPayload, _ := json.Marshal(map[string]string{"external_id": "buyer-alice"})
 		vr, err := http.Post(ts.URL+"/api/v1/visitor/token", "application/json", bytes.NewReader(vPayload))

@@ -138,12 +138,14 @@ func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalSe
 		}
 		if tc.EmitCustom != nil {
 			tc.EmitCustom("APPROVAL_REQUIRED", map[string]any{
-				"approval_id": appID,
-				"kind":        string(kind),
-				"tool_name":   toolName,
-				"order_id":    ord.OrderID,
-				"amount_cny":  ord.AmountCNY,
-				"summary":     summary,
+				"approval_id":  appID,
+				"kind":         string(kind),
+				"tool_name":    toolName,
+				"order_id":     ord.OrderID,
+				"item_name":    ord.ItemName,
+				"order_status": ord.Status,
+				"amount_cny":   ord.AmountCNY,
+				"summary":      summary,
 			})
 		}
 

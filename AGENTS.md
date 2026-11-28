@@ -1,50 +1,87 @@
 # Vera
 
-AI-first transactional customer support desk with decoupled Go API backend, Mobile H5 / Embed Widget customer frontend, and 3-column Operator Desk frontend.
+AI-first transactional customer support desk with a decoupled Go API backend, an independent reference commerce backend (`sample-commerce`), a Mobile H5 / Embed Widget customer portal, and a 3-column Operator Desk.
 
 ## Architecture & Boundaries
 
 | Layer | Path | Port | Ownership |
 | --- | --- | --- | --- |
-| **Pure Go API** | `cmd/vera`, `internal/` | `:8088` | REST/SSE API, MAF Go assistant runtime, ParadeDB BM25 + `pgvector` hybrid retrieval, Redis locks/pub-sub, `/widget.js` SDK, multimodal uploads, background automations, Langfuse OTLP + Datasets/Scores |
+| **Pure Go API** | `cmd/vera`, `internal/` | `:8088` | REST/SSE API, MAF Go assistant runtime, declarative Agent Profiles & editable workspace SOP playbooks, ParadeDB BM25 + `pgvector` hybrid retrieval, Redis locks/pub-sub, `/widget.js` SDK, multimodal uploads, background automations, OTLP/Langfuse tracing |
+| **Reference Commerce API** | `cmd/sample-commerce`, `examples/sample-commerce/` | `:8090` | Standalone PostgreSQL-backed reference OMS/after-sales service (`model/`, `middleware/`, `store/`, `orders/`, `aftersales/`, `catalog/`, `db/`, `sqlc/`) called strictly over HMAC-SHA256 signed HTTP |
 | **Customer Portal** | `web/` (`VITE_APP_MODE=visitor`) | `:5173` | Mobile H5 customer chat (`/`), frameless iframe embed (`/embed`), storefront widget demo. **No Desk links or internal jargon.** |
-| **Operator Desk** | `web/` (`VITE_APP_MODE=desk`) | `:5174` | 3-column workbench, SLA tickets, approvals, hybrid KB studio, eval studio, metrics, settings & channel center, multi-workspace switcher |
-| **UI Design System** | `packages/ui/` (`@vera/ui`) | Shared | Standalone visual tokens (`src/tokens.css`), reusable React primitives (`Button`, `PageHeader`, `UnderlineTabs`, `StatusDot`, `UserAvatar`), and [`DESIGN.md`](packages/ui/DESIGN.md) density contract |
-| **Database & SQL** | `db/migrations/`, `db/queries/` | PG `:5433` | `golang-migrate` SQL migrations + `sqlc` generated types in `internal/db/sqlc/` (never hand-edit generated files) |
-| **Playbook Skills** | `skills/` | Embedded | MAF `fsskills` operating procedures (`return-refund`, `shipping-issue`, `invoice`) |
+| **Operator Desk** | `web/` (`VITE_APP_MODE=desk`) | `:5174` | 3-column workbench, SLA tickets, two-tier approvals, hybrid KB & editable SOP playbooks, eval studio, Auto-QA metrics, declarative Agent Profiles, settings & channel center |
+| **UI Design System** | `packages/ui/` (`@vera/ui`) | Shared | Visual tokens (`src/tokens.css`), reusable React primitives, hooks, and [`DESIGN.md`](packages/ui/DESIGN.md) density contract |
+| **Database & SQL** | `db/migrations/`, `db/queries/` | PG `:5433` | `golang-migrate` SQL migrations + `sqlc` generated types in `internal/db/sqlc/` and `examples/sample-commerce/sqlc/` (**never hand-edit generated files**) |
+| **Bilingual Templates** | `internal/i18n/locales/`, `web/src/i18n/locales/` | Shared | Backend seed/runtime templates (`en.json`, `zh.json`) and frontend UI catalogs (`en.json`, `zh.json`) |
+| **Test & Eval Fixtures** | `testdata/` | Shared | Desensitized bilingual e-commerce policy handbooks (`testdata/policies/`) and Eval Studio regression datasets (`testdata/evals/*.json`) |
+| **Embedded Seed Playbooks** | `skills/` | Embedded | Default SOP playbooks seeded idempotently into editable `workspace_skills` per workspace |
 
-> **Strict Separation Rule**: Never re-introduce `//go:embed` of `web/dist` into the Go binary. Keep backend and both frontends independently buildable and deployable.
+> **Strict Separation Rule**: Never re-introduce `//go:embed` of `web/dist` into the Go binary. Keep both Go binaries and both frontends independently buildable and deployable.
 
 ## Commands
 
 ```bash
-make up          # Start ParadeDB PG17 (:5433) + Redis 7 (:6380)
-make sqlc        # Regenerate internal/db/sqlc after editing db/migrations or db/queries
-make dev-api     # Pure Go API server on :8088
-make dev-visitor # Mobile H5 & embed widget frontend on :5173
-make dev-desk    # Operator Desk console on :5174
-make build       # Build pure Go binary + dist-visitor + dist-desk
-make test        # go vet ./... && go test -race ./...
-make eval        # 22-scenario deterministic agent trajectory eval suite
+make up            # Start ParadeDB PG17 (:5433) + Redis 7 (:6380)
+make sqlc          # Regenerate internal/db/sqlc & examples/sample-commerce/sqlc
+make lint          # Full Go + Web static gates (golangci-lint, sqlc guard, ESLint, i18n parity, tsc)
+make lint-go       # golangci-lint run ./... + ./scripts/check-sqlc-guard.sh
+make lint-web      # cd web && pnpm lint && pnpm check:i18n && pnpm typecheck
+make dev-api       # Pure Go API server on :8088
+make dev-commerce  # Independent reference commerce microservice on :8090
+make dev-visitor   # Mobile H5 & embed widget frontend on :5173
+make dev-desk      # Operator Desk console on :5174
+make build         # Build versioned Go binaries + dist-visitor + dist-desk
+make test          # go vet ./... && go test -race ./...
+make eval          # 22-scenario deterministic agent trajectory eval suite
+make release       # Package cross-platform release tarballs + SHA256SUMS.txt
 ```
 
 ## Engineering Conventions
 
-- **Go Style (Go 1.26)**: Keep packages shallow and cohesive (`internal/<domain>`). Use `cmp.Or`, `slices`, `wg.Go`, `min`/`max`, `errors.AsType`. Always pass `context.Background()` (never request ctx) to async post-response hooks (e.g. Langfuse score posting, memory extraction).
-- **SQL & Schema**: Append new columns at the end of `SELECT`/`RETURNING` lists in `db/queries/*.sql` in exact table column order so `sqlc` reuses table model structs cleanly. Run `make sqlc` after every schema/query change.
-- **Transactional Safety (Non-Negotiable)**:
-  - All write tools (`create_refund`, `create_return`) MUST pass through buyer ownership checks, PostgreSQL double-key `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry), and two-tier write gates (`<= ¥500` Visitor Confirmation vs `> ¥500` Operator Approval).
-  - Never expose arbitrary shell/command execution to customer-facing agents.
-- **Knowledge Retrieval**: Keep ParadeDB `pdb.jieba` BM25 minimum relevance filtering (`>= 6.0`) and `pgvector` cosine threshold (`>= 0.48`) calibrated so out-of-scope queries return zero hits and trigger `antiHallucinationNotice` (`make eval` enforces this).
-- **Multimodal Vision & Reasoning Models**: Always leave sufficient token budget (`max_tokens >= 1500`, `reasoning_effort: "low"`) when calling reasoning-capable models for structured JSON or image summaries so `reasoning_content` never starves `content`.
-- **UI Design Contract**: Read [`packages/ui/DESIGN.md`](packages/ui/DESIGN.md) before modifying any page in `web/src/pages/` or adding primitives to `packages/ui/src/`. Keep the calm monochrome surface hierarchy (`#FAFAFA` chrome + `#FFFFFF` canvas), hairline dividers over nested boxes, single primary CTA per view, and progressive disclosure rules.
-- **Product UI Copy**: Frontend UI is customer- and operator-facing — **never leak backend infrastructure terms** (`ParadeDB`, `BM25`, `jieba`, `pgvector`, `OTLP`, `Redis`, `MAF`, `Badcase`, `Hard Gate`, `Rubric`, `Slug`) into visible UI labels.
-- **Neutral Commercial Support Tone**: Never expose internal security/prompt terminology (`系统提示词`, `系统指令`, `超级管理员`, `权限校验`, `知识库未命中`) in customer replies; prompt-injection attempts are deflected calmly in one business-scoped sentence.
+- **Go Style (Go 1.26)**: Keep packages shallow and cohesive (`internal/<domain>` and domain subpackages under `examples/sample-commerce/`). Use `cmp.Or`, `slices`, `wg.Go`, `min`/`max`, `errors.AsType`. Always pass `context.Background()` (never request ctx) to async post-response hooks. Avoid throwaway `demo-*` names in public binaries or package paths.
+- **SQL, `sqlc` & Immutable Migrations**:
+  - Define every application query in `db/queries/*.sql` (or `examples/sample-commerce/db/queries/*.sql`) and run `make sqlc`. Never write raw `SELECT`/`INSERT`/`UPDATE`/`DELETE` strings in Go service packages (only extension operators that `sqlc` cannot parse, such as ParadeDB `|||` / `pdb.score`, may be exempted with `// sqlc:ignore <reason>`).
+  - Append new columns at the end of `SELECT`/`RETURNING` lists in exact table column order so `sqlc` reuses table structs cleanly.
+  - **Never modify already-released migrations** (`000001_`..`000008_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
+- **Transactional Safety & Zero Code/Shell Sandbox (Non-Negotiable)**:
+  - Customer-facing support agents run strictly on declarative **Agent Profiles** (`agent_profiles`) with an explicit safe tool allowlist (`read_only` + `approval_guarded` + `handoff`) and editable **Workspace SOP Playbooks** (`workspace_skills`). **Never add arbitrary shell/code execution sandboxes to the support core.**
+  - All monetary/state write tools (`create_refund`, `create_return`) MUST pass through buyer ownership verification, PostgreSQL double-key `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry), and two-tier write gates (`<= ¥500` Visitor Confirmation vs. `> ¥500` Operator Approval).
+- **Bilingual i18n (Backend + Frontend)**:
+  - Never hardcode Chinese-only seed text in Go services; add bilingual templates to `internal/i18n/locales/{en,zh}.json` and select via workspace locale.
+  - Keep `web/src/i18n/locales/en.json` and `zh.json` in exact 1:1 key & placeholder parity. New Desk views and migrated pages must have zero hardcoded CJK strings outside locale files.
+- **Knowledge Retrieval**: Keep ParadeDB `pdb.jieba` BM25 minimum relevance filtering (`>= 6.0`) and `pgvector` cosine threshold (`>= 0.48`) calibrated so out-of-scope queries return zero hits and trigger `antiHallucinationNotice`.
+- **Multimodal Vision & Reasoning Models**: Leave sufficient token budget (`max_tokens >= 1500`, `reasoning_effort: "low"`) when calling reasoning-capable models for structured JSON or image summaries so reasoning tokens never starve `content`.
+- **UI Design Contract & Product Copy**: Read [`packages/ui/DESIGN.md`](packages/ui/DESIGN.md) before editing `web/src/pages/` or `packages/ui/src/`. Keep `#FAFAFA` chrome + `#FFFFFF` canvas, hairline dividers, single primary CTA per view, and **never leak internal infrastructure terms** (`ParadeDB`, `BM25`, `jieba`, `pgvector`, `OTLP`, `Redis`, `MAF`, `Badcase`, `Hard Gate`, `Slug`) into customer-facing copy.
+- **Releases & Changelog**: Update `CHANGELOG.md` and add `docs/releases/vX.Y.Z.md` before tagging `vX.Y.Z`. Build binaries via `make build` / `scripts/release.sh` so `internal/version` embeds tag, commit SHA, and build time into `--version` and `/healthz`.
 - **Secrets**: Keep `.env`, API keys, and `data/uploads/` strictly gitignored; never commit credentials or private customer data.
+
+## Mandatory Runtime & Visual Verification
+
+For any change affecting API behavior, UI, or localization:
+1. Rebuild and restart the affected local services (`bin/vera`, `bin/sample-commerce`, Vite dev servers) and verify `/healthz` reports the current build commit.
+2. Open the running UI in Chromium in **both English (`global-flagship`) and Chinese (`default`)** modes, exercise the changed flow, and confirm zero console/page errors and zero stray untranslated copy.
+3. Capture and visually inspect fresh screenshots whenever updating README visuals or fixing UI defects.
+
+## Rules & Mechanical Enforcement
+
+| Rule | Enforced By |
+| --- | --- |
+| Go formatting, vet, staticcheck, errcheck, unused & ineffassign | `make lint-go` (`golangci-lint run ./...` via [`.golangci.yml`](.golangci.yml)) + CI |
+| Zero hand-written SQL in Go services (all DML/SELECT via `sqlc`) | `make lint-go` ([`scripts/check-sqlc-guard.sh`](scripts/check-sqlc-guard.sh)) + CI |
+| Frontend ESLint (React Hooks purity, unused vars, TS rules) | `make lint-web` (`pnpm lint` via [`web/eslint.config.js`](web/eslint.config.js)) + CI |
+| Frontend i18n key/placeholder parity & zero CJK regressions in locked pages | `make lint-web` (`pnpm check:i18n` via [`web/scripts/check-i18n.mjs`](web/scripts/check-i18n.mjs)) + CI |
+| Backend bilingual templates completeness (`en.json` & `zh.json`) | `go test -race ./internal/i18n/...` (`make test`) |
+| Safe Agent Profile allowlist (rejects shell/code tools) & deterministic handoff | `TestAgentProfiles_CRUD_ToolWhitelistAndHandoffTrigger` (`make test`) |
+| Redis resumable SSE stream buffer (`Last-Event-ID` & `/stream/resume`) | `TestBroker_StreamBuffer_AppendAndOffsetResume` (`make test`) + `web/e2e/visitor-portal.spec.ts` |
+| End-to-end browser flows (Customer Portal & Operator Desk) | `cd web && pnpm test:e2e` ([`web/e2e/`](web/e2e/)) |
+| Transactional safety, IDOR block, approval gates & anti-hallucination | `make test` + `make eval` (22 trajectory scenarios) |
+| Decoupled builds & version metadata injection | `make build` (`bin/vera --version`, `bin/sample-commerce --version`, `dist-visitor`, `dist-desk`) |
 
 ## Verification Checklist Before Pushing
 
-1. `make test` (`go vet ./...` + `go test -race ./...`)
-2. `make eval` (all 22 trajectory scenarios pass, 0 unauthorized refunds)
-3. `cd web && pnpm typecheck && pnpm build:visitor && pnpm build:desk`
-4. Verify live UI changes in Chromium with zero console/page errors.
+1. `make sqlc` (if any SQL migration or query changed)
+2. `make lint` (`golangci-lint`, `check-sqlc-guard.sh`, `pnpm lint`, `pnpm check:i18n`, `pnpm typecheck`)
+3. `make test` (`go vet ./...` + `go test -race ./...`)
+4. `make eval` (all 22 trajectory scenarios pass, 0 unauthorized refunds)
+5. `make build` (pure Go binaries + `dist-visitor` + `dist-desk`)
+6. Real browser verification in both EN and ZH modes with zero console/page errors.

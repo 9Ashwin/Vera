@@ -49,6 +49,9 @@ import type {
   APIToolGroup,
   APIToolSpec,
   APIToolTestResult,
+  AgentProfile,
+  ToolDescriptor,
+  WorkspaceSkill,
 } from './types'
 
 async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -246,6 +249,13 @@ export const deskApi = {
       body: JSON.stringify({ email, password }),
     }),
 
+  createSandbox: (locale: 'zh' | 'en' = 'zh') =>
+    requestJSON<OperatorLoginResponse & { workspace_slug: string; sandbox: boolean }>('/api/v1/auth/sandbox', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locale }),
+    }),
+
   me: (token: string) =>
     requestJSON<Principal>('/api/v1/auth/me', {
       headers: { Authorization: `Bearer ${token}` },
@@ -331,11 +341,20 @@ export const deskApi = {
     slug: string,
     content: string,
     category = '通用政策',
+    opts?: { doc_kind?: 'document' | 'faq'; similar_questions?: string[]; expires_at?: string },
   ) =>
     requestJSON<KnowledgeDoc>('/api/v1/desk/knowledge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ title, slug, content, category }),
+      body: JSON.stringify({
+        title,
+        slug,
+        content,
+        category,
+        ...(opts?.doc_kind ? { doc_kind: opts.doc_kind } : {}),
+        ...(opts?.similar_questions ? { similar_questions: opts.similar_questions } : {}),
+        ...(opts?.expires_at ? { expires_at: opts.expires_at } : {}),
+      }),
     }),
 
   uploadKnowledgeFile: async (token: string, file: File, category = '通用政策') => {
@@ -847,5 +866,66 @@ export const deskApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
+    }),
+
+  listAgentProfiles: (token: string) =>
+    requestJSON<{ profiles: AgentProfile[]; tool_catalog: ToolDescriptor[] }>('/api/v1/desk/agent-profiles', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  upsertAgentProfile: (
+    token: string,
+    payload: {
+      slug: string
+      name: string
+      description: string
+      skill_group_slug: string
+      system_prompt: string
+      allowed_tools: string[]
+      kb_categories: string[]
+      skill_slugs: string[]
+      handoff_triggers: string[]
+      max_turns_before_handoff: number
+      is_default: boolean
+      enabled?: boolean
+    },
+  ) =>
+    requestJSON<AgentProfile>('/api/v1/desk/agent-profiles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteAgentProfile: (token: string, id: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/agent-profiles/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listWorkspaceSkills: (token: string) =>
+    requestJSON<{ skills: WorkspaceSkill[] }>('/api/v1/desk/workspace-skills', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.skills ?? []),
+
+  upsertWorkspaceSkill: (
+    token: string,
+    payload: {
+      slug: string
+      name: string
+      description: string
+      content: string
+      enabled?: boolean
+    },
+  ) =>
+    requestJSON<WorkspaceSkill>('/api/v1/desk/workspace-skills', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteWorkspaceSkill: (token: string, id: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/workspace-skills/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
     }),
 }

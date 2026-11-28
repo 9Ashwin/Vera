@@ -19,13 +19,13 @@ const tracerName = "vera"
 
 // TraceMeta describes standard Langfuse-compatible OpenTelemetry trace attributes.
 type TraceMeta struct {
-	Name       string
-	SessionID  string
-	UserID     string
-	Input      string
-	Tags       []string
-	ObsType    string // agent | generation | retriever | tool | evaluator
-	ModelName  string
+	Name      string
+	SessionID string
+	UserID    string
+	Input     string
+	Tags      []string
+	ObsType   string // agent | generation | retriever | tool | evaluator
+	ModelName string
 }
 
 // StartObservation starts a nested OpenTelemetry span annotated with Langfuse OTLP semantic attributes.

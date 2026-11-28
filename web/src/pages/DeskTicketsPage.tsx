@@ -28,55 +28,9 @@ interface DeskContext {
   operator: Principal | null
 }
 
-const PRIORITY_LABELS: Record<string, { label: string }> = {
-  low: { label: '低' },
-  normal: { label: '一般' },
-  urgent: { label: '紧急' },
-  critical: { label: '非常紧急' },
-}
-
-const CATEGORY_LABELS: Record<string, string> = {
-  refund: '退款/售后',
-  shipping: '物流理赔',
-  invoice: '发票补开',
-  complaint: '客诉升级',
-  general: '其他咨询',
-}
-
-const TICKET_TEMPLATES = [
-  {
-    name: '物流破损理赔',
-    title: '签收商品外包装/本体破损定损补发',
-    category: 'shipping',
-    priority: 'urgent',
-    desc: '买家已上传开箱视频与细节照片，请核验签收 48 小时内时效并安排免费补发或全额退款。',
-  },
-  {
-    name: '超额退款复核',
-    title: '高金额订单（>¥500）售后退款财务复核',
-    category: 'refund',
-    priority: 'urgent',
-    desc: '订单金额超过自助退款上限，需坐席核实商品完好度、物流签收记录后审批放款。',
-  },
-  {
-    name: '电子发票补开',
-    title: '企业增值税电子普通发票补开/抬头重开',
-    category: 'invoice',
-    priority: 'normal',
-    desc: '请核对订单号、企业抬头、税号及接收邮箱，3 个工作日内推送电子发票。',
-  },
-  {
-    name: '加急物流催促',
-    title: '顺丰包裹滞留异常加急联系网点核查',
-    category: 'shipping',
-    priority: 'high' === 'high' ? 'urgent' : 'normal',
-    desc: '物流轨迹超 48 小时无更新，请联系承运商网点加急派送并在 2 小时内回访买家。',
-  },
-]
-
 export function DeskTicketsPage() {
   const { token } = useOutletContext<DeskContext>()
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [statusFilter, setStatusFilter] = useState('')
   const [onlyMine, setOnlyMine] = useState(false)
   const [tickets, setTickets] = useState<TicketRecord[]>([])
@@ -93,6 +47,82 @@ export function DeskTicketsPage() {
   const [newDesc, setNewDesc] = useState('')
   const [newCategory, setNewCategory] = useState('refund')
   const [newPriority, setNewPriority] = useState('normal')
+  const [nowTs, setNowTs] = useState(() => Date.now())
+
+  const priorityLabel = (p: string) => {
+    switch (p) {
+      case 'low':
+        return t('tickets.priorityLow')
+      case 'urgent':
+        return t('tickets.priorityUrgent')
+      case 'critical':
+        return t('tickets.priorityCritical')
+      default:
+        return t('tickets.priorityNormal')
+    }
+  }
+
+  const categoryLabel = (c: string) => {
+    switch (c) {
+      case 'refund':
+        return t('tickets.catRefund')
+      case 'shipping':
+        return t('tickets.catShipping')
+      case 'invoice':
+        return t('tickets.catInvoice')
+      case 'complaint':
+        return t('tickets.catComplaint')
+      default:
+        return t('tickets.catGeneral')
+    }
+  }
+
+  const ticketStatusVisual = (status: string): { label: string; dot: string } => {
+    switch (status) {
+      case 'open':
+      case 'submitted':
+        return { label: t('tickets.statusOpen'), dot: 'bg-amber-500' }
+      case 'in_progress':
+        return { label: t('tickets.statusInProgress'), dot: 'bg-blue-500' }
+      case 'on_hold':
+        return { label: t('tickets.statusOnHold'), dot: 'bg-zinc-400' }
+      case 'resolved':
+        return { label: t('tickets.statusResolved'), dot: 'bg-emerald-500' }
+      default:
+        return { label: status, dot: 'bg-zinc-400' }
+    }
+  }
+
+  const ticketTemplates = [
+    {
+      name: t('tickets.tplDamageName'),
+      title: t('tickets.tplDamageTitle'),
+      category: 'shipping',
+      priority: 'urgent',
+      desc: t('tickets.tplDamageDesc'),
+    },
+    {
+      name: t('tickets.tplRefundName'),
+      title: t('tickets.tplRefundTitle'),
+      category: 'refund',
+      priority: 'urgent',
+      desc: t('tickets.tplRefundDesc'),
+    },
+    {
+      name: t('tickets.tplInvoiceName'),
+      title: t('tickets.tplInvoiceTitle'),
+      category: 'invoice',
+      priority: 'normal',
+      desc: t('tickets.tplInvoiceDesc'),
+    },
+    {
+      name: t('tickets.tplShippingName'),
+      title: t('tickets.tplShippingTitle'),
+      category: 'shipping',
+      priority: 'urgent',
+      desc: t('tickets.tplShippingDesc'),
+    },
+  ]
 
   const refreshList = useCallback(async () => {
     if (!token) return
@@ -100,7 +130,8 @@ export function DeskTicketsPage() {
     const list = res.tickets ?? []
     setTickets(list)
     setStats(res.stats ?? null)
-    if (list.length > 0 && (!activeId || !list.some((t) => t.id === activeId))) {
+    setNowTs(Date.now())
+    if (list.length > 0 && (!activeId || !list.some((tk) => tk.id === activeId))) {
       setActiveId(list[0].id)
     }
   }, [token, statusFilter, onlyMine, activeId])
@@ -135,7 +166,7 @@ export function DeskTicketsPage() {
       await fn()
       await Promise.all([refreshList(), activeId ? refreshDetail(activeId) : Promise.resolve()])
     } catch (e: unknown) {
-      setErrorMsg(e instanceof Error ? e.message : '操作失败')
+      setErrorMsg(e instanceof Error ? e.message : t('tickets.actionFailed'))
     } finally {
       setBusy(false)
     }
@@ -161,11 +192,11 @@ export function DeskTicketsPage() {
   const isOverdue =
     activeTicket &&
     activeTicket.status !== 'resolved' &&
-    new Date(activeTicket.sla_due_at).getTime() < Date.now()
+    new Date(activeTicket.sla_due_at).getTime() < nowTs
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
-      {/* Calm Single-Row Header with Quiet Inline Counts */}
+      {/* Calm Single-Row Header */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200/70 bg-white px-6">
         <div className="flex items-center gap-6">
           <h1 className="text-sm font-semibold tracking-tight text-zinc-900">{t('tickets.title')}</h1>
@@ -180,11 +211,13 @@ export function DeskTicketsPage() {
               </span>
               <span className="text-zinc-200">·</span>
               <span>
-                {t('tickets.statInProgress')} <strong className="font-semibold text-zinc-900">{stats.in_progress_tickets}</strong>
+                {t('tickets.statInProgress')}{' '}
+                <strong className="font-semibold text-zinc-900">{stats.in_progress_tickets}</strong>
               </span>
               <span className="text-zinc-200">·</span>
               <span>
-                {t('tickets.statResolved')} <strong className="font-semibold text-zinc-900">{stats.resolved_tickets}</strong>
+                {t('tickets.statResolved')}{' '}
+                <strong className="font-semibold text-zinc-900">{stats.resolved_tickets}</strong>
               </span>
               {stats.sla_breached_tickets > 0 && (
                 <>
@@ -203,7 +236,7 @@ export function DeskTicketsPage() {
           className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
         >
           <Plus className="h-3.5 w-3.5" />
-          新建工单
+          {t('tickets.newTicket')}
         </button>
       </header>
 
@@ -214,28 +247,28 @@ export function DeskTicketsPage() {
           <div className="space-y-2.5 px-3.5 pt-3.5 pb-2.5">
             <div className="flex items-center gap-0.5 rounded-lg bg-zinc-200/50 p-0.5">
               {[
-                { id: '', label: '全部' },
-                { id: 'open', label: '待申领' },
-                { id: 'in_progress', label: '处理中' },
-                { id: 'resolved', label: '已完结' },
-              ].map((t) => (
+                { id: '', label: t('tickets.filterAll') },
+                { id: 'open', label: t('tickets.filterOpen') },
+                { id: 'in_progress', label: t('tickets.filterInProgress') },
+                { id: 'resolved', label: t('tickets.filterResolved') },
+              ].map((item) => (
                 <button
-                  key={t.id}
+                  key={item.id}
                   type="button"
-                  onClick={() => setStatusFilter(t.id)}
+                  onClick={() => setStatusFilter(item.id)}
                   className={cn(
                     'flex-1 rounded-md py-1 text-[11px] font-medium transition-all',
-                    statusFilter === t.id
+                    statusFilter === item.id
                       ? 'bg-white text-zinc-900 shadow-2xs'
                       : 'text-zinc-500 hover:text-zinc-800',
                   )}
                 >
-                  {t.label}
+                  {item.label}
                 </button>
               ))}
             </div>
             <div className="flex items-center justify-between px-0.5 text-[11px] text-zinc-500">
-              <span className="tabular-nums">{tickets.length} 条工单</span>
+              <span className="tabular-nums">{t('tickets.countLabel', { count: tickets.length })}</span>
               <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-zinc-800">
                 <input
                   type="checkbox"
@@ -243,24 +276,24 @@ export function DeskTicketsPage() {
                   onChange={(e) => setOnlyMine(e.target.checked)}
                   className="rounded border-zinc-300"
                 />
-                仅看我受理的
+                {t('tickets.onlyMine')}
               </label>
             </div>
           </div>
 
           <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
             {tickets.length === 0 ? (
-              <div className="py-12 text-center text-xs text-zinc-400">暂无符合条件的工单</div>
+              <div className="py-12 text-center text-xs text-zinc-400">{t('tickets.emptyList')}</div>
             ) : (
-              tickets.map((t) => {
-                const st = ticketStatusVisual(t.status)
-                const selected = activeId === t.id
-                const isHighPriority = t.priority === 'urgent' || t.priority === 'critical'
+              tickets.map((tk) => {
+                const st = ticketStatusVisual(tk.status)
+                const selected = activeId === tk.id
+                const isHighPriority = tk.priority === 'urgent' || tk.priority === 'critical'
                 return (
                   <button
-                    key={t.id}
+                    key={tk.id}
                     type="button"
-                    onClick={() => setActiveId(t.id)}
+                    onClick={() => setActiveId(tk.id)}
                     className={cn(
                       'w-full rounded-xl px-3 py-2.5 text-left transition-all',
                       selected
@@ -269,12 +302,10 @@ export function DeskTicketsPage() {
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="line-clamp-1 text-[13px] font-medium text-zinc-900">
-                        {t.title}
-                      </span>
+                      <span className="line-clamp-1 text-[13px] font-medium text-zinc-900">{tk.title}</span>
                       {isHighPriority && (
                         <span className="shrink-0 text-[10px] font-medium text-amber-700">
-                          {t.priority === 'critical' ? '特急' : '紧急'}
+                          {priorityLabel(tk.priority)}
                         </span>
                       )}
                     </div>
@@ -283,11 +314,11 @@ export function DeskTicketsPage() {
                         <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
                         <span>{st.label}</span>
                         <span className="text-zinc-300">·</span>
-                        <span className="text-zinc-400">{CATEGORY_LABELS[t.category] ?? t.category}</span>
+                        <span className="text-zinc-400">{categoryLabel(tk.category)}</span>
                       </span>
-                      {t.urge_count > 0 && (
+                      {tk.urge_count > 0 && (
                         <span className="shrink-0 text-[10px] text-zinc-400 tabular-nums">
-                          催办×{t.urge_count}
+                          {t('tickets.urgeCount', { count: tk.urge_count })}
                         </span>
                       )}
                     </div>
@@ -304,22 +335,23 @@ export function DeskTicketsPage() {
             <>
               <div className="flex-1 overflow-y-auto">
                 <div className="mx-auto max-w-[740px] px-10 py-8">
-                  {/* Quiet Metadata + Title */}
                   <div className="flex items-center gap-2 text-[11px] text-zinc-400">
                     <span className="inline-flex items-center gap-1.5 text-zinc-600">
-                      <span className={cn('h-1.5 w-1.5 rounded-full', ticketStatusVisual(activeTicket.status).dot)} />
+                      <span
+                        className={cn('h-1.5 w-1.5 rounded-full', ticketStatusVisual(activeTicket.status).dot)}
+                      />
                       {ticketStatusVisual(activeTicket.status).label}
                     </span>
                     <span>·</span>
-                    <span>{CATEGORY_LABELS[activeTicket.category] ?? activeTicket.category}</span>
+                    <span>{categoryLabel(activeTicket.category)}</span>
                     <span>·</span>
-                    <span>
-                      优先级：{(PRIORITY_LABELS[activeTicket.priority] ?? { label: activeTicket.priority }).label}
-                    </span>
+                    <span>{t('tickets.priorityMeta', { label: priorityLabel(activeTicket.priority) })}</span>
                     {activeTicket.urge_count > 0 && (
                       <>
                         <span>·</span>
-                        <span className="text-zinc-600">已催办 {activeTicket.urge_count} 次</span>
+                        <span className="text-zinc-600">
+                          {t('tickets.urgedMeta', { count: activeTicket.urge_count })}
+                        </span>
                       </>
                     )}
                     {isOverdue && (
@@ -327,7 +359,7 @@ export function DeskTicketsPage() {
                         <span>·</span>
                         <span className="inline-flex items-center gap-1 font-medium text-rose-600">
                           <AlertCircle className="h-3 w-3" />
-                          已超时
+                          {t('tickets.overdue')}
                         </span>
                       </>
                     )}
@@ -338,19 +370,18 @@ export function DeskTicketsPage() {
                   </h2>
 
                   {activeTicket.description && (
-                    <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                      {activeTicket.description}
-                    </p>
+                    <p className="mt-2 text-sm leading-relaxed text-zinc-600">{activeTicket.description}</p>
                   )}
 
                   <div className="mt-3 flex items-center gap-4 text-[11px] text-zinc-400 tabular-nums">
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3 w-3" />
-                      SLA 截止 {new Date(activeTicket.sla_due_at).toLocaleString('zh-CN')}
+                      {t('tickets.slaDue', {
+                        time: new Date(activeTicket.sla_due_at).toLocaleString(locale === 'en' ? 'en-US' : 'zh-CN'),
+                      })}
                     </span>
                   </div>
 
-                  {/* Single Primary CTA + Calm Ghost Secondary Actions */}
                   {activeTicket.status !== 'resolved' && (
                     <div className="mt-5 flex flex-wrap items-center gap-2 border-y border-zinc-100 py-3.5">
                       {(activeTicket.status === 'open' || activeTicket.status === 'submitted') && (
@@ -361,7 +392,7 @@ export function DeskTicketsPage() {
                           className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                         >
                           <UserCheck className="h-3.5 w-3.5" />
-                          申领工单
+                          {t('tickets.claim')}
                         </button>
                       )}
                       {activeTicket.status === 'in_progress' && (
@@ -369,12 +400,12 @@ export function DeskTicketsPage() {
                           type="button"
                           disabled={busy}
                           onClick={() =>
-                            void runAction(() => deskApi.updateTicketStatus(token, activeTicket.id, 'resolved', '问题已闭环解决'))
+                            void runAction(() => deskApi.updateTicketStatus(token, activeTicket.id, 'resolved', 'Resolved'))
                           }
                           className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          完结工单
+                          {t('tickets.resolve')}
                         </button>
                       )}
                       {activeTicket.status === 'in_progress' && (
@@ -382,12 +413,12 @@ export function DeskTicketsPage() {
                           type="button"
                           disabled={busy}
                           onClick={() =>
-                            void runAction(() => deskApi.updateTicketStatus(token, activeTicket.id, 'on_hold', '等待外部核实，暂挂工单'))
+                            void runAction(() => deskApi.updateTicketStatus(token, activeTicket.id, 'on_hold', 'On hold'))
                           }
                           className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
                         >
                           <PauseCircle className="h-3.5 w-3.5" />
-                          挂起
+                          {t('tickets.hold')}
                         </button>
                       )}
                       {activeTicket.status === 'on_hold' && (
@@ -395,34 +426,34 @@ export function DeskTicketsPage() {
                           type="button"
                           disabled={busy}
                           onClick={() =>
-                            void runAction(() => deskApi.updateTicketStatus(token, activeTicket.id, 'in_progress', '恢复处理工单'))
+                            void runAction(() => deskApi.updateTicketStatus(token, activeTicket.id, 'in_progress', 'Resumed'))
                           }
                           className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
                         >
                           <PlayCircle className="h-3.5 w-3.5" />
-                          恢复处理
+                          {t('tickets.resume')}
                         </button>
                       )}
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void runAction(() => deskApi.urgeTicket(token, activeTicket.id, 'SLA 催办升级'))}
+                        onClick={() => void runAction(() => deskApi.urgeTicket(token, activeTicket.id, 'SLA escalation'))}
                         className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
                       >
                         <BellRing className="h-3.5 w-3.5" />
-                        催办
+                        {t('tickets.urge')}
                       </button>
                       {(activeTicket.status === 'open' || activeTicket.status === 'submitted') && (
                         <button
                           type="button"
                           disabled={busy}
                           onClick={() =>
-                            void runAction(() => deskApi.updateTicketStatus(token, activeTicket.id, 'resolved', '问题已闭环解决'))
+                            void runAction(() => deskApi.updateTicketStatus(token, activeTicket.id, 'resolved', 'Resolved'))
                           }
                           className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          直接完结
+                          {t('tickets.resolve')}
                         </button>
                       )}
                       {operators.length > 0 && (
@@ -432,7 +463,7 @@ export function DeskTicketsPage() {
                             onChange={(e) => setTransferTarget(e.target.value)}
                             className="rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs text-zinc-700"
                           >
-                            <option value="">转交坐席...</option>
+                            <option value="">{t('tickets.transferPlaceholder')}</option>
                             {operators.map((op) => (
                               <option key={op.id} value={op.id}>
                                 {op.name}
@@ -450,7 +481,7 @@ export function DeskTicketsPage() {
                             }
                             className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
                           >
-                            转交
+                            {t('tickets.transferBtn')}
                           </button>
                         </div>
                       )}
@@ -458,20 +489,17 @@ export function DeskTicketsPage() {
                   )}
 
                   {errorMsg && (
-                    <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">
-                      {errorMsg}
-                    </div>
+                    <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{errorMsg}</div>
                   )}
 
-                  {/* Clean Hairline Activity Timeline (localized Chinese labels) */}
                   <div className="mt-7">
-                    <h3 className="text-xs font-medium text-zinc-400">处理动态</h3>
+                    <h3 className="text-xs font-medium text-zinc-400">{t('tickets.timelineTitle')}</h3>
                     <div className="mt-3 divide-y divide-zinc-100">
                       {(detail?.events ?? []).map((ev) => (
                         <div key={ev.id} className="py-3.5 first:pt-1">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-zinc-900">
-                              {ticketEventLabel(ev.event_type)}
+                            <span className="font-mono text-[11px] font-medium text-zinc-900">
+                              {ev.event_type}
                             </span>
                             <span className="text-[11px] text-zinc-400 tabular-nums">
                               {formatTime(ev.created_at)}
@@ -489,7 +517,6 @@ export function DeskTicketsPage() {
                 </div>
               </div>
 
-              {/* Unified Calm Reply Composer */}
               {activeTicket.status !== 'resolved' && (
                 <div className="shrink-0 bg-white px-10 pt-2 pb-5">
                   <div className="mx-auto max-w-[740px]">
@@ -498,7 +525,7 @@ export function DeskTicketsPage() {
                         rows={2}
                         value={replyBody}
                         onChange={(e) => setReplyBody(e.target.value)}
-                        placeholder="记录工单跟进进展或处理结果..."
+                        placeholder={t('tickets.replyPlaceholder')}
                         className="flex-1 resize-none bg-transparent px-2 py-1 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
                       />
                       <button
@@ -513,7 +540,7 @@ export function DeskTicketsPage() {
                         className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-30"
                       >
                         <Send className="h-3.5 w-3.5" />
-                        记录跟进
+                        {t('tickets.replySend')}
                       </button>
                     </div>
                   </div>
@@ -533,7 +560,7 @@ export function DeskTicketsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">新建售后工单</h3>
+              <h3 className="text-sm font-semibold text-slate-900">{t('tickets.createModalTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
@@ -544,9 +571,9 @@ export function DeskTicketsPage() {
             </div>
             <div className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="mb-1.5 block font-medium text-zinc-500">快速套用工单模板</label>
+                <label className="mb-1.5 block font-medium text-zinc-500">{t('tickets.quickTemplates')}</label>
                 <div className="flex flex-wrap gap-1.5">
-                  {TICKET_TEMPLATES.map((tpl) => (
+                  {ticketTemplates.map((tpl) => (
                     <button
                       key={tpl.name}
                       type="button"
@@ -564,45 +591,44 @@ export function DeskTicketsPage() {
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">工单标题</label>
+                <label className="mb-1 block font-medium text-slate-700">{t('tickets.fieldTitle')}</label>
                 <input
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="例如：订单 ORD-20001 顺丰滞留理赔核实"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">分类</label>
+                  <label className="mb-1 block font-medium text-slate-700">{t('tickets.fieldCategory')}</label>
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
                   >
-                    <option value="refund">退款/售后</option>
-                    <option value="shipping">物流理赔</option>
-                    <option value="invoice">发票补开</option>
-                    <option value="complaint">客诉升级</option>
-                    <option value="general">其他咨询</option>
+                    <option value="refund">{t('tickets.catRefund')}</option>
+                    <option value="shipping">{t('tickets.catShipping')}</option>
+                    <option value="invoice">{t('tickets.catInvoice')}</option>
+                    <option value="complaint">{t('tickets.catComplaint')}</option>
+                    <option value="general">{t('tickets.catGeneral')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">优先级</label>
+                  <label className="mb-1 block font-medium text-slate-700">{t('tickets.fieldPriority')}</label>
                   <select
                     value={newPriority}
                     onChange={(e) => setNewPriority(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
                   >
-                    <option value="low">低</option>
-                    <option value="normal">一般</option>
-                    <option value="urgent">紧急</option>
-                    <option value="critical">非常紧急</option>
+                    <option value="low">{t('tickets.priorityLow')}</option>
+                    <option value="normal">{t('tickets.priorityNormal')}</option>
+                    <option value="urgent">{t('tickets.priorityUrgent')}</option>
+                    <option value="critical">{t('tickets.priorityCritical')}</option>
                   </select>
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">问题描述</label>
+                <label className="mb-1 block font-medium text-slate-700">{t('tickets.fieldDesc')}</label>
                 <textarea
                   rows={3}
                   value={newDesc}
@@ -617,7 +643,7 @@ export function DeskTicketsPage() {
                 onClick={() => setCreateOpen(false)}
                 className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-700"
               >
-                取消
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -625,7 +651,7 @@ export function DeskTicketsPage() {
                 onClick={() => void handleCreate()}
                 className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
               >
-                确认创建
+                {t('tickets.createSubmit')}
               </button>
             </div>
           </div>
@@ -633,42 +659,4 @@ export function DeskTicketsPage() {
       )}
     </div>
   )
-}
-
-function ticketStatusVisual(status: string): { label: string; dot: string } {
-  switch (status) {
-    case 'submitted':
-      return { label: '已提交', dot: 'bg-zinc-400' }
-    case 'open':
-      return { label: '待申领', dot: 'bg-amber-500' }
-    case 'in_progress':
-      return { label: '处理中', dot: 'bg-blue-500' }
-    case 'on_hold':
-      return { label: '已挂起', dot: 'bg-zinc-400' }
-    case 'resolved':
-      return { label: '已完结', dot: 'bg-emerald-500' }
-    default:
-      return { label: status, dot: 'bg-zinc-400' }
-  }
-}
-
-function ticketEventLabel(eventType: string): string {
-  switch (eventType) {
-    case 'created':
-      return '创建工单'
-    case 'claimed':
-      return '坐席申领'
-    case 'replied':
-      return '坐席跟进'
-    case 'urged':
-      return '催办升级'
-    case 'transferred':
-      return '转交坐席'
-    case 'status_changed':
-      return '状态变更'
-    case 'resolved':
-      return '工单完结'
-    default:
-      return eventType
-  }
 }

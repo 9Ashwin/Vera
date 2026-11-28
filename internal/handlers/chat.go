@@ -15,7 +15,9 @@ import (
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handoff"
+	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/memory"
+	"github.com/9Ashwin/vera/internal/opspro"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/go-chi/chi/v5"
@@ -31,6 +33,7 @@ type ChatHandler struct {
 	broker      *realtime.Broker
 	memorySvc   *memory.Service
 	settingsSvc *settings.Service
+	opsProSvc   *opspro.Service
 	queries     *sqlc.Queries
 }
 
@@ -48,6 +51,11 @@ func (h *ChatHandler) ConfigurePhase4(memSvc *memory.Service, setSvc *settings.S
 	h.memorySvc = memSvc
 	h.settingsSvc = setSvc
 	h.queries = queries
+}
+
+// ConfigureOpsPro wires declarative Agent Profiles & editable Workspace Skills enforcement into chat turns.
+func (h *ChatHandler) ConfigureOpsPro(svc *opspro.Service) {
+	h.opsProSvc = svc
 }
 
 func (h *ChatHandler) CreateVisitorConversation(w http.ResponseWriter, r *http.Request) {
@@ -244,13 +252,36 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		})
 	}
 
+	runID := uuid.NewString()
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Vera-Run-ID", runID)
 	flusher, _ := w.(http.Flusher)
 
+	if h.broker != nil {
+		_ = h.broker.StartStreamRun(context.Background(), convID, runID)
+		defer func() {
+			finCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = h.broker.FinishStreamRun(finCtx, convID, runID)
+		}()
+	}
+
 	emit := func(evt assistant.AGUIEvent) {
+		if evt.RunID == "" {
+			evt.RunID = runID
+		}
+		var offset int64
+		if h.broker != nil {
+			if raw, jErr := json.Marshal(evt); jErr == nil {
+				offset, _ = h.broker.AppendStreamEvent(context.Background(), convID, runID, raw)
+			}
+		}
 		if frame, mErr := evt.MarshalSSE(); mErr == nil {
+			if offset > 0 {
+				_, _ = fmt.Fprintf(w, "id: %d\n", offset)
+			}
 			_, _ = w.Write(frame)
 			if flusher != nil {
 				flusher.Flush()
@@ -270,34 +301,52 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if h.handoffSvc != nil && handoff.IsExplicitHumanRequest(req.Content) {
-		pkg, hErr := h.handoffSvc.Escalate(r.Context(), handoff.EscalateInput{
-			WorkspaceID:       p.WorkspaceID,
-			ConversationID:    convID,
-			Reason:            "visitor_requested_human",
-			Intent:            req.Content,
-			VerifiedEntities:  map[string]any{"buyer_external_id": p.ExternalID},
-			ActionsTaken:      []string{"explicit_human_request_guardrail"},
-			SuggestedNextStep: "访客主动要求人工服务，请坐席立即接待。",
-		})
-		if hErr != nil {
-			emit(assistant.AGUIEvent{Type: "RUN_ERROR", ThreadID: convID.String(), Message: hErr.Error(), Timestamp: time.Now().UnixMilli()})
+	var activeProfile *opspro.AgentProfile
+	if h.opsProSvc != nil {
+		if prof, pErr := h.opsProSvc.ResolveAgentProfile(r.Context(), p.WorkspaceID, conv.SkillGroupSlug); pErr == nil {
+			activeProfile = prof
+		}
+	}
+
+	if h.handoffSvc != nil {
+		triggerMatched, hitProfileTrigger := opspro.MatchesHandoffTrigger(activeProfile, req.Content)
+		if handoff.IsExplicitHumanRequest(req.Content) || hitProfileTrigger {
+			reason := "visitor_requested_human"
+			nextStep := "访客主动要求人工服务，请坐席立即接待。"
+			actions := []string{"explicit_human_request_guardrail"}
+			if hitProfileTrigger {
+				reason = "agent_profile_handoff_trigger:" + triggerMatched
+				nextStep = i18n.Get(i18n.LocaleZH).Handoff.ProfileTriggerNextStep
+				actions = []string{"agent_profile_handoff_trigger"}
+			}
+			pkg, hErr := h.handoffSvc.Escalate(r.Context(), handoff.EscalateInput{
+				WorkspaceID:       p.WorkspaceID,
+				ConversationID:    convID,
+				Reason:            reason,
+				Intent:            req.Content,
+				VerifiedEntities:  map[string]any{"buyer_external_id": p.ExternalID},
+				ActionsTaken:      actions,
+				SuggestedNextStep: nextStep,
+			})
+			if hErr != nil {
+				emit(assistant.AGUIEvent{Type: "RUN_ERROR", ThreadID: convID.String(), Message: hErr.Error(), Timestamp: time.Now().UnixMilli()})
+				return
+			}
+			emit(assistant.AGUIEvent{
+				Type:     "CUSTOM",
+				ThreadID: convID.String(),
+				Name:     "HANDOFF_CREATED",
+				Value: map[string]any{
+					"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
+					"reason":              pkg.Reason,
+					"intent":              pkg.Intent,
+					"suggested_next_step": pkg.SuggestedNextStep,
+				},
+				Timestamp: time.Now().UnixMilli(),
+			})
+			emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convID.String(), Timestamp: time.Now().UnixMilli()})
 			return
 		}
-		emit(assistant.AGUIEvent{
-			Type:     "CUSTOM",
-			ThreadID: convID.String(),
-			Name:     "HANDOFF_CREATED",
-			Value: map[string]any{
-				"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
-				"reason":              pkg.Reason,
-				"intent":              pkg.Intent,
-				"suggested_next_step": pkg.SuggestedNextStep,
-			},
-			Timestamp: time.Now().UnixMilli(),
-		})
-		emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convID.String(), Timestamp: time.Now().UnixMilli()})
-		return
 	}
 
 	lockToken := uuid.NewString()
@@ -340,6 +389,24 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			customInstructions = wsCfg.SystemPrompt
 		}
 	}
+	var allowedTools []string
+	if activeProfile != nil {
+		if strings.TrimSpace(activeProfile.SystemPrompt) != "" {
+			if customInstructions != "" {
+				customInstructions += "\n\n[Active Agent Profile: " + activeProfile.Name + "]\n" + activeProfile.SystemPrompt
+			} else {
+				customInstructions = activeProfile.SystemPrompt
+			}
+		}
+		if len(activeProfile.AllowedTools) > 0 {
+			allowedTools = activeProfile.AllowedTools
+		}
+		if h.opsProSvc != nil {
+			if skillsBlock := h.opsProSvc.BuildActiveSkillsPrompt(r.Context(), p.WorkspaceID, activeProfile.SkillSlugs); skillsBlock != "" {
+				customInstructions += skillsBlock
+			}
+		}
+	}
 
 	for {
 		for evt, streamErr := range h.engine.RunStream(r.Context(), assistant.RunInput{
@@ -349,6 +416,7 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			BuyerExternalID: p.ExternalID,
 			UserMessage:     currentPrompt,
 			Instructions:    customInstructions,
+			AllowedTools:    allowedTools,
 		}) {
 			emit(evt)
 			if streamErr != nil {
@@ -412,6 +480,123 @@ func (h *ChatHandler) GetDeskConversation(w http.ResponseWriter, r *http.Request
 		"messages":        msgs,
 		"handoff_package": latestHandoff,
 	})
+}
+
+// ResumeVisitorStream replays missed Redis-buffered AG-UI stream events after a network drop or page reload.
+// Supports ?run_id=..., ?offset=..., standard Last-Event-ID header, and optional SSE tailing (Accept: text/event-stream or ?mode=sse).
+func (h *ChatHandler) ResumeVisitorStream(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	conv, err := h.convSvc.Get(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if uuid.UUID(conv.VisitorID.Bytes) != p.SubjectID {
+		apperror.WriteHTTP(w, apperror.Forbidden("forbidden", "conversation belongs to another visitor"))
+		return
+	}
+	if h.broker == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"run_id": "", "active": false, "next_offset": 0, "events": []any{}})
+		return
+	}
+
+	runID := strings.TrimSpace(r.URL.Query().Get("run_id"))
+	if runID == "" {
+		latest, _, lErr := h.broker.GetLatestStreamRun(r.Context(), convID)
+		if lErr != nil {
+			apperror.WriteHTTP(w, apperror.Internal("load latest stream run", lErr))
+			return
+		}
+		runID = latest
+	}
+
+	var offset int64
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if v, pErr := strconv.ParseInt(raw, 10, 64); pErr == nil && v >= 0 {
+			offset = v
+		}
+	} else if lastID := strings.TrimSpace(r.Header.Get("Last-Event-ID")); lastID != "" {
+		if v, pErr := strconv.ParseInt(lastID, 10, 64); pErr == nil && v >= 0 {
+			offset = v
+		}
+	}
+
+	wantSSE := strings.EqualFold(r.URL.Query().Get("mode"), "sse") ||
+		strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+	if !wantSSE {
+		events, nextOff, active, gErr := h.broker.GetStreamEvents(r.Context(), convID, runID, offset)
+		if gErr != nil {
+			apperror.WriteHTTP(w, apperror.Internal("replay stream events", gErr))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"run_id":      runID,
+			"active":      active,
+			"next_offset": nextOff,
+			"events":      events,
+		})
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache, no-store")
+	w.Header().Set("Connection", "keep-alive")
+	if runID != "" {
+		w.Header().Set("X-Vera-Run-ID", runID)
+	}
+	flusher, _ := w.(http.Flusher)
+
+	flushSlice := func(cur int64) (int64, bool, error) {
+		events, nextOff, active, gErr := h.broker.GetStreamEvents(r.Context(), convID, runID, cur)
+		if gErr != nil {
+			return cur, false, gErr
+		}
+		for i, raw := range events {
+			id := cur + int64(i) + 1
+			_, _ = fmt.Fprintf(w, "id: %d\ndata: %s\n\n", id, raw)
+		}
+		if flusher != nil && len(events) > 0 {
+			flusher.Flush()
+		}
+		return nextOff, active, nil
+	}
+
+	nextOff, active, gErr := flushSlice(offset)
+	if gErr != nil || !active || runID == "" {
+		return
+	}
+
+	pubsub := h.broker.SubscribeStreamRun(r.Context(), convID, runID)
+	defer pubsub.Close()
+	ch := pubsub.Channel()
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			_, _ = fmt.Fprint(w, ": keepalive\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+		case _, ok := <-ch:
+			if !ok {
+				return
+			}
+			var stillActive bool
+			nextOff, stillActive, gErr = flushSlice(nextOff)
+			if gErr != nil || !stillActive {
+				return
+			}
+		}
+	}
 }
 
 var _ pgtype.UUID

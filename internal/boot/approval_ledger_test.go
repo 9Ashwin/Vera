@@ -288,9 +288,6 @@ func decideOperatorApproval(t *testing.T, baseURL, accessToken, approvalID strin
 func mustParseUUID(t *testing.T, raw string) [16]byte {
 	t.Helper()
 	var id [16]byte
-	u, err := json.Marshal(raw)
-	_ = u
-	// Use standard uuid.Parse via auth package helper? Just parse directly:
 	parsed, err := parseUUIDString(raw)
 	if err != nil {
 		t.Fatalf("parse uuid %q: %v", raw, err)

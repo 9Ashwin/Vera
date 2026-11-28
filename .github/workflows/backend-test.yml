@@ -1,0 +1,85 @@
+name: Backend Tests & Eval
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.go"
+      - "db/**"
+      - "testdata/**"
+      - "skills/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/backend-test.yml"
+  pull_request:
+    paths:
+      - "**/*.go"
+      - "db/**"
+      - "testdata/**"
+      - "skills/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/backend-test.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Go Race Tests, Eval Suite & Builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: paradedb/paradedb:latest-pg17
+        env:
+          POSTGRES_USER: vera
+          POSTGRES_PASSWORD: vera_dev_password
+          POSTGRES_DB: vera
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U vera -d vera"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5433"
+      POSTGRES_USER: vera
+      POSTGRES_PASSWORD: vera_dev_password
+      POSTGRES_DB: vera
+      REDIS_ADDR: 127.0.0.1:6380
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run go vet & race test suite
+        run: |
+          go vet ./...
+          go test -race ./...
+      - name: Run 22-scenario trajectory eval suite
+        run: go test -race -v ./eval/...
+      - name: Build production Go binaries
+        run: |
+          make build-api
+          make build-commerce
+          ./bin/vera --version
+          ./bin/sample-commerce --version

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
@@ -191,6 +192,56 @@ type visitorClaims struct {
 	ExternalID  string `json:"ext"`
 	Name        string `json:"name"`
 	jwt.RegisteredClaims
+}
+
+// CreateIsolatedSandbox provisions a brand-new, completely isolated demo workspace and ephemeral admin operator
+// so every public evaluator gets their own private dataset, conversations, approvals, tickets, and eval runs.
+func (s *Service) CreateIsolatedSandbox(ctx context.Context, locale string) (TokenPair, uuid.UUID, string, error) {
+	tag := uuid.NewString()[:6]
+	slug := "sandbox-" + tag
+	isEN := strings.EqualFold(strings.TrimSpace(locale), "en")
+	name := "Vera 体验空间 #" + tag
+	opName := "体验管理员 #" + tag
+	if isEN {
+		name = "Vera Sandbox #" + tag
+		opName = "Sandbox Admin #" + tag
+	}
+
+	ws, err := s.queries.UpsertWorkspace(ctx, sqlc.UpsertWorkspaceParams{
+		Slug: slug,
+		Name: name,
+	})
+	if err != nil {
+		return TokenPair{}, uuid.Nil, "", apperror.Internal("create sandbox workspace", err)
+	}
+	wsID := uuid.UUID(ws.ID.Bytes)
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(uuid.NewString()), bcrypt.MinCost)
+	if err != nil {
+		return TokenPair{}, uuid.Nil, "", apperror.Internal("hash sandbox password", err)
+	}
+
+	op, err := s.queries.UpsertOperator(ctx, sqlc.UpsertOperatorParams{
+		WorkspaceID:  ws.ID,
+		Email:        "demo-" + tag + "@sandbox.vera.local",
+		Name:         opName,
+		Role:         string(RoleAdmin),
+		PasswordHash: string(hash),
+	})
+	if err != nil {
+		return TokenPair{}, uuid.Nil, "", apperror.Internal("create sandbox operator", err)
+	}
+	_ = s.queries.AddOperatorWorkspace(ctx, sqlc.AddOperatorWorkspaceParams{
+		OperatorID:  op.ID,
+		WorkspaceID: ws.ID,
+		Role:        string(RoleAdmin),
+	})
+
+	pair, err := s.issueOperatorTokens(ctx, op)
+	if err != nil {
+		return TokenPair{}, uuid.Nil, "", err
+	}
+	return pair, wsID, slug, nil
 }
 
 // LoginOperator authenticates an operator by email/password within a workspace.

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -36,17 +37,41 @@ func (h *KnowledgeHandler) ListDocs(w http.ResponseWriter, r *http.Request) {
 func (h *KnowledgeHandler) UpsertDoc(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	var req struct {
-		Title    string `json:"title"`
-		Slug     string `json:"slug"`
-		Category string `json:"category"`
-		FileType string `json:"file_type"`
-		Content  string `json:"content"`
+		Title            string   `json:"title"`
+		Slug             string   `json:"slug"`
+		Category         string   `json:"category"`
+		FileType         string   `json:"file_type"`
+		Content          string   `json:"content"`
+		DocKind          string   `json:"doc_kind"`
+		SimilarQuestions []string `json:"similar_questions"`
+		ExpiresAt        string   `json:"expires_at"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
 		return
 	}
-	doc, err := h.svc.UpsertDocumentWithMeta(r.Context(), p, req.Title, req.Slug, req.Content, req.Category, req.FileType)
+	var expiresAt *time.Time
+	if rawExp := strings.TrimSpace(req.ExpiresAt); rawExp != "" {
+		if t, err := time.Parse(time.RFC3339, rawExp); err == nil {
+			expiresAt = &t
+		} else if t, err := time.Parse("2006-01-02", rawExp); err == nil {
+			endOfDay := t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+			expiresAt = &endOfDay
+		} else {
+			apperror.WriteHTTP(w, apperror.BadRequest("invalid_expires_at", "expires_at must be RFC3339 or YYYY-MM-DD"))
+			return
+		}
+	}
+	doc, err := h.svc.UpsertDocumentFull(r.Context(), p, knowledge.UpsertDocumentInput{
+		Title:            req.Title,
+		Slug:             req.Slug,
+		Content:          req.Content,
+		Category:         req.Category,
+		FileType:         req.FileType,
+		DocKind:          req.DocKind,
+		SimilarQuestions: req.SimilarQuestions,
+		ExpiresAt:        expiresAt,
+	})
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
@@ -190,4 +215,14 @@ func (h *KnowledgeHandler) SearchDocs(w http.ResponseWriter, r *http.Request) {
 
 func (h *KnowledgeHandler) ListSkills(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"skills": knowledge.ListEmbeddedSkills()})
+}
+
+func (h *KnowledgeHandler) ReindexDocs(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	res, err := h.svc.ReindexWorkspace(r.Context(), p)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }

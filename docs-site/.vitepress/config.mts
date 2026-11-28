@@ -1,0 +1,112 @@
+import { withMermaid } from 'vitepress-plugin-mermaid'
+
+export default withMermaid({
+  title: 'Vera',
+  titleTemplate: ':title · Vera 文档',
+  description: '生产级交易型 AI 智能客服与工单审批平台文档站 — 双阶段混合 RAG、声明式多智能体、两级审批账本与全链路评测飞轮',
+  lang: 'zh-CN',
+  base: process.env.DOCS_BASE || '/vera/',
+  cleanUrls: true,
+  lastUpdated: true,
+
+  head: [
+    ['meta', { name: 'theme-color', content: '#17253d' }],
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/vera-mascot.svg' }],
+  ],
+
+  themeConfig: {
+    logo: '/vera-mascot.svg',
+    siteTitle: 'Vera',
+    nav: [
+      { text: '快速开始', link: '/01-getting-started/01-introduction' },
+      { text: '系统架构', link: '/02-architecture/01-overview' },
+      { text: '核心功能', link: '/03-features/01-overview' },
+      { text: 'API 参考', link: '/04-api/01-api-overview' },
+      { text: '评测与性能', link: '/05-eval-and-perf/01-eval-studio' },
+      { text: '开发指南', link: '/06-development/01-dev-guide' },
+      { text: 'v0.1.0', link: '/07-releases/v0.1.0' },
+    ],
+
+    sidebar: [
+      {
+        text: '快速开始',
+        items: [
+          { text: '项目介绍与定位', link: '/01-getting-started/01-introduction' },
+          { text: '5 分钟本地部署与体验', link: '/01-getting-started/02-quickstart' },
+        ],
+      },
+      {
+        text: '系统架构',
+        items: [
+          { text: '总体架构与工程边界', link: '/02-architecture/01-overview' },
+          { text: '双阶段混合 RAG 与知识库', link: '/02-architecture/02-rag-and-knowledge' },
+        ],
+      },
+      {
+        text: '核心功能',
+        items: [
+          { text: '产品全景与界面导览', link: '/03-features/01-overview' },
+          { text: '安全护栏、两级审批与幂等账本', link: '/03-features/02-guardrails-and-approvals' },
+        ],
+      },
+      {
+        text: 'API 与集成',
+        items: [
+          { text: 'REST / AG-UI SSE 与外部电商接入', link: '/04-api/01-api-overview' },
+        ],
+      },
+      {
+        text: '评测、观测与性能',
+        items: [
+          { text: 'Eval Studio、开源数据集与 Langfuse 飞轮', link: '/05-eval-and-perf/01-eval-studio' },
+          { text: '流式 TTFT 观测与 SSE 并发压测', link: '/05-eval-and-perf/02-performance-benchmark' },
+        ],
+      },
+      {
+        text: '开发与规范',
+        items: [
+          { text: '本地开发、sqlc 护栏与 CI 门禁', link: '/06-development/01-dev-guide' },
+        ],
+      },
+      {
+        text: '版本发布',
+        items: [
+          { text: 'v0.1.0 发布说明', link: '/07-releases/v0.1.0' },
+        ],
+      },
+    ],
+
+    search: {
+      provider: 'local',
+      options: {
+        translations: {
+          button: { buttonText: '搜索文档', buttonAriaLabel: '搜索文档' },
+          modal: {
+            noResultsText: '未找到相关内容',
+            resetButtonTitle: '清除搜索条件',
+            footer: { selectText: '选择', navigateText: '切换', closeText: '关闭' },
+          },
+        },
+      },
+    },
+
+    outline: {
+      level: [2, 3],
+      label: '本页目录',
+    },
+
+    docFooter: {
+      prev: '上一篇',
+      next: '下一篇',
+    },
+
+    socialLinks: [
+      { icon: 'github', link: 'https://github.com/9Ashwin/vera' },
+    ],
+
+    footer: {
+      message: 'Released under the MIT License.',
+      copyright: 'Copyright © 2026 Vera Contributors',
+    },
+  },
+})

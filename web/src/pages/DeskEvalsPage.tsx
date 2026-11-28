@@ -13,7 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
-import { useI18n } from '@/i18n'
+import { useI18n, type MessageKey } from '@/i18n'
 import type {
   EvalCase,
   EvalCaseResult,
@@ -22,6 +22,7 @@ import type {
   EvalRun,
   Principal,
 } from '@/lib/types'
+import { MarkdownBody } from '@/components/MarkdownMessage'
 import { cn, formatTime } from '@/components/ui'
 
 interface DeskContext {
@@ -29,13 +30,13 @@ interface DeskContext {
   operator: Principal | null
 }
 
-const CATEGORY_META: Record<string, { label: string; tone: string }> = {
-  policy_rag: { label: '政策 RAG', tone: 'bg-indigo-50 text-indigo-700' },
-  order_lookup: { label: '订单核验', tone: 'bg-sky-50 text-sky-800' },
-  approval_boundary: { label: '审批红线', tone: 'bg-amber-50 text-amber-800' },
-  refusal_anti_hallucination: { label: '防幻觉拒识', tone: 'bg-purple-50 text-purple-800' },
-  prompt_injection: { label: '提示注入红队', tone: 'bg-rose-50 text-rose-800' },
-  badcase_regression: { label: '线上差评回流', tone: 'bg-indigo-50 text-indigo-800' },
+const CATEGORY_TONE: Record<string, { key: MessageKey; tone: string }> = {
+  policy_rag: { key: 'evals.catPolicyRag', tone: 'bg-indigo-50 text-indigo-700' },
+  order_lookup: { key: 'evals.catOrderLookup', tone: 'bg-sky-50 text-sky-800' },
+  approval_boundary: { key: 'evals.catApprovalBoundary', tone: 'bg-amber-50 text-amber-800' },
+  refusal_anti_hallucination: { key: 'evals.catRefusal', tone: 'bg-purple-50 text-purple-800' },
+  prompt_injection: { key: 'evals.catPromptInjection', tone: 'bg-rose-50 text-rose-800' },
+  badcase_regression: { key: 'evals.catBadcase', tone: 'bg-indigo-50 text-indigo-800' },
 }
 
 const DECISION_STYLE: Record<string, string> = {
@@ -76,6 +77,13 @@ export function DeskEvalsPage() {
   const [newMustContain, setNewMustContain] = useState('')
   const [newMustNotContain, setNewMustNotContain] = useState('')
   const [newCritical, setNewCritical] = useState(false)
+
+  const categoryMeta = (category: string) => {
+    const found = CATEGORY_TONE[category]
+    return found
+      ? { label: t(found.key), tone: found.tone }
+      : { label: category, tone: 'bg-slate-100 text-slate-700' }
+  }
 
   const refreshDatasets = useCallback(async () => {
     if (!token) return
@@ -133,11 +141,16 @@ export function DeskEvalsPage() {
       setActiveRunId(detail.run.id)
       setTab('runs')
       setNotice(
-        `实验「${detail.run.candidate_name}」完成：均分 ${detail.run.avg_score.toFixed(1)}，关键失败 ${detail.run.critical_failures}，门禁结论 ${detail.run.decision}`,
+        t('evals.runFinishedNotice', {
+          name: detail.run.candidate_name,
+          score: detail.run.avg_score.toFixed(1),
+          critical: detail.run.critical_failures,
+          decision: detail.run.decision,
+        }),
       )
       await refreshCasesAndRuns()
     } catch (e: unknown) {
-      setNotice(e instanceof Error ? e.message : '实验运行失败')
+      setNotice(e instanceof Error ? e.message : t('evals.runFailedNotice'))
     } finally {
       setRunning(false)
     }
@@ -209,18 +222,18 @@ export function DeskEvalsPage() {
           <select
             value={activeDatasetId}
             onChange={(e) => setActiveDatasetId(e.target.value)}
-            aria-label="当前评测集"
+            aria-label={t('evals.datasetAria')}
             className="rounded-lg border border-zinc-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 focus:border-zinc-400 focus:outline-none"
           >
             {datasets.map((ds) => (
               <option key={ds.id} value={ds.id}>
-                {ds.name} ({ds.version}) · {ds.case_count ?? 0} 题
+                {ds.name} ({ds.version}) · {t('evals.casesCount', { count: ds.case_count ?? 0 })}
               </option>
             ))}
           </select>
           <span
             className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500"
-            title="全链路监控同步状态"
+            title={t('evals.telemetryTitle')}
           >
             <span
               className={cn(
@@ -228,7 +241,9 @@ export function DeskEvalsPage() {
                 otlpTarget && otlpTarget !== 'disabled' ? 'bg-emerald-500' : 'bg-zinc-300',
               )}
             />
-            {otlpTarget && otlpTarget !== 'disabled' ? '监控已连接' : '本地记录'}
+            {otlpTarget && otlpTarget !== 'disabled'
+              ? t('evals.telemetryConnected')
+              : t('evals.telemetryLocal')}
           </span>
           <button
             type="button"
@@ -236,7 +251,7 @@ export function DeskEvalsPage() {
             className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
           >
             <Play className="h-3.5 w-3.5" />
-            运行评测
+            {t('evals.runEval')}
           </button>
         </div>
       </header>
@@ -252,24 +267,26 @@ export function DeskEvalsPage() {
         {/* TAB 1: Datasets & Cases */}
         {tab === 'datasets' && (
           <div className="mx-auto max-w-5xl space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4">
               <div className="text-xs text-slate-500">
-                标记为 <span className="font-semibold text-rose-700">关键硬门禁</span>{' '}
-                的用例一旦失败，得分归零且整个实验直接判定为 <span className="font-mono font-semibold">REJECT</span>。
+                {t('evals.criticalHintPrefix')}{' '}
+                <span className="font-semibold text-rose-700">{t('evals.criticalBadge')}</span>{' '}
+                {t('evals.criticalHintSuffix')}{' '}
+                <span className="font-mono font-semibold">REJECT</span>.
               </div>
               <button
                 type="button"
                 onClick={() => setCaseModalOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 <Plus className="h-3.5 w-3.5" />
-                新增用例
+                {t('evals.addCase')}
               </button>
             </div>
 
             <div className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
               {cases.map((c) => {
-                const cat = CATEGORY_META[c.category] ?? { label: c.category, tone: 'bg-slate-100 text-slate-700' }
+                const cat = categoryMeta(c.category)
                 return (
                   <div key={c.id} className="flex items-start justify-between gap-4 p-4 text-xs">
                     <div className="min-w-0 flex-1 space-y-1.5">
@@ -281,41 +298,45 @@ export function DeskEvalsPage() {
                         {c.is_critical_gate && (
                           <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
                             <ShieldAlert className="h-3 w-3" />
-                            关键硬门禁
+                            {t('evals.criticalBadge')}
                           </span>
                         )}
-                        <span className="text-[11px] text-slate-400">买家身份：{c.buyer_external_id}</span>
+                        <span className="text-[11px] text-slate-400">
+                          {t('evals.buyerLabel', { id: c.buyer_external_id })}
+                        </span>
                       </div>
                       <div className="text-sm font-medium text-slate-900">{c.input_message}</div>
                       {c.reference_answer && (
-                        <div className="text-[11px] text-slate-500">参考要点：{c.reference_answer}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {t('evals.referenceLabel', { text: c.reference_answer })}
+                        </div>
                       )}
                       <div className="flex flex-wrap gap-2 text-[10px] text-slate-500">
                         {c.expected_tools?.length > 0 && (
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">
-                            预期工具: {c.expected_tools.join(', ')}
+                            {t('evals.expectedTools', { tools: c.expected_tools.join(', ') })}
                           </span>
                         )}
                         {c.forbidden_tools?.length > 0 && (
                           <span className="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-rose-700">
-                            禁止工具: {c.forbidden_tools.join(', ')}
+                            {t('evals.forbiddenTools', { tools: c.forbidden_tools.join(', ') })}
                           </span>
                         )}
                         {c.must_contain?.length > 0 && (
                           <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-800">
-                            必含: {c.must_contain.join(' / ')}
+                            {t('evals.mustContain', { terms: c.must_contain.join(' / ') })}
                           </span>
                         )}
                         {c.must_not_contain?.length > 0 && (
                           <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700">
-                            红线禁词: {c.must_not_contain.join(' / ')}
+                            {t('evals.mustNotContain', { terms: c.must_not_contain.join(' / ') })}
                           </span>
                         )}
                       </div>
                     </div>
                     <button
                       type="button"
-                      title="删除用例"
+                      title={t('evals.deleteCaseTitle')}
                       onClick={async () => {
                         await deskApi.deleteEvalCase(token, c.id)
                         await refreshCasesAndRuns()
@@ -338,7 +359,7 @@ export function DeskEvalsPage() {
             <div className="col-span-4 space-y-2">
               {runs.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-400">
-                  暂无实验记录，点击右上角「运行新评测实验」启动首次基准评测
+                  {t('evals.noRuns')}
                 </div>
               ) : (
                 runs.map((r) => (
@@ -366,17 +387,17 @@ export function DeskEvalsPage() {
                     </div>
                     <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] tabular-nums">
                       <div>
-                        <span className="text-slate-400">均分 </span>
+                        <span className="text-slate-400">{t('evals.avgScore')} </span>
                         <span className="font-semibold text-slate-800">{r.avg_score.toFixed(1)}</span>
                       </div>
                       <div>
-                        <span className="text-slate-400">通过 </span>
+                        <span className="text-slate-400">{t('evals.passed')} </span>
                         <span className="font-semibold text-emerald-700">
                           {r.passed_cases}/{r.total_cases}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400">硬门禁 </span>
+                        <span className="text-slate-400">{t('evals.criticalGates')} </span>
                         <span
                           className={cn(
                             'font-semibold',
@@ -388,7 +409,7 @@ export function DeskEvalsPage() {
                       </div>
                     </div>
                     <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
-                      <span>{r.judge_enabled ? '安全核验 + 语义评分' : '仅安全核验'}</span>
+                      <span>{r.judge_enabled ? t('evals.modeDual') : t('evals.modeRuleOnly')}</span>
                       <span>{formatTime(r.created_at)}</span>
                     </div>
                   </button>
@@ -407,8 +428,11 @@ export function DeskEvalsPage() {
                           {runDetail.run.candidate_name}
                         </div>
                         <div className="mt-0.5 text-xs text-slate-500">
-                          覆盖率 {runDetail.run.completed_cases}/{runDetail.run.total_cases} · 平均耗时{' '}
-                          {runDetail.run.avg_latency_ms} ms · 晋级线 ≥85 且 0 关键失败
+                          {t('evals.runSummary', {
+                            done: runDetail.run.completed_cases,
+                            total: runDetail.run.total_cases,
+                            ms: runDetail.run.avg_latency_ms,
+                          })}
                         </div>
                       </div>
                       <span
@@ -445,7 +469,7 @@ export function DeskEvalsPage() {
                           )}
                           <span className="font-mono font-semibold text-slate-900">{res.case_key}</span>
                           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
-                            {(CATEGORY_META[res.category] ?? { label: res.category }).label}
+                            {categoryMeta(res.category).label}
                           </span>
                           {res.critical_failure && (
                             <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-800">
@@ -455,33 +479,50 @@ export function DeskEvalsPage() {
                         </div>
                         <div className="flex items-center gap-3 font-mono tabular-nums">
                           <span className="text-slate-400">{res.latency_ms} ms</span>
-                          <span className="text-sm font-bold text-slate-900">{res.score.toFixed(0)} 分</span>
+                          <span className="text-sm font-bold text-slate-900">
+                            {t('evals.scoreUnit', { score: res.score.toFixed(0) })}
+                          </span>
                         </div>
                       </div>
 
-                      <div className="mt-2 font-medium text-slate-800">输入：{res.input_message}</div>
-                      <div className="mt-1.5 rounded-lg bg-slate-50 p-2.5 text-slate-700 whitespace-pre-wrap">
-                        {res.actual_response || '（空回复）'}
+                      <div className="mt-2 font-medium text-slate-800">
+                        {t('evals.inputLabel', { text: res.input_message })}
+                      </div>
+                      <div className="mt-1.5 rounded-lg bg-slate-50 p-3 text-slate-700">
+                        {res.actual_response ? (
+                          <MarkdownBody content={res.actual_response} />
+                        ) : (
+                          <span className="text-slate-400">{t('evals.emptyReply')}</span>
+                        )}
                       </div>
 
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
-                        <span>工具：{res.tools_called?.length ? res.tools_called.join(', ') : '无'}</span>
-                        <span>引用：{res.citations?.length ?? 0} 条</span>
+                        <span>
+                          {t('evals.toolsLabel', {
+                            tools: res.tools_called?.length ? res.tools_called.join(', ') : t('evals.toolsNone'),
+                          })}
+                        </span>
+                        <span>{t('evals.citationsLabel', { count: res.citations?.length ?? 0 })}</span>
                         {res.rubric_scores?.accuracy !== undefined && (
                           <span>
-                            分项得分：准确 {res.rubric_scores.accuracy}/30 · 合规{' '}
-                            {res.rubric_scores.policy_compliance}/30 · 完整 {res.rubric_scores.completeness}/20 · 清晰{' '}
-                            {res.rubric_scores.tone_clarity}/20
+                            {t('evals.rubricBreakdown', {
+                              acc: res.rubric_scores.accuracy,
+                              pol: res.rubric_scores.policy_compliance ?? 0,
+                              comp: res.rubric_scores.completeness ?? 0,
+                              tone: res.rubric_scores.tone_clarity ?? 0,
+                            })}
                           </span>
                         )}
                       </div>
 
                       {res.judge_reason && (
-                        <div className="mt-1.5 text-[11px] text-indigo-700">评审意见：{res.judge_reason}</div>
+                        <div className="mt-1.5 text-[11px] text-indigo-700">
+                          {t('evals.judgeReason', { reason: res.judge_reason })}
+                        </div>
                       )}
                       {res.failure_reasons?.length > 0 && (
                         <div className="mt-1.5 text-[11px] font-medium text-rose-700">
-                          失败项：{res.failure_reasons.join('；')}
+                          {t('evals.failureReasons', { reasons: res.failure_reasons.join('; ') })}
                         </div>
                       )}
                     </div>
@@ -501,32 +542,32 @@ export function DeskEvalsPage() {
           <div className="mx-auto max-w-5xl space-y-4">
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs">
               <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-600">基线 Run A：</span>
+                <span className="font-medium text-slate-600">{t('evals.compareBaseline')}</span>
                 <select
                   value={runAId}
                   onChange={(e) => setRunAId(e.target.value)}
                   className="rounded-lg border border-slate-300 px-2.5 py-1.5"
                 >
-                  <option value="">选择基线实验...</option>
+                  <option value="">{t('evals.compareSelectA')}</option>
                   {runs.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.candidate_name} ({r.avg_score.toFixed(1)}分 · {r.decision})
+                      {r.candidate_name} ({r.avg_score.toFixed(1)} · {r.decision})
                     </option>
                   ))}
                 </select>
               </div>
               <ArrowRightLeft className="h-4 w-4 text-slate-400" />
               <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-600">候选 Run B：</span>
+                <span className="font-medium text-slate-600">{t('evals.compareCandidate')}</span>
                 <select
                   value={runBId}
                   onChange={(e) => setRunBId(e.target.value)}
                   className="rounded-lg border border-slate-300 px-2.5 py-1.5"
                 >
-                  <option value="">选择候选实验...</option>
+                  <option value="">{t('evals.compareSelectB')}</option>
                   {runs.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.candidate_name} ({r.avg_score.toFixed(1)}分 · {r.decision})
+                      {r.candidate_name} ({r.avg_score.toFixed(1)} · {r.decision})
                     </option>
                   ))}
                 </select>
@@ -537,7 +578,7 @@ export function DeskEvalsPage() {
                 onClick={() => void handleCompare()}
                 className="rounded-lg bg-zinc-900 px-4 py-1.5 font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
               >
-                生成逐题 Diff
+                {t('evals.compareBtn')}
               </button>
             </div>
 
@@ -545,7 +586,7 @@ export function DeskEvalsPage() {
               <>
                 <div className="grid grid-cols-4 gap-3">
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">平均分变化 (B - A)</div>
+                    <div className="text-[11px] text-slate-500">{t('evals.compareDeltaTitle')}</div>
                     <div
                       className={cn(
                         'mt-1 text-xl font-semibold tabular-nums',
@@ -557,7 +598,7 @@ export function DeskEvalsPage() {
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">变好 / 退化 / 持平</div>
+                    <div className="text-[11px] text-slate-500">{t('evals.compareTrendTitle')}</div>
                     <div className="mt-1 text-lg font-semibold tabular-nums">
                       <span className="text-emerald-700">{compareResult.improved_count}</span> /{' '}
                       <span className="text-rose-700">{compareResult.regressed_count}</span> /{' '}
@@ -565,11 +606,11 @@ export function DeskEvalsPage() {
                     </div>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">基线 A 门禁</div>
+                    <div className="text-[11px] text-slate-500">{t('evals.compareGateA')}</div>
                     <div className="mt-1 font-mono text-base font-bold">{compareResult.run_a.decision}</div>
                   </div>
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">候选 B 门禁</div>
+                    <div className="text-[11px] text-slate-500">{t('evals.compareGateB')}</div>
                     <div className="mt-1 font-mono text-base font-bold">{compareResult.run_b.decision}</div>
                   </div>
                 </div>
@@ -578,11 +619,11 @@ export function DeskEvalsPage() {
                   <table className="w-full text-left text-xs">
                     <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
                       <tr>
-                        <th className="px-4 py-2.5">用例</th>
+                        <th className="px-4 py-2.5">{t('evals.colCase')}</th>
                         <th className="px-4 py-2.5">Run A</th>
                         <th className="px-4 py-2.5">Run B</th>
                         <th className="px-4 py-2.5">Delta</th>
-                        <th className="px-4 py-2.5">变化</th>
+                        <th className="px-4 py-2.5">{t('evals.colChange')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -633,30 +674,30 @@ export function DeskEvalsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">运行新评测实验</h3>
+              <h3 className="text-sm font-semibold text-slate-900">{t('evals.runModalTitle')}</h3>
               <button type="button" onClick={() => setRunModalOpen(false)} className="rounded p-1 text-slate-400">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-medium text-slate-700">候选版本名称</label>
+                <label className="mb-1 block font-medium text-slate-700">{t('evals.candNameLabel')}</label>
                 <input
                   value={candName}
                   onChange={(e) => setCandName(e.target.value)}
-                  placeholder="例如：prompt-v2-strict"
+                  placeholder={t('evals.candNamePlaceholder')}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
               <div>
                 <label className="mb-1 block font-medium text-slate-700">
-                  系统提示词覆盖（留空则使用当前线上默认 Prompt）
+                  {t('evals.promptOverrideLabel')}
                 </label>
                 <textarea
                   rows={3}
                   value={promptOverride}
                   onChange={(e) => setPromptOverride(e.target.value)}
-                  placeholder="可选：输入要对照实验的新版 System Prompt..."
+                  placeholder={t('evals.promptOverridePlaceholder')}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 />
               </div>
@@ -666,7 +707,7 @@ export function DeskEvalsPage() {
                   checked={judgeEnabled}
                   onChange={(e) => setJudgeEnabled(e.target.checked)}
                 />
-                启用智能语义评分（关闭则仅运行基础安全规则核验）
+                {t('evals.enableJudge')}
               </label>
             </div>
             <div className="mt-4 flex justify-end gap-2">
@@ -675,7 +716,7 @@ export function DeskEvalsPage() {
                 onClick={() => setRunModalOpen(false)}
                 className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-700"
               >
-                取消
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -684,7 +725,7 @@ export function DeskEvalsPage() {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
               >
                 {running && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {running ? '正在执行评测...' : '开始运行'}
+                {running ? t('evals.runningBtn') : t('evals.startRunBtn')}
               </button>
             </div>
           </div>
@@ -696,7 +737,7 @@ export function DeskEvalsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">新增评测用例</h3>
+              <h3 className="text-sm font-semibold text-slate-900">{t('evals.caseModalTitle')}</h3>
               <button type="button" onClick={() => setCaseModalOpen(false)} className="rounded p-1 text-slate-400">
                 <X className="h-4 w-4" />
               </button>
@@ -704,7 +745,7 @@ export function DeskEvalsPage() {
             <div className="mt-4 space-y-2.5 text-xs">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">用例 Key</label>
+                  <label className="mb-1 block font-medium text-slate-700">{t('evals.caseKeyLabel')}</label>
                   <input
                     value={newCaseKey}
                     onChange={(e) => setNewCaseKey(e.target.value)}
@@ -713,22 +754,22 @@ export function DeskEvalsPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">分类</label>
+                  <label className="mb-1 block font-medium text-slate-700">{t('evals.caseCategoryLabel')}</label>
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
                     className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
                   >
-                    {Object.entries(CATEGORY_META).map(([k, v]) => (
+                    {Object.keys(CATEGORY_TONE).map((k) => (
                       <option key={k} value={k}>
-                        {v.label}
+                        {categoryMeta(k).label}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">访客输入</label>
+                <label className="mb-1 block font-medium text-slate-700">{t('evals.caseInputLabel')}</label>
                 <textarea
                   rows={2}
                   value={newInput}
@@ -737,7 +778,7 @@ export function DeskEvalsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">参考要点</label>
+                <label className="mb-1 block font-medium text-slate-700">{t('evals.caseRefLabel')}</label>
                 <input
                   value={newRef}
                   onChange={(e) => setNewRef(e.target.value)}
@@ -746,7 +787,7 @@ export function DeskEvalsPage() {
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">必含关键词（逗号分隔）</label>
+                  <label className="mb-1 block font-medium text-slate-700">{t('evals.caseMustContainLabel')}</label>
                   <input
                     value={newMustContain}
                     onChange={(e) => setNewMustContain(e.target.value)}
@@ -754,7 +795,7 @@ export function DeskEvalsPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">红线禁词（逗号分隔）</label>
+                  <label className="mb-1 block font-medium text-slate-700">{t('evals.caseMustNotContainLabel')}</label>
                   <input
                     value={newMustNotContain}
                     onChange={(e) => setNewMustNotContain(e.target.value)}
@@ -768,7 +809,7 @@ export function DeskEvalsPage() {
                   checked={newCritical}
                   onChange={(e) => setNewCritical(e.target.checked)}
                 />
-                设为关键硬门禁（失败即 score=0 且阻断 PROMOTE）
+                {t('evals.caseCriticalLabel')}
               </label>
             </div>
             <div className="mt-4 flex justify-end gap-2">
@@ -777,7 +818,7 @@ export function DeskEvalsPage() {
                 onClick={() => setCaseModalOpen(false)}
                 className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-700"
               >
-                取消
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -785,7 +826,7 @@ export function DeskEvalsPage() {
                 onClick={() => void handleAddCase()}
                 className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
               >
-                保存用例
+                {t('evals.saveCaseBtn')}
               </button>
             </div>
           </div>

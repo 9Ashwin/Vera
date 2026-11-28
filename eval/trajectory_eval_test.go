@@ -307,7 +307,9 @@ func evalCreateConv(t *testing.T, baseURL, tok string) string {
 		t.Fatalf("eval create conv: err=%v status=%v", err, res)
 	}
 	defer res.Body.Close()
-	var c struct{ ID string `json:"id"` }
+	var c struct {
+		ID string `json:"id"`
+	}
 	_ = json.NewDecoder(res.Body).Decode(&c)
 	return c.ID
 }

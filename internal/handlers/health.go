@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/version"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -21,7 +22,13 @@ func NewHealthHandler(pool *pgxpool.Pool, rdb *redis.Client) *HealthHandler {
 }
 
 func (h *HealthHandler) Healthz(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	v := version.Current()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "ok",
+		"version":    v.Version,
+		"commit":     v.Commit,
+		"build_time": v.BuildTime,
+	})
 }
 
 func (h *HealthHandler) Readyz(w http.ResponseWriter, r *http.Request) {
