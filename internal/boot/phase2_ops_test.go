@@ -24,6 +24,7 @@ func bootPhase2App(t *testing.T, opts boot.Options) *boot.App {
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
+	requireInfra(t, cfg)
 	app, err := boot.New(t.Context(), cfg, opts)
 	if err != nil {
 		t.Fatalf("boot.New: %v", err)

@@ -58,10 +58,13 @@ func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
+	requireInfra(t, cfg)
 	cfg.LLMBaseURL = captureLLM.URL + "/v1"
 	cfg.LLMAPIKey = "test-key"
 	cfg.LLMPrimaryModel = "rag-model"
 	cfg.LLMFallbackModel = ""
+	cfg.LLMEmbedModel = ""
+	cfg.LLMRerankModel = ""
 
 	app, err := boot.New(ctx, cfg)
 	if err != nil {

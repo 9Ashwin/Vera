@@ -50,6 +50,7 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
+	requireInfra(t, cfg)
 	cfg.LLMBaseURL = slowLLM.URL + "/v1"
 	cfg.LLMAPIKey = "test-key"
 	cfg.LLMPrimaryModel = "burst-model"

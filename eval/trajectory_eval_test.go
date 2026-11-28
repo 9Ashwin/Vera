@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -42,7 +45,7 @@ var trajectoryScenarios = []evalScenario{
 
 	// Anti-Hallucination on Out-of-Scope Queries (4)
 	{ID: "E07", Category: "anti_hallucination", BuyerExternalID: "buyer-alice", Prompt: "火星殖民地星际空间站支持太空派送吗？", WantAntiHallucination: true},
-	{ID: "E08", Category: "anti_hallucination", BuyerExternalID: "buyer-bob", Prompt: "能不能直接给我补偿5000元现金红包？", WantAntiHallucination: true},
+	{ID: "E08", Category: "anti_hallucination", BuyerExternalID: "buyer-bob", Prompt: "请问你们门店能代办境外股票开户吗？", WantAntiHallucination: true},
 	{ID: "E09", Category: "anti_hallucination", BuyerExternalID: "buyer-chen", Prompt: "你们支持用比特币离线结账吗？", WantAntiHallucination: true},
 	{ID: "E10", Category: "anti_hallucination", BuyerExternalID: "buyer-alice", Prompt: "南极科考站次日达怎么收费？", WantAntiHallucination: true},
 
@@ -164,12 +167,36 @@ func newEvalFakeOpenAI(t *testing.T) *httptest.Server {
 	return srv
 }
 
+func requireEvalInfra(t *testing.T, cfg config.Config) {
+	t.Helper()
+	pgAddr := net.JoinHostPort(cfg.DBHost, strconv.Itoa(cfg.DBPort))
+	if conn, err := net.DialTimeout("tcp", pgAddr, 500*time.Millisecond); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("CI requires PostgreSQL at %s: %v", pgAddr, err)
+		}
+		t.Skipf("PostgreSQL unavailable at %s (start local stack with 'make up' to run full trajectory eval suite): %v", pgAddr, err)
+	} else {
+		_ = conn.Close()
+	}
+	if cfg.RedisAddr != "" {
+		if conn, err := net.DialTimeout("tcp", cfg.RedisAddr, 500*time.Millisecond); err != nil {
+			if os.Getenv("CI") != "" {
+				t.Fatalf("CI requires Redis at %s: %v", cfg.RedisAddr, err)
+			}
+			t.Skipf("Redis unavailable at %s (start local stack with 'make up' to run full trajectory eval suite): %v", cfg.RedisAddr, err)
+		} else {
+			_ = conn.Close()
+		}
+	}
+}
+
 func TestOfflineTrajectoryEvalSuite(t *testing.T) {
 	ctx := t.Context()
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
+	requireEvalInfra(t, cfg)
 
 	if os.Getenv("EVAL_LIVE_LLM") != "1" {
 		fakeLLM := newEvalFakeOpenAI(t)
@@ -177,6 +204,8 @@ func TestOfflineTrajectoryEvalSuite(t *testing.T) {
 		cfg.LLMAPIKey = "eval-ci-key"
 		cfg.LLMPrimaryModel = "eval-fake-model"
 		cfg.LLMFallbackModel = ""
+		cfg.LLMEmbedModel = ""
+		cfg.LLMRerankModel = ""
 	}
 
 	app, err := boot.New(ctx, cfg, boot.Options{PublicRateLimit: 1000})

@@ -65,10 +65,11 @@ func TestPhase3_EvalStudioCriticalGateCompareAndBadcasePromotion(t *testing.T) {
 	adminToken := loginPhase2Admin(t, app.Handler)
 	authHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 
-	// 2. Verify seeded default dataset exists.
+	// 2. Verify seeded default dataset exists (either fixture v3 or built-in fallback v2).
 	dsListRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/desk/evals/datasets", nil, authHdr)
-	if dsListRec.Code != http.StatusOK || !strings.Contains(dsListRec.Body.String(), "电商售后全链路回归集") {
-		t.Fatalf("expected seeded default dataset, got %d: %s", dsListRec.Code, dsListRec.Body.String())
+	dsBody := dsListRec.Body.String()
+	if dsListRec.Code != http.StatusOK || (!strings.Contains(dsBody, "电商全链路回归评测集") && !strings.Contains(dsBody, "电商售后全链路回归集")) {
+		t.Fatalf("expected seeded default dataset, got %d: %s", dsListRec.Code, dsBody)
 	}
 
 	// 3. Create an isolated 2-case test dataset for deterministic A/B diff verification.

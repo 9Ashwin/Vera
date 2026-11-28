@@ -18,6 +18,7 @@ func TestBootstrapHealthAndIdempotentMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
+	requireInfra(t, cfg)
 
 	// Run migrations twice to verify idempotency.
 	if err := internaldb.Migrate(cfg.DatabaseURL()); err != nil {

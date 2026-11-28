@@ -66,7 +66,7 @@
 
 ## Core Architecture
 
-Vera uses a **decoupled multi-service architecture** with four independent deployables:
+Vera uses a **decoupled multi-service architecture** with four independent deployables (**2 Go services**: `cmd/vera` + `cmd/sample-commerce`, and **2 standalone React SPAs**: `visitor` + `desk`; plus the optional `cmd/vera-seed` CLI helper):
 
 | Service | Default Port | Responsibility |
 | --- | --- | --- |

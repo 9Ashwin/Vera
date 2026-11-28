@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -30,9 +31,12 @@ func TestKnowledgeUploadLifecycleAndShowcaseSeedIdempotency(t *testing.T) {
 	ctx := context.Background()
 	app, err := New(ctx, cfg, Options{})
 	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("CI requires integration stack: %v", err)
+		}
 		t.Skipf("integration stack unavailable: %v", err)
 	}
-	defer app.Close(ctx)
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
 
 	// Login as default workspace admin
 	loginBody, _ := json.Marshal(map[string]string{

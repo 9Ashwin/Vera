@@ -19,6 +19,7 @@ func TestEnterpriseAuthRBACAPIKeysVisitorAndAuditLogs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
+	requireInfra(t, cfg)
 
 	app, err := boot.New(ctx, cfg, boot.Options{
 		PublicRateLimit:  3,
