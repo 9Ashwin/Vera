@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/assistant"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/conversation"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
-	"github.com/9Ashwin/relaydesk/internal/realtime"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/conversation"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -58,10 +58,21 @@ type EscalateInput struct {
 
 // Service manages deterministic handoff, Handoff Packages, live Operator takeover, and return-to-AI.
 type Service struct {
-	queries *sqlc.Queries
-	convSvc *conversation.Service
-	authSvc *auth.Service
-	broker  *realtime.Broker
+	queries    *sqlc.Queries
+	convSvc    *conversation.Service
+	authSvc    *auth.Service
+	broker     *realtime.Broker
+	onEscalate func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string)
+	onResolve  func(workspaceID, convID uuid.UUID)
+}
+
+// SetLifecycleHooks registers optional callbacks for skill-group routing on Escalate and online Auto-QA on Resolve.
+func (s *Service) SetLifecycleHooks(
+	onEscalate func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string),
+	onResolve func(workspaceID, convID uuid.UUID),
+) {
+	s.onEscalate = onEscalate
+	s.onResolve = onResolve
 }
 
 func NewService(queries *sqlc.Queries, convSvc *conversation.Service, authSvc *auth.Service, broker *realtime.Broker) *Service {
@@ -105,6 +116,9 @@ func (s *Service) Escalate(ctx context.Context, in EscalateInput) (sqlc.HandoffP
 
 	if _, err := s.convSvc.UpdateStatus(ctx, in.WorkspaceID, in.ConversationID, conversation.StatusHumanHandling, nil); err != nil {
 		return sqlc.HandoffPackage{}, err
+	}
+	if s.onEscalate != nil {
+		s.onEscalate(ctx, in.WorkspaceID, in.ConversationID, in.Intent+" "+in.Reason)
 	}
 
 	notice := "已为您转接人工坐席，并同步了本次对话上下文摘要，请稍候。"
@@ -200,10 +214,19 @@ func RegisterTool(engine *assistant.Engine, svc *Service) {
 
 // Claim assigns a Conversation to the calling Operator and switches it to human_handling.
 func (s *Service) Claim(ctx context.Context, op auth.Principal, convID uuid.UUID) (sqlc.Conversation, error) {
-	if _, err := s.convSvc.Get(ctx, op.WorkspaceID, convID); err != nil {
+	existing, err := s.convSvc.Get(ctx, op.WorkspaceID, convID)
+	if err != nil {
 		return sqlc.Conversation{}, err
 	}
 	opID := op.SubjectID
+	opName := strings.TrimSpace(op.Name)
+	if opName == "" {
+		opName = "人工坐席"
+	}
+	alreadyClaimedBySelf := existing.Status == string(conversation.StatusHumanHandling) &&
+		existing.AssignedOperatorID.Valid &&
+		uuid.UUID(existing.AssignedOperatorID.Bytes) == opID
+
 	conv, err := s.convSvc.UpdateStatus(ctx, op.WorkspaceID, convID, conversation.StatusHumanHandling, &opID)
 	if err != nil {
 		return sqlc.Conversation{}, err
@@ -214,10 +237,15 @@ func (s *Service) Claim(ctx context.Context, op auth.Principal, convID uuid.UUID
 		Status:         "claimed",
 		ClaimedBy:      pgtype.UUID{Bytes: opID, Valid: true},
 	})
-	_ = s.authSvc.RecordAudit(ctx, op.WorkspaceID, "operator", opID.String(), "conversation.claim", "conversation", convID.String(), map[string]any{"operator_name": op.Name})
+	if !alreadyClaimedBySelf {
+		_, _ = s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, "system", "system",
+			fmt.Sprintf("专属人工坐席 %s 已接入，正在为您服务。", opName),
+			map[string]any{"event": "operator_claimed", "operator_name": opName})
+	}
+	_ = s.authSvc.RecordAudit(ctx, op.WorkspaceID, "operator", opID.String(), "conversation.claim", "conversation", convID.String(), map[string]any{"operator_name": opName})
 
 	if s.broker != nil {
-		payload := map[string]any{"status": string(conversation.StatusHumanHandling), "operator_id": opID.String(), "operator_name": op.Name}
+		payload := map[string]any{"status": string(conversation.StatusHumanHandling), "operator_id": opID.String(), "operator_name": opName}
 		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "STATUS_CHANGED", Payload: payload})
 		_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{Type: "STATUS_CHANGED", ConversationID: convID.String(), Payload: payload})
 	}
@@ -230,11 +258,36 @@ func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, conv
 	if content == "" {
 		return sqlc.Message{}, apperror.BadRequest("empty_message", "reply content is required")
 	}
-	if _, err := s.convSvc.Get(ctx, op.WorkspaceID, convID); err != nil {
+	existing, err := s.convSvc.Get(ctx, op.WorkspaceID, convID)
+	if err != nil {
 		return sqlc.Message{}, err
 	}
 	if visibility != "internal" {
 		visibility = "public"
+	}
+
+	opName := strings.TrimSpace(op.Name)
+	if opName == "" {
+		opName = "人工坐席"
+	}
+
+	// Auto-claim unassigned or AI-handled conversations when an Operator sends a public reply,
+	// so the Visitor immediately transitions from "排队中" to "人工坐席接待中".
+	if visibility == "public" && (!existing.AssignedOperatorID.Valid || existing.Status != string(conversation.StatusHumanHandling)) {
+		opID := op.SubjectID
+		if _, err := s.convSvc.UpdateStatus(ctx, op.WorkspaceID, convID, conversation.StatusHumanHandling, &opID); err == nil {
+			_ = s.queries.UpdateHandoffPackageStatus(ctx, sqlc.UpdateHandoffPackageStatusParams{
+				WorkspaceID:    pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
+				ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+				Status:         "claimed",
+				ClaimedBy:      pgtype.UUID{Bytes: opID, Valid: true},
+			})
+			if s.broker != nil {
+				statusPayload := map[string]any{"status": string(conversation.StatusHumanHandling), "operator_id": opID.String(), "operator_name": opName}
+				_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "STATUS_CHANGED", Payload: statusPayload})
+				_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{Type: "STATUS_CHANGED", ConversationID: convID.String(), Payload: statusPayload})
+			}
+		}
 	}
 
 	role := "operator"
@@ -243,7 +296,7 @@ func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, conv
 	}
 	msg, err := s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, role, op.SubjectID.String(), content, map[string]any{
 		"visibility":    visibility,
-		"operator_name": op.Name,
+		"operator_name": opName,
 	})
 	if err != nil {
 		return sqlc.Message{}, err
@@ -253,7 +306,7 @@ func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, conv
 		"message_id":    uuid.UUID(msg.ID.Bytes).String(),
 		"role":          role,
 		"visibility":    visibility,
-		"operator_name": op.Name,
+		"operator_name": opName,
 		"content":       content,
 		"created_at":    msg.CreatedAt.Time,
 	}
@@ -287,6 +340,9 @@ func (s *Service) ReturnToAI(ctx context.Context, op auth.Principal, convID uuid
 		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
 		Status:         "returned_to_ai",
 	})
+	_, _ = s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, "system", "system",
+		"人工服务已结束，已为您切回智能客服继续服务。",
+		map[string]any{"event": "returned_to_ai"})
 	_ = s.authSvc.RecordAudit(ctx, op.WorkspaceID, "operator", op.SubjectID.String(), "conversation.return_to_ai", "conversation", convID.String(), nil)
 
 	if s.broker != nil {
@@ -313,12 +369,18 @@ func (s *Service) Resolve(ctx context.Context, op auth.Principal, convID uuid.UU
 		Status:         "resolved",
 		ClaimedBy:      pgtype.UUID{Bytes: opID, Valid: true},
 	})
+	_, _ = s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, "system", "system",
+		"本次咨询已标记解决，感谢您的联系，欢迎点击评价本次服务。",
+		map[string]any{"event": "conversation_resolved", "note": note})
 	_ = s.authSvc.RecordAudit(ctx, op.WorkspaceID, "operator", opID.String(), "conversation.resolve", "conversation", convID.String(), map[string]any{"note": note})
 
 	if s.broker != nil {
 		payload := map[string]any{"status": string(conversation.StatusResolved), "note": note}
 		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "CONVERSATION_RESOLVED", Payload: payload})
 		_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{Type: "CONVERSATION_RESOLVED", ConversationID: convID.String(), Payload: payload})
+	}
+	if s.onResolve != nil {
+		go s.onResolve(op.WorkspaceID, convID)
 	}
 	return conv, nil
 }

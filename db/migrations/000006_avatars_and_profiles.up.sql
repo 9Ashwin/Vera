@@ -1,0 +1,6 @@
+ALTER TABLE operators
+    ADD COLUMN IF NOT EXISTS avatar_url TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'online';
+
+ALTER TABLE workspace_settings
+    ADD COLUMN IF NOT EXISTS bot_avatar_url TEXT NOT NULL DEFAULT '';

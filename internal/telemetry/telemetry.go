@@ -70,7 +70,7 @@ func BuildOTLPConfig(opt Options) (endpoint string, headers map[string]string, t
 func Setup(ctx context.Context, opt Options) (*Provider, error) {
 	serviceName := opt.ServiceName
 	if serviceName == "" {
-		serviceName = "relaydesk"
+		serviceName = "vera"
 	}
 	res, err := resource.New(ctx,
 		resource.WithAttributes(semconv.ServiceName(serviceName)),
@@ -111,6 +111,14 @@ func Setup(ctx context.Context, opt Options) (*Provider, error) {
 		langfusePublicKey: opt.LangfusePublicKey,
 		langfuseSecretKey: opt.LangfuseSecretKey,
 	}, nil
+}
+
+// ForceFlush flushes pending OTLP spans immediately (used after eval experiment runs before linking dataset items).
+func (p *Provider) ForceFlush(ctx context.Context) {
+	if p == nil || p.tp == nil {
+		return
+	}
+	_ = p.tp.ForceFlush(ctx)
 }
 
 // Shutdown flushes and stops the tracer provider.

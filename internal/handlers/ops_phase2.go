@@ -8,16 +8,16 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/assistant"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/conversation"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
-	"github.com/9Ashwin/relaydesk/internal/ecommerce"
-	"github.com/9Ashwin/relaydesk/internal/fallback"
-	"github.com/9Ashwin/relaydesk/internal/knowledge"
-	"github.com/9Ashwin/relaydesk/internal/telemetry"
-	"github.com/9Ashwin/relaydesk/internal/ticket"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/conversation"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/ecommerce"
+	"github.com/9Ashwin/vera/internal/fallback"
+	"github.com/9Ashwin/vera/internal/knowledge"
+	"github.com/9Ashwin/vera/internal/telemetry"
+	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -30,7 +30,7 @@ import (
 type OpsPhase2Handler struct {
 	queries     *sqlc.Queries
 	convSvc     *conversation.Service
-	ecomSvc     *ecommerce.Service
+	ecomSvc     ecommerce.Provider
 	kbSvc       *knowledge.Service
 	engine      *assistant.Engine
 	ticketSvc   *ticket.Service
@@ -42,7 +42,7 @@ type OpsPhase2Handler struct {
 func NewOpsPhase2Handler(
 	queries *sqlc.Queries,
 	convSvc *conversation.Service,
-	ecomSvc *ecommerce.Service,
+	ecomSvc ecommerce.Provider,
 	kbSvc *knowledge.Service,
 	engine *assistant.Engine,
 	ticketSvc *ticket.Service,

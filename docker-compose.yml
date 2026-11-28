@@ -1,17 +1,17 @@
 services:
   postgres:
     image: paradedb/paradedb:v0.25.11-pg17
-    container_name: relaydesk-postgres
+    container_name: vera-postgres
     ports:
       - "${DB_PORT:-5433}:5432"
     environment:
-      POSTGRES_USER: ${DB_USER:-relaydesk}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-relaydesk}
-      POSTGRES_DB: ${DB_NAME:-relaydesk}
+      POSTGRES_USER: ${DB_USER:-vera}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-vera}
+      POSTGRES_DB: ${DB_NAME:-vera}
     volumes:
-      - relaydesk_pg_data:/var/lib/postgresql/data
+      - vera_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-relaydesk} -d ${DB_NAME:-relaydesk}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-vera} -d ${DB_NAME:-vera}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -20,12 +20,12 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: relaydesk-redis
+    container_name: vera-redis
     ports:
       - "${REDIS_PORT:-6380}:6379"
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
-      - relaydesk_redis_data:/data
+      - vera_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -34,5 +34,5 @@ services:
     restart: unless-stopped
 
 volumes:
-  relaydesk_pg_data:
-  relaydesk_redis_data:
+  vera_pg_data:
+  vera_redis_data:

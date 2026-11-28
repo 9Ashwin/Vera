@@ -1,47 +1,79 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import {
+  Camera,
   Check,
-  Clock,
   Copy,
   Globe,
   Play,
   Plug,
   Plus,
   Save,
+  Search,
   Send,
-  Settings,
+  Settings2,
   Sliders,
   Sparkles,
   Trash2,
   Zap,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useI18n } from '@/lib/i18n'
+import { useDeskPreferences } from '@/lib/prefs'
+import {
+  FloatingToast,
+  Kbd,
+  PRESET_AVATARS,
+  SettingsGroup,
+  SettingsRow,
+  Switch,
+  UserAvatar,
+  cn,
+  formatTime,
+} from '@vera/ui'
 import type {
+  APIToolGroup,
+  APIToolTestResult,
   AutomationRule,
   ChannelRecord,
   MCPServerConfig,
   Principal,
   WorkspaceSettings,
 } from '@/lib/types'
-import { cn, formatTime } from '@/components/ui'
 
-type SettingsTab = 'policy' | 'channels' | 'tools' | 'automations'
+type SettingsTab = 'general' | 'policy' | 'channels' | 'tools' | 'automations'
 
 const COLOR_SWATCHES = ['#4F46E5', '#18181B', '#2563EB', '#7C3AED', '#E11D48', '#D97706']
 
-const CHANNEL_KIND_OPTIONS: Array<{ value: ChannelRecord['kind']; label: string; desc: string }> = [
-  { value: 'wecom', label: '企业微信', desc: '接收企微客服与群机器人咨询' },
-  { value: 'feishu', label: '飞书', desc: '支持飞书事件回调与自动回复' },
-  { value: 'wechat_mp', label: '微信公众号', desc: '接入公众号粉丝消息并同步坐席台' },
-  { value: 'webhook', label: '自定义回调渠道', desc: '对接自有 App、小程序或第三方商城' },
-]
-
 export function DeskSettingsPage() {
   const { token, operator } = useOutletContext<{ token: string; operator: Principal | null }>()
+  const { locale, setLocale, t } = useI18n()
+  const { prefs, updatePref } = useDeskPreferences()
   const isAdmin = operator?.role === 'admin'
 
-  const [tab, setTab] = useState<SettingsTab>('policy')
+  const channelLabel = (kind: ChannelRecord['kind']): string => {
+    switch (kind) {
+      case 'web_widget':
+        return t('settings.chWebWidget')
+      case 'wecom':
+        return t('settings.chWecom')
+      case 'feishu':
+        return t('settings.chFeishu')
+      case 'wechat_mp':
+        return t('settings.chWechatMp')
+      default:
+        return t('settings.chWebhook')
+    }
+  }
+
+  const channelKindOptions: Array<{ value: ChannelRecord['kind']; label: string }> = [
+    { value: 'wecom', label: t('settings.chWecom') },
+    { value: 'feishu', label: t('settings.chFeishu') },
+    { value: 'wechat_mp', label: t('settings.chWechatMp') },
+    { value: 'webhook', label: t('settings.chWebhook') },
+  ]
+
+  const [tab, setTab] = useState<SettingsTab>('general')
   const [settings, setSettings] = useState<WorkspaceSettings | null>(null)
   const [workspaceSlug, setWorkspaceSlug] = useState('default')
   const [apiKeyInput, setApiKeyInput] = useState('')
@@ -49,6 +81,16 @@ export function DeskSettingsPage() {
 
   const [channels, setChannels] = useState<ChannelRecord[]>([])
   const [automations, setAutomations] = useState<AutomationRule[]>([])
+  const [apiToolGroups, setApiToolGroups] = useState<APIToolGroup[]>([])
+  const [settingsSearch, setSettingsSearch] = useState('')
+  const [tgName, setTgName] = useState('')
+  const [tgBaseURL, setTgBaseURL] = useState('')
+  const [tgAuthKind, setTgAuthKind] = useState<'none' | 'bearer' | 'hmac_sha256'>('hmac_sha256')
+  const [tgSecret, setTgSecret] = useState('')
+  const [tgPath, setTgPath] = useState('/healthz')
+  const [tgMethod, setTgMethod] = useState<'GET' | 'POST'>('GET')
+  const [tgDebugResult, setTgDebugResult] = useState<Record<string, APIToolTestResult>>({})
+  const [tgTestingId, setTgTestingId] = useState<string | null>(null)
 
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
@@ -74,16 +116,18 @@ export function DeskSettingsPage() {
 
   const refreshAll = useCallback(async () => {
     if (!token) return
-    const [setRes, chList, autoList] = await Promise.all([
+    const [setRes, chList, autoList, tgList] = await Promise.all([
       deskApi.getSettings(token),
       deskApi.listChannels(token),
       deskApi.listAutomations(token),
+      deskApi.listAPIToolGroups(token).catch(() => [] as APIToolGroup[]),
     ])
     setSettings(setRes.settings)
     setWorkspaceSlug(setRes.workspace_slug || 'default')
     setPromptsText((setRes.settings.quick_prompts ?? []).join('\n'))
     setChannels(chList)
     setAutomations(autoList)
+    setApiToolGroups(tgList)
   }, [token])
 
   useEffect(() => {
@@ -113,13 +157,14 @@ export function DeskSettingsPage() {
         llm_api_key: apiKeyInput.trim() || undefined,
         widget_enabled: settings.widget_enabled,
         widget_position: settings.widget_position,
+        bot_avatar_url: settings.bot_avatar_url || 'preset:bot-indigo',
         mcp_servers: overrideServers ?? settings.mcp_servers ?? [],
       })
       setSettings(res.settings)
       setApiKeyInput('')
-      setNotice('配置已保存并立即生效')
+      setNotice(t('settings.savedNotice'))
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : '保存失败')
+      setErrorMsg(err instanceof Error ? err.message : t('settings.saveFailed'))
     } finally {
       setSaving(false)
     }
@@ -137,7 +182,10 @@ export function DeskSettingsPage() {
       })
       setModelProbe({ ok: res.ok, message: res.message })
     } catch (err: unknown) {
-      setModelProbe({ ok: false, message: err instanceof Error ? err.message : '连接测试失败' })
+      setModelProbe({
+        ok: false,
+        message: err instanceof Error ? err.message : t('settings.testConnFailed'),
+      })
     } finally {
       setTestingModel(false)
     }
@@ -148,7 +196,7 @@ export function DeskSettingsPage() {
     if (!token || !newChName.trim()) return
     await deskApi.createChannel(token, { kind: newChKind, name: newChName.trim() })
     setNewChName('')
-    setNotice('已新增消息接入渠道')
+    setNotice(t('settings.chAddedNotice'))
     await refreshAll()
   }
 
@@ -158,14 +206,14 @@ export function DeskSettingsPage() {
     try {
       const res = await deskApi.simulateChannelMessage(ch.id, ch.webhook_secret, {
         user_id: `${ch.kind}-demo-01`,
-        user_name: `${channelLabel(ch.kind)}访客`,
-        text: '请问退货运费险怎么赔付？',
+        user_name: t('settings.chSimVisitor', { channel: channelLabel(ch.kind) }),
+        text: t('settings.chSimPrompt'),
       })
-      setSimResult({ channelId: ch.id, reply: res.reply || '已成功接收并创建会话' })
-      setNotice(`已通过「${ch.name}」模拟进线，可前往「会话」页查看带渠道标签的记录`)
+      setSimResult({ channelId: ch.id, reply: res.reply || t('settings.chSimFallbackReply') })
+      setNotice(t('settings.chSimNotice', { name: ch.name }))
       await refreshAll()
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : '模拟进线失败')
+      setErrorMsg(err instanceof Error ? err.message : t('settings.chSimFailed'))
     } finally {
       setSimulatingId(null)
     }
@@ -180,7 +228,7 @@ export function DeskSettingsPage() {
         id: `tool-${Date.now().toString(36)}`,
         name: newToolName.trim(),
         endpoint: newToolEndpoint.trim(),
-        description: newToolDesc.trim() || '外部业务扩展服务',
+        description: newToolDesc.trim() || t('settings.mcpDefaultDesc'),
         enabled: true,
       },
     ]
@@ -208,7 +256,7 @@ export function DeskSettingsPage() {
     try {
       const updated = await deskApi.runAutomationNow(token, rule.id)
       setAutomations((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
-      setNotice(`已执行「${rule.name}」：${updated.last_summary}`)
+      setNotice(t('settings.autoRunNotice', { name: rule.name, summary: updated.last_summary }))
     } finally {
       setRunningRuleId(null)
     }
@@ -228,225 +276,466 @@ export function DeskSettingsPage() {
     }
   }
 
+  const handleCreateAPIToolGroup = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!token || !tgName.trim() || !tgBaseURL.trim()) return
+    try {
+      await deskApi.upsertAPIToolGroup(token, {
+        name: tgName.trim(),
+        base_url: tgBaseURL.trim(),
+        auth_kind: tgAuthKind,
+        auth_header: 'Authorization',
+        auth_secret: tgSecret.trim(),
+        description: t('settings.apiGroupDefaultDesc'),
+        tools: [
+          {
+            name: 'default_query',
+            method: tgMethod,
+            path: tgPath.trim() || '/',
+            description: t('settings.apiGroupDefaultToolDesc'),
+            read_only: true,
+          },
+        ],
+      })
+      setTgName('')
+      setTgBaseURL('')
+      setTgSecret('')
+      setNotice(t('settings.apiGroupCreatedNotice'))
+      await refreshAll()
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : t('settings.apiGroupCreateFailed'))
+    }
+  }
+
+  const handleTestAPIToolGroup = async (g: APIToolGroup) => {
+    if (!token) return
+    setTgTestingId(g.id)
+    try {
+      const firstTool = g.tools[0] ?? { method: 'GET' as const, path: '/' }
+      const res = await deskApi.testAPITool(token, g.id, {
+        method: firstTool.method,
+        path: firstTool.path,
+        params: {},
+      })
+      setTgDebugResult((prev) => ({ ...prev, [g.id]: res }))
+    } finally {
+      setTgTestingId(null)
+    }
+  }
+
+  const normalizedSettingsSearch = settingsSearch.trim().toLowerCase()
+  const matchesSearch = (label: string, keywords: string) => {
+    if (!normalizedSettingsSearch) return true
+    return (
+      label.toLowerCase().includes(normalizedSettingsSearch) ||
+      keywords.toLowerCase().includes(normalizedSettingsSearch)
+    )
+  }
+
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#F8F8FA]">
-      <header className="border-b border-zinc-200/80 bg-white px-6 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex h-full min-h-0 overflow-hidden bg-white">
+      {/* Calm Left Settings Navigation (Categorized Sidebar + Live Search) */}
+      <aside className="flex w-[228px] shrink-0 flex-col border-r border-zinc-200/70 bg-[#FAFAFA] px-3 py-5">
+        <h1 className="px-3 text-sm font-semibold tracking-tight text-zinc-900">{t('settings.title')}</h1>
+
+        <div className="relative mt-3 px-1">
+          <Search className="pointer-events-none absolute top-2 left-3.5 h-3.5 w-3.5 text-zinc-400" />
+          <input
+            value={settingsSearch}
+            onChange={(e) => setSettingsSearch(e.target.value)}
+            placeholder={t('settings.searchPlaceholder')}
+            className="w-full rounded-lg border border-zinc-200/80 bg-white py-1.5 pr-2.5 pl-8 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+          />
+        </div>
+
+        <div className="mt-4 space-y-5">
+          {matchesSearch(t('settings.tabGeneral'), 'language locale minimap density shortcuts 语言 密度 快捷键 时间线') && (
+            <div>
+              <div className="mb-1.5 px-3 text-[10px] font-medium tracking-wider text-zinc-400 uppercase">
+                {t('settings.groupPrefs')}
+              </div>
+              <nav className="space-y-0.5">
+                {[
+                  { id: 'general' as const, label: t('settings.tabGeneral'), icon: Settings2 },
+                ].map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTab(item.id)}
+                      className={cn(
+                        'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors',
+                        tab === item.id
+                          ? 'bg-zinc-900/[0.06] text-zinc-950'
+                          : 'text-zinc-600 hover:bg-zinc-200/50 hover:text-zinc-900',
+                      )}
+                    >
+                      <Icon className="h-4 w-4 text-zinc-500" />
+                      {item.label}
+                    </button>
+                  )
+                })}
+              </nav>
+            </div>
+          )}
+
           <div>
-            <h1 className="flex items-center gap-2 text-base font-semibold tracking-tight text-zinc-900">
-              <Settings className="h-5 w-5 text-indigo-600" />
-              系统设置与渠道中心
-            </h1>
-            <p className="mt-0.5 text-xs text-zinc-500">
-              可视化配置模型服务、退款审核限额、网站悬浮挂件、多渠道接入、外部工具与自动巡检任务
-            </p>
+            <div className="mb-1.5 px-3 text-[10px] font-medium tracking-wider text-zinc-400 uppercase">
+              {t('settings.groupWorkspace')}
+            </div>
+            <nav className="space-y-0.5">
+              {[
+                { id: 'policy' as const, label: t('settings.tabPolicy'), icon: Sliders, kw: 'model llm prompt refund 模型 退款 提示词' },
+                { id: 'channels' as const, label: t('settings.tabChannels'), icon: Globe, kw: 'channel widget wecom feishu 渠道 挂件 飞书 企微' },
+                { id: 'tools' as const, label: t('settings.tabTools'), icon: Plug, kw: 'api mcp tool hmac webhook 外部工具 调试' },
+                { id: 'automations' as const, label: t('settings.tabAutomations'), icon: Zap, kw: 'automation cron sla 巡检 定时' },
+              ]
+                .filter((item) => matchesSearch(item.label, item.kw))
+                .map((item) => {
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTab(item.id)}
+                      className={cn(
+                        'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors',
+                        tab === item.id
+                          ? 'bg-zinc-900/[0.06] text-zinc-950'
+                          : 'text-zinc-600 hover:bg-zinc-200/50 hover:text-zinc-900',
+                      )}
+                    >
+                      <Icon className="h-4 w-4 text-zinc-500" />
+                      {item.label}
+                    </button>
+                  )
+                })}
+            </nav>
           </div>
-          {isAdmin && (tab === 'policy' || tab === 'channels') && (
-            <button
-              type="button"
-              disabled={saving || !settings}
-              onClick={() => void handleSaveSettings()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
-            >
-              <Save className="h-3.5 w-3.5" />
-              {saving ? '保存中...' : '保存配置'}
-            </button>
-          )}
         </div>
+      </aside>
 
-        <div className="mt-4 flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'policy' as const, label: '模型与客服策略', icon: Sliders },
-            { id: 'channels' as const, label: '渠道与网站挂件', icon: Globe },
-            { id: 'tools' as const, label: '外部工具接入', icon: Plug },
-            { id: 'automations' as const, label: '自动化与定时任务', icon: Zap },
-          ].map((t) => {
-            const Icon = t.icon
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-                  tab === t.id
-                    ? 'bg-zinc-900 text-white'
-                    : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200',
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {t.label}
-              </button>
-            )
-          })}
-        </div>
-      </header>
+      {/* Pure White Editorial Settings Canvas */}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
+        <FloatingToast
+          message={errorMsg || notice}
+          tone={errorMsg ? 'error' : 'default'}
+          onClose={() => {
+            setNotice(null)
+            setErrorMsg(null)
+          }}
+        />
 
-      {(notice || errorMsg) && (
-        <div
-          className={cn(
-            'flex items-center justify-between border-b px-6 py-2 text-xs',
-            errorMsg
-              ? 'border-rose-200 bg-rose-50 text-rose-800'
-              : 'border-indigo-200 bg-indigo-50/70 text-indigo-900',
-          )}
-        >
-          <span>{errorMsg || notice}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setNotice(null)
-              setErrorMsg(null)
-            }}
-            className="text-zinc-500 hover:text-zinc-900"
-          >
-            关闭
-          </button>
-        </div>
-      )}
+        <div className="flex-1 overflow-y-auto px-10 py-8">
+          <div className="mx-auto max-w-[740px]">
+            {/* Page Heading + Single Primary Action */}
+            <div className="flex items-center justify-between border-b border-zinc-100 pb-5">
+              <div>
+                <h2 className="text-lg font-semibold tracking-tight text-zinc-950">
+                  {tab === 'general'
+                    ? t('settings.tabGeneral')
+                    : tab === 'policy'
+                      ? t('settings.headingPolicy')
+                      : tab === 'channels'
+                        ? t('settings.headingChannels')
+                        : tab === 'tools'
+                          ? t('settings.headingTools')
+                          : t('settings.headingAutomations')}
+                </h2>
+              </div>
+              {isAdmin && (tab === 'policy' || tab === 'channels') && (
+                <button
+                  type="button"
+                  disabled={saving || !settings}
+                  onClick={() => void handleSaveSettings()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {saving ? t('settings.saving') : t('settings.save')}
+                </button>
+              )}
+            </div>
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-4xl space-y-5">
-          {/* TAB 1: Model & Support Policy */}
-          {tab === 'policy' && settings && (
-            <>
-              <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-semibold text-zinc-900">智能模型连接</h2>
-                    <p className="mt-0.5 text-xs text-zinc-500">
-                      配置主对话模型、图片视觉识别模型与语义检索模型，支持一键测试连通性
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={testingModel}
-                    onClick={() => void handleTestModel()}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-                    {testingModel ? '测试中...' : '测试模型连接'}
-                  </button>
-                </div>
+            <div className="divide-y divide-zinc-100">
+              {/* TAB 0: General & UI Preferences */}
+              {tab === 'general' && (
+                <>
+                  <section className="py-6">
+                    <SettingsGroup>
+                      <SettingsRow
+                        title={t('settings.language')}
+                        description={t('settings.languageDesc')}
+                        control={
+                          <div className="inline-flex items-center gap-0.5 rounded-lg bg-zinc-200/60 p-0.5">
+                            {(
+                              [
+                                { id: 'zh', label: '简体中文' },
+                                { id: 'en', label: 'English' },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setLocale(opt.id)}
+                                className={cn(
+                                  'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all',
+                                  locale === opt.id
+                                    ? 'bg-white text-zinc-950 shadow-2xs'
+                                    : 'text-zinc-500 hover:text-zinc-900',
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        }
+                      />
+                      <SettingsRow
+                        title={t('settings.minimap')}
+                        description={t('settings.minimapDesc')}
+                        control={
+                          <Switch
+                            checked={prefs.showTimelineMinimap}
+                            onCheckedChange={(v) => updatePref('showTimelineMinimap', v)}
+                            aria-label={t('settings.minimap')}
+                          />
+                        }
+                      />
+                      <SettingsRow
+                        title={t('settings.defaultInspector')}
+                        description={t('settings.defaultInspectorDesc')}
+                        control={
+                          <Switch
+                            checked={prefs.defaultInspectorOpen}
+                            onCheckedChange={(v) => updatePref('defaultInspectorOpen', v)}
+                            ariaLabel={t('settings.defaultInspector')}
+                          />
+                        }
+                      />
+                      <SettingsRow
+                        title={t('settings.density')}
+                        description={t('settings.densityDesc')}
+                        control={
+                          <div className="inline-flex items-center gap-0.5 rounded-lg bg-zinc-200/60 p-0.5">
+                            {(
+                              [
+                                { id: 'comfortable', label: t('settings.densityComfortable') },
+                                { id: 'compact', label: t('settings.densityCompact') },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => updatePref('density', opt.id)}
+                                className={cn(
+                                  'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all',
+                                  prefs.density === opt.id
+                                    ? 'bg-white text-zinc-950 shadow-2xs'
+                                    : 'text-zinc-500 hover:text-zinc-900',
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        }
+                      />
+                    </SettingsGroup>
+                  </section>
 
-                {modelProbe && (
-                  <div
-                    className={cn(
-                      'mt-3 rounded-xl px-3 py-2 text-xs',
-                      modelProbe.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800',
+                  <section className="py-6">
+                    <div className="mb-3">
+                      <h3 className="text-xs font-semibold text-zinc-900">
+                        {t('settings.shortcutsTitle')}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                        {t('settings.shortcutsDesc')}
+                      </p>
+                    </div>
+                    <SettingsGroup>
+                      <SettingsRow
+                        title={t('settings.shortcutCmdTitle')}
+                        description={t('settings.shortcutCmdDesc')}
+                        control={<Kbd>⌘K</Kbd>}
+                      />
+                      <SettingsRow
+                        title={t('settings.shortcutInspectorTitle')}
+                        description={t('settings.shortcutInspectorDesc')}
+                        control={<Kbd>⌘.</Kbd>}
+                      />
+                      <SettingsRow
+                        title={t('settings.shortcutSendTitle')}
+                        description={t('settings.shortcutSendDesc')}
+                        control={<Kbd>⌘↵</Kbd>}
+                      />
+                      <SettingsRow
+                        title={t('settings.shortcutEscTitle')}
+                        description={t('settings.shortcutEscDesc')}
+                        control={<Kbd>Esc</Kbd>}
+                      />
+                    </SettingsGroup>
+                  </section>
+                </>
+              )}
+
+              {/* TAB 1: Model & Support Policy */}
+              {tab === 'policy' && settings && (
+                <>
+
+                  <section className="py-6">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-medium text-zinc-900">
+                          {t('settings.modelSectionTitle')}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-zinc-500">
+                          {t('settings.modelSectionDesc')}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={testingModel}
+                        onClick={() => void handleTestModel()}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-zinc-500" />
+                        {testingModel ? t('settings.testing') : t('settings.testConn')}
+                      </button>
+                    </div>
+
+                    {modelProbe && (
+                      <div
+                        className={cn(
+                          'mt-3 rounded-lg px-3 py-2 text-xs',
+                          modelProbe.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800',
+                        )}
+                      >
+                        {modelProbe.message}
+                      </div>
                     )}
-                  >
-                    {modelProbe.message}
+
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs text-zinc-600">
+                          {t('settings.baseUrl')}
+                        </label>
+                        <input
+                          value={settings.llm_base_url}
+                          onChange={(e) => setSettings({ ...settings, llm_base_url: e.target.value })}
+                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs text-zinc-600">
+                          {t('settings.apiKey', {
+                            status: settings.has_api_key
+                              ? t('settings.apiKeyConfigured')
+                              : t('settings.apiKeyUnset'),
+                          })}
+                        </label>
+                        <input
+                          type="password"
+                          value={apiKeyInput}
+                          onChange={(e) => setApiKeyInput(e.target.value)}
+                          placeholder={t('settings.apiKeyPlaceholder')}
+                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs text-zinc-600">
+                          {t('settings.primaryModel')}
+                        </label>
+                        <input
+                          value={settings.primary_model}
+                          onChange={(e) => setSettings({ ...settings, primary_model: e.target.value })}
+                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs text-zinc-600">
+                          {t('settings.visionModel')}
+                        </label>
+                        <input
+                          value={settings.vision_model}
+                          onChange={(e) => setSettings({ ...settings, vision_model: e.target.value })}
+                          placeholder={t('settings.visionPlaceholder')}
+                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="py-6">
+                    <h3 className="text-sm font-medium text-zinc-900">
+                      {t('settings.riskSectionTitle')}
+                    </h3>
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs text-zinc-600">
+                          {t('settings.brandName')}
+                        </label>
+                        <input
+                          value={settings.brand_name}
+                          onChange={(e) => setSettings({ ...settings, brand_name: e.target.value })}
+                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs text-zinc-600">
+                          {t('settings.refundLimit')}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={settings.refund_auto_limit_cny}
+                          onChange={(e) =>
+                            setSettings({ ...settings, refund_auto_limit_cny: Number(e.target.value) || 500 })
+                          }
+                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4">
+                      <label className="mb-1.5 block text-xs text-zinc-600">
+                        {t('settings.systemPromptLabel')}
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={settings.system_prompt}
+                        onChange={(e) => setSettings({ ...settings, system_prompt: e.target.value })}
+                        placeholder={t('settings.systemPromptPlaceholder')}
+                        className="w-full rounded-lg border border-zinc-200 bg-white p-3 text-xs leading-relaxed focus:border-zinc-400 focus:outline-none"
+                      />
+                    </div>
+                  </section>
+                </>
+              )}
+
+              {/* TAB 2: Embed Widget & Multi-Channel */}
+              {tab === 'channels' && settings && (
+                <>
+                  <section className="py-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-sm font-semibold text-zinc-900">{t('settings.widgetTitle')}</h2>
+                      <p className="mt-0.5 text-xs text-zinc-500">{t('settings.widgetDesc')}</p>
+                    </div>
+                    <div className="inline-flex items-center gap-2 text-xs text-zinc-600">
+                      <span>{settings.widget_enabled ? t('common.enabled') : t('common.disabled')}</span>
+                      <Switch
+                        checked={settings.widget_enabled}
+                        onCheckedChange={(checked) => setSettings({ ...settings, widget_enabled: checked })}
+                        ariaLabel={t('settings.widgetAria')}
+                      />
+                    </div>
                   </div>
-                )}
 
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">服务接口地址</label>
-                    <input
-                      value={settings.llm_base_url}
-                      onChange={(e) => setSettings({ ...settings, llm_base_url: e.target.value })}
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-indigo-400 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">
-                      访问密钥（{settings.has_api_key ? '已配置，留空保持不变' : '未配置'}）
+                    <label className="mb-1.5 block text-xs font-medium text-zinc-600">
+                      {t('settings.widgetColor')}
                     </label>
-                    <input
-                      type="password"
-                      value={apiKeyInput}
-                      onChange={(e) => setApiKeyInput(e.target.value)}
-                      placeholder="输入新密钥以覆盖"
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-indigo-400 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">主对话模型</label>
-                    <input
-                      value={settings.primary_model}
-                      onChange={(e) => setSettings({ ...settings, primary_model: e.target.value })}
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-indigo-400 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">图片核验视觉模型</label>
-                    <input
-                      value={settings.vision_model}
-                      onChange={(e) => setSettings({ ...settings, vision_model: e.target.value })}
-                      placeholder="用于识别商品破损照、面单与发票"
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-indigo-400 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
-                <h2 className="text-sm font-semibold text-zinc-900">售后风控与客服人设</h2>
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">店铺品牌名称</label>
-                    <input
-                      value={settings.brand_name}
-                      onChange={(e) => setSettings({ ...settings, brand_name: e.target.value })}
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-indigo-400 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">
-                      客户自助确认退款限额（元，超过此金额必须人工坐席审批）
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={settings.refund_auto_limit_cny}
-                      onChange={(e) =>
-                        setSettings({ ...settings, refund_auto_limit_cny: Number(e.target.value) || 500 })
-                      }
-                      className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-indigo-400 focus:bg-white focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div className="mt-4">
-                  <label className="mb-1 block text-xs font-medium text-zinc-600">
-                    自定义客服接待规范与回复风格（留空则使用默认售后规范）
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={settings.system_prompt}
-                    onChange={(e) => setSettings({ ...settings, system_prompt: e.target.value })}
-                    placeholder="例如：语气亲切简洁，优先给出明确结论与办理步骤；遇到破损照片请安抚客户并核实订单后提出补发或退款方案..."
-                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 p-3 text-xs leading-relaxed focus:border-indigo-400 focus:bg-white focus:outline-none"
-                  />
-                </div>
-              </section>
-            </>
-          )}
-
-          {/* TAB 2: Embed Widget & Multi-Channel */}
-          {tab === 'channels' && settings && (
-            <>
-              <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-semibold text-zinc-900">官网悬浮客服挂件</h2>
-                    <p className="mt-0.5 text-xs text-zinc-500">
-                      将一行脚本复制到企业官网或商城页面，即可在右下角/左下角展示品牌客服浮窗
-                    </p>
-                  </div>
-                  <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700">
-                    <input
-                      type="checkbox"
-                      checked={settings.widget_enabled}
-                      onChange={(e) => setSettings({ ...settings, widget_enabled: e.target.checked })}
-                    />
-                    启用挂件
-                  </label>
-                </div>
-
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-zinc-600">挂件主题色</label>
                     <div className="flex items-center gap-2">
                       {COLOR_SWATCHES.map((c) => (
                         <button
@@ -463,11 +752,13 @@ export function DeskSettingsPage() {
                     </div>
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-zinc-600">悬浮球位置</label>
+                    <label className="mb-1.5 block text-xs font-medium text-zinc-600">
+                      {t('settings.widgetPosition')}
+                    </label>
                     <div className="flex gap-2">
                       {[
-                        { id: 'bottom-right' as const, label: '页面右下角' },
-                        { id: 'bottom-left' as const, label: '页面左下角' },
+                        { id: 'bottom-right' as const, label: t('settings.posRight') },
+                        { id: 'bottom-left' as const, label: t('settings.posLeft') },
                       ].map((pos) => (
                         <button
                           key={pos.id}
@@ -487,9 +778,62 @@ export function DeskSettingsPage() {
                   </div>
                 </div>
 
+                {/* Bot Avatar Selector */}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 bg-zinc-50/60 p-3">
+                  <div className="flex items-center gap-3">
+                    <UserAvatar
+                      src={settings.bot_avatar_url || 'preset:bot-indigo'}
+                      name={settings.brand_name}
+                      size="lg"
+                    />
+                    <div>
+                      <div className="text-xs font-semibold text-zinc-800">
+                        {t('settings.botAvatarTitle')}
+                      </div>
+                      <div className="text-[11px] text-zinc-500">{t('settings.botAvatarDesc')}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {PRESET_AVATARS.filter((p) => p.kind === 'bot').map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setSettings({ ...settings, bot_avatar_url: p.id })}
+                        className={cn(
+                          'rounded-full p-0.5 transition',
+                          (settings.bot_avatar_url || 'preset:bot-indigo') === p.id
+                            ? 'ring-2 ring-indigo-600'
+                            : 'opacity-80 hover:opacity-100',
+                        )}
+                        title={p.label}
+                      >
+                        <UserAvatar src={p.id} size="sm" />
+                      </button>
+                    ))}
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50">
+                      <Camera className="h-3 w-3 text-indigo-600" />
+                      {t('settings.uploadAvatar')}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0]
+                          if (!file) return
+                          const res = await deskApi.uploadAvatar(token, file)
+                          setSettings({ ...settings, bot_avatar_url: res.url })
+                          e.target.value = ''
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-zinc-600">进线欢迎语</label>
+                    <label className="mb-1 block text-xs font-medium text-zinc-600">
+                      {t('settings.welcomeMsg')}
+                    </label>
                     <textarea
                       rows={3}
                       value={settings.welcome_message}
@@ -499,7 +843,7 @@ export function DeskSettingsPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-zinc-600">
-                      默认快捷提问（每行一条）
+                      {t('settings.quickPrompts')}
                     </label>
                     <textarea
                       rows={3}
@@ -513,33 +857,29 @@ export function DeskSettingsPage() {
                 {/* Embed Snippet Box */}
                 <div className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-800">网站一键嵌入代码</span>
+                    <span className="text-xs font-semibold text-zinc-800">
+                      {t('settings.embedSnippetTitle')}
+                    </span>
                     <button
                       type="button"
                       onClick={() => void copyWidgetSnippet()}
                       className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-zinc-800"
                     >
                       {copiedSnippet ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                      {copiedSnippet ? '已复制' : '复制代码'}
+                      {copiedSnippet ? t('common.copied') : t('settings.copyCode')}
                     </button>
                   </div>
                   <pre className="mt-2 overflow-x-auto rounded-lg bg-zinc-900 p-2.5 font-mono text-[11px] text-zinc-100">
                     {widgetSnippet}
                   </pre>
-                  <p className="mt-2 text-[11px] text-zinc-500">
-                    嵌入后页面自动获得全局方法：<span className="font-mono text-zinc-700">window.RelayDesk.open()</span>、
-                    <span className="font-mono text-zinc-700">sendProductCard(card)</span>、
-                    <span className="font-mono text-zinc-700">requestHuman()</span>。
-                  </p>
+                  <p className="mt-2 text-[11px] text-zinc-500">{t('settings.embedApiHint')}</p>
                 </div>
               </section>
 
               {/* Multi-Channel Adapter Manager */}
-              <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
-                <h2 className="text-sm font-semibold text-zinc-900">全渠道消息接入</h2>
-                <p className="mt-0.5 text-xs text-zinc-500">
-                  统一承接企业微信、飞书、微信公众号及自有商城消息，全部汇聚至坐席台统一接待
-                </p>
+              <section className="py-6">
+                <h2 className="text-sm font-semibold text-zinc-900">{t('settings.channelsTitle')}</h2>
+                <p className="mt-0.5 text-xs text-zinc-500">{t('settings.channelsDesc')}</p>
 
                 {isAdmin && (
                   <form onSubmit={(e) => void handleCreateChannel(e)} className="mt-4 flex flex-wrap gap-2">
@@ -548,7 +888,7 @@ export function DeskSettingsPage() {
                       onChange={(e) => setNewChKind(e.target.value as ChannelRecord['kind'])}
                       className="rounded-xl border border-zinc-200 bg-white px-3 py-2 text-xs text-zinc-800"
                     >
-                      {CHANNEL_KIND_OPTIONS.map((opt) => (
+                      {channelKindOptions.map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -557,7 +897,7 @@ export function DeskSettingsPage() {
                     <input
                       value={newChName}
                       onChange={(e) => setNewChName(e.target.value)}
-                      placeholder="渠道备注名称（如：飞书售后机器人）"
+                      placeholder={t('settings.chNamePlaceholder')}
                       className="min-w-[200px] flex-1 rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-indigo-400 focus:bg-white focus:outline-none"
                     />
                     <button
@@ -566,7 +906,7 @@ export function DeskSettingsPage() {
                       className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      添加渠道
+                      {t('settings.chAdd')}
                     </button>
                   </form>
                 )}
@@ -588,7 +928,7 @@ export function DeskSettingsPage() {
                                 : 'bg-zinc-100 text-zinc-500',
                             )}
                           >
-                            {ch.status === 'active' ? '运行中' : '已暂停'}
+                            {ch.status === 'active' ? t('common.running') : t('common.paused')}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -599,7 +939,7 @@ export function DeskSettingsPage() {
                             className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
                           >
                             <Send className="h-3 w-3" />
-                            {simulatingId === ch.id ? '进线中...' : '模拟客户进线'}
+                            {simulatingId === ch.id ? t('settings.chSimulating') : t('settings.chSimulate')}
                           </button>
                           {isAdmin && (
                             <button
@@ -617,13 +957,21 @@ export function DeskSettingsPage() {
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
                         <span className="font-mono">
-                          回调地址：{apiOrigin}/api/v1/channels/{ch.id}/webhook
+                          {t('settings.chWebhookUrl', {
+                            url: `${apiOrigin}/api/v1/channels/${ch.id}/webhook`,
+                          })}
                         </span>
-                        {ch.last_event_at && <span>最近进线：{formatTime(ch.last_event_at)}</span>}
+                        {ch.last_event_at && (
+                          <span>
+                            {t('settings.chLastEvent', { time: formatTime(ch.last_event_at) })}
+                          </span>
+                        )}
                       </div>
                       {simResult?.channelId === ch.id && (
                         <div className="mt-2 rounded-lg bg-zinc-50 p-2.5 text-xs text-zinc-700">
-                          <span className="font-medium text-indigo-700">模拟自动回复：</span>
+                          <span className="font-medium text-indigo-700">
+                            {t('settings.chSimReplyLabel')}
+                          </span>
                           {simResult.reply}
                         </div>
                       )}
@@ -636,30 +984,29 @@ export function DeskSettingsPage() {
 
           {/* TAB 3: External Business Tool Connectors */}
           {tab === 'tools' && settings && (
-            <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
-              <h2 className="text-sm font-semibold text-zinc-900">外部业务工具扩展</h2>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                接入外部 ERP、仓储物流、会员 CRM 等标准工具服务，按需启用供智能客服实时查询
-              </p>
+            <>
+            <section className="py-6">
+              <h2 className="text-sm font-semibold text-zinc-900">{t('settings.mcpTitle')}</h2>
+              <p className="mt-0.5 text-xs text-zinc-500">{t('settings.mcpDesc')}</p>
 
               {isAdmin && (
                 <form onSubmit={(e) => void handleAddExternalTool(e)} className="mt-4 grid gap-2 sm:grid-cols-12">
                   <input
                     value={newToolName}
                     onChange={(e) => setNewToolName(e.target.value)}
-                    placeholder="服务名称（如：顺丰物流查询接口）"
+                    placeholder={t('settings.mcpNamePlaceholder')}
                     className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs sm:col-span-3"
                   />
                   <input
                     value={newToolEndpoint}
                     onChange={(e) => setNewToolEndpoint(e.target.value)}
-                    placeholder="服务地址（https://...）"
+                    placeholder={t('settings.mcpEndpointPlaceholder')}
                     className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs sm:col-span-4"
                   />
                   <input
                     value={newToolDesc}
                     onChange={(e) => setNewToolDesc(e.target.value)}
-                    placeholder="用途说明（选填）"
+                    placeholder={t('settings.mcpDescPlaceholder')}
                     className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs sm:col-span-3"
                   />
                   <button
@@ -668,7 +1015,7 @@ export function DeskSettingsPage() {
                     className="inline-flex items-center justify-center gap-1 rounded-xl bg-zinc-900 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40 sm:col-span-2"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    添加服务
+                    {t('settings.mcpAdd')}
                   </button>
                 </form>
               )}
@@ -676,7 +1023,7 @@ export function DeskSettingsPage() {
               <div className="mt-4 space-y-2.5">
                 {(settings.mcp_servers ?? []).length === 0 ? (
                   <div className="rounded-xl border border-dashed border-zinc-200 py-8 text-center text-xs text-zinc-400">
-                    当前使用系统内置电商订单与退款工具；如需扩展外部 ERP/CRM 服务，可在上方添加
+                    {t('settings.mcpEmpty')}
                   </div>
                 ) : (
                   settings.mcp_servers.map((srv) => (
@@ -693,7 +1040,7 @@ export function DeskSettingsPage() {
                               srv.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500',
                             )}
                           >
-                            {srv.enabled ? '已启用' : '已停用'}
+                            {srv.enabled ? t('common.enabled') : t('common.disabled')}
                           </span>
                         </div>
                         <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
@@ -717,7 +1064,7 @@ export function DeskSettingsPage() {
                           onClick={() => void handleTestTool(srv)}
                           className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
                         >
-                          检测连通性
+                          {t('settings.mcpProbe')}
                         </button>
                         {isAdmin && (
                           <>
@@ -731,7 +1078,7 @@ export function DeskSettingsPage() {
                               }}
                               className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
                             >
-                              {srv.enabled ? '停用' : '启用'}
+                              {srv.enabled ? t('common.disable') : t('common.enable')}
                             </button>
                             <button
                               type="button"
@@ -751,91 +1098,198 @@ export function DeskSettingsPage() {
                 )}
               </div>
             </section>
+
+            {/* Declarative No-Code HTTP API Tool Groups + Inline Debugger */}
+            <section className="py-6">
+              <h2 className="text-sm font-semibold text-zinc-900">{t('settings.apiGroupTitle')}</h2>
+              <p className="mt-0.5 text-xs text-zinc-500">{t('settings.apiGroupDesc')}</p>
+
+              {isAdmin && (
+                <form
+                  onSubmit={(e) => void handleCreateAPIToolGroup(e)}
+                  className="mt-4 grid gap-2 rounded-xl border border-zinc-200/80 bg-[#FAFAFA]/60 p-3.5 sm:grid-cols-12"
+                >
+                  <input
+                    value={tgName}
+                    onChange={(e) => setTgName(e.target.value)}
+                    placeholder={t('settings.apiGroupNamePlaceholder')}
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs sm:col-span-4"
+                  />
+                  <input
+                    value={tgBaseURL}
+                    onChange={(e) => setTgBaseURL(e.target.value)}
+                    placeholder={t('settings.apiGroupBasePlaceholder')}
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs sm:col-span-5"
+                  />
+                  <select
+                    value={tgAuthKind}
+                    onChange={(e) =>
+                      setTgAuthKind(e.target.value as 'none' | 'bearer' | 'hmac_sha256')
+                    }
+                    className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-3"
+                  >
+                    <option value="hmac_sha256">{t('settings.apiGroupAuthHmac')}</option>
+                    <option value="bearer">{t('settings.apiGroupAuthBearer')}</option>
+                    <option value="none">{t('settings.apiGroupAuthNone')}</option>
+                  </select>
+                  <select
+                    value={tgMethod}
+                    onChange={(e) => setTgMethod(e.target.value as 'GET' | 'POST')}
+                    className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-2"
+                  >
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                  </select>
+                  <input
+                    value={tgPath}
+                    onChange={(e) => setTgPath(e.target.value)}
+                    placeholder={t('settings.apiGroupPathPlaceholder')}
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs sm:col-span-4"
+                  />
+                  <input
+                    type="password"
+                    value={tgSecret}
+                    onChange={(e) => setTgSecret(e.target.value)}
+                    placeholder={t('settings.apiGroupSecretPlaceholder')}
+                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs sm:col-span-4"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!tgName.trim() || !tgBaseURL.trim()}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40 sm:col-span-2"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {t('common.add')}
+                  </button>
+                </form>
+              )}
+
+              <div className="mt-4 space-y-2.5">
+                {apiToolGroups.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-zinc-200 py-7 text-center text-xs text-zinc-400">
+                    {t('settings.apiGroupEmpty')}
+                  </div>
+                ) : (
+                  apiToolGroups.map((g) => {
+                    const dbg = tgDebugResult[g.id]
+                    return (
+                      <div key={g.id} className="rounded-xl border border-zinc-200/80 p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-semibold text-zinc-900">{g.name}</span>
+                              <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+                                {g.auth_kind === 'hmac_sha256'
+                                  ? 'HMAC-SHA256'
+                                  : g.auth_kind === 'bearer'
+                                    ? 'Bearer'
+                                    : 'No Auth'}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
+                              {g.base_url}
+                              {g.tools[0] ? ` · ${g.tools[0].method} ${g.tools[0].path}` : ''}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={tgTestingId === g.id}
+                              onClick={() => void handleTestAPIToolGroup(g)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
+                            >
+                              <Play className="h-3 w-3" />
+                              {tgTestingId === g.id
+                                ? t('settings.apiGroupDebugging')
+                                : t('settings.apiGroupDebug')}
+                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deskApi.deleteAPIToolGroup(token, g.id)
+                                  await refreshAll()
+                                }}
+                                className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {dbg && (
+                          <div className="mt-2.5 rounded-lg bg-zinc-50 p-2.5 font-mono text-[11px]">
+                            <div className={dbg.ok ? 'text-emerald-700' : 'text-rose-700'}>
+                              {dbg.ok ? `HTTP ${dbg.status_code}` : t('settings.apiGroupCallFailed')} ·{' '}
+                              {dbg.latency_ms}ms · {dbg.request_url}
+                            </div>
+                            <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap text-zinc-600">
+                              {dbg.error_detail || dbg.response || t('common.emptyResponse')}
+                            </pre>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })
+                )}
+              </div>
+            </section>
+            </>
           )}
 
           {/* TAB 4: Scheduled Automations */}
           {tab === 'automations' && (
-            <section className="rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
-              <h2 className="text-sm font-semibold text-zinc-900">客服自动化与定时巡检</h2>
-              <p className="mt-0.5 text-xs text-zinc-500">
-                后台按周期自动巡检超时工单、静默会话、异常包裹与服务质量，支持随时手动触发一次
-              </p>
+            <section className="py-6">
+              <div className="mb-4">
+                <h3 className="text-sm font-medium text-zinc-900">{t('settings.autoTitle')}</h3>
+                <p className="mt-0.5 text-xs text-zinc-500">{t('settings.autoDesc')}</p>
+              </div>
 
-              <div className="mt-4 space-y-3">
+              <SettingsGroup>
                 {automations.map((rule) => (
-                  <div
+                  <SettingsRow
                     key={rule.id}
-                    className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-zinc-200/80 p-4"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-zinc-900">{rule.name}</span>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] text-zinc-600">
-                          <Clock className="h-3 w-3" />
-                          {rule.schedule_label}
-                        </span>
-                        <span
-                          className={cn(
-                            'rounded-full px-2 py-0.5 text-[10px] font-medium',
-                            rule.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500',
-                          )}
-                        >
-                          {rule.enabled ? '自动运行中' : '已关闭'}
-                        </span>
-                      </div>
-                      {rule.last_summary ? (
-                        <div className="mt-2 rounded-lg bg-zinc-50 px-3 py-2 text-xs text-zinc-700">
-                          <span className="text-zinc-400">
-                            上次执行（{rule.last_run_at ? formatTime(rule.last_run_at) : '刚刚'}）：
-                          </span>
-                          {rule.last_summary}
-                        </div>
-                      ) : (
-                        <p className="mt-1.5 text-xs text-zinc-400">尚未执行，可点击右侧「立即执行」测试</p>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={runningRuleId === rule.id}
-                        onClick={() => void handleRunAutomationNow(rule)}
-                        className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
-                      >
-                        <Play className="h-3 w-3" />
-                        {runningRuleId === rule.id ? '执行中...' : '立即执行'}
-                      </button>
-                      {isAdmin && (
+                    title={rule.name}
+                    description={
+                      rule.last_summary
+                        ? t('settings.autoLastRun', {
+                            schedule: rule.schedule_label,
+                            time: rule.last_run_at ? formatTime(rule.last_run_at) : t('common.justNow'),
+                            summary: rule.last_summary,
+                          })
+                        : t('settings.autoNeverRun', { schedule: rule.schedule_label })
+                    }
+                    control={
+                      <div className="flex items-center gap-3">
                         <button
                           type="button"
-                          onClick={() => void handleToggleAutomation(rule)}
-                          className="rounded-xl border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                          disabled={runningRuleId === rule.id}
+                          onClick={() => void handleRunAutomationNow(rule)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 shadow-2xs transition hover:bg-zinc-50 active:scale-[0.97] disabled:opacity-40"
                         >
-                          {rule.enabled ? '暂停' : '开启'}
+                          <Play className="h-3 w-3" />
+                          {runningRuleId === rule.id
+                            ? t('settings.autoRunning')
+                            : t('settings.autoRunNow')}
                         </button>
-                      )}
-                    </div>
-                  </div>
+                        {isAdmin && (
+                          <Switch
+                            checked={rule.enabled}
+                            onCheckedChange={() => void handleToggleAutomation(rule)}
+                            ariaLabel={t('settings.autoToggleAria', { name: rule.name })}
+                          />
+                        )}
+                      </div>
+                    }
+                  />
                 ))}
-              </div>
+              </SettingsGroup>
             </section>
           )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
   )
-}
-
-function channelLabel(kind: ChannelRecord['kind']): string {
-  switch (kind) {
-    case 'web_widget':
-      return '网站挂件'
-    case 'wecom':
-      return '企业微信'
-    case 'feishu':
-      return '飞书'
-    case 'wechat_mp':
-      return '微信公众号'
-    default:
-      return '自定义渠道'
-  }
 }

@@ -1,5 +1,5 @@
 {
-  "name": "relaydesk-web",
+  "name": "vera-web",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -11,6 +11,7 @@
     "build:visitor": "VITE_APP_MODE=visitor vite build --outDir dist-visitor",
     "build:desk": "VITE_APP_MODE=desk vite build --outDir dist-desk",
     "typecheck": "tsc --noEmit",
+    "check:i18n": "node scripts/check-i18n.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

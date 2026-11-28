@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/9Ashwin/relaydesk/internal/boot"
-	"github.com/9Ashwin/relaydesk/internal/config"
-	internaldb "github.com/9Ashwin/relaydesk/internal/db"
+	"github.com/9Ashwin/vera/internal/boot"
+	"github.com/9Ashwin/vera/internal/config"
+	internaldb "github.com/9Ashwin/vera/internal/db"
 )
 
 func TestBootstrapHealthAndIdempotentMigrations(t *testing.T) {

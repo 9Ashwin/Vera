@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/9Ashwin/relaydesk/internal/conversation"
+	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/google/uuid"
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
@@ -18,7 +18,7 @@ const maxRawHistoryMessages = 20
 // summarizing earlier turns while preserving verified state and recent messages verbatim.
 func NewPGHistoryProvider(convSvc *conversation.Service, workspaceID, convID uuid.UUID) agent.HistoryProvider {
 	return agent.NewHistoryProvider(agent.HistoryProviderConfig{
-		SourceID: "relaydesk-pg-history",
+		SourceID: "vera-pg-history",
 		Provide: func(ctx context.Context, _ agent.InvokingContext) ([]*message.Message, error) {
 			rows, err := convSvc.ListMessages(ctx, workspaceID, convID)
 			if err != nil {

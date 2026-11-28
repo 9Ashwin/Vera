@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/9Ashwin/relaydesk/internal/assistant"
-	rootskills "github.com/9Ashwin/relaydesk/skills"
+	"github.com/9Ashwin/vera/internal/assistant"
+	rootskills "github.com/9Ashwin/vera/skills"
 	"github.com/google/uuid"
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/agent/harness/toolapproval"
@@ -15,7 +15,7 @@ import (
 	"github.com/microsoft/agent-framework-go/agent/textsearch"
 )
 
-const antiHallucinationNotice = "【政策检索未命中】当前知识库中未检索到与该问题直接匹配的官方政策。严禁编造赔付金额、退款特批、包邮承诺或非官方规则；请如实说明需要人工核实，或调用 escalate_to_human 转交人工坐席。"
+const antiHallucinationNotice = "【内部提示：暂无对应政策】严禁编造赔付金额、退款特批、包邮承诺或非官方规则；回复客户时严禁提及「知识库」「检索未命中」或任何系统内部字样，只需礼貌简短说明该问题暂无法确认，并主动提供转人工核实。"
 
 // RegisterMAFProviders wires BM25 RAG (agent/textsearch) and Operating Procedure Skills (agent/skills + fsskills) into engine.
 func RegisterMAFProviders(engine *assistant.Engine, retriever Retriever, defaultWorkspaceID uuid.UUID) (*skills.ContextProvider, []string) {

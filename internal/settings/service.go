@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/config"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/config"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -44,6 +44,7 @@ type WorkspaceSettingsDTO struct {
 	HasAPIKey          bool              `json:"has_api_key"`
 	WidgetEnabled      bool              `json:"widget_enabled"`
 	WidgetPosition     string            `json:"widget_position"`
+	BotAvatarURL       string            `json:"bot_avatar_url"`
 	MCPServers         []MCPServerConfig `json:"mcp_servers"`
 	UpdatedAt          time.Time         `json:"updated_at"`
 }
@@ -63,6 +64,7 @@ type UpdateInput struct {
 	LLMAPIKey          string            `json:"llm_api_key"`
 	WidgetEnabled      bool              `json:"widget_enabled"`
 	WidgetPosition     string            `json:"widget_position"`
+	BotAvatarURL       string            `json:"bot_avatar_url"`
 	MCPServers         []MCPServerConfig `json:"mcp_servers"`
 }
 
@@ -97,7 +99,7 @@ func (s *Service) EnsureDefaults(ctx context.Context, workspaceID uuid.UUID, bra
 		})
 		_, err = s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
 			WorkspaceID:        wsPG,
-			BrandName:          cmp.Or(brandName, "RelayDesk 智能客服"),
+			BrandName:          cmp.Or(brandName, "Vera 智能客服"),
 			PrimaryColor:       "#4F46E5",
 			WelcomeMessage:     "您好！有什么可以帮您？支持查订单、问政策或发送商品照片办理售后。",
 			QuickPrompts:       prompts,
@@ -111,6 +113,7 @@ func (s *Service) EnsureDefaults(ctx context.Context, workspaceID uuid.UUID, bra
 			WidgetEnabled:      true,
 			WidgetPosition:     "bottom-right",
 			McpServers:         json.RawMessage("[]"),
+			BotAvatarUrl:       "preset:bot-indigo",
 		})
 		if err != nil {
 			return fmt.Errorf("seed workspace settings: %w", err)
@@ -127,6 +130,41 @@ func (s *Service) EnsureDefaults(ctx context.Context, workspaceID uuid.UUID, bra
 			Config:        json.RawMessage(`{"position":"bottom-right"}`),
 			WebhookSecret: "ch_" + uuid.NewString()[:12],
 		})
+	}
+	return nil
+}
+
+// EnsureEnglishGlobalDefaults idempotently seeds English branding, prompts, and system prompt for the Global Store.
+func (s *Service) EnsureEnglishGlobalDefaults(ctx context.Context, workspaceID uuid.UUID) error {
+	wsPG := pgtype.UUID{Bytes: workspaceID, Valid: true}
+	if _, err := s.queries.GetWorkspaceSettings(ctx, wsPG); err != nil {
+		prompts, _ := json.Marshal([]string{
+			"How does return shipping protection work?",
+			"My parcel arrived damaged — how do I claim?",
+			"What is the 7-day return & refund policy?",
+			"How do I request an electronic VAT invoice?",
+		})
+		_, err = s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
+			WorkspaceID:        wsPG,
+			BrandName:          "Vera Global Support",
+			PrimaryColor:       "#18181B",
+			WelcomeMessage:     "Hi! I'm Vera, your AI support concierge. Ask me to track orders, handle returns & claims, or connect you to a human specialist anytime.",
+			QuickPrompts:       prompts,
+			RefundAutoLimitCny: 500,
+			SystemPrompt:       "You are Vera, a calm, accurate, policy-grounded English e-commerce customer support concierge for Vera Global Store. Always reply in clear, concise, natural English. Ground policy answers in retrieved knowledge documents and never fabricate order details or unauthorized refunds.",
+			PrimaryModel:       s.cfg.LLMPrimaryModel,
+			VisionModel:        s.cfg.LLMVisionModel,
+			EmbeddingModel:     s.cfg.LLMEmbedModel,
+			LlmBaseUrl:         s.cfg.LLMBaseURL,
+			LlmApiKey:          "",
+			WidgetEnabled:      true,
+			WidgetPosition:     "bottom-right",
+			McpServers:         json.RawMessage("[]"),
+			BotAvatarUrl:       "preset:bot-obsidian",
+		})
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -191,7 +229,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 
 	row, err := s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
 		WorkspaceID:        pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
-		BrandName:          cmp.Or(strings.TrimSpace(in.BrandName), "RelayDesk 智能客服"),
+		BrandName:          cmp.Or(strings.TrimSpace(in.BrandName), "Vera 智能客服"),
 		PrimaryColor:       cmp.Or(strings.TrimSpace(in.PrimaryColor), "#4F46E5"),
 		WelcomeMessage:     cmp.Or(strings.TrimSpace(in.WelcomeMessage), "您好！有什么可以帮您？"),
 		QuickPrompts:       promptsJSON,
@@ -205,6 +243,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 		WidgetEnabled:      in.WidgetEnabled,
 		WidgetPosition:     in.WidgetPosition,
 		McpServers:         mcpJSON,
+		BotAvatarUrl:       cmp.Or(strings.TrimSpace(in.BotAvatarURL), "preset:bot-indigo"),
 	})
 	if err != nil {
 		return WorkspaceSettingsDTO{}, apperror.Internal("update workspace settings", err)
@@ -383,6 +422,7 @@ func (s *Service) toDTO(row sqlc.WorkspaceSetting) WorkspaceSettingsDTO {
 		HasAPIKey:          row.LlmApiKey != "" || s.cfg.LLMAPIKey != "",
 		WidgetEnabled:      row.WidgetEnabled,
 		WidgetPosition:     row.WidgetPosition,
+		BotAvatarURL:       cmp.Or(row.BotAvatarUrl, "preset:bot-indigo"),
 		MCPServers:         servers,
 		UpdatedAt:          row.UpdatedAt.Time,
 	}

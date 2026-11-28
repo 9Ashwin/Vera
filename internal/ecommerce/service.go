@@ -222,7 +222,7 @@ type ProactivePromptsResponse struct {
 func (s *Service) BuildProactivePrompts(buyerExternalID string) ProactivePromptsResponse {
 	orders := s.ListOrdersByBuyer(buyerExternalID, "all")
 	prompts := make([]ProactivePrompt, 0, 5)
-	greeting := "您好！我是 RelayDesk 智能客服助手，可以直接为您查订单、办售后或解答政策。"
+	greeting := "您好！我是 Vera 智能客服助手，可以直接为您查订单、办售后或解答政策。"
 
 	for _, ord := range orders {
 		if len(prompts) >= 2 {
@@ -336,7 +336,7 @@ func (s *Service) CreateReturn(_ context.Context, buyerExternalID, orderID, reas
 	return ReturnResult{
 		ReturnID:      "RT-" + orderID,
 		OrderID:       orderID,
-		ReturnAddress: "浙江省杭州市余杭区仓前售后仓 1 号门（收件人：RelayDesk售后中心）",
+		ReturnAddress: "浙江省杭州市余杭区仓前售后仓 1 号门（收件人：Vera售后中心）",
 		Status:        "return_requested",
 	}, nil
 }

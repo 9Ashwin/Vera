@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/conversation"
-	"github.com/9Ashwin/relaydesk/internal/handoff"
-	"github.com/9Ashwin/relaydesk/internal/realtime"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/conversation"
+	"github.com/9Ashwin/vera/internal/handoff"
+	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -166,6 +167,7 @@ func streamPubSub(w http.ResponseWriter, r *http.Request, sub *redis.PubSub) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
 	flusher, _ := w.(http.Flusher)
 
 	// Send initial connected frame so clients know the stream is live.
@@ -174,11 +176,19 @@ func streamPubSub(w http.ResponseWriter, r *http.Request, sub *redis.PubSub) {
 		flusher.Flush()
 	}
 
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
+
 	ch := sub.Channel()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-ticker.C:
+			_, _ = fmt.Fprint(w, ": keepalive\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
 		case msg, ok := <-ch:
 			if !ok {
 				return

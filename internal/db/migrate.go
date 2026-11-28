@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	rootdb "github.com/9Ashwin/relaydesk/db"
+	rootdb "github.com/9Ashwin/vera/db"
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"

@@ -4,10 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/evalstudio"
-	"github.com/9Ashwin/relaydesk/internal/telemetry"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/evalstudio"
+	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )

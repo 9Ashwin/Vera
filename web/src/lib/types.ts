@@ -60,9 +60,13 @@ export interface UploadedAttachment {
 }
 
 export interface ToolStep {
-  call_id: string
-  name: string
-  status: 'running' | 'done'
+  call_id?: string
+  name?: string
+  tool?: string
+  target?: string
+  summary?: string
+  internal?: boolean
+  status?: 'running' | 'done'
   duration_ms?: number
 }
 
@@ -474,8 +478,8 @@ export type AGUIEvent =
   | { type: 'TEXT_MESSAGE_START'; messageId?: string; role?: string }
   | { type: 'TEXT_MESSAGE_CONTENT'; messageId?: string; delta: string }
   | { type: 'TEXT_MESSAGE_END'; messageId?: string }
-  | { type: 'TOOL_CALL_START'; toolCallId?: string; toolCallName: string }
-  | { type: 'TOOL_CALL_END'; toolCallId?: string }
+  | { type: 'TOOL_CALL_START'; toolCallId?: string; toolCallName: string; value?: Record<string, unknown> }
+  | { type: 'TOOL_CALL_END'; toolCallId?: string; value?: Record<string, unknown> }
   | { type: 'CUSTOM'; name: string; delta?: string; value?: Record<string, unknown> }
   | { type: 'RUN_FINISHED'; value?: Record<string, unknown> }
   | { type: 'RUN_ERROR'; message: string }
@@ -504,8 +508,18 @@ export interface WorkspaceSettings {
   has_api_key: boolean
   widget_enabled: boolean
   widget_position: 'bottom-right' | 'bottom-left'
+  bot_avatar_url?: string
   mcp_servers: MCPServerConfig[]
   updated_at: string
+}
+
+export interface OperatorProfile {
+  id: string
+  email: string
+  name: string
+  role: OperatorRole
+  avatar_url: string
+  status: 'online' | 'busy' | 'away'
 }
 
 export interface PublicWidgetConfig {
@@ -516,6 +530,7 @@ export interface PublicWidgetConfig {
   quick_prompts: string[]
   widget_enabled: boolean
   widget_position: 'bottom-right' | 'bottom-left'
+  bot_avatar_url?: string
   visitor_app_url: string
 }
 
@@ -566,4 +581,90 @@ export interface WorkspaceMembership {
   name: string
   role: OperatorRole
   created_at: string
+}
+
+export interface SkillGroup {
+  id: string
+  slug: string
+  name: string
+  description: string
+  priority_weight: number
+  auto_route_keywords: string[]
+}
+
+export interface VisitorQueueStatus {
+  conversation_id: string
+  status: string
+  skill_group_slug: string
+  skill_group_name: string
+  queue_position: number
+  online_operators_count: number
+  estimated_wait_seconds: number
+}
+
+export interface QAReport {
+  id: string
+  conversation_id: string
+  visitor_name: string
+  overall_score: number
+  policy_score: number
+  safety_score: number
+  etiquette_score: number
+  resolution_score: number
+  promise_fulfilled: boolean
+  risk_flags: string[]
+  summary: string
+  coaching_tip: string
+  reviewer_status: 'auto' | 'flagged' | 'reviewed'
+  created_at: string
+}
+
+export interface QASummary {
+  total_inspected: number
+  avg_score: number
+  pass_rate: number
+  flagged_count: number
+  promise_fulfill_rate: number
+}
+
+export interface KnowledgeMiningItem {
+  id: string
+  conversation_id?: string
+  question: string
+  source_kind: 'thumbs_down' | 'deflection' | 'handoff_gap'
+  sample_reply: string
+  ask_count: number
+  status: 'pending' | 'adopted' | 'ignored'
+  adopted_doc_id?: string
+  updated_at: string
+}
+
+export interface APIToolSpec {
+  name: string
+  method: 'GET' | 'POST'
+  path: string
+  description: string
+  read_only: boolean
+}
+
+export interface APIToolGroup {
+  id: string
+  name: string
+  base_url: string
+  auth_kind: 'none' | 'bearer' | 'hmac_sha256'
+  auth_header: string
+  has_secret: boolean
+  description: string
+  tools: APIToolSpec[]
+  enabled: boolean
+  updated_at: string
+}
+
+export interface APIToolTestResult {
+  ok: boolean
+  status_code: number
+  latency_ms: number
+  request_url: string
+  response: string
+  error_detail?: string
 }

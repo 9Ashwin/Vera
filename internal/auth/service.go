@@ -11,9 +11,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
-	"github.com/9Ashwin/relaydesk/internal/telemetry"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,10 +23,10 @@ import (
 
 const (
 	DefaultWorkspaceSlug = "default"
-	DefaultAdminEmail    = "admin@relaydesk.local"
-	DefaultAdminPassword = "relaydesk-admin-123"
-	DefaultOperatorEmail = "operator@relaydesk.local"
-	DefaultViewerEmail   = "viewer@relaydesk.local"
+	DefaultAdminEmail    = "admin@vera.local"
+	DefaultAdminPassword = "vera-admin-123"
+	DefaultOperatorEmail = "operator@vera.local"
+	DefaultViewerEmail   = "viewer@vera.local"
 
 	accessTokenTTL  = 30 * time.Minute
 	refreshTokenTTL = 7 * 24 * time.Hour
@@ -53,6 +53,15 @@ type Service struct {
 	jwtSecret          []byte
 	visitorTokenSecret []byte
 	defaultWorkspaceID uuid.UUID
+	globalWorkspaceID  uuid.UUID
+}
+
+// GlobalWorkspaceSlug is the seeded English flagship store for multi-store & bilingual showcase.
+const GlobalWorkspaceSlug = "global-flagship"
+
+// GlobalWorkspaceID returns the seeded English Global Flagship Store workspace ID.
+func (s *Service) GlobalWorkspaceID() uuid.UUID {
+	return s.globalWorkspaceID
 }
 
 func NewService(queries *sqlc.Queries, jwtSecret, visitorTokenSecret string) *Service {
@@ -72,7 +81,7 @@ func (s *Service) DefaultWorkspaceID() uuid.UUID {
 func (s *Service) SeedDefaultWorkspace(ctx context.Context) error {
 	ws, err := s.queries.UpsertWorkspace(ctx, sqlc.UpsertWorkspaceParams{
 		Slug: DefaultWorkspaceSlug,
-		Name: "RelayDesk Default Storefront",
+		Name: "Vera Default Storefront",
 	})
 	if err != nil {
 		return fmt.Errorf("upsert default workspace: %w", err)
@@ -120,6 +129,41 @@ func (s *Service) SeedDefaultWorkspace(ctx context.Context) error {
 			Metadata:    meta,
 		}); err != nil {
 			return fmt.Errorf("seed demo visitor %s: %w", buyer.ExternalID, err)
+		}
+	}
+
+	// Seed 2nd flagship store (English Global Store) for multi-store & bilingual experience.
+	globalWS, err := s.queries.UpsertWorkspace(ctx, sqlc.UpsertWorkspaceParams{
+		Slug: GlobalWorkspaceSlug,
+		Name: "Vera Global Store",
+	})
+	if err == nil {
+		s.globalWorkspaceID = globalWS.ID.Bytes
+		for _, op := range seedOps {
+			if row, qErr := s.queries.GetOperatorByEmail(ctx, sqlc.GetOperatorByEmailParams{
+				WorkspaceID: ws.ID,
+				Email:       op.email,
+			}); qErr == nil {
+				_ = s.queries.AddOperatorWorkspace(ctx, sqlc.AddOperatorWorkspaceParams{
+					OperatorID:  row.ID,
+					WorkspaceID: globalWS.ID,
+					Role:        string(op.role),
+				})
+			}
+		}
+		enBuyers := []struct{ ext, name, desc string }{
+			{"buyer-alice", "Alice Lin (VIP)", "VIP member with delivered electronics orders"},
+			{"buyer-bob", "Bob Chen", "Standard customer with an in-transit shipment"},
+			{"buyer-chen", "Grace Zhou", "New customer with a collector gift-box order"},
+		}
+		for _, b := range enBuyers {
+			meta, _ := json.Marshal(map[string]string{"description": b.desc})
+			_, _ = s.queries.UpsertVisitor(ctx, sqlc.UpsertVisitorParams{
+				WorkspaceID: globalWS.ID,
+				ExternalID:  b.ext,
+				DisplayName: b.name,
+				Metadata:    meta,
+			})
 		}
 	}
 
@@ -239,7 +283,7 @@ func (s *Service) issueOperatorTokens(ctx context.Context, op sqlc.Operator) (To
 			Subject:   opID.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(exp),
-			Issuer:    "relaydesk",
+			Issuer:    "vera",
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -357,7 +401,7 @@ func (s *Service) IssueVisitorToken(ctx context.Context, workspaceSlug, external
 			Subject:   vID.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(exp),
-			Issuer:    "relaydesk-visitor",
+			Issuer:    "vera-visitor",
 		},
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

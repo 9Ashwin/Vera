@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/auth"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -77,14 +77,19 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) IssueVisitorToken(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Workspace   string `json:"workspace"`
-		ExternalID  string `json:"external_id"`
-		DisplayName string `json:"display_name"`
+		Workspace     string `json:"workspace"`
+		WorkspaceSlug string `json:"workspace_slug"`
+		ExternalID    string `json:"external_id"`
+		DisplayName   string `json:"display_name"`
 	}
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 	}
-	res, err := h.svc.IssueVisitorToken(r.Context(), req.Workspace, req.ExternalID, req.DisplayName)
+	ws := req.Workspace
+	if ws == "" {
+		ws = req.WorkspaceSlug
+	}
+	res, err := h.svc.IssueVisitorToken(r.Context(), ws, req.ExternalID, req.DisplayName)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
@@ -92,7 +97,17 @@ func (h *AuthHandler) IssueVisitorToken(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (h *AuthHandler) ListDemoBuyers(w http.ResponseWriter, _ *http.Request) {
+func (h *AuthHandler) ListDemoBuyers(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("workspace") == auth.GlobalWorkspaceSlug {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"buyers": []auth.DemoBuyer{
+				{ExternalID: "buyer-global-alice", DisplayName: "Alice Lin (VIP)", Description: "VIP member with delivered orders (GLB-10086 & GLB-10087)"},
+				{ExternalID: "buyer-global-bob", DisplayName: "Bob Chen", Description: "Customer with an in-transit shipment (GLB-20001)"},
+				{ExternalID: "buyer-global-grace", DisplayName: "Grace Zhou", Description: "Customer with a recent gift set order (GLB-40001)"},
+			},
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"buyers": auth.SeededDemoBuyers})
 }
 

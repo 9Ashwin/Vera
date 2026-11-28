@@ -1,17 +1,14 @@
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { CheckCircle2, ChevronRight, FileText, Sparkles, Wrench } from 'lucide-react'
+import { CheckCircle2, ChevronRight, FileText, Loader2, Sparkles } from 'lucide-react'
 import type { Citation, ToolStep } from '@/lib/types'
 import { cn } from '@/components/ui'
-
-const TOOL_DISPLAY: Record<string, string> = {
-  query_order: '查询订单详情',
-  query_shipping: '查询物流轨迹',
-  create_refund: '发起退款申请',
-  create_return: '发起退货申请',
-  escalate_to_human: '转接人工坐席',
-  load_skill: '加载标准作业规程 (SOP)',
-}
+import { useI18n } from '@/lib/i18n'
+import {
+  buildWorkSummaryTitle,
+  getToolStepLabel,
+  normalizeToolSteps,
+} from './ConversationTimeline'
 
 export function MarkdownBody({ content, inverted = false }: { content: string; inverted?: boolean }) {
   return (
@@ -41,46 +38,64 @@ export function ExecutionTraceBlock({
   reasoning,
   toolSteps,
   defaultOpen = false,
+  hideInternal = true,
 }: {
   reasoning?: string
   toolSteps?: ToolStep[]
   defaultOpen?: boolean
+  hideInternal?: boolean
 }) {
+  const { locale } = useI18n()
+  const steps = normalizeToolSteps(toolSteps, hideInternal)
   const hasReasoning = Boolean(reasoning && reasoning.trim().length > 0)
-  const hasTools = Boolean(toolSteps && toolSteps.length > 0)
-  if (!hasReasoning && !hasTools) return null
+  if (!hasReasoning && steps.length === 0) return null
+
+  const runningStep = steps.find((s) => s.status === 'running')
+  const title = runningStep
+    ? getToolStepLabel(runningStep, locale, true)
+    : buildWorkSummaryTitle(steps, locale)
 
   return (
     <details
       open={defaultOpen}
-      className="group mb-3 rounded-xl bg-zinc-900/[0.03] px-3 py-2 text-xs text-zinc-600 transition-colors open:bg-zinc-900/[0.04]"
+      className="group mb-2.5 rounded-xl border border-zinc-200/75 bg-zinc-50/80 px-3 py-2 text-xs text-zinc-600 transition-colors open:bg-zinc-50"
     >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-zinc-600 select-none hover:text-zinc-900">
-        <ChevronRight className="h-3.5 w-3.5 text-zinc-400 transition-transform group-open:rotate-90" />
-        <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-        <span>
-          {hasTools ? `执行轨迹 · ${toolSteps!.length} 步工具调用` : '思考过程'}
-        </span>
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-zinc-700 select-none hover:text-zinc-950">
+        {runningStep ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+        ) : (
+          <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+        )}
+        <span className="truncate">{title}</span>
+        <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform group-open:rotate-90" />
       </summary>
-      <div className="mt-2.5 ml-1.5 space-y-2 border-l-2 border-zinc-200/90 pl-3.5">
-        {hasTools && (
+      <div className="mt-2.5 ml-1.5 space-y-2 border-l border-zinc-200/90 pl-3.5">
+        {steps.length > 0 && (
           <div className="space-y-1.5">
-            {toolSteps!.map((step, idx) => (
+            {steps.map((step, idx) => (
               <div
-                key={`${step.call_id}-${idx}`}
-                className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[11px] shadow-2xs ring-1 ring-zinc-200/70"
+                key={`${step.call_id ?? idx}-${idx}`}
+                className="flex items-start justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px] ring-1 ring-zinc-200/70"
               >
-                <span className="flex items-center gap-1.5 font-medium text-zinc-700">
+                <div className="flex min-w-0 items-start gap-1.5">
                   {step.status === 'running' ? (
-                    <Wrench className="h-3 w-3 animate-spin text-indigo-600" />
+                    <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-indigo-600" />
                   ) : (
-                    <CheckCircle2 className="h-3 w-3 text-indigo-600" />
+                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
                   )}
-                  {TOOL_DISPLAY[step.name] ?? step.name}
-                  <span className="font-mono text-[10px] text-zinc-400">{step.name}</span>
-                </span>
-                {typeof step.duration_ms === 'number' && (
-                  <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
+                  <div className="min-w-0">
+                    <div className="font-medium text-zinc-800">
+                      {getToolStepLabel(step, locale, step.status === 'running')}
+                    </div>
+                    {(step.summary || step.target) && (
+                      <div className="mt-0.5 truncate text-[10px] text-zinc-500">
+                        {step.summary || step.target}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                {typeof step.duration_ms === 'number' && step.duration_ms > 0 && (
+                  <span className="shrink-0 font-mono text-[10px] text-zinc-400 tabular-nums">
                     {step.duration_ms}ms
                   </span>
                 )}
@@ -105,10 +120,13 @@ export function CitationPills({
   citations?: Citation[]
   onSelect: (c: Citation) => void
 }) {
+  const { locale } = useI18n()
   if (!citations || citations.length === 0) return null
   return (
     <div className="mt-3 flex flex-wrap items-center gap-1.5">
-      <span className="text-[11px] text-zinc-400">参考来源</span>
+      <span className="text-[11px] text-zinc-400">
+        {locale === 'en' ? 'Sources' : '参考来源'}
+      </span>
       {citations.map((c, idx) => (
         <button
           key={`${c.chunk_id}-${idx}`}

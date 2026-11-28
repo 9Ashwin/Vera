@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   ArrowRightLeft,
   CheckCircle2,
-  FlaskConical,
   Loader2,
   Play,
   Plus,
@@ -14,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useI18n } from '@/i18n'
 import type {
   EvalCase,
   EvalCaseResult,
@@ -47,6 +47,7 @@ const DECISION_STYLE: Record<string, string> = {
 
 export function DeskEvalsPage() {
   const { token } = useOutletContext<DeskContext>()
+  const { t } = useI18n()
   const [tab, setTab] = useState<'datasets' | 'runs' | 'compare'>('datasets')
   const [otlpTarget, setOtlpTarget] = useState('local_only')
   const [datasets, setDatasets] = useState<EvalDataset[]>([])
@@ -176,83 +177,78 @@ export function DeskEvalsPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-50">
-      {/* Header */}
-      <header className="border-b border-slate-200 bg-white px-6 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-              <FlaskConical className="h-5 w-5 text-indigo-600" />
-              服务质量评测
-            </h1>
-            <p className="mt-0.5 text-xs text-slate-500">
-              自动核验服务安全红线与答复质量，一键导入客户差评案例，对比版本效果并把控上线标准
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-600">
-              全链路监控：{otlpTarget && otlpTarget !== 'disabled' ? '已连接' : '本地记录'}
-            </span>
-            <button
-              type="button"
-              onClick={() => setRunModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
-            >
-              <Play className="h-3.5 w-3.5" />
-              运行新评测实验
-            </button>
-          </div>
-        </div>
-
-        {/* Sub-Navigation Tabs + Dataset Selector */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-1.5">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
+      {/* Calm Single-Row Header */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200/70 bg-white px-6">
+        <div className="flex items-center gap-6">
+          <h1 className="text-sm font-semibold tracking-tight text-zinc-900">{t('evals.title')}</h1>
+          <div className="flex items-center gap-5">
             {[
-              { id: 'datasets' as const, label: `评测集与用例 (${cases.length})` },
-              { id: 'runs' as const, label: `实验记录与证据 (${runs.length})` },
-              { id: 'compare' as const, label: '版本 A/B 对比' },
-            ].map((t) => (
+              { id: 'datasets' as const, label: t('evals.tabDatasets', { count: cases.length }) },
+              { id: 'runs' as const, label: t('evals.tabRuns', { count: runs.length }) },
+              { id: 'compare' as const, label: t('evals.tabCompare') },
+            ].map((item) => (
               <button
-                key={t.id}
+                key={item.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => setTab(item.id)}
                 className={cn(
-                  'rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
-                  tab === t.id
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                  'relative py-4 text-xs font-medium transition-colors',
+                  tab === item.id
+                    ? 'text-zinc-950 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-zinc-900'
+                    : 'text-zinc-500 hover:text-zinc-900',
                 )}
               >
-                {t.label}
+                {item.label}
               </button>
             ))}
           </div>
-
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-500">当前评测集：</span>
-            <select
-              value={activeDatasetId}
-              onChange={(e) => setActiveDatasetId(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
-            >
-              {datasets.map((ds) => (
-                <option key={ds.id} value={ds.id}>
-                  {ds.name} ({ds.version}) · {ds.case_count ?? 0} 题
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
 
-        {notice && (
-          <div className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs text-indigo-950">
-            {notice}
-          </div>
-        )}
+        <div className="flex items-center gap-2.5">
+          <select
+            value={activeDatasetId}
+            onChange={(e) => setActiveDatasetId(e.target.value)}
+            aria-label="当前评测集"
+            className="rounded-lg border border-zinc-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 focus:border-zinc-400 focus:outline-none"
+          >
+            {datasets.map((ds) => (
+              <option key={ds.id} value={ds.id}>
+                {ds.name} ({ds.version}) · {ds.case_count ?? 0} 题
+              </option>
+            ))}
+          </select>
+          <span
+            className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500"
+            title="全链路监控同步状态"
+          >
+            <span
+              className={cn(
+                'h-1.5 w-1.5 rounded-full',
+                otlpTarget && otlpTarget !== 'disabled' ? 'bg-emerald-500' : 'bg-zinc-300',
+              )}
+            />
+            {otlpTarget && otlpTarget !== 'disabled' ? '监控已连接' : '本地记录'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRunModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+          >
+            <Play className="h-3.5 w-3.5" />
+            运行评测
+          </button>
+        </div>
       </header>
 
+      {notice && (
+        <div className="border-b border-zinc-200/70 bg-[#FAFAFA] px-6 py-2 text-xs text-zinc-700">
+          {notice}
+        </div>
+      )}
+
       {/* Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-6">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-white px-8 py-6">
         {/* TAB 1: Datasets & Cases */}
         {tab === 'datasets' && (
           <div className="mx-auto max-w-5xl space-y-4">
@@ -493,7 +489,7 @@ export function DeskEvalsPage() {
                 </>
               ) : (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-xs text-slate-400">
-                  从左侧选择一个实验查看逐题轨迹与评分明细
+                  {t('evals.selectPrompt')}
                 </div>
               )}
             </div>

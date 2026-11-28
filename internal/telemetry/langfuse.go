@@ -15,7 +15,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-const tracerName = "relaydesk"
+const tracerName = "vera"
 
 // TraceMeta describes standard Langfuse-compatible OpenTelemetry trace attributes.
 type TraceMeta struct {
@@ -61,7 +61,7 @@ func StartObservation(ctx context.Context, meta TraceMeta) (context.Context, tra
 
 	spanName := meta.Name
 	if spanName == "" {
-		spanName = "relaydesk.observation"
+		spanName = "vera.observation"
 	}
 	return otel.Tracer(tracerName).Start(ctx, spanName, trace.WithAttributes(attrs...))
 }
@@ -136,12 +136,18 @@ func FinishChildObservation(span trace.Span, output string, err error) {
 	span.End()
 }
 
-// ScoreInput represents a numeric or categorical quality score attached to a Langfuse trace.
+// ScoreInput represents a numeric or boolean quality score attached to a Langfuse trace.
 type ScoreInput struct {
-	TraceID string  `json:"traceId"`
-	Name    string  `json:"name"`
-	Value   float64 `json:"value"`
-	Comment string  `json:"comment,omitempty"`
+	TraceID  string  `json:"traceId"`
+	Name     string  `json:"name"`
+	Value    float64 `json:"value"`
+	DataType string  `json:"dataType,omitempty"` // NUMERIC | BOOLEAN
+	Comment  string  `json:"comment,omitempty"`
+}
+
+// LangfuseEnabled reports whether Langfuse API credentials are configured.
+func (p *Provider) LangfuseEnabled() bool {
+	return p != nil && p.langfuseEnabled
 }
 
 // PostScore sends a score to Langfuse's /api/public/scores API if Langfuse credentials are configured.
@@ -149,14 +155,58 @@ func (p *Provider) PostScore(ctx context.Context, in ScoreInput) {
 	if p == nil || !p.langfuseEnabled || in.TraceID == "" || in.Name == "" {
 		return
 	}
-	payload, err := json.Marshal(in)
+	p.postLangfuseJSON(ctx, "/api/public/scores", in)
+}
+
+// EnsureDataset idempotently creates or updates a Langfuse Dataset.
+func (p *Provider) EnsureDataset(ctx context.Context, name, description string, metadata map[string]any) {
+	if p == nil || !p.langfuseEnabled || name == "" {
+		return
+	}
+	p.postLangfuseJSON(ctx, "/api/public/v2/datasets", map[string]any{
+		"name":        name,
+		"description": description,
+		"metadata":    metadata,
+	})
+}
+
+// UpsertDatasetItem idempotently syncs a single golden evaluation case into a Langfuse Dataset.
+func (p *Provider) UpsertDatasetItem(ctx context.Context, datasetName, itemID string, input, expectedOutput any, metadata map[string]any) {
+	if p == nil || !p.langfuseEnabled || datasetName == "" || itemID == "" {
+		return
+	}
+	p.postLangfuseJSON(ctx, "/api/public/dataset-items", map[string]any{
+		"id":             itemID,
+		"datasetName":    datasetName,
+		"input":          input,
+		"expectedOutput": expectedOutput,
+		"metadata":       metadata,
+	})
+}
+
+// CreateDatasetRunItem links an executed Langfuse Trace to a Dataset Item under a named Experiment Run.
+func (p *Provider) CreateDatasetRunItem(ctx context.Context, runName, datasetItemID, traceID, runDescription string, metadata map[string]any) {
+	if p == nil || !p.langfuseEnabled || runName == "" || datasetItemID == "" || traceID == "" {
+		return
+	}
+	p.postLangfuseJSON(ctx, "/api/public/dataset-run-items", map[string]any{
+		"runName":        runName,
+		"runDescription": runDescription,
+		"datasetItemId":  datasetItemID,
+		"traceId":        traceID,
+		"metadata":       metadata,
+	})
+}
+
+func (p *Provider) postLangfuseJSON(ctx context.Context, path string, body any) {
+	payload, err := json.Marshal(body)
 	if err != nil {
 		return
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, p.langfuseBaseURL+"/api/public/scores", bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, p.langfuseBaseURL+path, bytes.NewReader(payload))
 	if err != nil {
 		return
 	}

@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/conversation"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/conversation"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -36,6 +37,12 @@ type ApprovalService struct {
 	convSvc  *conversation.Service
 	authSvc  *auth.Service
 	executor WriteExecutor
+	broker   *realtime.Broker
+}
+
+// SetBroker attaches the real-time Pub/Sub broker so approval creations and decisions push live SSE updates.
+func (s *ApprovalService) SetBroker(b *realtime.Broker) {
+	s.broker = b
 }
 
 func NewApprovalService(
@@ -85,6 +92,16 @@ func (s *ApprovalService) RequestApproval(
 
 	if _, err := s.convSvc.UpdateStatus(ctx, workspaceID, convID, conversation.StatusAwaitingApproval, nil); err != nil {
 		return sqlc.Approval{}, err
+	}
+	if s.broker != nil {
+		payload := map[string]any{
+			"approval_id": uuid.UUID(rec.ID.Bytes).String(),
+			"kind":        string(kind),
+			"summary":     summary,
+			"status":      "pending",
+		}
+		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "APPROVAL_CREATED", Payload: payload})
+		_ = s.broker.PublishWorkspace(ctx, workspaceID, realtime.Event{Type: "APPROVAL_CREATED", ConversationID: convID.String(), Payload: payload})
 	}
 	return rec, nil
 }
@@ -189,10 +206,25 @@ func (s *ApprovalService) decide(
 		})
 	}
 
+	publishDecision := func(status string, uncertain bool) {
+		if s.broker == nil {
+			return
+		}
+		payload := map[string]any{
+			"approval_id": appID.String(),
+			"status":      status,
+			"note":        note,
+			"uncertain":   uncertain,
+		}
+		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "APPROVAL_DECIDED", Payload: payload})
+		_ = s.broker.PublishWorkspace(ctx, wsID, realtime.Event{Type: "APPROVAL_DECIDED", ConversationID: convID.String(), Payload: payload})
+	}
+
 	if !approve {
 		_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusAIHandling, nil)
 		_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
 			fmt.Sprintf("已取消本次操作（%s）。如需其他帮助请随时告诉我。", rec.Summary), nil)
+		publishDecision("rejected", false)
 		return DecisionOutcome{Approval: decided}, nil
 	}
 
@@ -236,6 +268,7 @@ func (s *ApprovalService) decide(
 			_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
 				fmt.Sprintf("操作未能完成：%s", execErr.Error()), nil)
 		}
+		publishDecision("approved", uncertain)
 		return DecisionOutcome{
 			Approval:     decided,
 			Uncertain:    uncertain,
@@ -247,6 +280,7 @@ func (s *ApprovalService) decide(
 	_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
 		fmt.Sprintf("已为您完成处理（%s）。执行结果：%s", rec.Summary, string(resJSON)),
 		map[string]any{"approval_id": appID.String(), "tool_name": rec.ToolName})
+	publishDecision("approved", false)
 
 	return DecisionOutcome{
 		Approval:        decided,

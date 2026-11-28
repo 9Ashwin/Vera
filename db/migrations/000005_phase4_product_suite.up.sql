@@ -40,7 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_attachments_workspace_conv ON attachments (worksp
 -- 3. Visual workspace settings (models, refund threshold, prompt, embed widget, MCP tools)
 CREATE TABLE IF NOT EXISTS workspace_settings (
     workspace_id UUID PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
-    brand_name TEXT NOT NULL DEFAULT 'RelayDesk 智能客服',
+    brand_name TEXT NOT NULL DEFAULT 'Vera 智能客服',
     primary_color TEXT NOT NULL DEFAULT '#4F46E5',
     welcome_message TEXT NOT NULL DEFAULT '您好！有什么可以帮您？可以直接查订单、咨询政策或发送商品照片办理售后。',
     quick_prompts JSONB NOT NULL DEFAULT '["退货运费险怎么赔付？","商品破损怎么理赔？","七天无理由退货条件是什么？","如何补开电子发票？"]'::JSONB,

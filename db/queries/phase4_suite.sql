@@ -18,8 +18,8 @@ WHERE id = $1;
 INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -35,17 +35,29 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     widget_enabled = EXCLUDED.widget_enabled,
     widget_position = EXCLUDED.widget_position,
     mcp_servers = EXCLUDED.mcp_servers,
+    bot_avatar_url = EXCLUDED.bot_avatar_url,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at;
+          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url;
 
 -- name: GetWorkspaceSettings :one
 SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at
+       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url
 FROM workspace_settings
 WHERE workspace_id = $1;
+
+-- name: GetOperatorProfile :one
+SELECT id, workspace_id, email, name, role, avatar_url, status
+FROM operators
+WHERE id = $1;
+
+-- name: UpdateOperatorProfile :one
+UPDATE operators
+SET name = $2, avatar_url = $3, status = $4, updated_at = NOW()
+WHERE id = $1
+RETURNING id, workspace_id, email, name, role, avatar_url, status;
 
 -- name: CreateChannel :one
 INSERT INTO channels (workspace_id, kind, name, status, config, webhook_secret)
@@ -158,3 +170,24 @@ WHERE id = $1;
 SELECT id, slug, name, created_at, updated_at
 FROM workspaces
 ORDER BY created_at ASC;
+
+-- name: CountTicketSLAScan :one
+SELECT
+    COUNT(*) FILTER (WHERE status IN ('open', 'in_progress'))::bigint AS open_count,
+    COUNT(*) FILTER (WHERE status IN ('open', 'in_progress') AND sla_due_at < NOW() + INTERVAL '30 minutes')::bigint AS urgent_count
+FROM tickets
+WHERE workspace_id = $1;
+
+-- name: EscalateNearBreachTickets :exec
+UPDATE tickets
+SET priority = 'urgent', updated_at = NOW()
+WHERE workspace_id = $1
+  AND status IN ('open', 'in_progress')
+  AND sla_due_at < NOW() + INTERVAL '30 minutes';
+
+-- name: ResolveIdleAIConversations :execrows
+UPDATE conversations
+SET status = 'resolved', updated_at = NOW()
+WHERE workspace_id = $1
+  AND status = 'ai_handling'
+  AND updated_at < NOW() - INTERVAL '24 hours';

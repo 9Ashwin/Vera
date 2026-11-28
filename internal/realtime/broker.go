@@ -28,8 +28,8 @@ func NewBroker(rdb *redis.Client) *Broker {
 	return &Broker{rdb: rdb}
 }
 
-func convChannel(convID uuid.UUID) string { return "relaydesk:conv:" + convID.String() }
-func wsChannel(wsID uuid.UUID) string     { return "relaydesk:ws:" + wsID.String() }
+func convChannel(convID uuid.UUID) string { return "vera:conv:" + convID.String() }
+func wsChannel(wsID uuid.UUID) string     { return "vera:ws:" + wsID.String() }
 func lockKey(convID uuid.UUID) string     { return "conv:lock:" + convID.String() }
 func burstKey(convID uuid.UUID) string    { return "conv:burst:" + convID.String() }
 

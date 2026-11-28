@@ -147,7 +147,7 @@ func (q *Queries) GetAPIKeyByHash(ctx context.Context, keyHash string) (ApiKey, 
 }
 
 const getOperatorByEmail = `-- name: GetOperatorByEmail :one
-SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at
+SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status
 FROM operators
 WHERE workspace_id = $1 AND email = $2
 `
@@ -170,12 +170,14 @@ func (q *Queries) GetOperatorByEmail(ctx context.Context, arg GetOperatorByEmail
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.Status,
 	)
 	return i, err
 }
 
 const getOperatorByID = `-- name: GetOperatorByID :one
-SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at
+SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status
 FROM operators
 WHERE id = $1
 `
@@ -193,6 +195,8 @@ func (q *Queries) GetOperatorByID(ctx context.Context, id pgtype.UUID) (Operator
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.Status,
 	)
 	return i, err
 }
@@ -417,7 +421,7 @@ INSERT INTO operators (workspace_id, email, name, role, password_hash)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (workspace_id, email) DO UPDATE
 SET name = EXCLUDED.name, role = EXCLUDED.role, updated_at = NOW()
-RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at
+RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status
 `
 
 type UpsertOperatorParams struct {
@@ -447,6 +451,8 @@ func (q *Queries) UpsertOperator(ctx context.Context, arg UpsertOperatorParams) 
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AvatarUrl,
+		&i.Status,
 	)
 	return i, err
 }

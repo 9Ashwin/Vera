@@ -233,6 +233,49 @@ func (q *Queries) ListChunksByDocID(ctx context.Context, arg ListChunksByDocIDPa
 	return items, nil
 }
 
+const listKnowledgeChunksForFallback = `-- name: ListKnowledgeChunksForFallback :many
+SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content
+FROM knowledge_chunks c
+JOIN knowledge_docs d ON d.id = c.doc_id
+WHERE c.workspace_id = $1
+`
+
+type ListKnowledgeChunksForFallbackRow struct {
+	ID       pgtype.UUID `json:"id"`
+	DocID    pgtype.UUID `json:"doc_id"`
+	Title    string      `json:"title"`
+	Slug     string      `json:"slug"`
+	Category string      `json:"category"`
+	Content  string      `json:"content"`
+}
+
+func (q *Queries) ListKnowledgeChunksForFallback(ctx context.Context, workspaceID pgtype.UUID) ([]ListKnowledgeChunksForFallbackRow, error) {
+	rows, err := q.db.Query(ctx, listKnowledgeChunksForFallback, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListKnowledgeChunksForFallbackRow{}
+	for rows.Next() {
+		var i ListKnowledgeChunksForFallbackRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DocID,
+			&i.Title,
+			&i.Slug,
+			&i.Category,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKnowledgeDocRevisions = `-- name: ListKnowledgeDocRevisions :many
 SELECT id, workspace_id, doc_id, title, category, content, saved_by, created_at
 FROM knowledge_doc_revisions
@@ -302,6 +345,60 @@ func (q *Queries) ListKnowledgeDocsByWorkspace(ctx context.Context, workspaceID 
 			&i.UpdatedAt,
 			&i.Category,
 			&i.FileType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchKnowledgeChunksVector = `-- name: SearchKnowledgeChunksVector :many
+SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
+FROM knowledge_chunks c
+JOIN knowledge_docs d ON d.id = c.doc_id
+WHERE c.workspace_id = $1
+  AND c.embedding IS NOT NULL
+ORDER BY c.embedding <=> $2 ASC
+LIMIT $3
+`
+
+type SearchKnowledgeChunksVectorParams struct {
+	WorkspaceID pgtype.UUID     `json:"workspace_id"`
+	Embedding   pgvector.Vector `json:"embedding"`
+	Limit       int32           `json:"limit"`
+}
+
+type SearchKnowledgeChunksVectorRow struct {
+	ID       pgtype.UUID `json:"id"`
+	DocID    pgtype.UUID `json:"doc_id"`
+	Title    string      `json:"title"`
+	Slug     string      `json:"slug"`
+	Category string      `json:"category"`
+	Content  string      `json:"content"`
+	Sim      float64     `json:"sim"`
+}
+
+func (q *Queries) SearchKnowledgeChunksVector(ctx context.Context, arg SearchKnowledgeChunksVectorParams) ([]SearchKnowledgeChunksVectorRow, error) {
+	rows, err := q.db.Query(ctx, searchKnowledgeChunksVector, arg.WorkspaceID, arg.Embedding, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchKnowledgeChunksVectorRow{}
+	for rows.Next() {
+		var i SearchKnowledgeChunksVectorRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DocID,
+			&i.Title,
+			&i.Slug,
+			&i.Category,
+			&i.Content,
+			&i.Sim,
 		); err != nil {
 			return nil, err
 		}

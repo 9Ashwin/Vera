@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
-	"github.com/9Ashwin/relaydesk/internal/ecommerce"
-	"github.com/9Ashwin/relaydesk/internal/evalstudio"
-	"github.com/9Ashwin/relaydesk/internal/realtime"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/ecommerce"
+	"github.com/9Ashwin/vera/internal/evalstudio"
+	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,13 +22,13 @@ import (
 type Service struct {
 	pool     *pgxpool.Pool
 	queries  *sqlc.Queries
-	ecomSvc  *ecommerce.Service
+	ecomSvc  ecommerce.Provider
 	evalSvc  *evalstudio.Service
 	broker   *realtime.Broker
 	stopChan chan struct{}
 }
 
-func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, ecomSvc *ecommerce.Service, evalSvc *evalstudio.Service, broker *realtime.Broker) *Service {
+func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, ecomSvc ecommerce.Provider, evalSvc *evalstudio.Service, broker *realtime.Broker) *Service {
 	return &Service{
 		pool:     pool,
 		queries:  queries,
@@ -217,40 +217,24 @@ func (s *Service) RunRuleNow(ctx context.Context, workspaceID, ruleID uuid.UUID)
 }
 
 func (s *Service) execTicketSLAWarn(ctx context.Context, workspaceID uuid.UUID) (string, error) {
-	var openCount, urgentCount int
-	err := s.pool.QueryRow(ctx, `
-		SELECT
-			COUNT(*) FILTER (WHERE status IN ('open', 'in_progress')),
-			COUNT(*) FILTER (WHERE status IN ('open', 'in_progress') AND sla_due_at < NOW() + INTERVAL '30 minutes')
-		FROM tickets
-		WHERE workspace_id = $1
-	`, workspaceID).Scan(&openCount, &urgentCount)
+	wsID := pgtype.UUID{Bytes: workspaceID, Valid: true}
+	scan, err := s.queries.CountTicketSLAScan(ctx, wsID)
 	if err != nil {
 		return "", err
 	}
-	if urgentCount > 0 {
-		_, _ = s.pool.Exec(ctx, `
-			UPDATE tickets
-			SET priority = 'urgent', updated_at = NOW()
-			WHERE workspace_id = $1 AND status IN ('open', 'in_progress') AND sla_due_at < NOW() + INTERVAL '30 minutes'
-		`, workspaceID)
-		return fmt.Sprintf("扫描 %d 张待办工单，已将 %d 张临近超时工单自动升级为紧急并推送坐席提醒", openCount, urgentCount), nil
+	if scan.UrgentCount > 0 {
+		_ = s.queries.EscalateNearBreachTickets(ctx, wsID)
+		return fmt.Sprintf("扫描 %d 张待办工单，已将 %d 张临近超时工单自动升级为紧急并推送坐席提醒", scan.OpenCount, scan.UrgentCount), nil
 	}
-	return fmt.Sprintf("扫描 %d 张待办工单，当前全部在服务时效内", openCount), nil
+	return fmt.Sprintf("扫描 %d 张待办工单，当前全部在服务时效内", scan.OpenCount), nil
 }
 
 func (s *Service) execIdleConversationClose(ctx context.Context, workspaceID uuid.UUID) (string, error) {
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE conversations
-		SET status = 'resolved', updated_at = NOW()
-		WHERE workspace_id = $1
-		  AND status = 'ai_handling'
-		  AND updated_at < NOW() - INTERVAL '24 hours'
-	`, workspaceID)
+	affected, err := s.queries.ResolveIdleAIConversations(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("巡检静默会话完成，已自动结单 %d 个超过 24 小时无互动的会话", tag.RowsAffected()), nil
+	return fmt.Sprintf("巡检静默会话完成，已自动结单 %d 个超过 24 小时无互动的会话", affected), nil
 }
 
 func (s *Service) execShippingAnomalyScan(_ context.Context, _ uuid.UUID) (string, error) {

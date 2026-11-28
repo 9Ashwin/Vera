@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/boot"
-	"github.com/9Ashwin/relaydesk/internal/config"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/boot"
+	"github.com/9Ashwin/vera/internal/config"
 )
 
 func TestEnterpriseAuthRBACAPIKeysVisitorAndAuditLogs(t *testing.T) {

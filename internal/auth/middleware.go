@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
+	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/redis/go-redis/v9"
 )
 

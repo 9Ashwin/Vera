@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/9Ashwin/relaydesk/internal/telemetry"
+	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
@@ -79,7 +79,7 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 	}()
 
 	ag := openaiprovider.NewChatCompletionsAgent(e.router.Client(), openaiprovider.AgentConfig{
-		Config:       agent.Config{Name: "RelayDeskEvalJudge"},
+		Config:       agent.Config{Name: "VeraEvalJudge"},
 		Instructions: judgeSystemPrompt,
 		Model:        modelName,
 	})

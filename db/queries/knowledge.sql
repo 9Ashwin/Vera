@@ -64,3 +64,18 @@ LIMIT 20;
 SELECT id, workspace_id, doc_id, title, category, content, saved_by, created_at
 FROM knowledge_doc_revisions
 WHERE id = $1 AND workspace_id = $2;
+
+-- name: SearchKnowledgeChunksVector :many
+SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
+FROM knowledge_chunks c
+JOIN knowledge_docs d ON d.id = c.doc_id
+WHERE c.workspace_id = $1
+  AND c.embedding IS NOT NULL
+ORDER BY c.embedding <=> $2 ASC
+LIMIT $3;
+
+-- name: ListKnowledgeChunksForFallback :many
+SELECT c.id, c.doc_id, c.title, d.slug, d.category, c.content
+FROM knowledge_chunks c
+JOIN knowledge_docs d ON d.id = c.doc_id
+WHERE c.workspace_id = $1;

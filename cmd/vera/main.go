@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/boot"
-	"github.com/9Ashwin/relaydesk/internal/config"
+	"github.com/9Ashwin/vera/internal/boot"
+	"github.com/9Ashwin/vera/internal/config"
 )
 
 func main() {
@@ -43,7 +43,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		slog.Info("relaydesk listening", "addr", cfg.AppAddr)
+		slog.Info("vera listening", "addr", cfg.AppAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
@@ -52,7 +52,7 @@ func main() {
 
 	select {
 	case <-ctx.Done():
-		slog.Info("shutting down relaydesk")
+		slog.Info("shutting down vera")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {

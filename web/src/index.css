@@ -1,20 +1,12 @@
 @import "tailwindcss";
+@source "../../packages/ui/src";
+@import "../../packages/ui/src/tokens.css";
 
 @layer base {
-  :root {
-    --rd-canvas: #f8f8fa;
-    --rd-surface: #ffffff;
-    --rd-border: #e7e7ec;
-    --rd-ink: #18181b;
-    --rd-muted: #52525b;
-    --rd-accent: #4f46e5;
-    --rd-accent-hover: #4338ca;
-  }
-
   body {
     font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    background-color: var(--rd-canvas);
-    color: var(--rd-ink);
+    background-color: var(--vera-surface-canvas);
+    color: var(--vera-ink-primary);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }

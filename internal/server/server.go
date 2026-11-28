@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/handlers"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/handlers"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/redis/go-redis/v9"
@@ -23,13 +23,14 @@ type Dependencies struct {
 	OpsPhase2        *handlers.OpsPhase2Handler
 	EvalStudio       *handlers.EvalStudioHandler
 	Phase4           *handlers.Phase4Handler
+	OpsPro           *handlers.OpsProHandler
 	AuthService      *auth.Service
 	Redis            *redis.Client
 	PublicRateLimit  int64
 	PublicRateWindow time.Duration
 }
 
-// NewRouter creates the decoupled chi API router for RelayDesk (no embedded SPA).
+// NewRouter creates the decoupled chi API router for Vera (no embedded SPA).
 func NewRouter(deps Dependencies) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -91,6 +92,10 @@ func NewRouter(deps Dependencies) http.Handler {
 			if deps.Phase4 != nil {
 				r.Post("/attachments", deps.Phase4.UploadVisitorAttachment)
 			}
+			if deps.OpsPro != nil {
+				r.Get("/conversations/{id}/queue-status", deps.OpsPro.GetVisitorQueueStatus)
+				r.Post("/conversations/{id}/leave-message", deps.OpsPro.CreateOfflineLeaveMessage)
+			}
 		})
 
 		// Operator / API Key authenticated routes
@@ -130,6 +135,15 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/automations", deps.Phase4.ListAutomations)
 					r.Get("/workspaces", deps.Phase4.ListWorkspaces)
 					r.Post("/workspaces/{id}/switch", deps.Phase4.SwitchWorkspace)
+					r.Get("/profile", deps.Phase4.GetOperatorProfile)
+					r.Patch("/profile", deps.Phase4.UpdateOperatorProfile)
+					r.Post("/profile/avatar", deps.Phase4.UploadDeskAvatar)
+				}
+				if deps.OpsPro != nil {
+					r.Get("/skill-groups", deps.OpsPro.ListSkillGroups)
+					r.Get("/qa/reports", deps.OpsPro.ListQAReports)
+					r.Get("/knowledge/mining", deps.OpsPro.ListKnowledgeMining)
+					r.Get("/api-tool-groups", deps.OpsPro.ListAPIToolGroups)
 				}
 
 				r.Group(func(r chi.Router) {
@@ -157,6 +171,13 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Delete("/memories/{memoryId}", deps.Phase4.DeleteVisitorMemory)
 						r.Post("/automations/{id}/run", deps.Phase4.RunAutomationNow)
 					}
+					if deps.OpsPro != nil {
+						r.Patch("/conversations/{id}/skill-group", deps.OpsPro.AssignSkillGroup)
+						r.Post("/qa/conversations/{id}/inspect", deps.OpsPro.InspectConversationQA)
+						r.Post("/qa/reports/{id}/review", deps.OpsPro.MarkQAReviewed)
+						r.Post("/knowledge/mining/{id}/adopt", deps.OpsPro.AdoptMiningItem)
+						r.Post("/knowledge/mining/{id}/ignore", deps.OpsPro.IgnoreMiningItem)
+					}
 				})
 
 				// Admin-only routes
@@ -182,6 +203,11 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Delete("/channels/{id}", deps.Phase4.DeleteChannel)
 						r.Patch("/automations/{id}", deps.Phase4.ToggleAutomation)
 						r.Post("/workspaces", deps.Phase4.CreateWorkspace)
+					}
+					if deps.OpsPro != nil {
+						r.Post("/api-tool-groups", deps.OpsPro.UpsertAPIToolGroup)
+						r.Delete("/api-tool-groups/{id}", deps.OpsPro.DeleteAPIToolGroup)
+						r.Post("/api-tool-groups/{id}/test", deps.OpsPro.TestAPITool)
 					}
 				})
 			})

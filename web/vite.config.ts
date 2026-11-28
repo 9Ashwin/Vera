@@ -10,7 +10,11 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@vera/ui': path.resolve(__dirname, '../packages/ui/src'),
+      clsx: path.resolve(__dirname, './node_modules/clsx'),
+      'tailwind-merge': path.resolve(__dirname, './node_modules/tailwind-merge'),
     },
+    dedupe: ['react', 'react-dom'],
   },
   server: {
     port: 5173,

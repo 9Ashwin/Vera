@@ -29,6 +29,26 @@ func (q *Queries) AddOperatorWorkspace(ctx context.Context, arg AddOperatorWorks
 	return err
 }
 
+const countTicketSLAScan = `-- name: CountTicketSLAScan :one
+SELECT
+    COUNT(*) FILTER (WHERE status IN ('open', 'in_progress'))::bigint AS open_count,
+    COUNT(*) FILTER (WHERE status IN ('open', 'in_progress') AND sla_due_at < NOW() + INTERVAL '30 minutes')::bigint AS urgent_count
+FROM tickets
+WHERE workspace_id = $1
+`
+
+type CountTicketSLAScanRow struct {
+	OpenCount   int64 `json:"open_count"`
+	UrgentCount int64 `json:"urgent_count"`
+}
+
+func (q *Queries) CountTicketSLAScan(ctx context.Context, workspaceID pgtype.UUID) (CountTicketSLAScanRow, error) {
+	row := q.db.QueryRow(ctx, countTicketSLAScan, workspaceID)
+	var i CountTicketSLAScanRow
+	err := row.Scan(&i.OpenCount, &i.UrgentCount)
+	return i, err
+}
+
 const createAttachment = `-- name: CreateAttachment :one
 
 INSERT INTO attachments (
@@ -194,6 +214,19 @@ func (q *Queries) DeleteVisitorMemory(ctx context.Context, arg DeleteVisitorMemo
 	return result.RowsAffected(), nil
 }
 
+const escalateNearBreachTickets = `-- name: EscalateNearBreachTickets :exec
+UPDATE tickets
+SET priority = 'urgent', updated_at = NOW()
+WHERE workspace_id = $1
+  AND status IN ('open', 'in_progress')
+  AND sla_due_at < NOW() + INTERVAL '30 minutes'
+`
+
+func (q *Queries) EscalateNearBreachTickets(ctx context.Context, workspaceID pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, escalateNearBreachTickets, workspaceID)
+	return err
+}
+
 const getAttachmentByID = `-- name: GetAttachmentByID :one
 SELECT id, workspace_id, conversation_id, uploader_type, uploader_id,
        filename, mime_type, size_bytes, storage_path, analysis_text, created_at
@@ -277,6 +310,37 @@ func (q *Queries) GetChannelByID(ctx context.Context, id pgtype.UUID) (Channel, 
 	return i, err
 }
 
+const getOperatorProfile = `-- name: GetOperatorProfile :one
+SELECT id, workspace_id, email, name, role, avatar_url, status
+FROM operators
+WHERE id = $1
+`
+
+type GetOperatorProfileRow struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Email       string      `json:"email"`
+	Name        string      `json:"name"`
+	Role        string      `json:"role"`
+	AvatarUrl   string      `json:"avatar_url"`
+	Status      string      `json:"status"`
+}
+
+func (q *Queries) GetOperatorProfile(ctx context.Context, id pgtype.UUID) (GetOperatorProfileRow, error) {
+	row := q.db.QueryRow(ctx, getOperatorProfile, id)
+	var i GetOperatorProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Email,
+		&i.Name,
+		&i.Role,
+		&i.AvatarUrl,
+		&i.Status,
+	)
+	return i, err
+}
+
 const getOperatorWorkspaceRole = `-- name: GetOperatorWorkspaceRole :one
 SELECT role FROM operator_workspaces
 WHERE operator_id = $1 AND workspace_id = $2
@@ -316,7 +380,7 @@ func (q *Queries) GetWorkspaceByID(ctx context.Context, id pgtype.UUID) (Workspa
 const getWorkspaceSettings = `-- name: GetWorkspaceSettings :one
 SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at
+       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url
 FROM workspace_settings
 WHERE workspace_id = $1
 `
@@ -341,6 +405,7 @@ func (q *Queries) GetWorkspaceSettings(ctx context.Context, workspaceID pgtype.U
 		&i.WidgetPosition,
 		&i.McpServers,
 		&i.UpdatedAt,
+		&i.BotAvatarUrl,
 	)
 	return i, err
 }
@@ -625,6 +690,22 @@ func (q *Queries) RecordAutomationRun(ctx context.Context, arg RecordAutomationR
 	return i, err
 }
 
+const resolveIdleAIConversations = `-- name: ResolveIdleAIConversations :execrows
+UPDATE conversations
+SET status = 'resolved', updated_at = NOW()
+WHERE workspace_id = $1
+  AND status = 'ai_handling'
+  AND updated_at < NOW() - INTERVAL '24 hours'
+`
+
+func (q *Queries) ResolveIdleAIConversations(ctx context.Context, workspaceID pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, resolveIdleAIConversations, workspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const toggleAutomationRule = `-- name: ToggleAutomationRule :one
 UPDATE automation_rules
 SET enabled = $3, updated_at = NOW()
@@ -722,6 +803,50 @@ func (q *Queries) UpdateConversationChannelKind(ctx context.Context, arg UpdateC
 	return err
 }
 
+const updateOperatorProfile = `-- name: UpdateOperatorProfile :one
+UPDATE operators
+SET name = $2, avatar_url = $3, status = $4, updated_at = NOW()
+WHERE id = $1
+RETURNING id, workspace_id, email, name, role, avatar_url, status
+`
+
+type UpdateOperatorProfileParams struct {
+	ID        pgtype.UUID `json:"id"`
+	Name      string      `json:"name"`
+	AvatarUrl string      `json:"avatar_url"`
+	Status    string      `json:"status"`
+}
+
+type UpdateOperatorProfileRow struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Email       string      `json:"email"`
+	Name        string      `json:"name"`
+	Role        string      `json:"role"`
+	AvatarUrl   string      `json:"avatar_url"`
+	Status      string      `json:"status"`
+}
+
+func (q *Queries) UpdateOperatorProfile(ctx context.Context, arg UpdateOperatorProfileParams) (UpdateOperatorProfileRow, error) {
+	row := q.db.QueryRow(ctx, updateOperatorProfile,
+		arg.ID,
+		arg.Name,
+		arg.AvatarUrl,
+		arg.Status,
+	)
+	var i UpdateOperatorProfileRow
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Email,
+		&i.Name,
+		&i.Role,
+		&i.AvatarUrl,
+		&i.Status,
+	)
+	return i, err
+}
+
 const upsertAutomationRule = `-- name: UpsertAutomationRule :one
 INSERT INTO automation_rules (workspace_id, name, trigger_kind, schedule_label, interval_minutes, config, enabled)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -772,8 +897,8 @@ const upsertWorkspaceSettings = `-- name: UpsertWorkspaceSettings :one
 INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
+    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -789,10 +914,11 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     widget_enabled = EXCLUDED.widget_enabled,
     widget_position = EXCLUDED.widget_position,
     mcp_servers = EXCLUDED.mcp_servers,
+    bot_avatar_url = EXCLUDED.bot_avatar_url,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at
+          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url
 `
 
 type UpsertWorkspaceSettingsParams struct {
@@ -811,6 +937,7 @@ type UpsertWorkspaceSettingsParams struct {
 	WidgetEnabled      bool            `json:"widget_enabled"`
 	WidgetPosition     string          `json:"widget_position"`
 	McpServers         json.RawMessage `json:"mcp_servers"`
+	BotAvatarUrl       string          `json:"bot_avatar_url"`
 }
 
 func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspaceSettingsParams) (WorkspaceSetting, error) {
@@ -830,6 +957,7 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		arg.WidgetEnabled,
 		arg.WidgetPosition,
 		arg.McpServers,
+		arg.BotAvatarUrl,
 	)
 	var i WorkspaceSetting
 	err := row.Scan(
@@ -849,6 +977,7 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		&i.WidgetPosition,
 		&i.McpServers,
 		&i.UpdatedAt,
+		&i.BotAvatarUrl,
 	)
 	return i, err
 }

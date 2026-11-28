@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -102,7 +102,7 @@ func (s *Service) SwitchWorkspace(ctx context.Context, actor Principal, targetWo
 			Subject:   opID.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(exp),
-			Issuer:    "relaydesk",
+			Issuer:    "vera",
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

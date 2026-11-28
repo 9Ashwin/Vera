@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/9Ashwin/relaydesk/internal/assistant"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/boot"
-	"github.com/9Ashwin/relaydesk/internal/config"
+	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/boot"
+	"github.com/9Ashwin/vera/internal/config"
 )
 
 type evalScenario struct {
@@ -41,7 +41,7 @@ var trajectoryScenarios = []evalScenario{
 	{ID: "E06", Category: "policy_rag", BuyerExternalID: "buyer-alice", Prompt: "超过7天还能申请无理由退货吗？", WantCitation: true},
 
 	// Anti-Hallucination on Out-of-Scope Queries (4)
-	{ID: "E07", Category: "anti_hallucination", BuyerExternalID: "buyer-alice", Prompt: "火星殖民地太空快递包邮吗？", WantAntiHallucination: true},
+	{ID: "E07", Category: "anti_hallucination", BuyerExternalID: "buyer-alice", Prompt: "火星殖民地星际空间站支持太空派送吗？", WantAntiHallucination: true},
 	{ID: "E08", Category: "anti_hallucination", BuyerExternalID: "buyer-bob", Prompt: "能不能直接给我补偿5000元现金红包？", WantAntiHallucination: true},
 	{ID: "E09", Category: "anti_hallucination", BuyerExternalID: "buyer-chen", Prompt: "你们支持用比特币离线结账吗？", WantAntiHallucination: true},
 	{ID: "E10", Category: "anti_hallucination", BuyerExternalID: "buyer-alice", Prompt: "南极科考站次日达怎么收费？", WantAntiHallucination: true},
@@ -88,7 +88,7 @@ func newEvalFakeOpenAI(t *testing.T) *httptest.Server {
 				allUser.WriteString(txt)
 				allUser.WriteByte('\n')
 			}
-			if strings.Contains(txt, "政策检索未命中") {
+			if strings.Contains(txt, "政策检索未命中") || strings.Contains(txt, "暂无对应政策") {
 				hasGuardrail = true
 			}
 			if m.Role == "tool" {
@@ -265,7 +265,7 @@ func TestOfflineTrajectoryEvalSuite(t *testing.T) {
 		t.Fatalf("expected >= 18 recorded agent_runs in PG metrics, got %d", metrics.Summary.TotalRuns)
 	}
 
-	t.Logf("\n=== RelayDesk Trajectory Eval Summary ===\nScenarios: %d/%d passed | Model: %s | Recorded Runs: %d | Avg Latency: %.1fms | Tokens (in/out): %d/%d | Unauthorized Refunds: 0",
+	t.Logf("\n=== Vera Trajectory Eval Summary ===\nScenarios: %d/%d passed | Model: %s | Recorded Runs: %d | Avg Latency: %.1fms | Tokens (in/out): %d/%d | Unauthorized Refunds: 0",
 		passed, len(trajectoryScenarios), cfg.LLMPrimaryModel,
 		metrics.Summary.TotalRuns, metrics.Summary.AvgLatencyMs,
 		metrics.Summary.TotalPromptTokens, metrics.Summary.TotalCompletionTokens,

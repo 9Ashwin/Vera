@@ -11,9 +11,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/boot"
-	"github.com/9Ashwin/relaydesk/internal/config"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/boot"
+	"github.com/9Ashwin/vera/internal/config"
+	"github.com/google/uuid"
 )
 
 func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
@@ -73,7 +74,7 @@ func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	adminTok := loginOperator(t, ts.URL, auth.DefaultAdminEmail, auth.DefaultAdminPassword)
-	aliceTok := issueVisitorToken(t, ts.URL, "buyer-alice")
+	aliceTok := issueVisitorToken(t, ts.URL, "test-rag-buyer-"+uuid.NewString()[:8])
 
 	// 1. Verify 4 seeded policies exist and BM25 search finds 运费险.
 	searchReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/desk/knowledge/search?q="+url.QueryEscape("运费险怎么赔付"), nil)
@@ -158,7 +159,7 @@ func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
 		}
 	}
 	// Prompt 2 must contain anti-hallucination guardrail.
-	if !strings.Contains(capturedPrompts[1], "政策检索未命中") {
+	if !strings.Contains(capturedPrompts[1], "暂无对应政策") {
 		t.Fatalf("expected anti-hallucination guardrail in prompt 2, got:\n%s", capturedPrompts[1])
 	}
 }

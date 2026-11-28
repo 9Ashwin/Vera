@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
-	"github.com/9Ashwin/relaydesk/internal/realtime"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -222,7 +222,7 @@ func (s *Service) GetWithEvents(ctx context.Context, workspaceID, ticketID uuid.
 
 // Claim exclusively assigns an open/submitted ticket to operatorID using a Redis SETNX lock + atomic SQL transition.
 func (s *Service) Claim(ctx context.Context, workspaceID, ticketID, operatorID uuid.UUID) (sqlc.Ticket, error) {
-	lockKey := fmt.Sprintf("relaydesk:ticket:claim:%s", ticketID.String())
+	lockKey := fmt.Sprintf("vera:ticket:claim:%s", ticketID.String())
 	if s.rdb != nil {
 		acquired, err := s.rdb.SetNX(ctx, lockKey, operatorID.String(), claimLockTTL).Result()
 		if err != nil {

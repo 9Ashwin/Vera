@@ -1,13 +1,7 @@
 import { Package, Truck, CheckCircle2, RotateCcw } from 'lucide-react'
 import type { OrderCard as OrderCardData } from '@/lib/types'
+import { useI18n } from '@/i18n'
 import { cn } from './ui'
-
-const statusMeta: Record<string, { label: string; tone: string }> = {
-  in_transit: { label: '运输中', tone: 'bg-sky-50 text-sky-700 border-sky-200/80' },
-  delivered: { label: '已签收', tone: 'bg-indigo-50 text-indigo-700 border-indigo-200/80' },
-  refunded: { label: '已退款', tone: 'bg-zinc-100 text-zinc-600 border-zinc-200' },
-  return_requested: { label: '退货中', tone: 'bg-amber-50 text-amber-700 border-amber-200/80' },
-}
 
 export function OrderCard({
   order,
@@ -18,6 +12,18 @@ export function OrderCard({
   compact?: boolean
   onSelect?: (order: OrderCardData) => void
 }) {
+  const { t } = useI18n()
+
+  const statusMeta: Record<string, { label: string; tone: string }> = {
+    in_transit: { label: t('order.statusInTransit'), tone: 'bg-sky-50 text-sky-700 border-sky-200/80' },
+    delivered: { label: t('order.statusDelivered'), tone: 'bg-indigo-50 text-indigo-700 border-indigo-200/80' },
+    refunded: { label: t('order.statusRefunded'), tone: 'bg-zinc-100 text-zinc-600 border-zinc-200' },
+    return_requested: {
+      label: t('order.statusReturnRequested'),
+      tone: 'bg-amber-50 text-amber-700 border-amber-200/80',
+    },
+  }
+
   const st = statusMeta[order.status] ?? {
     label: order.status,
     tone: 'bg-zinc-100 text-zinc-700 border-zinc-200',
@@ -37,7 +43,12 @@ export function OrderCard({
           <Package className="h-3.5 w-3.5 text-indigo-600" />
           <span className="font-mono text-zinc-700">{order.order_id}</span>
         </div>
-        <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium', st.tone)}>
+        <span
+          className={cn(
+            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+            st.tone,
+          )}
+        >
           {order.status === 'in_transit' && <Truck className="h-3 w-3" />}
           {order.status === 'delivered' && <CheckCircle2 className="h-3 w-3" />}
           {order.status === 'refunded' && <RotateCcw className="h-3 w-3" />}
@@ -66,7 +77,7 @@ export function OrderCard({
 
       {onSelect && (
         <div className="mt-2 flex justify-end">
-          <span className="text-[11px] font-medium text-indigo-600">点击发送订单卡片 →</span>
+          <span className="text-[11px] font-medium text-indigo-600">{t('order.sendCardHint')}</span>
         </div>
       )}
     </div>

@@ -25,6 +25,7 @@ import type {
   MCPServerConfig,
   MetricsResponse,
   OperatorLoginResponse,
+  OperatorProfile,
   OrderCard,
   Principal,
   ProactivePromptsResponse,
@@ -40,6 +41,14 @@ import type {
   WorkspaceMembership,
   WorkspaceOperator,
   WorkspaceSettings,
+  SkillGroup,
+  VisitorQueueStatus,
+  QAReport,
+  QASummary,
+  KnowledgeMiningItem,
+  APIToolGroup,
+  APIToolSpec,
+  APIToolTestResult,
 } from './types'
 
 async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -58,8 +67,10 @@ async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const visitorApi = {
-  listDemoBuyers: () =>
-    requestJSON<{ buyers: DemoBuyer[] }>('/api/v1/visitor/demos').then((r) => r.buyers),
+  listDemoBuyers: (workspace = 'default') =>
+    requestJSON<{ buyers: DemoBuyer[] }>(
+      `/api/v1/visitor/demos?workspace=${encodeURIComponent(workspace)}`,
+    ).then((r) => r.buyers),
 
   getWidgetConfig: (workspace = 'default') =>
     requestJSON<PublicWidgetConfig>(
@@ -73,6 +84,7 @@ export const visitorApi = {
       body: JSON.stringify({
         external_id: externalId ?? '',
         display_name: displayName ?? '',
+        workspace: workspaceSlug ?? '',
         workspace_slug: workspaceSlug ?? '',
       }),
     }),
@@ -212,6 +224,18 @@ export const visitorApi = {
       }
     }
   },
+
+  getQueueStatus: (token: string, convId: string) =>
+    requestJSON<VisitorQueueStatus>(`/api/v1/visitor/conversations/${convId}/queue-status`, {
+      headers: { 'X-Visitor-Token': token },
+    }),
+
+  createOfflineLeaveMessage: (token: string, convId: string, note = '') =>
+    requestJSON<{ ticket_id: string }>(`/api/v1/visitor/conversations/${convId}/leave-message`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
+      body: JSON.stringify({ note }),
+    }),
 }
 
 export const deskApi = {
@@ -700,5 +724,128 @@ export const deskApi = {
     requestJSON<OperatorLoginResponse>(`/api/v1/desk/workspaces/${workspaceId}/switch`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  getProfile: (token: string) =>
+    requestJSON<OperatorProfile>('/api/v1/desk/profile', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  updateProfile: (
+    token: string,
+    payload: { name: string; avatar_url: string; status: 'online' | 'busy' | 'away' },
+  ) =>
+    requestJSON<OperatorProfile>('/api/v1/desk/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  uploadAvatar: async (token: string, file: File): Promise<{ url: string }> => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return requestJSON<{ url: string }>('/api/v1/desk/profile/avatar', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: fd,
+    })
+  },
+
+  listSkillGroups: (token: string) =>
+    requestJSON<{ skill_groups: SkillGroup[] }>('/api/v1/desk/skill-groups', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.skill_groups ?? []),
+
+  assignSkillGroup: (token: string, convId: string, skillGroupSlug: string) =>
+    requestJSON<{ status: string; skill_group_slug: string }>(
+      `/api/v1/desk/conversations/${convId}/skill-group`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ skill_group_slug: skillGroupSlug }),
+      },
+    ),
+
+  listQAReports: (token: string, status = '') =>
+    requestJSON<{ reports: QAReport[]; summary: QASummary }>(
+      `/api/v1/desk/qa/reports${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
+
+  inspectConversationQA: (token: string, convId: string) =>
+    requestJSON<QAReport>(`/api/v1/desk/qa/conversations/${convId}/inspect`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  markQAReviewed: (token: string, reportId: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/qa/reports/${reportId}/review`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listKnowledgeMining: (token: string, status = '') =>
+    requestJSON<{ items: KnowledgeMiningItem[] }>(
+      `/api/v1/desk/knowledge/mining${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ).then((r) => r.items ?? []),
+
+  adoptMiningItem: (
+    token: string,
+    itemId: string,
+    payload: { title: string; category: string; content: string },
+  ) =>
+    requestJSON<{ doc_id: string }>(`/api/v1/desk/knowledge/mining/${itemId}/adopt`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  ignoreMiningItem: (token: string, itemId: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/knowledge/mining/${itemId}/ignore`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listAPIToolGroups: (token: string) =>
+    requestJSON<{ groups: APIToolGroup[] }>('/api/v1/desk/api-tool-groups', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.groups ?? []),
+
+  upsertAPIToolGroup: (
+    token: string,
+    payload: {
+      id?: string
+      name: string
+      base_url: string
+      auth_kind: 'none' | 'bearer' | 'hmac_sha256'
+      auth_header: string
+      auth_secret?: string
+      description: string
+      tools: APIToolSpec[]
+      enabled?: boolean
+    },
+  ) =>
+    requestJSON<APIToolGroup>('/api/v1/desk/api-tool-groups', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteAPIToolGroup: (token: string, id: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/api-tool-groups/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  testAPITool: (
+    token: string,
+    groupId: string,
+    payload: { method: 'GET' | 'POST'; path: string; params: Record<string, unknown> },
+  ) =>
+    requestJSON<APIToolTestResult>(`/api/v1/desk/api-tool-groups/${groupId}/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
     }),
 }

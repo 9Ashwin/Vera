@@ -7,27 +7,28 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/assistant"
-	"github.com/9Ashwin/relaydesk/internal/attachments"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/automation"
-	"github.com/9Ashwin/relaydesk/internal/config"
-	"github.com/9Ashwin/relaydesk/internal/conversation"
-	internaldb "github.com/9Ashwin/relaydesk/internal/db"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
-	"github.com/9Ashwin/relaydesk/internal/ecommerce"
-	"github.com/9Ashwin/relaydesk/internal/evalstudio"
-	"github.com/9Ashwin/relaydesk/internal/fallback"
-	"github.com/9Ashwin/relaydesk/internal/handlers"
-	"github.com/9Ashwin/relaydesk/internal/handoff"
-	"github.com/9Ashwin/relaydesk/internal/knowledge"
-	"github.com/9Ashwin/relaydesk/internal/ledger"
-	"github.com/9Ashwin/relaydesk/internal/memory"
-	"github.com/9Ashwin/relaydesk/internal/realtime"
-	"github.com/9Ashwin/relaydesk/internal/server"
-	"github.com/9Ashwin/relaydesk/internal/settings"
-	"github.com/9Ashwin/relaydesk/internal/telemetry"
-	"github.com/9Ashwin/relaydesk/internal/ticket"
+	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/attachments"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/automation"
+	"github.com/9Ashwin/vera/internal/config"
+	"github.com/9Ashwin/vera/internal/conversation"
+	internaldb "github.com/9Ashwin/vera/internal/db"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/ecommerce"
+	"github.com/9Ashwin/vera/internal/evalstudio"
+	"github.com/9Ashwin/vera/internal/fallback"
+	"github.com/9Ashwin/vera/internal/handlers"
+	"github.com/9Ashwin/vera/internal/handoff"
+	"github.com/9Ashwin/vera/internal/knowledge"
+	"github.com/9Ashwin/vera/internal/ledger"
+	"github.com/9Ashwin/vera/internal/memory"
+	"github.com/9Ashwin/vera/internal/opspro"
+	"github.com/9Ashwin/vera/internal/realtime"
+	"github.com/9Ashwin/vera/internal/server"
+	"github.com/9Ashwin/vera/internal/settings"
+	"github.com/9Ashwin/vera/internal/telemetry"
+	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/exaring/otelpgx"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -55,6 +56,7 @@ type App struct {
 	AuthService         *auth.Service
 	ConversationService *conversation.Service
 	EcommerceService    *ecommerce.Service
+	CommerceProvider    ecommerce.Provider
 	LedgerService       *ledger.Service
 	ApprovalService     *ledger.ApprovalService
 	HandoffService      *handoff.Service
@@ -142,6 +144,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	convSvc := conversation.NewService(queries)
 	broker := realtime.NewBroker(rdb)
 	ecomSvc := ecommerce.NewService()
+	var commerceProv ecommerce.Provider = ecomSvc
+	if cfg.CommerceAPIURL != "" {
+		commerceProv = ecommerce.NewHTTPClient(cfg.CommerceAPIURL, cfg.CommerceHMACSecret)
+		logger.Info("commerce adapter configured", "mode", "http", "url", cfg.CommerceAPIURL, "hmac_enabled", cfg.CommerceHMACSecret != "")
+	}
 	ledgerSvc := ledger.NewService(queries)
 	handoffSvc := handoff.NewService(queries, convSvc, authSvc, broker)
 	ticketSvc := ticket.NewService(queries, rdb, broker)
@@ -169,11 +176,16 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	memorySvc := memory.NewService(queries)
 	settingsSvc := settings.NewService(queries, authSvc, cfg)
-	if err := settingsSvc.EnsureDefaults(ctx, authSvc.DefaultWorkspaceID(), "RelayDesk 旗舰店客服"); err != nil {
+	if err := settingsSvc.EnsureDefaults(ctx, authSvc.DefaultWorkspaceID(), "Vera 旗舰店客服"); err != nil {
 		_ = rdb.Close()
 		pool.Close()
 		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("seed default workspace settings: %w", err)
+	}
+	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
+		_ = knowledgeSvc.SeedEnglishGlobalPolicies(ctx, gID)
+		_ = settingsSvc.EnsureEnglishGlobalDefaults(ctx, gID)
+		_ = fallbackSvc.SeedDefaultRules(ctx, gID)
 	}
 
 	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error) {
@@ -181,13 +193,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		reason := fmt.Sprint(args["reason"])
 		switch toolName {
 		case "create_refund":
-			return ecomSvc.CreateRefund(ctx, buyerExternalID, orderID, reason, idempotencyKey)
+			return commerceProv.CreateRefund(ctx, buyerExternalID, orderID, reason, idempotencyKey)
 		case "create_return":
-			return ecomSvc.CreateReturn(ctx, buyerExternalID, orderID, reason)
+			return commerceProv.CreateReturn(ctx, buyerExternalID, orderID, reason)
 		default:
 			return nil, fmt.Errorf("unsupported write tool: %s", toolName)
 		}
 	})
+	approvalSvc.SetBroker(broker)
 
 	modelRouter := assistant.NewModelRouter(assistant.RouterConfig{
 		BaseURL:       cfg.LLMBaseURL,
@@ -247,12 +260,12 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		}
 		return out, nil
 	})
-	ecommerce.RegisterTools(engine, ecomSvc, approvalSvc)
+	ecommerce.RegisterTools(engine, commerceProv, approvalSvc)
 	handoff.RegisterTool(engine, handoffSvc)
 	skillsProv, _ := knowledge.RegisterMAFProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
 	engine.RegisterContextProvider(memorySvc.NewMAFContextProvider())
 
-	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine)
+	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine, tp)
 	if err := evalStudioSvc.SeedDefaultDataset(ctx, authSvc.DefaultWorkspaceID()); err != nil {
 		_ = rdb.Close()
 		pool.Close()
@@ -260,7 +273,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		return nil, fmt.Errorf("seed default eval dataset: %w", err)
 	}
 
-	automationSvc := automation.NewService(pool, queries, ecomSvc, evalStudioSvc, broker)
+	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	if err := automationSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
 		_ = rdb.Close()
 		pool.Close()
@@ -268,6 +281,22 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		return nil, fmt.Errorf("seed default automation rules: %w", err)
 	}
 	automationSvc.Start(ctx)
+
+	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
+	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
+	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
+		_ = opsProSvc.EnsureDefaultSkillGroups(ctx, gID)
+	}
+	handoffSvc.SetLifecycleHooks(
+		func(hCtx context.Context, wsID, convID uuid.UUID, hint string) {
+			opsProSvc.AutoAssignSkillGroup(hCtx, wsID, convID, hint)
+		},
+		func(wsID, convID uuid.UUID) {
+			qaCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_, _ = opsProSvc.InspectConversation(qaCtx, wsID, convID)
+		},
+	)
 
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
@@ -277,12 +306,13 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
 	metricsHandler := handlers.NewMetricsHandler(queries)
-	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, ecomSvc, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
+	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, commerceProv, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
 	phase4Handler := handlers.NewPhase4Handler(
 		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,
 		knowledgeSvc, fallbackSvc, convSvc, engine, broker, cfg.VisitorAppURL,
 	)
+	opsProHandler := handlers.NewOpsProHandler(opsProSvc)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
@@ -295,6 +325,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		OpsPhase2:        opsPhase2Handler,
 		EvalStudio:       evalStudioHandler,
 		Phase4:           phase4Handler,
+		OpsPro:           opsProHandler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
@@ -311,6 +342,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		AuthService:         authSvc,
 		ConversationService: convSvc,
 		EcommerceService:    ecomSvc,
+		CommerceProvider:    commerceProv,
 		LedgerService:       ledgerSvc,
 		ApprovalService:     approvalSvc,
 		HandoffService:      handoffSvc,

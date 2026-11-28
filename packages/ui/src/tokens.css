@@ -1,0 +1,132 @@
+:root {
+  /* Surface hierarchy */
+  --vera-surface-canvas: #ffffff;
+  --vera-surface-chrome: #fafafa;
+  --vera-surface-subtle: #f4f4f5;
+  --vera-surface-elevated: rgba(255, 255, 255, 0.94);
+
+  /* Borders */
+  --vera-border-hairline: rgba(24, 24, 27, 0.08);
+  --vera-border-control: rgba(24, 24, 27, 0.14);
+  --vera-border-strong: rgba(24, 24, 27, 0.24);
+
+  /* Ink scale */
+  --vera-ink-primary: #18181b;
+  --vera-ink-secondary: #52525b;
+  --vera-ink-muted: #a1a1aa;
+
+  /* Zero-chroma interaction overlays */
+  --vera-overlay-hover: rgba(24, 24, 27, 0.045);
+  --vera-overlay-active: rgba(24, 24, 27, 0.09);
+
+  /* Semantic accents */
+  --vera-accent: #4f46e5;
+  --vera-accent-hover: #4338ca;
+  --vera-success: #059669;
+  --vera-warning: #d97706;
+  --vera-danger: #e11d48;
+  --vera-info: #2563eb;
+
+  /* Frosted floating surfaces */
+  --vera-glass-blur: 14px;
+  --vera-glass-saturation: 1.15;
+
+  /* Compact semantic geometry */
+  --vera-control-radius: 0.5rem;
+  --vera-panel-radius: 0.75rem;
+  --vera-dialog-radius: 1rem;
+  --vera-topbar-height: 52px;
+
+  /* Motion timings */
+  --vera-motion-fast: 110ms;
+  --vera-motion-normal: 160ms;
+  --vera-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Density scale (overridden by [data-density="compact"]) */
+  --vera-density-row-py: 0.875rem;
+  --vera-density-row-px: 1rem;
+}
+
+:root[data-density='compact'] {
+  --vera-density-row-py: 0.625rem;
+  --vera-density-row-px: 0.875rem;
+}
+
+@keyframes vera-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes vera-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vera-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes vera-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.vera-glass-popover {
+  background: rgba(255, 255, 255, 0.9);
+  -webkit-backdrop-filter: blur(var(--vera-glass-blur)) saturate(var(--vera-glass-saturation));
+  backdrop-filter: blur(var(--vera-glass-blur)) saturate(var(--vera-glass-saturation));
+  border: 1px solid rgba(24, 24, 27, 0.1);
+  box-shadow:
+    0 1px 2px rgba(24, 24, 27, 0.04),
+    0 12px 32px -4px rgba(24, 24, 27, 0.12);
+  animation: vera-pop-in 130ms var(--vera-motion-ease) both;
+}
+
+.vera-glass-dialog {
+  background: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--vera-glass-saturation));
+  backdrop-filter: blur(18px) saturate(var(--vera-glass-saturation));
+  border: 1px solid rgba(24, 24, 27, 0.1);
+  box-shadow:
+    0 2px 6px rgba(24, 24, 27, 0.05),
+    0 24px 48px -12px rgba(24, 24, 27, 0.2);
+  animation: vera-pop-in 160ms var(--vera-motion-ease) both;
+}
+
+.vera-backdrop {
+  background: rgba(24, 24, 27, 0.28);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: vera-fade-in 150ms ease-out both;
+}
+
+.vera-drawer-right {
+  animation: vera-slide-in-right 180ms var(--vera-motion-ease) both;
+}
+
+.vera-drawer-left {
+  animation: vera-slide-in-left 180ms var(--vera-motion-ease) both;
+}

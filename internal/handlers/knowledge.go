@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/knowledge"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )

@@ -1,4 +1,4 @@
-module github.com/9Ashwin/relaydesk
+module github.com/9Ashwin/vera
 
 go 1.26.2
 

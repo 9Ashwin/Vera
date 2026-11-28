@@ -9,18 +9,18 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/9Ashwin/relaydesk/internal/apperror"
-	"github.com/9Ashwin/relaydesk/internal/assistant"
-	"github.com/9Ashwin/relaydesk/internal/attachments"
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/automation"
-	"github.com/9Ashwin/relaydesk/internal/conversation"
-	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
-	"github.com/9Ashwin/relaydesk/internal/fallback"
-	"github.com/9Ashwin/relaydesk/internal/knowledge"
-	"github.com/9Ashwin/relaydesk/internal/memory"
-	"github.com/9Ashwin/relaydesk/internal/realtime"
-	"github.com/9Ashwin/relaydesk/internal/settings"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/attachments"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/automation"
+	"github.com/9Ashwin/vera/internal/conversation"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/fallback"
+	"github.com/9Ashwin/vera/internal/knowledge"
+	"github.com/9Ashwin/vera/internal/memory"
+	"github.com/9Ashwin/vera/internal/realtime"
+	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -151,16 +151,17 @@ func (h *Phase4Handler) GetPublicWidgetConfig(w http.ResponseWriter, r *http.Req
 		"quick_prompts":   cfg.QuickPrompts,
 		"widget_enabled":  cfg.WidgetEnabled,
 		"widget_position": cfg.WidgetPosition,
+		"bot_avatar_url":  cfg.BotAvatarURL,
 		"visitor_app_url": h.visitorAppURL,
 	})
 }
 
-// ServeWidgetJS outputs a self-contained floating customer-support widget + window.RelayDesk JS SDK.
+// ServeWidgetJS outputs a self-contained floating customer-support widget + window.Vera JS SDK.
 func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
 	slug := cmp.Or(strings.TrimSpace(r.URL.Query().Get("workspace")), "default")
 	cfg, resolvedSlug, _ := h.settingsSvc.GetByWorkspaceSlug(r.Context(), slug)
 	color := cmp.Or(cfg.PrimaryColor, "#4F46E5")
-	title := cmp.Or(cfg.BrandName, "RelayDesk 智能客服")
+	title := cmp.Or(cfg.BrandName, "Vera 智能客服")
 	posSide := "right: 24px;"
 	if cfg.WidgetPosition == "bottom-left" {
 		posSide = "left: 24px;"
@@ -168,10 +169,10 @@ func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
 	embedURL := fmt.Sprintf("%s/embed?workspace=%s", h.visitorAppURL, resolvedSlug)
 
 	script := fmt.Sprintf(`(function(){
-  if (window.RelayDesk && window.RelayDesk.__mounted) return;
+  if (window.Vera && window.Vera.__mounted) return;
   var iframe = null, open = false, listeners = {};
   var root = document.createElement('div');
-  root.id = 'relaydesk-widget-root';
+  root.id = 'vera-widget-root';
   root.style.cssText = 'position:fixed;bottom:24px;%sz-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
 
   var panel = document.createElement('div');
@@ -198,25 +199,25 @@ func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
   document.body.appendChild(root);
 
   window.addEventListener('message', function(ev){
-    if (!ev.data || ev.data.source !== 'relaydesk-embed') return;
+    if (!ev.data || ev.data.source !== 'vera-embed') return;
     var cbs = listeners[ev.data.event] || [];
     cbs.forEach(function(fn){ try { fn(ev.data.payload); } catch(_){} });
   });
 
-  window.RelayDesk = {
+  window.Vera = {
     __mounted: true,
     open: function(){ toggle(true); },
     close: function(){ toggle(false); },
     sendProductCard: function(card){
       toggle(true);
       if (iframe && iframe.contentWindow) {
-        iframe.contentWindow.postMessage({ target: 'relaydesk-embed', action: 'sendProductCard', payload: card }, '*');
+        iframe.contentWindow.postMessage({ target: 'vera-embed', action: 'sendProductCard', payload: card }, '*');
       }
     },
     requestHuman: function(){
       toggle(true);
       if (iframe && iframe.contentWindow) {
-        iframe.contentWindow.postMessage({ target: 'relaydesk-embed', action: 'requestHuman' }, '*');
+        iframe.contentWindow.postMessage({ target: 'vera-embed', action: 'requestHuman' }, '*');
       }
     },
     on: function(event, cb){
@@ -689,4 +690,85 @@ func (h *Phase4Handler) SwitchWorkspace(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, pair)
+}
+
+// --- 8. Operator Profile & Custom Avatar Upload ---
+
+func (h *Phase4Handler) GetOperatorProfile(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	row, err := h.queries.GetOperatorProfile(r.Context(), pgtype.UUID{Bytes: p.SubjectID, Valid: true})
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.NotFound("operator_not_found", "坐席账号不存在"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":         uuid.UUID(row.ID.Bytes).String(),
+		"email":      row.Email,
+		"name":       row.Name,
+		"role":       row.Role,
+		"avatar_url": cmp.Or(row.AvatarUrl, "preset:agent-luna"),
+		"status":     cmp.Or(row.Status, "online"),
+	})
+}
+
+func (h *Phase4Handler) UpdateOperatorProfile(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Name      string `json:"name"`
+		AvatarURL string `json:"avatar_url"`
+		Status    string `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	status := req.Status
+	switch status {
+	case "online", "busy", "away":
+	default:
+		status = "online"
+	}
+	row, err := h.queries.UpdateOperatorProfile(r.Context(), sqlc.UpdateOperatorProfileParams{
+		ID:        pgtype.UUID{Bytes: p.SubjectID, Valid: true},
+		Name:      cmp.Or(strings.TrimSpace(req.Name), p.Name),
+		AvatarUrl: strings.TrimSpace(req.AvatarURL),
+		Status:    status,
+	})
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("update operator profile", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":         uuid.UUID(row.ID.Bytes).String(),
+		"email":      row.Email,
+		"name":       row.Name,
+		"role":       row.Role,
+		"avatar_url": cmp.Or(row.AvatarUrl, "preset:agent-luna"),
+		"status":     cmp.Or(row.Status, "online"),
+	})
+}
+
+func (h *Phase4Handler) UploadDeskAvatar(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	if err := r.ParseMultipartForm(attachments.MaxUploadBytes + (1 << 20)); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_multipart", "头像上传失败"))
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("missing_file", "请选择头像图片"))
+		return
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, 4<<20))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("read avatar", err))
+		return
+	}
+	uploaded, err := h.attachSvc.UploadImage(r.Context(), p.WorkspaceID, nil, "operator", p.SubjectID.String(), header.Filename, raw, nil)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"url": uploaded.URL})
 }

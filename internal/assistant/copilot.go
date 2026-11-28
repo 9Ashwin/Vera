@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/9Ashwin/relaydesk/internal/telemetry"
+	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
@@ -40,7 +40,7 @@ type AssistSuggestion struct {
 	LatencyMs          int64            `json:"latency_ms"`
 }
 
-const copilotSystemPrompt = `You are RelayDesk Operator Copilot, assisting a human support Operator during a live customer conversation.
+const copilotSystemPrompt = `You are Vera Operator Copilot, assisting a human support Operator during a live customer conversation.
 You MUST output ONLY valid JSON (no markdown fences, no commentary) with this exact schema:
 {
   "summary": "1-2 sentence Chinese summary of the customer's situation and core issue",
@@ -107,7 +107,7 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 
 	ag := openaiprovider.NewChatCompletionsAgent(e.router.Client(), openaiprovider.AgentConfig{
 		Config: agent.Config{
-			Name: "RelayDeskCopilot",
+			Name: "VeraCopilot",
 		},
 		Instructions: copilotSystemPrompt,
 		Model:        modelName,

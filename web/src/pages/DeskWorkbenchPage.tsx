@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import {
   AlertTriangle,
-  Bot,
+  ArrowUp,
   Brain,
   CheckCircle2,
   ChevronDown,
@@ -13,33 +13,49 @@ import {
   Loader2,
   Lock,
   Package,
+  PanelRight,
   Plus,
   RotateCcw,
-  Send,
+  Search,
   Sparkles,
   Trash2,
-  User,
-  X,
+  Zap,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useI18n } from '@/lib/i18n'
+import { useDeskPreferences } from '@/lib/prefs'
 import type {
   AssistSuggestion,
   ChatMessage,
   Conversation,
   CRMProfileResponse,
   HandoffPackage,
+  OperatorProfile,
   Principal,
+  SkillGroup,
   ToolExecutionRecord,
   UploadedAttachment,
   VisitorMemory,
 } from '@/lib/types'
-import { cn, formatTime, StatusBadge } from '@/components/ui'
+import { FloatingToast, Kbd, ModalDialog, PopoverPanel, UserAvatar, cn, formatTime } from '@vera/ui'
+import {
+  AssistantWorkLog,
+  MessageMetaBar,
+  ScrollToBottomButton,
+  TimelineDayDivider,
+  formatDayDividerLabel,
+  isDifferentDay,
+  type CitationMeta,
+  type ToolStepMeta,
+} from '@/components/ConversationTimeline'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { OrderCard } from '@/components/OrderCard'
+import { TimelineMinimap, buildTimelineTurns } from '@/components/TimelineMinimap'
 
 interface DeskContext {
   token: string
   operator: Principal | null
+  profile?: OperatorProfile | null
 }
 
 const CANNED_REPLIES = [
@@ -49,7 +65,9 @@ const CANNED_REPLIES = [
 ]
 
 export function DeskWorkbenchPage() {
-  const { token } = useOutletContext<DeskContext>()
+  const { token, profile } = useOutletContext<DeskContext>()
+  const { locale, t } = useI18n()
+  const { prefs } = useDeskPreferences()
   const [filter, setFilter] = useState<string>('')
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeId, setActiveId] = useState<string>('')
@@ -58,7 +76,13 @@ export function DeskWorkbenchPage() {
   const [handoffPkg, setHandoffPkg] = useState<HandoffPackage | null>(null)
   const [toolTrace, setToolTrace] = useState<ToolExecutionRecord[]>([])
   const [crm, setCrm] = useState<CRMProfileResponse | null>(null)
-  const [rightTab, setRightTab] = useState<'copilot' | 'crm' | 'context'>('copilot')
+  const [rightTab, setRightTab] = useState<'copilot' | 'crm' | 'context'>('crm')
+  const [inspectorOpen, setInspectorOpen] = useState(() => prefs.defaultInspectorOpen)
+  const [queueSearch, setQueueSearch] = useState('')
+  const [cannedOpen, setCannedOpen] = useState(false)
+  const [addingMemory, setAddingMemory] = useState(false)
+  const [showAllTickets, setShowAllTickets] = useState(false)
+  const [showAllOrders, setShowAllOrders] = useState(false)
   const [assist, setAssist] = useState<AssistSuggestion | null>(null)
   const [assistLoading, setAssistLoading] = useState(false)
   const [ticketModalOpen, setTicketModalOpen] = useState(false)
@@ -75,6 +99,80 @@ export function DeskWorkbenchPage() {
   const [newMemCat, setNewMemCat] = useState<VisitorMemory['category']>('preference')
   const [newMemText, setNewMemText] = useState('')
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+  const [activeCitation, setActiveCitation] = useState<CitationMeta | null>(null)
+  const timelineRef = useRef<HTMLDivElement>(null)
+  const [showScrollBottom, setShowScrollBottom] = useState(false)
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null)
+  const [highlightedTurnId, setHighlightedTurnId] = useState<string | null>(null)
+  const [skillGroups, setSkillGroups] = useState<SkillGroup[]>([])
+  const [currentSkillGroup, setCurrentSkillGroup] = useState<string>('general')
+
+  useEffect(() => {
+    if (!token) return
+    deskApi.listSkillGroups(token).then(setSkillGroups).catch(() => {})
+  }, [token])
+
+  // Keyboard shortcut ⌘. / Ctrl+. to toggle right inspector
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === '.') {
+        e.preventDefault()
+        setInspectorOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const timelineTurns = useMemo(() => buildTimelineTurns(messages), [messages])
+
+  const updateActiveTurnFromScroll = useCallback(() => {
+    const container = timelineRef.current
+    if (!container) return
+    const nodes = container.querySelectorAll<HTMLElement>('[data-turn-id]')
+    if (nodes.length === 0) return
+    const containerTop = container.getBoundingClientRect().top
+    let bestId: string | null = nodes[0]?.dataset.turnId ?? null
+    for (const node of nodes) {
+      const offset = node.getBoundingClientRect().top - containerTop
+      if (offset <= 120) {
+        bestId = node.dataset.turnId ?? bestId
+      } else {
+        break
+      }
+    }
+    setActiveTurnId(bestId)
+  }, [])
+
+  const handleJumpToTurn = useCallback((turnId: string) => {
+    const container = timelineRef.current
+    if (!container) return
+    const target = container.querySelector<HTMLElement>(`[data-turn-id="${turnId}"]`)
+    if (!target) return
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setActiveTurnId(turnId)
+    setHighlightedTurnId(turnId)
+    window.setTimeout(() => {
+      setHighlightedTurnId((cur) => (cur === turnId ? null : cur))
+    }, 1000)
+  }, [])
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const el = timelineRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior })
+  }, [])
+
+  useEffect(() => {
+    scrollToBottom('auto')
+    setShowScrollBottom(false)
+  }, [activeId, scrollToBottom])
+
+  useEffect(() => {
+    if (!showScrollBottom) {
+      scrollToBottom('smooth')
+    }
+  }, [messages.length, showScrollBottom, scrollToBottom])
 
   const refreshList = useCallback(async () => {
     if (!token) return
@@ -107,6 +205,7 @@ export function DeskWorkbenchPage() {
   const handleGenerateAssist = async () => {
     if (!token || !activeId || assistLoading) return
     setAssistLoading(true)
+    setInspectorOpen(true)
     setRightTab('copilot')
     try {
       const res = await deskApi.generateCopilotAssist(token, activeId)
@@ -197,29 +296,67 @@ export function DeskWorkbenchPage() {
     }
   }
 
+  const visibleConversations = conversations.filter((c) => {
+    const q = queueSearch.trim().toLowerCase()
+    if (!q) return true
+    return (
+      (c.visitor_display_name || '').toLowerCase().includes(q) ||
+      (c.visitor_external_id || '').toLowerCase().includes(q) ||
+      c.id.toLowerCase().includes(q)
+    )
+  })
+
+  const visibleOrders = showAllOrders ? (crm?.orders ?? []) : (crm?.orders ?? []).slice(0, 2)
+  const visibleTickets = showAllTickets ? (crm?.tickets ?? []) : (crm?.tickets ?? []).slice(0, 2)
+  const activeStatusMeta = activeConv
+    ? conversationStatusMeta(activeConv.status, activeConv.assigned_operator_id, locale)
+    : null
+  const isWaitingForHuman =
+    activeConv?.status === 'human_handling' && !activeConv.assigned_operator_id
+  const isClaimedByHuman =
+    activeConv?.status === 'human_handling' && Boolean(activeConv.assigned_operator_id)
+  const showMinimap = prefs.showTimelineMinimap && timelineTurns.length >= 2
+  const activeVisitorName =
+    activeConv?.visitor_display_name ||
+    crm?.visitor.display_name ||
+    activeConv?.visitor_external_id ||
+    crm?.visitor.external_id ||
+    '访客'
+
   return (
-    <div className="grid h-full min-h-0 grid-cols-12 overflow-hidden">
-      {/* Col 1: Conversation Queue */}
-      <section className="col-span-3 flex min-h-0 flex-col overflow-hidden border-r border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-4 py-3">
-          <h2 className="text-sm font-semibold text-slate-900">会话队列</h2>
-          <div className="mt-2.5 flex flex-wrap gap-1">
+    <div className="flex h-full min-h-0 overflow-hidden bg-white">
+      {/* Col 1: Calm Conversation Queue */}
+      <section className="flex w-[276px] shrink-0 min-h-0 flex-col overflow-hidden border-r border-zinc-200/70 bg-[#FAFAFA]">
+        <div className="px-3.5 pt-4 pb-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[13px] font-semibold tracking-tight text-zinc-900">{t('wb.title')}</h2>
+            <span className="text-[11px] text-zinc-400 tabular-nums">{visibleConversations.length}</span>
+          </div>
+          <div className="relative mt-2.5">
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-400" />
+            <input
+              value={queueSearch}
+              onChange={(e) => setQueueSearch(e.target.value)}
+              placeholder={t('wb.searchPlaceholder')}
+              className="w-full rounded-lg border border-zinc-200/80 bg-white py-1.5 pl-8 pr-2.5 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+            />
+          </div>
+          <div className="mt-2.5 flex items-center gap-0.5 rounded-lg bg-zinc-200/50 p-0.5">
             {[
-              { id: '', label: '全部' },
-              { id: 'human_handling', label: '人工处理' },
-              { id: 'awaiting_approval', label: '待审批' },
-              { id: 'ai_handling', label: 'AI 接待' },
-              { id: 'resolved', label: '已解决' },
+              { id: '', label: t('wb.filterAll') },
+              { id: 'human_handling', label: t('wb.filterHuman') },
+              { id: 'awaiting_approval', label: t('wb.filterApproval') },
+              { id: 'resolved', label: t('wb.filterResolved') },
             ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
                 className={cn(
-                  'rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+                  'flex-1 rounded-md py-1 text-[11px] font-medium transition-all',
                   filter === tab.id
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+                    ? 'bg-white text-zinc-900 shadow-2xs'
+                    : 'text-zinc-500 hover:text-zinc-800',
                 )}
               >
                 {tab.label}
@@ -227,829 +364,1139 @@ export function DeskWorkbenchPage() {
             ))}
           </div>
         </div>
-        <div className="flex-1 divide-y divide-slate-100 overflow-y-auto">
-          {conversations.length === 0 && (
-            <div className="p-6 text-center text-xs text-slate-400">暂无会话</div>
+
+        <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
+          {visibleConversations.length === 0 && (
+            <div className="py-12 text-center text-xs text-zinc-400">{t('wb.emptyQueue')}</div>
           )}
-          {conversations.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setActiveId(c.id)}
-              className={cn(
-                'w-full px-4 py-3 text-left transition-colors',
-                activeId === c.id ? 'bg-indigo-50/60' : 'hover:bg-slate-50',
-              )}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-semibold text-slate-900">
-                  {c.visitor_display_name || c.visitor_external_id || c.id.slice(0, 8)}
-                </span>
-                <span className="text-[11px] text-slate-400 tabular-nums">
-                  {formatTime(c.updated_at)}
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-mono text-[11px] text-slate-400">#{c.id.slice(0, 8)}</span>
-                  <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
-                    {channelBadgeLabel(c.channel_kind)}
-                  </span>
+          {visibleConversations.map((c) => {
+            const st = conversationStatusMeta(c.status, c.assigned_operator_id, locale)
+            const selected = activeId === c.id
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => {
+                  setActiveId(c.id)
+                  setShowAllTickets(false)
+                  setShowAllOrders(false)
+                }}
+                className={cn(
+                  'w-full rounded-xl px-3 py-2.5 text-left transition-all',
+                  selected
+                    ? 'bg-white shadow-2xs ring-1 ring-zinc-200/80'
+                    : 'hover:bg-zinc-200/40',
+                )}
+              >
+                <div className="flex items-center gap-2.5">
+                  <UserAvatar
+                    name={c.visitor_display_name || c.visitor_external_id || '访客'}
+                    size="sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-[13px] font-medium text-zinc-900">
+                        {c.visitor_display_name || c.visitor_external_id || c.id.slice(0, 8)}
+                      </span>
+                      <span className="shrink-0 text-[11px] text-zinc-400 tabular-nums">
+                        {formatTime(c.updated_at)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-500">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
+                        <span>{st.label}</span>
+                      </span>
+                      <span className="text-zinc-300">·</span>
+                      <span className="text-zinc-400">{channelBadgeLabel(c.channel_kind, locale)}</span>
+                    </div>
+                  </div>
                 </div>
-                <StatusBadge status={c.status} />
-              </div>
-            </button>
-          ))}
+              </button>
+            )
+          })}
         </div>
       </section>
 
-      {/* Col 2: Conversation Timeline & Public/Internal Composer */}
-      <section className="col-span-6 flex min-h-0 flex-col overflow-hidden bg-slate-50">
+      {/* Col 2: Open Editorial Conversation Canvas */}
+      <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
         {activeConv ? (
           <>
-            <header className="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-3">
-              <div className="flex items-center gap-2.5">
-                <span className="font-mono text-xs font-semibold text-slate-700">
-                  #{activeConv.id.slice(0, 8)}
-                </span>
-                <StatusBadge status={activeConv.status} />
+            <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-100 bg-white px-6">
+              <div className="flex min-w-0 items-center gap-3">
+                <UserAvatar name={activeVisitorName} size="sm" />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-semibold text-zinc-900">
+                      {activeVisitorName}
+                    </span>
+                    {activeStatusMeta && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
+                        <span className={cn('h-1.5 w-1.5 rounded-full', activeStatusMeta.dot)} />
+                        {activeStatusMeta.label}
+                      </span>
+                    )}
+                    {skillGroups.length > 0 && (
+                      <select
+                        value={currentSkillGroup}
+                        onChange={(e) => {
+                          const next = e.target.value
+                          setCurrentSkillGroup(next)
+                          if (activeId) {
+                            void deskApi.assignSkillGroup(token, activeId, next)
+                          }
+                        }}
+                        title={t('wb.skillGroupTitle')}
+                        className="rounded-md border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 focus:border-zinc-400 focus:outline-none"
+                      >
+                        {skillGroups.map((g) => (
+                          <option key={g.slug} value={g.slug}>
+                            {g.slug === 'general'
+                              ? t('wb.skillGeneral')
+                              : g.slug === 'after_sales'
+                                ? t('wb.skillAfterSales')
+                                : g.slug === 'vip'
+                                  ? t('wb.skillVip')
+                                  : g.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                </div>
               </div>
+
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   disabled={assistLoading}
                   onClick={() => void handleGenerateAssist()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
                 >
                   {assistLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
                   )}
-                  AI 辅助
+                  {t('wb.aiAssist')}
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenTicketModal}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
                 >
                   <ClipboardList className="h-3.5 w-3.5" />
-                  转工单
+                  {t('wb.toTicket')}
                 </button>
-                {activeConv.status !== 'human_handling' && activeConv.status !== 'resolved' && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleAction('claim')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700"
-                  >
-                    <Headphones className="h-3.5 w-3.5" />
-                    接管会话
-                  </button>
-                )}
                 {activeConv.status === 'human_handling' && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('return')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    交回 AI
+                    {t('wb.returnAI')}
                   </button>
                 )}
-                {activeConv.status !== 'resolved' && (
+                {activeConv.status !== 'resolved' && !isClaimedByHuman && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleAction('claim')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
+                  >
+                    <Headphones className="h-3.5 w-3.5" />
+                    {isWaitingForHuman ? '立即接入' : t('wb.claim')}
+                  </button>
+                )}
+                {isClaimedByHuman && (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('resolve')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
-                    标记解决
+                    {t('wb.resolve')}
                   </button>
                 )}
+                {!isClaimedByHuman && activeConv.status !== 'resolved' && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleAction('resolve')}
+                    title="直接标记已解决"
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-500 transition hover:bg-zinc-100 hover:text-emerald-700"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <div className="mx-1 h-4 w-px bg-zinc-200/80" />
+                <button
+                  type="button"
+                  onClick={() => setInspectorOpen((v) => !v)}
+                  title={inspectorOpen ? '收起右侧详情' : '展开右侧详情'}
+                  className={cn(
+                    'flex h-8 w-8 items-center justify-center rounded-lg transition',
+                    inspectorOpen
+                      ? 'bg-zinc-100 text-zinc-900'
+                      : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800',
+                  )}
+                >
+                  <PanelRight className="h-4 w-4" />
+                </button>
               </div>
             </header>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-5">
-              {messages.map((m) => {
-                const isInternal = (m.metadata as { visibility?: string })?.visibility === 'internal'
-                if (isInternal) {
-                  return (
-                    <div
-                      key={m.id}
-                      className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-950"
-                    >
-                      <div className="mb-1 flex items-center gap-1.5 font-semibold text-amber-800">
-                        <Lock className="h-3 w-3" />
-                        内部备注（仅坐席可见） · {formatTime(m.created_at)}
-                      </div>
-                      <div className="whitespace-pre-wrap">{m.content}</div>
-                    </div>
-                  )
-                }
-                const isVisitor = m.role === 'visitor'
-                return (
-                  <div
-                    key={m.id}
-                    className={cn('flex gap-2.5', isVisitor ? 'justify-start' : 'justify-end')}
-                  >
-                    {isVisitor && (
-                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-200 text-slate-700">
-                        <User className="h-3.5 w-3.5" />
-                      </div>
-                    )}
-                    <div
-                      className={cn(
-                        'max-w-[78%] rounded-2xl px-4 py-2.5 text-sm',
-                        isVisitor
-                          ? 'border border-zinc-200/90 bg-white text-zinc-900 shadow-2xs'
-                          : m.role === 'operator'
-                            ? 'bg-zinc-900 text-white'
-                            : 'border border-indigo-200/70 bg-indigo-50/70 text-zinc-900',
-                      )}
-                    >
-                      <div className={cn('mb-1 text-[10px]', m.role === 'operator' ? 'text-zinc-300' : 'text-zinc-400')}>
-                        {isVisitor ? '访客' : m.role === 'operator' ? '人工坐席' : 'AI 助手'} ·{' '}
-                        {formatTime(m.created_at)}
-                      </div>
-                      {isVisitor ? (
-                        <div className="space-y-2">
-                          {m.metadata?.card && <OrderCard order={m.metadata.card} compact />}
-                          {Array.isArray(m.metadata?.attachments) && m.metadata.attachments.length > 0 && (
-                            <div className="space-y-1.5">
-                              <div className="flex flex-wrap gap-1.5">
-                                {(m.metadata.attachments as UploadedAttachment[]).map((att) => (
-                                  <button
-                                    key={att.id}
-                                    type="button"
-                                    onClick={() => setLightboxUrl(att.url)}
-                                    className="overflow-hidden rounded-xl border border-zinc-200"
-                                  >
-                                    <img
-                                      src={att.url}
-                                      alt={att.filename}
-                                      className="h-24 w-24 object-cover transition hover:scale-105"
-                                    />
-                                  </button>
-                                ))}
-                              </div>
-                              {(m.metadata.attachments as UploadedAttachment[]).map(
-                                (att) =>
-                                  att.analysis_text && (
-                                    <div
-                                      key={`${att.id}-note`}
-                                      className="rounded-lg bg-indigo-50/70 px-2.5 py-1.5 text-[11px] text-indigo-900"
-                                    >
-                                      图片识别摘要：{att.analysis_text}
-                                    </div>
-                                  ),
-                              )}
-                            </div>
-                          )}
-                          <div className="whitespace-pre-wrap">{m.content}</div>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <MarkdownBody content={m.content} inverted={m.role === 'operator'} />
-                          {Array.isArray(m.metadata?.cards) && m.metadata.cards.length > 0 && (
-                            <div className="space-y-1.5 text-zinc-900">
-                              {m.metadata.cards.map((card) => (
-                                <OrderCard key={card.order_id} order={card} compact />
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    {!isVisitor && (
-                      <div
-                        className={cn(
-                          'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white',
-                          m.role === 'operator' ? 'bg-zinc-900' : 'bg-indigo-600',
-                        )}
-                      >
-                        {m.role === 'operator' ? (
-                          <Headphones className="h-3.5 w-3.5" />
-                        ) : (
-                          <Bot className="h-3.5 w-3.5" />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-
-            {/* Public Reply vs Private Internal Note Composer */}
-            <div
-              className={cn(
-                'border-t p-4 transition-colors',
-                visibility === 'internal'
-                  ? 'border-amber-300 bg-amber-50/90'
-                  : 'border-slate-200 bg-white',
-              )}
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <div className="flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setVisibility('public')}
-                    className={cn(
-                      'rounded-md px-2.5 py-1 text-xs font-medium',
-                      visibility === 'public'
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:bg-slate-100',
-                    )}
-                  >
-                    公开回复访客
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVisibility('internal')}
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium',
-                      visibility === 'internal'
-                        ? 'bg-amber-600 text-white'
-                        : 'text-amber-800 hover:bg-amber-100',
-                    )}
-                  >
-                    <Lock className="h-3 w-3" />
-                    内部备注
-                  </button>
-                </div>
-                <div className="flex gap-1">
-                  {CANNED_REPLIES.map((tpl, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setComposer(tpl)}
-                      className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-600 hover:border-indigo-600 hover:text-indigo-600"
-                    >
-                      快捷回复 {idx + 1}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <textarea
-                  rows={2}
-                  value={composer}
-                  onChange={(e) => setComposer(e.target.value)}
-                  placeholder={
-                    visibility === 'internal'
-                      ? '输入仅坐席可见的内部协同备注（不会推送给访客）...'
-                      : '输入回复内容发送给访客...'
-                  }
-                  className={cn(
-                    'flex-1 resize-none rounded-xl border px-3 py-2 text-sm focus:outline-none',
-                    visibility === 'internal'
-                      ? 'border-amber-300 bg-white focus:border-amber-500'
-                      : 'border-slate-300 bg-slate-50 focus:border-indigo-600 focus:bg-white',
-                  )}
+            <div className="relative flex-1 min-h-0 overflow-hidden">
+              {showMinimap && (
+                <TimelineMinimap
+                  turns={timelineTurns}
+                  activeTurnId={activeTurnId}
+                  onSelectTurn={handleJumpToTurn}
+                  noReplyLabel={t('minimap.noReply')}
                 />
-                <button
-                  type="button"
-                  disabled={busy || !composer.trim()}
-                  onClick={() => void handleReply()}
+              )}
+
+              <div
+                ref={timelineRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget
+                  const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+                  setShowScrollBottom(distFromBottom > 140)
+                  updateActiveTurnFromScroll()
+                }}
+                className="h-full overflow-y-auto"
+              >
+                <div
                   className={cn(
-                    'inline-flex items-center gap-1.5 self-end rounded-xl px-4 py-2.5 text-xs font-medium text-white disabled:opacity-40',
-                    visibility === 'internal'
-                      ? 'bg-amber-600 hover:bg-amber-700'
-                      : 'bg-zinc-900 hover:bg-zinc-800',
+                    'mx-auto max-w-[740px] space-y-5 py-7',
+                    showMinimap ? 'pl-11 pr-6' : 'px-6',
                   )}
                 >
-                  <Send className="h-3.5 w-3.5" />
-                  {visibility === 'internal' ? '记录备注' : '发送'}
-                </button>
+                  {messages.map((m, idx) => {
+                    const prevMsg = idx > 0 ? messages[idx - 1] : undefined
+                    const showDayDivider = isDifferentDay(prevMsg?.created_at, m.created_at)
+                    const meta = (m.metadata ?? {}) as Record<string, unknown>
+                    const isInternal = meta.visibility === 'internal'
+                    const latencyMs = typeof meta.latency_ms === 'number' ? meta.latency_ms : undefined
+                    const toolSteps = Array.isArray(meta.tool_steps)
+                      ? (meta.tool_steps as ToolStepMeta[])
+                      : undefined
+                    const reasoning = typeof meta.reasoning === 'string' ? meta.reasoning : undefined
+                    const citations = Array.isArray(meta.citations)
+                      ? (meta.citations as CitationMeta[])
+                      : undefined
+
+                    const dayDividerEl = showDayDivider ? (
+                      <TimelineDayDivider label={formatDayDividerLabel(m.created_at, locale)} />
+                    ) : null
+
+                    if (isInternal) {
+                      return (
+                        <div key={m.id} className="space-y-4">
+                          {dayDividerEl}
+                          <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-4 py-3 text-xs text-amber-950">
+                            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-amber-800">
+                              <Lock className="h-3 w-3" />
+                              内部备注（仅坐席可见） · {formatTime(m.created_at)}
+                            </div>
+                            <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
+                          </div>
+                        </div>
+                      )
+                    }
+
+                    if (m.role === 'system') {
+                      return (
+                        <div key={m.id} className="space-y-4">
+                          {dayDividerEl}
+                          <div className="flex justify-center py-0.5">
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200/70 bg-zinc-50 px-3 py-1 text-[11px] text-zinc-500">
+                              <span>{m.content}</span>
+                              <span className="text-[10px] text-zinc-400 tabular-nums">
+                                {formatTime(m.created_at)}
+                              </span>
+                            </span>
+                          </div>
+                        </div>
+                      )
+                    }
+
+                    const isVisitor = m.role === 'visitor'
+                    const isOperator = m.role === 'operator'
+
+                    if (isVisitor) {
+                      const turnId = `turn-${m.id}`
+                      const isHighlighted = highlightedTurnId === turnId
+                      return (
+                        <div
+                          key={m.id}
+                          data-turn-id={turnId}
+                          className={cn(
+                            'scroll-mt-5 space-y-4 rounded-2xl transition-colors duration-500',
+                            isHighlighted && 'bg-zinc-100/70 p-2 -mx-2 ring-1 ring-zinc-300/80',
+                          )}
+                        >
+                          {dayDividerEl}
+                          <div className="group/msg flex items-start gap-3">
+                            <UserAvatar name={activeVisitorName} size="sm" />
+                            <div className="max-w-[78%]">
+                              <div className="mb-1 text-[11px] text-zinc-400">
+                                {activeVisitorName}
+                              </div>
+                              <div className="rounded-2xl rounded-tl-sm bg-[#F4F4F5] px-4 py-2.5 text-[14px] leading-relaxed text-zinc-900">
+                                <div className="space-y-2">
+                                  {m.metadata?.card && <OrderCard order={m.metadata.card} compact />}
+                                  {Array.isArray(m.metadata?.attachments) && m.metadata.attachments.length > 0 && (
+                                    <div className="space-y-1.5">
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {(m.metadata.attachments as UploadedAttachment[]).map((att) => (
+                                          <button
+                                            key={att.id}
+                                            type="button"
+                                            onClick={() => setLightboxUrl(att.url)}
+                                            className="overflow-hidden rounded-xl ring-1 ring-black/10"
+                                          >
+                                            <img
+                                              src={att.url}
+                                              alt={att.filename}
+                                              className="h-24 w-24 object-cover transition hover:scale-105"
+                                            />
+                                          </button>
+                                        ))}
+                                      </div>
+                                      {(m.metadata.attachments as UploadedAttachment[]).map(
+                                        (att) =>
+                                          att.analysis_text && (
+                                            <div
+                                              key={`${att.id}-note`}
+                                              className="rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px] text-zinc-600"
+                                            >
+                                              图片识别：{att.analysis_text}
+                                            </div>
+                                          ),
+                                      )}
+                                    </div>
+                                  )}
+                                  <div className="whitespace-pre-wrap">{m.content}</div>
+                                </div>
+                              </div>
+                              <MessageMetaBar text={m.content} createdAt={m.created_at} align="left" />
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    }
+
+                    if (isOperator) {
+                      return (
+                        <div key={m.id} className="space-y-4">
+                          {dayDividerEl}
+                          <div className="group/msg flex items-start justify-end gap-3">
+                            <div className="max-w-[78%] text-right">
+                              <div className="mb-1 text-[11px] text-zinc-400">
+                                {profile?.name || '人工坐席'}
+                              </div>
+                              <div className="inline-block rounded-2xl rounded-tr-sm bg-zinc-900 px-4 py-2.5 text-left text-[14px] leading-relaxed text-white">
+                                <MarkdownBody content={m.content} inverted />
+                              </div>
+                              <MessageMetaBar text={m.content} createdAt={m.created_at} align="right" />
+                            </div>
+                            <UserAvatar
+                              src={profile?.avatar_url || 'preset:agent-luna'}
+                              name={profile?.name || '人工坐席'}
+                              size="sm"
+                            />
+                          </div>
+                        </div>
+                      )
+                    }
+
+                    // AI Assistant Reply — open editorial canvas with collapsible WorkLog & hover meta bar
+                    return (
+                      <div key={m.id} className="space-y-4">
+                        {dayDividerEl}
+                        <div className="group/msg flex items-start gap-3">
+                          <UserAvatar src="preset:bot-indigo" name="AI" size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <div className="mb-1 text-[11px] text-zinc-400">
+                              {locale === 'en' ? 'AI Assistant' : 'AI 助手'}
+                            </div>
+                            <AssistantWorkLog
+                              toolSteps={toolSteps}
+                              reasoning={reasoning}
+                              latencyMs={latencyMs}
+                            />
+                            <div className="text-[14px] leading-7 text-zinc-800">
+                              <MarkdownBody content={m.content} />
+                            </div>
+                            {Array.isArray(m.metadata?.cards) && m.metadata.cards.length > 0 && (
+                              <div className="mt-2.5 max-w-md space-y-2">
+                                {m.metadata.cards.map((card) => (
+                                  <OrderCard key={card.order_id} order={card} compact />
+                                ))}
+                              </div>
+                            )}
+                            <MessageMetaBar
+                              text={m.content}
+                              createdAt={m.created_at}
+                              latencyMs={latencyMs}
+                              citations={citations}
+                              align="left"
+                              onSelectCitation={(c) => setActiveCitation(c)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+              <ScrollToBottomButton
+                visible={showScrollBottom}
+                onClick={() => scrollToBottom('smooth')}
+              />
+            </div>
+
+            {/* Unified Floating Composer with Kbd & Frosted Quick-Reply Popover */}
+            <div className="shrink-0 bg-white px-6 pt-2 pb-5">
+              <div className="mx-auto max-w-[740px]">
+                <div
+                  className={cn(
+                    'relative rounded-2xl border transition-colors',
+                    visibility === 'internal'
+                      ? 'border-amber-300 bg-amber-50/50'
+                      : 'border-zinc-200/90 bg-white shadow-2xs focus-within:border-zinc-400',
+                  )}
+                >
+                  <textarea
+                    rows={2}
+                    value={composer}
+                    onChange={(e) => {
+                      setComposer(e.target.value)
+                      e.currentTarget.style.height = 'auto'
+                      e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 150)}px`
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                        e.preventDefault()
+                        void handleReply()
+                      }
+                    }}
+                    placeholder={
+                      visibility === 'internal'
+                        ? t('wb.notePlaceholder')
+                        : t('wb.replyPlaceholder')
+                    }
+                    className="w-full resize-none bg-transparent px-4 pt-3 pb-1 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                  />
+                  <div className="flex items-center justify-between px-3 py-2">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setVisibility('public')}
+                        className={cn(
+                          'rounded-lg px-2.5 py-1 text-[11px] font-medium transition',
+                          visibility === 'public'
+                            ? 'bg-zinc-900/[0.06] text-zinc-950'
+                            : 'text-zinc-500 hover:bg-zinc-900/[0.04] hover:text-zinc-800',
+                        )}
+                      >
+                        {t('wb.publicReply')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setVisibility('internal')}
+                        className={cn(
+                          'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition',
+                          visibility === 'internal'
+                            ? 'bg-amber-200/70 text-amber-900'
+                            : 'text-zinc-500 hover:bg-zinc-900/[0.04] hover:text-zinc-800',
+                        )}
+                      >
+                        <Lock className="h-3 w-3" />
+                        {t('wb.internalNote')}
+                      </button>
+
+                      <div className="relative ml-1">
+                        <button
+                          type="button"
+                          onClick={() => setCannedOpen((v) => !v)}
+                          className={cn(
+                            'inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition',
+                            cannedOpen
+                              ? 'bg-zinc-900/[0.06] text-zinc-950'
+                              : 'text-zinc-500 hover:bg-zinc-900/[0.04] hover:text-zinc-800',
+                          )}
+                        >
+                          <Zap className="h-3 w-3" />
+                          {t('wb.quickReplies')}
+                        </button>
+                        <PopoverPanel
+                          open={cannedOpen}
+                          onClose={() => setCannedOpen(false)}
+                          className="absolute bottom-9 left-0 w-80 p-1.5"
+                        >
+                          {CANNED_REPLIES.map((tpl, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => {
+                                setComposer(tpl)
+                                setCannedOpen(false)
+                              }}
+                              className="block w-full rounded-lg px-3 py-2 text-left text-xs text-zinc-700 transition hover:bg-zinc-900/[0.04] hover:text-zinc-950"
+                            >
+                              {tpl}
+                            </button>
+                          ))}
+                        </PopoverPanel>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="hidden items-center gap-1 text-[10px] text-zinc-400 sm:inline-flex">
+                        <Kbd>⌘↵</Kbd>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy || !composer.trim()}
+                        onClick={() => void handleReply()}
+                        title={visibility === 'internal' ? '记录内部备注' : '发送消息'}
+                        className={cn(
+                          'flex h-8 w-8 items-center justify-center rounded-full text-white shadow-2xs transition active:scale-[0.94] disabled:opacity-30',
+                          visibility === 'internal'
+                            ? 'bg-amber-600 hover:bg-amber-700'
+                            : 'bg-zinc-900 hover:bg-zinc-800',
+                        )}
+                      >
+                        <ArrowUp className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-slate-400">
-            从左侧选择一条会话开始处理
+          <div className="flex flex-1 items-center justify-center text-sm text-zinc-400">
+            {t('wb.selectPrompt')}
           </div>
         )}
       </section>
 
-      {/* Col 3: Tabbed Right Inspector (Copilot / CRM & Orders / Context & Ledger) */}
-      <aside className="col-span-3 flex min-h-0 flex-col overflow-hidden border-l border-slate-200 bg-white">
-        <div className="flex border-b border-slate-200 px-2 pt-2">
-          {[
-            { id: 'copilot' as const, label: 'AI 辅助' },
-            { id: 'crm' as const, label: '客户与订单' },
-            { id: 'context' as const, label: '交接与账本' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setRightTab(t.id)}
-              className={cn(
-                'flex-1 border-b-2 pb-2 text-xs font-medium transition-colors',
-                rightTab === t.id
-                  ? 'border-indigo-600 text-indigo-700'
-                  : 'border-transparent text-slate-500 hover:text-slate-800',
-              )}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {ticketNotice && (
-          <div className="mx-3 mt-3 flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-            <span>{ticketNotice}</span>
-            <Link to="/desk/tickets" className="font-semibold underline">
-              查看工单
-            </Link>
+      {/* Col 3: Collapsible Calm Right Inspector */}
+      {inspectorOpen && (
+        <aside className="flex w-[312px] shrink-0 min-h-0 flex-col overflow-hidden border-l border-zinc-200/70 bg-[#FAFAFA]">
+          <div className="flex h-14 shrink-0 items-end gap-5 border-b border-zinc-200/70 px-5">
+            {[
+              { id: 'crm' as const, label: t('wb.tabCustomer') },
+              { id: 'copilot' as const, label: t('wb.tabCopilot') },
+              { id: 'context' as const, label: t('wb.tabActivity') },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setRightTab(t.id)}
+                className={cn(
+                  'border-b-2 pb-3 text-xs font-medium transition-colors',
+                  rightTab === t.id
+                    ? 'border-zinc-900 text-zinc-900'
+                    : 'border-transparent text-zinc-400 hover:text-zinc-700',
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
-        )}
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          {rightTab === 'copilot' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-                  智能回复助手（仅推荐，不自动发送）
-                </h3>
-                <button
-                  type="button"
-                  disabled={!activeId || assistLoading}
-                  onClick={() => void handleGenerateAssist()}
-                  className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
-                >
-                  {assistLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                  {assist ? '重新生成' : '生成推荐回复'}
-                </button>
-              </div>
+          {ticketNotice && (
+            <div className="mx-4 mt-3 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+              <span>{ticketNotice}</span>
+              <Link to="/desk/tickets" className="font-medium underline">
+                查看
+              </Link>
+            </div>
+          )}
 
-              {assist ? (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-indigo-950">情况摘要</span>
-                      <span
-                        className={cn(
-                          'rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                          assist.confidence === 'high'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : assist.confidence === 'medium'
-                              ? 'bg-amber-100 text-amber-800'
-                              : 'bg-slate-200 text-slate-700',
-                        )}
-                      >
-                        置信度: {assist.confidence}
-                      </span>
+          <div className="flex-1 overflow-y-auto px-5 py-4">
+            {rightTab === 'copilot' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-zinc-700">{t('wb.copilotTitle')}</span>
+                  <button
+                    type="button"
+                    disabled={!activeId || assistLoading}
+                    onClick={() => void handleGenerateAssist()}
+                    className="inline-flex items-center gap-1 rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                  >
+                    {assistLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                    {assist ? t('wb.copilotRegenerate') : t('wb.copilotGenerate')}
+                  </button>
+                </div>
+
+                {assist ? (
+                  <div className="space-y-4 divide-y divide-zinc-200/70 text-xs">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                        <span>{t('wb.copilotSummary')}</span>
+                        <span>{t('wb.copilotConfidence', { level: assist.confidence })}</span>
+                      </div>
+                      <p className="leading-relaxed text-zinc-700">{assist.summary}</p>
                     </div>
-                    <p className="mt-1.5 leading-relaxed text-slate-700">{assist.summary}</p>
-                  </div>
 
-                  <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs">
-                    <div className="font-semibold text-slate-800">推荐回复草稿</div>
-                    <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-slate-700">
-                      {assist.suggested_reply}
-                    </p>
-                    <div className="mt-3 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVisibility('public')
-                          setComposer(assist.suggested_reply)
-                        }}
-                        className="flex-1 rounded-lg border border-indigo-600 bg-white py-1.5 text-xs font-medium text-indigo-600 hover:bg-indigo-50"
-                      >
-                        填入输入框
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          if (!activeId) return
-                          setBusy(true)
-                          try {
-                            await deskApi.reply(token, activeId, assist.suggested_reply, 'public')
-                            await refreshDetail(activeId)
-                          } finally {
-                            setBusy(false)
-                          }
-                        }}
-                        className="flex-1 rounded-lg bg-zinc-900 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
-                      >
-                        一键发送
-                      </button>
-                    </div>
-                  </div>
-
-                  {assist.recommended_actions?.length > 0 && (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                      <div className="font-semibold text-slate-800">建议下一步操作</div>
-                      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-slate-700">
-                        {assist.recommended_actions.map((act, idx) => (
-                          <li key={idx}>{act}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {assist.citations?.length > 0 && (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                      <div className="font-semibold text-slate-800">命中政策依据</div>
-                      <div className="mt-1.5 space-y-2">
-                        {assist.citations.map((c) => (
-                          <div key={c.doc_id} className="rounded-lg border border-slate-200 bg-white p-2">
-                            <div className="font-medium text-indigo-700">《{c.title}》</div>
-                            <p className="mt-0.5 line-clamp-3 text-[11px] text-slate-600">
-                              {c.excerpt}
-                            </p>
-                          </div>
-                        ))}
+                    <div className="space-y-2.5 pt-4">
+                      <div className="text-[11px] font-medium text-zinc-500">
+                        {t('wb.copilotEditableHint')}
+                      </div>
+                      <p className="whitespace-pre-wrap rounded-xl bg-white p-3 leading-relaxed text-zinc-800 ring-1 ring-zinc-200/70">
+                        {assist.suggested_reply}
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVisibility('public')
+                            setComposer(assist.suggested_reply)
+                          }}
+                          className="flex-1 rounded-lg border border-zinc-200 bg-white py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                        >
+                          {t('wb.copilotInsert')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            if (!activeId) return
+                            setBusy(true)
+                            try {
+                              await deskApi.reply(token, activeId, assist.suggested_reply, 'public')
+                              await refreshDetail(activeId)
+                            } finally {
+                              setBusy(false)
+                            }
+                          }}
+                          className="flex-1 rounded-lg bg-zinc-900 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                        >
+                          {t('wb.copilotSendNow')}
+                        </button>
                       </div>
                     </div>
-                  )}
-                </div>
-              ) : (
-                <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
-                  点击上方「生成推荐回复」，AI 将结合历史对话、客户订单与官方政策草拟回复（不会自动发给访客）。
-                </div>
-              )}
-            </div>
-          )}
 
-          {rightTab === 'crm' && (
-            <div className="space-y-4">
-              {crm ? (
-                <>
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-900">
-                        {crm.visitor.display_name || crm.visitor.external_id}
-                      </span>
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                        {crm.visitor.tier}
-                      </span>
-                    </div>
-                    <div className="mt-1 font-mono text-[11px] text-slate-500">
-                      UID: {crm.visitor.external_id} · 历史会话 {crm.visitor.conversation_count} 次
-                    </div>
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {crm.visitor.tags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md bg-white px-2 py-0.5 text-[10px] font-medium text-slate-600 ring-1 ring-slate-200"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Cross-session Visitor Long-Term Memory */}
-                  <div className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3 text-xs">
-                    <h4 className="mb-2 flex items-center gap-1.5 font-semibold text-slate-900">
-                      <Brain className="h-3.5 w-3.5 text-indigo-600" />
-                      客户长期记忆 ({memories.length})
-                    </h4>
-                    <div className="space-y-1.5">
-                      {memories.length === 0 ? (
-                        <p className="text-[11px] text-slate-400">
-                          客户提供的邮箱、发票抬头、配送偏好等将自动沉淀在此，跨会话复用
-                        </p>
-                      ) : (
-                        memories.map((mem) => (
-                          <div
-                            key={mem.id}
-                            className="flex items-start justify-between gap-2 rounded-lg border border-indigo-100/80 bg-white px-2.5 py-1.5"
-                          >
-                            <div className="min-w-0">
-                              <span className="mr-1.5 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700">
-                                {memoryCategoryLabel(mem.category)}
-                              </span>
-                              <span className="text-[11px] text-slate-700">{mem.content}</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await deskApi.deleteVisitorMemory(token, mem.id)
-                                if (activeId) await refreshDetail(activeId)
-                              }}
-                              className="shrink-0 text-slate-300 hover:text-rose-600"
-                              title="删除记忆"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault()
-                        if (!activeId || !newMemText.trim()) return
-                        await deskApi.addConversationMemory(token, activeId, newMemCat, newMemText.trim())
-                        setNewMemText('')
-                        await refreshDetail(activeId)
-                      }}
-                      className="mt-2.5 flex gap-1"
-                    >
-                      <select
-                        value={newMemCat}
-                        onChange={(e) => setNewMemCat(e.target.value as VisitorMemory['category'])}
-                        className="rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[11px]"
-                      >
-                        <option value="preference">偏好</option>
-                        <option value="invoice">开票</option>
-                        <option value="fact">事实</option>
-                        <option value="risk">关注</option>
-                      </select>
-                      <input
-                        value={newMemText}
-                        onChange={(e) => setNewMemText(e.target.value)}
-                        placeholder="添加客户备注记忆..."
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!newMemText.trim()}
-                        className="rounded-lg bg-zinc-900 px-2 py-1 text-[11px] font-medium text-white disabled:opacity-40"
-                      >
-                        <Plus className="h-3 w-3" />
-                      </button>
-                    </form>
-                  </div>
-
-                  <div>
-                    <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                      <Package className="h-3.5 w-3.5 text-indigo-600" />
-                      客户订单 ({crm.orders?.length ?? 0})
-                    </h4>
-                    <div className="space-y-2">
-                      {crm.orders?.length ? (
-                        crm.orders.map((ord) => <OrderCard key={ord.order_id} order={ord} compact />)
-                      ) : (
-                        <div className="rounded-lg border border-dashed border-slate-200 p-3 text-xs text-slate-400">
-                          暂无关联订单
+                    {assist.recommended_actions?.length > 0 && (
+                      <div className="pt-4">
+                        <div className="text-[11px] font-medium text-zinc-500">
+                          {t('wb.copilotActions')}
                         </div>
-                      )}
-                    </div>
-                  </div>
+                        <ul className="mt-1.5 list-disc space-y-1 pl-4 text-zinc-700">
+                          {assist.recommended_actions.map((act, idx) => (
+                            <li key={idx}>{act}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
-                  <div>
-                    <div className="mb-2 flex items-center justify-between">
-                      <h4 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                        <ClipboardList className="h-3.5 w-3.5 text-indigo-600" />
-                        关联工单 ({crm.tickets?.length ?? 0})
-                      </h4>
-                      <Link to="/desk/tickets" className="text-[11px] font-medium text-indigo-600 hover:underline">
-                        工单台 →
-                      </Link>
-                    </div>
-                    <div className="space-y-1.5">
-                      {crm.tickets?.length ? (
-                        crm.tickets.map((t) => (
-                          <Link
-                            key={t.id}
-                            to="/desk/tickets"
-                            className="block rounded-lg border border-slate-200 bg-white p-2.5 text-xs hover:border-indigo-400"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="truncate font-medium text-slate-800">{t.title}</span>
-                              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
-                                {t.status}
-                              </span>
-                            </div>
-                          </Link>
-                        ))
-                      ) : (
-                        <div className="rounded-lg border border-dashed border-slate-200 p-3 text-xs text-slate-400">
-                          暂无关联工单
+                    {assist.citations?.length > 0 && (
+                      <div className="pt-4">
+                        <div className="text-[11px] font-medium text-zinc-500">
+                          {t('wb.copilotCitations')}
                         </div>
-                      )}
-                    </div>
+                        <div className="mt-1.5 space-y-2">
+                          {assist.citations.map((c) => (
+                            <div key={c.doc_id} className="rounded-lg bg-white p-2.5 ring-1 ring-zinc-200/70">
+                              <div className="font-medium text-zinc-900">{c.title}</div>
+                              <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-500">
+                                {c.excerpt}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </>
-              ) : (
-                <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
-                  请选择一条会话查看客户画像与订单
-                </div>
-              )}
-            </div>
-          )}
+                ) : (
+                  <p className="py-8 text-center text-xs leading-relaxed text-zinc-400">
+                    {t('wb.copilotEmpty')}
+                  </p>
+                )}
+              </div>
+            )}
 
-          {rightTab === 'context' && (
-            <>
+            {rightTab === 'crm' && (
               <div>
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                  <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
-                  Handoff Package（交接摘要包）
-                </h3>
-                {handoffPkg ? (
-                  <div className="mt-2.5 space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/50 p-3 text-xs">
-                    <div>
-                      <div className="text-[11px] text-slate-500">触发原因</div>
-                      <div className="font-mono font-medium text-amber-900">{handoffPkg.reason}</div>
+                {crm ? (
+                  <div className="divide-y divide-zinc-200/70">
+                    {/* Customer Summary — flat hairline section */}
+                    <div className="pb-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-zinc-900">
+                          {crm.visitor.display_name || crm.visitor.external_id}
+                        </span>
+                        <span className="rounded-full bg-amber-100/80 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                          {crm.visitor.tier.includes('VIP')
+                            ? t('wb.crmTierVip')
+                            : crm.visitor.tier === '普通会员'
+                              ? t('wb.crmTierStandard')
+                              : crm.visitor.tier}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-zinc-500">
+                        {crm.visitor.external_id} ·{' '}
+                        {t('wb.crmHistoryCount', { count: crm.visitor.conversation_count })}
+                      </div>
+                      {crm.visitor.tags.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {crm.visitor.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-md bg-zinc-200/60 px-2 py-0.5 text-[10px] text-zinc-600"
+                            >
+                              {tag === '线上访客'
+                                ? t('wb.crmTagOnline')
+                                : tag === '高价值订单'
+                                  ? t('wb.crmTagHighValue')
+                                  : tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <div>
-                      <div className="text-[11px] text-slate-500">访客意图</div>
-                      <div className="text-slate-800">{handoffPkg.intent || '—'}</div>
+
+                    {/* Cross-session Visitor Long-Term Memory (progressive disclosure form) */}
+                    <div className="py-4">
+                      <div className="flex items-center justify-between">
+                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
+                          <Brain className="h-3.5 w-3.5 text-zinc-400" />
+                          {t('wb.memories')} ({memories.length})
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => setAddingMemory((v) => !v)}
+                          className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-900"
+                        >
+                          <Plus className="h-3 w-3" />
+                          {addingMemory ? t('wb.collapse') : t('wb.add')}
+                        </button>
+                      </div>
+
+                      <div className="mt-2.5 space-y-1.5">
+                        {memories.length === 0 ? (
+                          <p className="text-[11px] text-zinc-400">{t('wb.crmNoMemories')}</p>
+                        ) : (
+                          memories.map((mem) => (
+                            <div
+                              key={mem.id}
+                              className="group flex items-start justify-between gap-2 rounded-lg bg-white px-2.5 py-2 text-xs ring-1 ring-zinc-200/60"
+                            >
+                              <div className="min-w-0 leading-relaxed">
+                                <span className="mr-1.5 text-[10px] font-medium text-zinc-400">
+                                  [{memoryCategoryLabel(mem.category, locale)}]
+                                </span>
+                                <span className="text-[11px] text-zinc-700">{mem.content}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deskApi.deleteVisitorMemory(token, mem.id)
+                                  if (activeId) await refreshDetail(activeId)
+                                }}
+                                className="shrink-0 text-zinc-300 opacity-0 transition group-hover:opacity-100 hover:text-rose-600"
+                                title={t('wb.crmDeleteMemory')}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      {addingMemory && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault()
+                            if (!activeId || !newMemText.trim()) return
+                            await deskApi.addConversationMemory(token, activeId, newMemCat, newMemText.trim())
+                            setNewMemText('')
+                            setAddingMemory(false)
+                            await refreshDetail(activeId)
+                          }}
+                          className="mt-2.5 flex gap-1.5"
+                        >
+                          <select
+                            value={newMemCat}
+                            onChange={(e) => setNewMemCat(e.target.value as VisitorMemory['category'])}
+                            className="rounded-lg border border-zinc-200 bg-white px-1.5 py-1 text-[11px]"
+                          >
+                            <option value="preference">{memoryCategoryLabel('preference', locale)}</option>
+                            <option value="invoice">{memoryCategoryLabel('invoice', locale)}</option>
+                            <option value="fact">{memoryCategoryLabel('fact', locale)}</option>
+                            <option value="risk">{memoryCategoryLabel('risk', locale)}</option>
+                          </select>
+                          <input
+                            value={newMemText}
+                            onChange={(e) => setNewMemText(e.target.value)}
+                            placeholder={t('wb.crmAddMemoryPlaceholder')}
+                            className="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] focus:border-zinc-400 focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            disabled={!newMemText.trim()}
+                            className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-40"
+                          >
+                            {t('common.save')}
+                          </button>
+                        </form>
+                      )}
                     </div>
-                    <div>
-                      <div className="text-[11px] text-slate-500">建议下一步</div>
-                      <div className="text-slate-800">{handoffPkg.suggested_next_step}</div>
+
+                    {/* Customer Orders (Top 2 + expand) */}
+                    <div className="py-4">
+                      <div className="mb-2.5 flex items-center justify-between">
+                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
+                          <Package className="h-3.5 w-3.5 text-zinc-400" />
+                          {t('wb.recentOrders')} ({crm.orders?.length ?? 0})
+                        </h4>
+                        {(crm.orders?.length ?? 0) > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllOrders((v) => !v)}
+                            className="text-[11px] text-zinc-500 hover:text-zinc-900"
+                          >
+                            {showAllOrders ? t('wb.collapse') : t('wb.crmExpandAll')}
+                          </button>
+                        )}
+                      </div>
+                      <div className="space-y-2">
+                        {visibleOrders.length ? (
+                          visibleOrders.map((ord) => <OrderCard key={ord.order_id} order={ord} compact />)
+                        ) : (
+                          <p className="text-[11px] text-zinc-400">{t('wb.crmNoOrders')}</p>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <div className="text-[11px] text-slate-500">已核验实体</div>
-                      <pre className="mt-1 overflow-x-auto rounded bg-white p-2 font-mono text-[11px] text-slate-700">
-                        {JSON.stringify(handoffPkg.verified_entities, null, 2)}
-                      </pre>
+
+                    {/* Linked Tickets (Top 2 by default) */}
+                    <div className="pt-4">
+                      <div className="mb-2.5 flex items-center justify-between">
+                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
+                          <ClipboardList className="h-3.5 w-3.5 text-zinc-400" />
+                          {t('wb.linkedTickets')} ({crm.tickets?.length ?? 0})
+                        </h4>
+                        <Link to="/desk/tickets" className="text-[11px] text-zinc-500 hover:text-zinc-900">
+                          {t('wb.ticketCenter')}
+                        </Link>
+                      </div>
+                      <div className="space-y-1.5">
+                        {visibleTickets.length ? (
+                          <>
+                            {visibleTickets.map((tk) => (
+                              <Link
+                                key={tk.id}
+                                to="/desk/tickets"
+                                className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-2 text-xs ring-1 ring-zinc-200/60 transition hover:ring-zinc-300"
+                              >
+                                <span className="truncate text-zinc-700">{tk.title}</span>
+                                <span className="shrink-0 text-[10px] text-zinc-400">
+                                  {ticketStatusLabel(tk.status, locale)}
+                                </span>
+                              </Link>
+                            ))}
+                            {(crm.tickets?.length ?? 0) > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllTickets((v) => !v)}
+                                className="w-full py-1 text-center text-[11px] text-zinc-500 hover:text-zinc-900"
+                              >
+                                {showAllTickets
+                                  ? t('wb.crmCollapseTickets')
+                                  : t('wb.crmMoreTickets', { count: (crm.tickets?.length ?? 0) - 2 })}
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <p className="text-[11px] text-zinc-400">{t('wb.crmNoTickets')}</p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-2 rounded-xl border border-dashed border-slate-200 p-3 text-xs text-slate-400">
-                    当前会话未触发转人工交接
-                  </div>
+                  <p className="py-10 text-center text-xs text-zinc-400">{t('wb.crmSelectPrompt')}</p>
                 )}
               </div>
+            )}
 
-              <div className="border-t border-slate-200 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setShowTrace((v) => !v)}
-                  className="flex w-full items-center justify-between text-xs font-semibold text-slate-900"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Database className="h-3.5 w-3.5 text-indigo-600" />
-                    业务操作记录 ({toolTrace.length})
-                  </span>
-                  {showTrace ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                </button>
-                {showTrace && (
-                  <div className="mt-2.5 space-y-2">
-                    {toolTrace.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-200 p-3 text-xs text-slate-400">
-                        暂无写操作执行记录
+            {rightTab === 'context' && (
+              <div className="divide-y divide-zinc-200/70">
+                <div className="pb-4">
+                  <h3 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+                    人工交接摘要
+                  </h3>
+                  {handoffPkg ? (
+                    <div className="mt-2.5 space-y-2 rounded-xl bg-white p-3 text-xs ring-1 ring-zinc-200/70">
+                      <div>
+                        <div className="text-[10px] text-zinc-400">触发原因</div>
+                        <div className="mt-0.5 font-medium text-zinc-900">{handoffPkg.reason}</div>
                       </div>
-                    ) : (
-                      toolTrace.map((t) => (
-                        <div
-                          key={t.id}
-                          className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono font-semibold text-slate-800">{t.tool_name}</span>
-                            <span
-                              className={cn(
-                                'rounded px-1.5 py-0.5 text-[10px] font-semibold',
-                                t.status === 'succeeded' && 'bg-emerald-100 text-emerald-800',
-                                t.status === 'uncertain' && 'bg-rose-100 text-rose-800',
-                                t.status === 'failed' && 'bg-slate-200 text-slate-700',
-                              )}
-                            >
-                              {t.status}
-                            </span>
-                          </div>
-                          <div className="mt-1 truncate font-mono text-[10px] text-slate-500">
-                            key: {t.idempotency_key}
-                          </div>
-                          {t.error_message && (
-                            <div className="mt-1 text-[11px] text-rose-700">{t.error_message}</div>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </div>
-      </aside>
+                      <div>
+                        <div className="text-[10px] text-zinc-400">客户意图</div>
+                        <div className="mt-0.5 text-zinc-700">{handoffPkg.intent || '—'}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-zinc-400">建议下一步</div>
+                        <div className="mt-0.5 text-zinc-700">{handoffPkg.suggested_next_step}</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-[11px] text-zinc-400">当前会话未触发转人工</p>
+                  )}
+                </div>
 
-      {/* 1-Click Create Ticket Modal */}
-      {ticketModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">从会话一键创建工单</h3>
-              <button
-                type="button"
-                onClick={() => setTicketModalOpen(false)}
-                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 space-y-3 text-xs">
-              <div>
-                <label className="mb-1 block font-medium text-slate-700">工单标题</label>
-                <input
-                  value={ticketTitle}
-                  onChange={(e) => setTicketTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block font-medium text-slate-700">工单分类</label>
-                  <select
-                    value={ticketCategory}
-                    onChange={(e) => setTicketCategory(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-600 focus:outline-none"
+                <div className="pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowTrace((v) => !v)}
+                    className="flex w-full items-center justify-between text-xs font-medium text-zinc-800"
                   >
-                    <option value="refund">退款/售后</option>
-                    <option value="shipping">物流理赔</option>
-                    <option value="invoice">发票补开</option>
-                    <option value="complaint">客诉升级</option>
-                    <option value="general">其他咨询</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-medium text-slate-700">优先级</label>
-                  <select
-                    value={ticketPriority}
-                    onChange={(e) => setTicketPriority(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs focus:border-indigo-600 focus:outline-none"
-                  >
-                    <option value="low">低 (SLA 72h)</option>
-                    <option value="normal">一般 (SLA 24h)</option>
-                    <option value="urgent">紧急 (SLA 4h)</option>
-                    <option value="critical">非常紧急 (SLA 2h)</option>
-                  </select>
+                    <span className="flex items-center gap-1.5">
+                      <Database className="h-3.5 w-3.5 text-zinc-400" />
+                      业务操作记录 ({toolTrace.length})
+                    </span>
+                    {showTrace ? <ChevronDown className="h-3.5 w-3.5 text-zinc-400" /> : <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />}
+                  </button>
+                  {showTrace && (
+                    <div className="mt-2.5 space-y-1.5">
+                      {toolTrace.length === 0 ? (
+                        <p className="text-[11px] text-zinc-400">暂无操作记录</p>
+                      ) : (
+                        toolTrace.map((t) => (
+                          <div
+                            key={t.id}
+                            className="rounded-lg bg-white p-2.5 text-xs ring-1 ring-zinc-200/70"
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono text-[11px] font-medium text-zinc-800">{t.tool_name}</span>
+                              <span
+                                className={cn(
+                                  'text-[10px] font-medium',
+                                  t.status === 'succeeded' && 'text-emerald-600',
+                                  t.status === 'uncertain' && 'text-rose-600',
+                                  t.status === 'failed' && 'text-zinc-500',
+                                )}
+                              >
+                                {t.status}
+                              </span>
+                            </div>
+                            {t.error_message && (
+                              <div className="mt-1 text-[11px] text-rose-600">{t.error_message}</div>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
-              <div>
-                <label className="mb-1 block font-medium text-slate-700">问题描述</label>
-                <textarea
-                  rows={3}
-                  value={ticketDesc}
-                  onChange={(e) => setTicketDesc(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
-                />
-              </div>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* 1-Click Create Ticket Modal (Frosted Glass + Esc/Backdrop Dismiss) */}
+      <ModalDialog
+        open={ticketModalOpen}
+        onClose={() => setTicketModalOpen(false)}
+        title="从会话创建工单"
+        description="关联当前客户与对话上下文，进入工单台跟进 SLA"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setTicketModalOpen(false)}
+              className="rounded-lg border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 active:scale-[0.97]"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={busy || !ticketTitle.trim()}
+              onClick={() => void handleCreateTicket()}
+              className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white shadow-2xs transition hover:bg-zinc-800 active:scale-[0.97] disabled:opacity-40"
+            >
+              确认创建
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1 block font-medium text-zinc-700">工单标题</label>
+            <input
+              value={ticketTitle}
+              onChange={(e) => setTicketTitle(e.target.value)}
+              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm focus:border-zinc-400 focus:outline-none"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block font-medium text-zinc-700">工单分类</label>
+              <select
+                value={ticketCategory}
+                onChange={(e) => setTicketCategory(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+              >
+                <option value="refund">退款/售后</option>
+                <option value="shipping">物流理赔</option>
+                <option value="invoice">发票补开</option>
+                <option value="complaint">客诉升级</option>
+                <option value="general">其他咨询</option>
+              </select>
             </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setTicketModalOpen(false)}
-                className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            <div>
+              <label className="mb-1 block font-medium text-zinc-700">优先级</label>
+              <select
+                value={ticketPriority}
+                onChange={(e) => setTicketPriority(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-2 text-xs focus:border-zinc-400 focus:outline-none"
               >
-                取消
-              </button>
-              <button
-                type="button"
-                disabled={busy || !ticketTitle.trim()}
-                onClick={() => void handleCreateTicket()}
-                className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
-              >
-                确认创建工单
-              </button>
+                <option value="low">低 (SLA 72h)</option>
+                <option value="normal">一般 (SLA 24h)</option>
+                <option value="urgent">紧急 (SLA 4h)</option>
+                <option value="critical">非常紧急 (SLA 2h)</option>
+              </select>
             </div>
           </div>
+          <div>
+            <label className="mb-1 block font-medium text-zinc-700">问题描述</label>
+            <textarea
+              rows={3}
+              value={ticketDesc}
+              onChange={(e) => setTicketDesc(e.target.value)}
+              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm focus:border-zinc-400 focus:outline-none"
+            />
+          </div>
         </div>
-      )}
+      </ModalDialog>
+
+      <FloatingToast message={ticketNotice} onClose={() => setTicketNotice(null)} />
+
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-xs"
           onClick={() => setLightboxUrl(null)}
         >
           <img
             src={lightboxUrl}
             alt="图片凭证大图"
-            className="max-h-full max-w-full rounded-2xl object-contain"
+            className="max-h-full max-w-full rounded-2xl object-contain shadow-2xl"
           />
         </div>
       )}
+
+      <ModalDialog
+        open={Boolean(activeCitation)}
+        onClose={() => setActiveCitation(null)}
+        title={activeCitation?.title || t('wb.citationModalTitle')}
+        description={
+          typeof activeCitation?.score === 'number'
+            ? t('wb.citationRelevance', { score: activeCitation.score.toFixed(2) })
+            : t('wb.citationModalTitle')
+        }
+        closeLabel={t('common.close')}
+        footer={
+          <div className="flex w-full items-center justify-between gap-2">
+            <Link
+              to="/desk/knowledge"
+              onClick={() => setActiveCitation(null)}
+              className="text-xs font-medium text-zinc-600 hover:text-zinc-950 hover:underline"
+            >
+              {t('nav.knowledge')} →
+            </Link>
+            <button
+              type="button"
+              onClick={() => setActiveCitation(null)}
+              className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+            >
+              {t('common.close')}
+            </button>
+          </div>
+        }
+      >
+        <div className="max-h-80 overflow-y-auto rounded-xl border border-zinc-100 bg-zinc-50/70 p-3.5 text-xs text-zinc-700">
+          <MarkdownBody
+            content={activeCitation?.excerpt?.trim() || t('wb.citationNoExcerpt')}
+          />
+        </div>
+      </ModalDialog>
     </div>
   )
 }
 
-function channelBadgeLabel(kind?: string): string {
-  switch (kind) {
-    case 'web_widget':
-      return '网站挂件'
-    case 'wecom':
-      return '企微'
-    case 'feishu':
-      return '飞书'
-    case 'wechat_mp':
-      return '公众号'
-    case 'webhook':
-      return '外部渠道'
+function conversationStatusMeta(
+  status: string,
+  assignedOperatorId?: string | null,
+  locale: 'zh' | 'en' = 'zh',
+): { label: string; dot: string } {
+  switch (status) {
+    case 'human_handling':
+      return assignedOperatorId
+        ? { label: locale === 'en' ? 'Human Handling' : '人工接待中', dot: 'bg-blue-500' }
+        : { label: locale === 'en' ? 'Awaiting Agent' : '待人工接入', dot: 'bg-amber-500 animate-pulse' }
+    case 'awaiting_approval':
+      return { label: locale === 'en' ? 'Pending Approval' : '待审批', dot: 'bg-amber-500' }
+    case 'awaiting_confirmation':
+      return { label: locale === 'en' ? 'Awaiting Buyer' : '待客户确认', dot: 'bg-violet-500' }
+    case 'resolved':
+      return { label: locale === 'en' ? 'Resolved' : '已解决', dot: 'bg-emerald-500' }
+    case 'ai_handling':
     default:
-      return '网页'
+      return { label: locale === 'en' ? 'AI Handling' : 'AI 接待中', dot: 'bg-emerald-500' }
   }
 }
 
-function memoryCategoryLabel(cat: VisitorMemory['category']): string {
+function ticketStatusLabel(status: string, locale: 'zh' | 'en' = 'zh'): string {
+  switch (status) {
+    case 'resolved':
+      return locale === 'en' ? 'Resolved' : '已解决'
+    case 'in_progress':
+      return locale === 'en' ? 'In Progress' : '处理中'
+    case 'open':
+      return locale === 'en' ? 'Open' : '待处理'
+    case 'closed':
+      return locale === 'en' ? 'Closed' : '已关闭'
+    default:
+      return status
+  }
+}
+
+function channelBadgeLabel(kind?: string, locale: 'zh' | 'en' = 'zh'): string {
+  switch (kind) {
+    case 'web_widget':
+      return locale === 'en' ? 'Widget' : '网站挂件'
+    case 'wecom':
+      return locale === 'en' ? 'WeCom' : '企微'
+    case 'feishu':
+      return locale === 'en' ? 'Feishu' : '飞书'
+    case 'wechat_mp':
+      return locale === 'en' ? 'WeChat OA' : '公众号'
+    case 'webhook':
+      return locale === 'en' ? 'Webhook' : '外部渠道'
+    default:
+      return locale === 'en' ? 'Web' : '网页'
+  }
+}
+
+function memoryCategoryLabel(cat: VisitorMemory['category'], locale: 'zh' | 'en' = 'zh'): string {
   switch (cat) {
     case 'preference':
-      return '偏好'
+      return locale === 'en' ? 'Preference' : '偏好'
     case 'invoice':
-      return '开票'
+      return locale === 'en' ? 'Invoice' : '开票'
     case 'risk':
-      return '关注'
+      return locale === 'en' ? 'Watch' : '关注'
     default:
-      return '事实'
+      return locale === 'en' ? 'Fact' : '事实'
   }
 }

@@ -39,6 +39,21 @@ type ApiKey struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type ApiToolGroup struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Name        string             `json:"name"`
+	BaseUrl     string             `json:"base_url"`
+	AuthKind    string             `json:"auth_kind"`
+	AuthHeader  string             `json:"auth_header"`
+	AuthSecret  string             `json:"auth_secret"`
+	Description string             `json:"description"`
+	Tools       json.RawMessage    `json:"tools"`
+	Enabled     bool               `json:"enabled"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Approval struct {
 	ID                pgtype.UUID        `json:"id"`
 	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
@@ -125,6 +140,25 @@ type Conversation struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	ChannelKind        string             `json:"channel_kind"`
+	SkillGroupSlug     string             `json:"skill_group_slug"`
+}
+
+type ConversationQaReport struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ConversationID   pgtype.UUID        `json:"conversation_id"`
+	OverallScore     int32              `json:"overall_score"`
+	PolicyScore      int32              `json:"policy_score"`
+	SafetyScore      int32              `json:"safety_score"`
+	EtiquetteScore   int32              `json:"etiquette_score"`
+	ResolutionScore  int32              `json:"resolution_score"`
+	PromiseFulfilled bool               `json:"promise_fulfilled"`
+	RiskFlags        json.RawMessage    `json:"risk_flags"`
+	Summary          string             `json:"summary"`
+	CoachingTip      string             `json:"coaching_tip"`
+	ReviewerStatus   string             `json:"reviewer_status"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
 type EvalCase struct {
@@ -267,6 +301,20 @@ type KnowledgeDocRevision struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type KnowledgeMiningItem struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	Question       string             `json:"question"`
+	SourceKind     string             `json:"source_kind"`
+	SampleReply    string             `json:"sample_reply"`
+	AskCount       int32              `json:"ask_count"`
+	Status         string             `json:"status"`
+	AdoptedDocID   pgtype.UUID        `json:"adopted_doc_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Message struct {
 	ID             pgtype.UUID        `json:"id"`
 	ConversationID pgtype.UUID        `json:"conversation_id"`
@@ -302,6 +350,8 @@ type Operator struct {
 	IsActive     bool               `json:"is_active"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	AvatarUrl    string             `json:"avatar_url"`
+	Status       string             `json:"status"`
 }
 
 type OperatorWorkspace struct {
@@ -318,6 +368,17 @@ type RefreshToken struct {
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type SkillGroup struct {
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	Slug              string             `json:"slug"`
+	Name              string             `json:"name"`
+	Description       string             `json:"description"`
+	PriorityWeight    int32              `json:"priority_weight"`
+	AutoRouteKeywords json.RawMessage    `json:"auto_route_keywords"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 }
 
 type Ticket struct {
@@ -416,4 +477,5 @@ type WorkspaceSetting struct {
 	WidgetPosition     string             `json:"widget_position"`
 	McpServers         json.RawMessage    `json:"mcp_servers"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	BotAvatarUrl       string             `json:"bot_avatar_url"`
 }

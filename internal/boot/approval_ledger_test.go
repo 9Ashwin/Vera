@@ -10,11 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/9Ashwin/relaydesk/internal/auth"
-	"github.com/9Ashwin/relaydesk/internal/boot"
-	"github.com/9Ashwin/relaydesk/internal/config"
-	"github.com/9Ashwin/relaydesk/internal/ecommerce"
-	"github.com/9Ashwin/relaydesk/internal/ledger"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/boot"
+	"github.com/9Ashwin/vera/internal/config"
+	"github.com/9Ashwin/vera/internal/ecommerce"
+	"github.com/9Ashwin/vera/internal/ledger"
 )
 
 // newToolCallingFakeOpenAI emits a deterministic tool_call for create_refund on the order ID found in the user prompt.

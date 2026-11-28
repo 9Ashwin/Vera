@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Config holds runtime configuration for the RelayDesk API server.
+// Config holds runtime configuration for the Vera API server.
 type Config struct {
 	AppAddr       string
 	AppEnv        string
@@ -43,9 +43,11 @@ type Config struct {
 	OTelServiceName   string
 	OTelEndpoint      string
 	OTelHeaders       string
-	LangfuseBaseURL   string
-	LangfusePublicKey string
-	LangfuseSecretKey string
+	LangfuseBaseURL    string
+	LangfusePublicKey  string
+	LangfuseSecretKey  string
+	CommerceAPIURL     string
+	CommerceHMACSecret string
 }
 
 // Load reads configuration from the environment, loading a local .env file first if present.
@@ -69,9 +71,9 @@ func Load() (Config, error) {
 		VisitorAppURL:      cmp.Or(os.Getenv("VISITOR_APP_URL"), "http://127.0.0.1:5173"),
 		DBHost:             cmp.Or(os.Getenv("DB_HOST"), "127.0.0.1"),
 		DBPort:             dbPort,
-		DBUser:             cmp.Or(os.Getenv("DB_USER"), "relaydesk"),
-		DBPassword:         cmp.Or(os.Getenv("DB_PASSWORD"), "relaydesk"),
-		DBName:             cmp.Or(os.Getenv("DB_NAME"), "relaydesk"),
+		DBUser:             cmp.Or(os.Getenv("DB_USER"), "vera"),
+		DBPassword:         cmp.Or(os.Getenv("DB_PASSWORD"), "vera"),
+		DBName:             cmp.Or(os.Getenv("DB_NAME"), "vera"),
 		DBSSLMode:          cmp.Or(os.Getenv("DB_SSLMODE"), "disable"),
 		RedisAddr:          cmp.Or(os.Getenv("REDIS_ADDR"), "127.0.0.1:6380"),
 		RedisPassword:      os.Getenv("REDIS_PASSWORD"),
@@ -85,12 +87,14 @@ func Load() (Config, error) {
 		LLMFallbackModel:   os.Getenv("LLM_FALLBACK_MODEL"),
 		LLMVisionModel:     cmp.Or(os.Getenv("LLM_VISION_MODEL"), os.Getenv("LLM_PRIMARY_MODEL")),
 		LLMEmbedModel:      os.Getenv("LLM_EMBEDDING_MODEL"),
-		OTelServiceName:    cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "relaydesk"),
+		OTelServiceName:    cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "vera"),
 		OTelEndpoint:       os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		OTelHeaders:        os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"),
 		LangfuseBaseURL:    os.Getenv("LANGFUSE_BASE_URL"),
 		LangfusePublicKey:  os.Getenv("LANGFUSE_PUBLIC_KEY"),
 		LangfuseSecretKey:  os.Getenv("LANGFUSE_SECRET_KEY"),
+		CommerceAPIURL:     strings.TrimSpace(os.Getenv("COMMERCE_API_URL")),
+		CommerceHMACSecret: strings.TrimSpace(os.Getenv("COMMERCE_HMAC_SECRET")),
 	}
 	return cfg, nil
 }

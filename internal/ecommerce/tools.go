@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/9Ashwin/relaydesk/internal/assistant"
-	"github.com/9Ashwin/relaydesk/internal/ledger"
+	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/google/uuid"
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/tool"
@@ -28,7 +28,7 @@ type returnInput struct {
 }
 
 // RegisterTools registers read and write e-commerce tools plus the sequencing & two-tier approval middleware on engine.
-func RegisterTools(engine *assistant.Engine, ecom *Service, approvals *ledger.ApprovalService) {
+func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.ApprovalService) {
 	queryOrderTool := functool.MustNew(functool.Config{
 		Name:        "query_order",
 		Description: "Look up an e-commerce order owned by the current Visitor by order_id.",
@@ -81,7 +81,7 @@ func RegisterTools(engine *assistant.Engine, ecom *Service, approvals *ledger.Ap
 	engine.RegisterFunctionMiddleware(sequencingAndApprovalMiddleware(ecom, approvals))
 }
 
-func sequencingAndApprovalMiddleware(ecom *Service, approvals *ledger.ApprovalService) agent.FunctionInvocationMiddleware {
+func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalService) agent.FunctionInvocationMiddleware {
 	return func(next func(context.Context, *agent.FunctionInvocationContext) (any, error), ctx context.Context, fctx *agent.FunctionInvocationContext) (any, error) {
 		toolName := fctx.Function.Name()
 		if toolName != "create_refund" && toolName != "create_return" {

@@ -1,0 +1,253 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/opspro"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+)
+
+// OpsProHandler exposes production support endpoints: online Auto-QA, Knowledge Mining, Skill Group Routing & Queue Status, Offline Leave-Message, and No-Code HTTP API Tool Groups.
+type OpsProHandler struct {
+	svc *opspro.Service
+}
+
+func NewOpsProHandler(svc *opspro.Service) *OpsProHandler {
+	return &OpsProHandler{svc: svc}
+}
+
+// --- Visitor Endpoints ---
+
+func (h *OpsProHandler) GetVisitorQueueStatus(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	res, err := h.svc.GetVisitorQueueStatus(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *OpsProHandler) CreateOfflineLeaveMessage(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	var req struct {
+		Note string `json:"note"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	ticketID, err := h.svc.CreateOfflineLeaveMessage(r.Context(), p, convID, req.Note)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"ticket_id": ticketID})
+}
+
+// --- Desk Endpoints: Skill Groups ---
+
+func (h *OpsProHandler) ListSkillGroups(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	groups, err := h.svc.ListSkillGroups(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"skill_groups": groups})
+}
+
+func (h *OpsProHandler) AssignSkillGroup(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	var req struct {
+		SkillGroupSlug string `json:"skill_group_slug"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	if err := h.svc.AssignConversationSkillGroup(r.Context(), p.WorkspaceID, convID, req.SkillGroupSlug); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "updated", "skill_group_slug": req.SkillGroupSlug})
+}
+
+// --- Desk Endpoints: Online Auto-QA ---
+
+func (h *OpsProHandler) ListQAReports(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	status := r.URL.Query().Get("status")
+	reports, summary, err := h.svc.ListQAReports(r.Context(), p.WorkspaceID, status)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"reports": reports,
+		"summary": summary,
+	})
+}
+
+func (h *OpsProHandler) InspectConversationQA(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	rep, err := h.svc.InspectConversation(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+func (h *OpsProHandler) MarkQAReviewed(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	reportID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid qa report id"))
+		return
+	}
+	if err := h.svc.MarkQAReviewed(r.Context(), p.WorkspaceID, reportID); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "reviewed"})
+}
+
+// --- Desk Endpoints: Knowledge Mining Loop ---
+
+func (h *OpsProHandler) ListKnowledgeMining(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	status := r.URL.Query().Get("status")
+	items, err := h.svc.ListKnowledgeMining(r.Context(), p.WorkspaceID, status)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (h *OpsProHandler) AdoptMiningItem(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid mining item id"))
+		return
+	}
+	var req struct {
+		Title    string `json:"title"`
+		Category string `json:"category"`
+		Content  string `json:"content"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	docID, err := h.svc.AdoptMiningItem(r.Context(), p, itemID, req.Title, req.Category, req.Content)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"doc_id": docID.String()})
+}
+
+func (h *OpsProHandler) IgnoreMiningItem(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	itemID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid mining item id"))
+		return
+	}
+	if err := h.svc.IgnoreMiningItem(r.Context(), p.WorkspaceID, itemID); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+}
+
+// --- Desk Endpoints: No-Code HTTP API Tool Groups ---
+
+func (h *OpsProHandler) ListAPIToolGroups(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	groups, err := h.svc.ListAPIToolGroups(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"groups": groups})
+}
+
+func (h *OpsProHandler) UpsertAPIToolGroup(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req opspro.UpsertAPIToolGroupInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	group, err := h.svc.UpsertAPIToolGroup(r.Context(), p.WorkspaceID, req)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, group)
+}
+
+func (h *OpsProHandler) DeleteAPIToolGroup(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	groupID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid tool group id"))
+		return
+	}
+	if err := h.svc.DeleteAPIToolGroup(r.Context(), p.WorkspaceID, groupID); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (h *OpsProHandler) TestAPITool(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	groupID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid tool group id"))
+		return
+	}
+	var req struct {
+		Method string         `json:"method"`
+		Path   string         `json:"path"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	res, err := h.svc.TestAPITool(r.Context(), p.WorkspaceID, groupID, req.Method, req.Path, req.Params)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}

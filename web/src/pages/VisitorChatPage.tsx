@@ -20,6 +20,8 @@ import {
   XCircle,
 } from 'lucide-react'
 import { visitorApi } from '@/lib/api'
+import { useI18n } from '@/lib/i18n'
+import { getDeskPortalUrl } from '@/lib/portal'
 import type {
   AGUIEvent,
   ApprovalRecord,
@@ -33,6 +35,7 @@ import type {
   PublicWidgetConfig,
   ToolStep,
   UploadedAttachment,
+  VisitorQueueStatus,
 } from '@/lib/types'
 import {
   CitationPills,
@@ -40,6 +43,7 @@ import {
   MarkdownBody,
 } from '@/components/MarkdownMessage'
 import { OrderCard as OrderCardView } from '@/components/OrderCard'
+import { UserAvatar } from '@/components/Avatar'
 import { cn, formatTime } from '@/components/ui'
 
 const CSAT_TAGS = ['响应及时', '解答专业', '问题已解决', '服务贴心', '仍需改进']
@@ -71,6 +75,7 @@ const STOREFRONT_PRODUCTS: Array<{
 ]
 
 export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) {
+  const { locale, setLocale, t } = useI18n()
   const [viewMode, setViewMode] = useState<'h5' | 'storefront'>('h5')
   const [widgetOpen, setWidgetOpen] = useState(true)
   const embedIframeRef = useRef<HTMLIFrameElement>(null)
@@ -83,6 +88,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const [visitor, setVisitor] = useState<Principal | null>(null)
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeConv, setActiveConv] = useState<Conversation | null>(null)
+  const [liveOperatorName, setLiveOperatorName] = useState<string>('')
+  const [queueStatus, setQueueStatus] = useState<VisitorQueueStatus | null>(null)
+  const [leavingMsg, setLeavingMsg] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
   const [proactive, setProactive] = useState<ProactivePromptsResponse | null>(null)
@@ -127,10 +135,17 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const feedRef = useRef<HTMLDivElement>(null)
   const imgInputRef = useRef<HTMLInputElement>(null)
 
-  const workspaceSlug =
+  const [workspaceSlug, setWorkspaceSlug] = useState(() =>
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('workspace') || 'default'
-      : 'default'
+      : 'default',
+  )
+
+  useEffect(() => {
+    if (workspaceSlug === 'global-flagship') {
+      setLocale('en')
+    }
+  }, [workspaceSlug, setLocale])
 
   const scrollToBottom = () => {
     requestAnimationFrame(() => {
@@ -138,16 +153,57 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     })
   }
 
-  const loadConversation = useCallback(async (tok: string, convId: string) => {
+  const loadConversation = useCallback(async (tok: string, convId: string, silent = false) => {
     const [detail, apps] = await Promise.all([
       visitorApi.getMessages(tok, convId),
       visitorApi.listApprovals(tok, convId),
     ])
     setActiveConv(detail.conversation)
-    setMessages(detail.messages ?? [])
+    const nextMsgs = detail.messages ?? []
+    setMessages((prev) => {
+      if (!silent || nextMsgs.length !== prev.length) {
+        scrollToBottom()
+      }
+      return nextMsgs
+    })
     setApprovals(apps)
-    scrollToBottom()
+    // Derive operator name from latest operator/claim message if available
+    const opMsg = [...nextMsgs]
+      .reverse()
+      .find(
+        (m) =>
+          (m.role === 'operator' || (m.role === 'system' && m.metadata?.event === 'operator_claimed')) &&
+          typeof m.metadata?.operator_name === 'string' &&
+          m.metadata.operator_name.trim() !== '',
+      )
+    if (opMsg && typeof opMsg.metadata?.operator_name === 'string') {
+      setLiveOperatorName(opMsg.metadata.operator_name)
+    } else if (detail.conversation.status !== 'human_handling') {
+      setLiveOperatorName('')
+    }
+    if (detail.conversation.status === 'human_handling' && !detail.conversation.assigned_operator_id) {
+      visitorApi
+        .getQueueStatus(tok, convId)
+        .then(setQueueStatus)
+        .catch(() => {})
+    } else {
+      setQueueStatus(null)
+    }
   }, [])
+
+  const handleLeaveOfflineMessage = async () => {
+    if (!token || !activeConv || leavingMsg) return
+    setLeavingMsg(true)
+    try {
+      await visitorApi.createOfflineLeaveMessage(token, activeConv.id)
+      setNotice('已为您转为离线留言工单，客服上线后将优先跟进。')
+      await loadConversation(token, activeConv.id, true)
+    } catch (err: unknown) {
+      setNotice(err instanceof Error ? err.message : '提交离线留言失败')
+    } finally {
+      setLeavingMsg(false)
+    }
+  }
 
   const switchBuyer = useCallback(
     async (externalId: string, displayName: string) => {
@@ -182,7 +238,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     ;(async () => {
       const [cfg, demoList] = await Promise.all([
         visitorApi.getWidgetConfig(workspaceSlug).catch(() => null),
-        visitorApi.listDemoBuyers().catch(() => []),
+        visitorApi.listDemoBuyers(workspaceSlug).catch(() => []),
       ])
       if (!active) return
       if (cfg) setWidgetCfg(cfg)
@@ -195,27 +251,68 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     }
   }, [switchBuyer, workspaceSlug])
 
-  // Subscribe to real-time operator replies & status changes
+  // Subscribe to real-time operator claims, replies, approval decisions & resolution
   useEffect(() => {
-    if (!token || !activeConv) return
+    if (!token || !activeConv?.id) return
+    const convId = activeConv.id
     const es = new EventSource(
-      `/api/v1/visitor/conversations/${activeConv.id}/events?token=${encodeURIComponent(token)}`,
+      `/api/v1/visitor/conversations/${convId}/events?token=${encodeURIComponent(token)}`,
     )
     es.onmessage = (ev) => {
       try {
-        const parsed = JSON.parse(ev.data) as { type?: string }
+        const parsed = JSON.parse(ev.data) as {
+          type?: string
+          payload?: {
+            status?: string
+            operator_id?: string
+            operator_name?: string
+          }
+        }
+        if (!parsed.type || parsed.type === 'CONNECTED') return
+        if (parsed.type === 'STATUS_CHANGED' && parsed.payload) {
+          const { status, operator_id, operator_name } = parsed.payload
+          if (operator_name) setLiveOperatorName(operator_name)
+          if (status) {
+            setActiveConv((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: status as Conversation['status'],
+                    assigned_operator_id:
+                      status === 'human_handling'
+                        ? (operator_id ?? prev.assigned_operator_id)
+                        : undefined,
+                  }
+                : prev,
+            )
+          }
+        }
         if (parsed.type === 'CONVERSATION_RESOLVED') {
           setCsatOpen(true)
         }
-        if (parsed.type && parsed.type !== 'CONNECTED') {
-          void loadConversation(token, activeConv.id)
-        }
+        void loadConversation(token, convId, true)
       } catch {
-        // ignore keepalive
+        // ignore keepalive comments
       }
     }
     return () => es.close()
   }, [token, activeConv?.id, loadConversation])
+
+  // Lightweight fallback sync while waiting in human queue or pending approval (resilient across iframes/proxies)
+  useEffect(() => {
+    if (!token || !activeConv?.id) return
+    const needsLivePoll =
+      activeConv.status === 'human_handling' ||
+      activeConv.status === 'awaiting_approval' ||
+      approvals.some((a) => a.status === 'pending')
+    if (!needsLivePoll) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadConversation(token, activeConv.id, true)
+      }
+    }, 3500)
+    return () => window.clearInterval(timer)
+  }, [token, activeConv?.id, activeConv?.status, approvals, loadConversation])
 
   const handleNewConversation = async () => {
     if (!token) return
@@ -291,14 +388,26 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               setStreamingText((prev) => prev + evt.delta)
               scrollToBottom()
             } else if (evt.type === 'TOOL_CALL_START') {
+              const target =
+                evt.value && typeof evt.value.target === 'string' ? evt.value.target : undefined
               setLiveSteps((prev) => [
                 ...prev,
-                { call_id: evt.toolCallId ?? String(prev.length), name: evt.toolCallName, status: 'running' },
+                {
+                  call_id: evt.toolCallId ?? String(prev.length),
+                  name: evt.toolCallName,
+                  target,
+                  internal: evt.toolCallName === 'load_skill',
+                  status: 'running',
+                },
               ])
             } else if (evt.type === 'TOOL_CALL_END') {
+              const summary =
+                evt.value && typeof evt.value.summary === 'string' ? evt.value.summary : undefined
               setLiveSteps((prev) =>
                 prev.map((s) =>
-                  s.call_id === evt.toolCallId || s.status === 'running' ? { ...s, status: 'done' } : s,
+                  s.call_id === evt.toolCallId || s.status === 'running'
+                    ? { ...s, status: 'done', ...(summary ? { summary } : {}) }
+                    : s,
                 ),
               )
             } else if (evt.type === 'CUSTOM') {
@@ -309,9 +418,11 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               } else if (evt.name === 'ORDER_CARD' && evt.value) {
                 setLiveCards((prev) => [...prev, evt.value as unknown as OrderCard])
               } else if (evt.name === 'HANDOFF_CREATED') {
-                setNotice('已为您转接人工客服，对话与凭证已同步，请稍候。')
+                setActiveConv((prev) =>
+                  prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
+                )
                 if (embedMode) {
-                  window.parent?.postMessage({ source: 'relaydesk-embed', event: 'handoff', payload: evt.value }, '*')
+                  window.parent?.postMessage({ source: 'vera-embed', event: 'handoff', payload: evt.value }, '*')
                 }
               } else if (evt.name === 'ROUTED_TO_OPERATOR') {
                 setNotice('消息已同步发送给当前接待您的人工坐席。')
@@ -342,9 +453,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     if (!token || !activeConv) return
     try {
       await visitorApi.requestHumanHandoff(token, activeConv.id, '客户点击转人工按钮')
-      setNotice('已为您发起人工接入，历史对话与订单凭证已同步给坐席。')
+      setActiveConv((prev) =>
+        prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
+      )
+      setNotice(null)
       if (embedMode) {
-        window.parent?.postMessage({ source: 'relaydesk-embed', event: 'handoff', payload: { conversation_id: activeConv.id } }, '*')
+        window.parent?.postMessage({ source: 'vera-embed', event: 'handoff', payload: { conversation_id: activeConv.id } }, '*')
       }
       await loadConversation(token, activeConv.id)
     } catch (err: unknown) {
@@ -357,7 +471,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     if (!embedMode) return
     const onMsg = (ev: MessageEvent) => {
       const data = ev.data as { target?: string; action?: string; payload?: OrderCard }
-      if (!data || data.target !== 'relaydesk-embed') return
+      if (!data || data.target !== 'vera-embed') return
       if (data.action === 'sendProductCard' && data.payload) {
         void handleSend(
           `我想咨询商品「${data.payload.item_name}」（订单 ${data.payload.order_id}，¥${data.payload.amount_cny}）`,
@@ -400,7 +514,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     setNotice('感谢您的评价，祝您生活愉快！')
     if (embedMode) {
       window.parent?.postMessage(
-        { source: 'relaydesk-embed', event: 'satisfaction', payload: { score: csatScore, comment: commentText } },
+        { source: 'vera-embed', event: 'satisfaction', payload: { score: csatScore, comment: commentText } },
         '*',
       )
     }
@@ -435,9 +549,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     }
   }
 
-  const brandName = widgetCfg?.brand_name || 'RelayDesk 旗舰店客服'
+  const brandName = widgetCfg?.brand_name || 'Vera 旗舰店客服'
   const brandColor = widgetCfg?.primary_color || '#4F46E5'
-  const pendingApprovals = approvals.filter((a) => a.status === 'pending')
+  const visibleApprovals = approvals.slice(-3)
 
   // Reusable Mobile H5 Chat Core
   const mobileChatUI = (
@@ -448,18 +562,42 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         style={{ background: `linear-gradient(135deg, ${brandColor}, #18181B)` }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 backdrop-blur-xs">
-            <img src="/icons/chat.svg" alt="logo" className="h-5 w-5" />
-          </div>
+          <UserAvatar
+            src={widgetCfg?.bot_avatar_url || 'preset:bot-indigo'}
+            name={brandName}
+            size="sm"
+            status="online"
+          />
           <div className="min-w-0">
             <div className="truncate text-[13px] font-semibold leading-tight">{brandName}</div>
             <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-white/80">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              <span
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full',
+                  activeConv?.status === 'human_handling' && !activeConv.assigned_operator_id
+                    ? 'animate-pulse bg-amber-300'
+                    : activeConv?.status === 'resolved'
+                      ? 'bg-zinc-300'
+                      : 'bg-emerald-400',
+                )}
+              />
               {activeConv?.status === 'human_handling'
                 ? activeConv.assigned_operator_id
-                  ? '人工坐席接待中'
-                  : '人工排队接入中'
-                : '7×24h 在线服务'}
+                  ? locale === 'en'
+                    ? `Specialist${liveOperatorName ? ` · ${liveOperatorName}` : ''} connected`
+                    : `人工坐席${liveOperatorName ? ` · ${liveOperatorName}` : ''} 接待中`
+                  : locale === 'en'
+                    ? 'Connecting to specialist...'
+                    : '人工排队接入中'
+                : activeConv?.status === 'awaiting_approval'
+                  ? locale === 'en'
+                    ? 'Request under review'
+                    : '售后申请处理中'
+                  : activeConv?.status === 'resolved'
+                    ? locale === 'en'
+                      ? 'Conversation resolved'
+                      : '本次咨询已结束'
+                    : t('visitor.onlineService')}
             </div>
           </div>
         </div>
@@ -473,7 +611,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               title="直接转接人工客服"
             >
               <Headphones className="h-3 w-3" />
-              转人工
+              {t('visitor.requestHuman')}
             </button>
           )}
           <button
@@ -495,16 +633,68 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         </div>
       </header>
 
-      {/* Human Handoff / Queue Status Banner */}
+      {/* Live Lifecycle Status Bar (Queue / Operator Claimed / Resolved) */}
       {activeConv?.status === 'human_handling' && (
-        <div className="flex shrink-0 items-center justify-between border-b border-amber-200/80 bg-amber-50 px-3.5 py-2 text-[11px] text-amber-900">
-          <div className="flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-            <span>
+        <div
+          className={cn(
+            'flex shrink-0 items-center justify-between border-b px-3.5 py-2 text-[11px]',
+            activeConv.assigned_operator_id
+              ? 'border-emerald-200/80 bg-emerald-50/90 text-emerald-900'
+              : 'border-amber-200/80 bg-amber-50 text-amber-900',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            {activeConv.assigned_operator_id ? (
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+            ) : (
+              <Clock className="h-3.5 w-3.5 shrink-0 animate-pulse text-amber-600" />
+            )}
+            <span className="truncate">
               {activeConv.assigned_operator_id
-                ? '专属人工坐席已接入，您可直接继续沟通。'
-                : '人工排队中（预计 < 1 分钟），历史对话与凭证已同步给坐席。'}
+                ? `专属人工坐席${liveOperatorName ? `（${liveOperatorName}）` : ''}已接入，您可直接继续沟通。`
+                : queueStatus && queueStatus.queue_position > 0
+                  ? `${queueStatus.skill_group_name} · 排在第 ${queueStatus.queue_position} 位${
+                      queueStatus.online_operators_count === 0 ? '（当前无在线坐席）' : ''
+                    }`
+                  : '人工排队接入中（预计 < 1 分钟），对话与订单凭证已同步。'}
             </span>
+          </div>
+          {!activeConv.assigned_operator_id && (
+            <button
+              type="button"
+              disabled={leavingMsg}
+              onClick={() => void handleLeaveOfflineMessage()}
+              className="ml-2 shrink-0 rounded-md border border-amber-300/80 bg-white/80 px-2 py-0.5 text-[10px] font-medium text-amber-900 transition hover:bg-white disabled:opacity-50"
+            >
+              {leavingMsg ? '登记中...' : '转离线留言'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {activeConv?.status === 'resolved' && (
+        <div className="flex shrink-0 items-center justify-between border-b border-zinc-200/80 bg-zinc-50 px-3.5 py-2 text-[11px] text-zinc-700">
+          <span className="flex items-center gap-1.5">
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+            本次咨询已解决
+          </span>
+          <div className="flex items-center gap-2">
+            {!csatSubmitted && (
+              <button
+                type="button"
+                onClick={() => setCsatOpen(true)}
+                className="font-medium text-indigo-600 hover:underline"
+              >
+                去评价
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleNewConversation()}
+              className="rounded-md bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-zinc-800"
+            >
+              新咨询
+            </button>
           </div>
         </div>
       )}
@@ -525,21 +715,40 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           <div className="rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
             <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
               <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-              <span>{visitor?.name ? `您好，${visitor.name}` : '您好，欢迎咨询'}</span>
+              <span>
+                {locale === 'en'
+                  ? visitor?.name
+                    ? `Hi, ${visitor.name}`
+                    : 'Welcome to Vera Support'
+                  : visitor?.name
+                    ? `您好，${visitor.name}`
+                    : '您好，欢迎咨询'}
+              </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-zinc-500">
               {widgetCfg?.welcome_message ||
-                proactive?.greeting ||
-                '我可以为您查订单、办退换货、核实破损照片凭证或随时转接人工客服。'}
+                (locale === 'en'
+                  ? "I can check orders, handle returns & claims, review parcel photos, or connect you to a human specialist."
+                  : proactive?.greeting ||
+                    '我可以为您查订单、办退换货、核实破损照片凭证或随时转接人工客服。')}
             </p>
             <div className="mt-2.5 divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-100">
-              {(proactive?.prompts?.length
-                ? proactive.prompts.slice(0, 4)
-                : (widgetCfg?.quick_prompts ?? [
-                    '退货运费险怎么赔付？',
-                    '商品破损怎么理赔？',
-                    '如何补开电子发票？',
-                  ]).map((q) => ({ label: q, prompt: q, kind: 'policy' as const }))
+              {(locale === 'en'
+                ? (widgetCfg?.quick_prompts?.length
+                    ? widgetCfg.quick_prompts
+                    : [
+                        'How does return shipping protection work?',
+                        'My parcel arrived damaged — how do I claim?',
+                        'What is the 7-day return & refund policy?',
+                      ]
+                  ).map((q) => ({ label: q, prompt: q, kind: 'policy' as const }))
+                : proactive?.prompts?.length
+                  ? proactive.prompts.slice(0, 4)
+                  : (widgetCfg?.quick_prompts ?? [
+                      '退货运费险怎么赔付？',
+                      '商品破损怎么理赔？',
+                      '如何补开电子发票？',
+                    ]).map((q) => ({ label: q, prompt: q, kind: 'policy' as const }))
               ).map((item) => (
                 <button
                   key={item.label}
@@ -548,7 +757,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-zinc-700 transition hover:bg-indigo-50/50 hover:text-indigo-700"
                 >
                   <span className="truncate">{item.label}</span>
-                  <span className="ml-2 shrink-0 text-[10px] text-indigo-500">提问 →</span>
+                  <span className="ml-2 shrink-0 text-[10px] text-indigo-500">
+                    {locale === 'en' ? 'Ask →' : '提问 →'}
+                  </span>
                 </button>
               ))}
             </div>
@@ -579,10 +790,16 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 <div className="mb-1 flex items-center gap-1.5 px-1 text-[10px] text-zinc-400">
                   <span>
                     {isVisitor
-                      ? '我'
+                      ? locale === 'en'
+                        ? 'You'
+                        : '我'
                       : m.role === 'operator'
-                        ? `人工客服 · ${meta.operator_name ?? '专员'}`
-                        : '智能客服'}
+                        ? locale === 'en'
+                          ? `Specialist · ${meta.operator_name ?? 'Agent'}`
+                          : `人工客服 · ${meta.operator_name ?? '专员'}`
+                        : locale === 'en'
+                          ? 'Vera AI'
+                          : '智能客服'}
                   </span>
                   <span>{formatTime(m.created_at)}</span>
                 </div>
@@ -689,7 +906,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           {/* Streaming Live Bubble */}
           {sending && (
             <div className="flex flex-col items-start">
-              <div className="mb-1 px-1 text-[10px] text-zinc-400">智能客服正在回复...</div>
+              <div className="mb-1 px-1 text-[10px] text-zinc-400">
+                {locale === 'en' ? 'Vera Assistant is replying...' : '智能客服正在回复...'}
+              </div>
               <div className="max-w-[88%] rounded-2xl rounded-tl-sm border border-zinc-200/80 bg-white px-3.5 py-2.5 text-[13px] shadow-2xs">
                 {(streamingReasoning || liveSteps.length > 0) && (
                   <ExecutionTraceBlock
@@ -703,7 +922,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                    正在核查政策与订单信息...
+                    {locale === 'en'
+                      ? 'Checking store policy & order status...'
+                      : '正在核查政策与订单信息...'}
                   </span>
                 )}
                 {liveCards.length > 0 && (
@@ -720,43 +941,90 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             </div>
           )}
 
-          {/* Inline Confirmation / Approval Cards */}
-          {pendingApprovals.map((app) => (
-            <div
-              key={app.id}
-              className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs shadow-2xs"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-indigo-950">
-                  {app.kind === 'confirmation' ? '请确认售后申请' : '已提交人工专员审核'}
-                </span>
-                <span className="rounded-full bg-white px-2 py-0.5 text-[10px] text-indigo-700">
-                  {app.kind === 'confirmation' ? '待您确认' : '审核中'}
-                </span>
-              </div>
-              <p className="mt-1.5 leading-relaxed text-indigo-900/90">{app.summary}</p>
-              {app.kind === 'confirmation' && (
-                <div className="mt-2.5 flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void handleConfirmApproval(app.id, true)}
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-zinc-900 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+          {/* Inline Confirmation / Approval Cards (live pending + resolved status) */}
+          {visibleApprovals.map((app) => {
+            const isPending = app.status === 'pending'
+            const isApproved = app.status === 'approved'
+            return (
+              <div
+                key={app.id}
+                className={cn(
+                  'rounded-2xl border p-3.5 text-xs shadow-2xs transition-colors',
+                  isPending
+                    ? 'border-indigo-200 bg-indigo-50/70'
+                    : isApproved
+                      ? 'border-emerald-200 bg-emerald-50/70'
+                      : 'border-zinc-200 bg-zinc-50',
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={cn(
+                      'font-semibold',
+                      isPending
+                        ? 'text-indigo-950'
+                        : isApproved
+                          ? 'text-emerald-950'
+                          : 'text-zinc-800',
+                    )}
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    确认申请
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleConfirmApproval(app.id, false)}
-                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-white py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    {isPending
+                      ? app.kind === 'confirmation'
+                        ? '请确认售后申请'
+                        : '已提交人工专员审核'
+                      : isApproved
+                        ? '售后审核已通过'
+                        : '售后申请已取消 / 未通过'}
+                  </span>
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-medium',
+                      isPending
+                        ? 'text-indigo-700'
+                        : isApproved
+                          ? 'text-emerald-700'
+                          : 'text-rose-600',
+                    )}
                   >
-                    <XCircle className="h-3.5 w-3.5" />
-                    暂不办理
-                  </button>
+                    {isPending && (
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
+                    )}
+                    {isPending
+                      ? app.kind === 'confirmation'
+                        ? '待您确认'
+                        : '审核中'
+                      : isApproved
+                        ? '已通过'
+                        : '已取消'}
+                  </span>
                 </div>
-              )}
-            </div>
-          ))}
+                <p className="mt-1.5 leading-relaxed text-zinc-700">{app.summary}</p>
+                {!isPending && app.decision_note && (
+                  <p className="mt-1 text-[11px] text-zinc-500">处理备注：{app.decision_note}</p>
+                )}
+                {isPending && app.kind === 'confirmation' && (
+                  <div className="mt-2.5 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleConfirmApproval(app.id, true)}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-zinc-900 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      确认申请
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleConfirmApproval(app.id, false)}
+                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-white py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      暂不办理
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
       </div>
 
@@ -800,7 +1068,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             className="inline-flex shrink-0 items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
           >
             <Camera className="h-3 w-3 text-indigo-600" />
-            {uploadingImg ? '识别中...' : '发图片凭证'}
+            {uploadingImg ? (locale === 'en' ? 'Analyzing...' : '识别中...') : t('visitor.sendPhoto')}
           </button>
           <button
             type="button"
@@ -808,7 +1076,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             className="inline-flex shrink-0 items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
           >
             <Package className="h-3 w-3 text-indigo-600" />
-            发订单
+            {t('visitor.sendOrder')}
           </button>
           <button
             type="button"
@@ -816,7 +1084,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             className="inline-flex shrink-0 items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100"
           >
             <MessageSquarePlus className="h-3 w-3" />
-            新咨询
+            {t('visitor.newChat')}
           </button>
         </div>
 
@@ -831,7 +1099,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="输入问题，或上传破损/面单照片..."
+            placeholder={t('visitor.inputPlaceholder')}
             className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
           />
           <button
@@ -1102,10 +1370,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       {/* Subtle Desktop Demo Bar (hidden on narrow mobile screens so mobile gets native full-screen H5) */}
       <div className="hidden items-center justify-between border-b border-zinc-200/80 bg-white/90 px-5 py-2.5 backdrop-blur-sm md:flex">
         <div className="flex items-center gap-2.5">
-          <img src="/icons/chat.svg" alt="RelayDesk" className="h-7 w-7" />
+          <img src="/icons/chat.svg" alt="Vera" className="h-7 w-7" />
           <div>
-            <div className="text-xs font-semibold text-zinc-900">{brandName} · 客户端体验</div>
-            <div className="text-[11px] text-zinc-400">支持移动端 H5 直连与第三方网站悬浮挂件嵌入</div>
+            <div className="text-xs font-semibold text-zinc-900">
+              {brandName} · {t('visitor.demoSubtitle')}
+            </div>
+            <div className="text-[11px] text-zinc-400">{t('visitor.demoDesc')}</div>
           </div>
         </div>
 
@@ -1120,7 +1390,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             )}
           >
             <Smartphone className="h-3.5 w-3.5" />
-            手机 H5 客服页
+            {t('visitor.modeH5')}
           </button>
           <button
             type="button"
@@ -1131,28 +1401,60 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             )}
           >
             <Store className="h-3.5 w-3.5" />
-            商城内嵌挂件演示
+            {t('visitor.modeStorefront')}
           </button>
         </div>
 
-        {/* Demo Buyer Switcher */}
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] text-zinc-400">体验身份：</span>
+        {/* Store Switcher + Demo Buyer Switcher + One-Click Desk Switcher */}
+        <div className="flex items-center gap-2">
+          <div className="inline-flex items-center gap-0.5 rounded-lg bg-zinc-100 p-0.5">
+            {[
+              { slug: 'default', label: '旗舰店 CN', nextLocale: 'zh' as const },
+              { slug: 'global-flagship', label: 'Global EN', nextLocale: 'en' as const },
+            ].map((st) => (
+              <button
+                key={st.slug}
+                type="button"
+                onClick={() => {
+                  setWorkspaceSlug(st.slug)
+                  setLocale(st.nextLocale)
+                }}
+                className={cn(
+                  'rounded-md px-2 py-1 text-[11px] font-medium transition',
+                  workspaceSlug === st.slug
+                    ? 'bg-white text-zinc-950 shadow-2xs'
+                    : 'text-zinc-500 hover:text-zinc-900',
+                )}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+          <div className="mx-0.5 h-4 w-px bg-zinc-200" />
+          <span className="text-[11px] text-zinc-400">{t('visitor.demoBuyer')}</span>
           {buyers.map((b) => (
             <button
               key={b.external_id}
               type="button"
               onClick={() => void switchBuyer(b.external_id, b.display_name)}
               className={cn(
-                'rounded-lg border px-2.5 py-1 text-xs font-medium transition',
+                'rounded-lg border px-2.5 py-1 text-xs font-medium transition active:scale-[0.97]',
                 selectedBuyerExt === b.external_id
-                  ? 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                  ? 'border-zinc-900 bg-zinc-900/[0.06] text-zinc-950'
                   : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
               )}
             >
               {b.display_name}
             </button>
           ))}
+          <div className="mx-0.5 h-4 w-px bg-zinc-200" />
+          <a
+            href={getDeskPortalUrl(locale, workspaceSlug)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
+          >
+            <Headphones className="h-3.5 w-3.5" />
+            {t('nav.switchToDesk')} ↗
+          </a>
         </div>
       </div>
 
@@ -1170,11 +1472,13 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             <div className="rounded-3xl bg-zinc-900 p-8 text-white shadow-lg">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px]">
                 <Store className="h-3.5 w-3.5" />
-                模拟第三方品牌商城页面 · 右下角已挂载悬浮客服挂件
+                {t('visitor.storefrontBadge')}
               </div>
-              <h1 className="mt-3 text-2xl font-semibold tracking-tight">RelayDesk 精选数码旗舰店</h1>
+              <h1 className="mt-3 text-2xl font-semibold tracking-tight">
+                {t('visitor.storefrontTitle')}
+              </h1>
               <p className="mt-1.5 max-w-xl text-sm text-zinc-300">
-                点击下方任意商品的「带商品卡片咨询」，即可模拟真实电商页面通过 JS 挂件自动唤起客服并推送商品卡片。
+                {t('visitor.storefrontSubtitle')}
               </p>
             </div>
 
@@ -1203,7 +1507,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                         setTimeout(() => {
                           embedIframeRef.current?.contentWindow?.postMessage(
                             {
-                              target: 'relaydesk-embed',
+                              target: 'vera-embed',
                               action: 'sendProductCard',
                               payload: {
                                 order_id: prod.order_id,
@@ -1218,7 +1522,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                       }}
                       className="rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
                     >
-                      带商品卡片咨询客服
+                      {t('visitor.storefrontAskCta')}
                     </button>
                   </div>
                 </div>
@@ -1232,7 +1536,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               <div className="h-[600px] w-[388px] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl">
                 <iframe
                   ref={embedIframeRef}
-                  src={`/embed?workspace=${encodeURIComponent(workspaceSlug)}`}
+                  src={`/embed?workspace=${encodeURIComponent(workspaceSlug)}&lang=${encodeURIComponent(locale)}`}
                   title={brandName}
                   className="h-full w-full border-0"
                 />
@@ -1243,9 +1547,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               onClick={() => setWidgetOpen((v) => !v)}
               className="flex h-14 w-14 items-center justify-center rounded-full text-white shadow-xl transition hover:scale-105"
               style={{ backgroundColor: brandColor }}
-              title={widgetOpen ? '收起客服挂件' : '打开在线客服'}
+              title={widgetOpen ? t('visitor.widgetCloseTitle') : t('visitor.widgetOpenTitle')}
             >
-              {widgetOpen ? <X className="h-6 w-6" /> : <img src="/icons/chat.svg" alt="客服" className="h-7 w-7" />}
+              {widgetOpen ? <X className="h-6 w-6" /> : <img src="/icons/chat.svg" alt="Vera" className="h-7 w-7" />}
             </button>
           </div>
         </main>

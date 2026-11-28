@@ -129,13 +129,12 @@ func localSemanticVector(text string) pgvector.Vector {
 		}
 	}
 
-	// 3. CJK character unigrams, bigrams, and trigrams.
+	// 3. CJK character bigrams and trigrams (skip bare unigrams so unrelated sentences don't collide on common particles).
 	runes := []rune(lower)
 	for i := range len(runes) {
 		if !isCJK(runes[i]) {
 			continue
 		}
-		addHashedFeature(vec, "c1:"+string(runes[i:i+1]), 0.4)
 		if i+1 < len(runes) && isCJK(runes[i+1]) {
 			g2 := string(runes[i : i+2])
 			if !isCJKStopGram(g2) {
