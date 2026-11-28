@@ -3,13 +3,17 @@ package knowledge
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/xml"
 	"fmt"
 	"io"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/dslipak/pdf"
 )
@@ -317,6 +321,46 @@ func rowsToMarkdown(rows [][]string) string {
 }
 
 func parsePDFToMarkdown(raw []byte) (string, error) {
+	// Prefer Poppler's pdftotext when installed: handles CJK CIDFont / Identity-H
+	// ToUnicode CMaps and preserves natural paragraph breaks reliably.
+	if out, ok := extractPDFWithPoppler(raw); ok {
+		return out, nil
+	}
+
+	out, err := extractPDFPureGo(raw)
+	if err != nil {
+		return "", err
+	}
+	if isLikelyGarbledPDFText(out) {
+		return "", fmt.Errorf("检测到 PDF 包含无法通过纯 Go 解码的 CJK/自定义字体映射，请安装 poppler (pdftotext) 或导出为 .md/.docx 后再上传")
+	}
+	return out, nil
+}
+
+func extractPDFWithPoppler(raw []byte) (string, bool) {
+	bin, err := exec.LookPath("pdftotext")
+	if err != nil {
+		return "", false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, bin, "-enc", "UTF-8", "-nopgbrk", "-", "-")
+	cmd.Stdin = bytes.NewReader(raw)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return "", false
+	}
+	cleaned := normalizeExtractedPDFText(stdout.String())
+	if cleaned == "" || isLikelyGarbledPDFText(cleaned) {
+		return "", false
+	}
+	return cleaned, true
+}
+
+func extractPDFPureGo(raw []byte) (string, error) {
 	r, err := pdf.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		return "", fmt.Errorf("解析 PDF 文档失败: %w", err)
@@ -328,13 +372,28 @@ func parsePDFToMarkdown(raw []byte) (string, error) {
 		if p.V.IsNull() {
 			continue
 		}
-		txt, err := p.GetPlainText(nil)
-		if err != nil {
-			continue
+		var pageText string
+		if rows, rowErr := p.GetTextByRow(); rowErr == nil && len(rows) > 0 {
+			var lines []string
+			for _, row := range rows {
+				var line strings.Builder
+				for _, word := range row.Content {
+					line.WriteString(word.S)
+				}
+				if s := strings.TrimSpace(line.String()); s != "" {
+					lines = append(lines, s)
+				}
+			}
+			pageText = strings.Join(lines, "\n")
 		}
-		txt = strings.TrimSpace(txt)
-		if txt != "" {
-			pages = append(pages, txt)
+		if pageText == "" {
+			if txt, err := p.GetPlainText(nil); err == nil {
+				pageText = txt
+			}
+		}
+		pageText = normalizeExtractedPDFText(pageText)
+		if pageText != "" {
+			pages = append(pages, pageText)
 		}
 	}
 	out := strings.TrimSpace(strings.Join(pages, "\n\n"))
@@ -342,4 +401,53 @@ func parsePDFToMarkdown(raw []byte) (string, error) {
 		return "", fmt.Errorf("未能从 PDF 中提取到文本（可能是纯图片扫描件）")
 	}
 	return out, nil
+}
+
+func normalizeExtractedPDFText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	s = strings.ReplaceAll(s, "\f", "\n\n")
+	lines := strings.Split(s, "\n")
+	var out []string
+	blankRun := 0
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			blankRun++
+			if blankRun == 1 && len(out) > 0 {
+				out = append(out, "")
+			}
+			continue
+		}
+		blankRun = 0
+		out = append(out, trimmed)
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
+// isLikelyGarbledPDFText detects broken Identity-H CIDFont dumps (control bytes
+// or excessive Latin-1 mojibake symbols with almost no real words/CJK runes).
+func isLikelyGarbledPDFText(s string) bool {
+	var total, ctrl, replacement, validWord int
+	for _, r := range s {
+		if unicode.IsSpace(r) {
+			continue
+		}
+		total++
+		switch {
+		case r == unicode.ReplacementChar:
+			replacement++
+		case unicode.IsControl(r):
+			ctrl++
+		case unicode.Is(unicode.Han, r) || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'):
+			validWord++
+		}
+	}
+	if total == 0 {
+		return true
+	}
+	if ctrl*20 >= total || replacement*10 >= total {
+		return true
+	}
+	return total >= 24 && validWord*3 < total
 }

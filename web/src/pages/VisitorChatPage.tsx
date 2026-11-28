@@ -1370,7 +1370,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       {/* Subtle Desktop Demo Bar (hidden on narrow mobile screens so mobile gets native full-screen H5) */}
       <div className="hidden items-center justify-between border-b border-zinc-200/80 bg-white/90 px-5 py-2.5 backdrop-blur-sm md:flex">
         <div className="flex items-center gap-2.5">
-          <img src="/icons/chat.svg" alt="Vera" className="h-7 w-7" />
+          <img src="/icons/vera-mascot.svg" alt="Vera" className="h-8 w-8" />
           <div>
             <div className="text-xs font-semibold text-zinc-900">
               {brandName} · {t('visitor.demoSubtitle')}

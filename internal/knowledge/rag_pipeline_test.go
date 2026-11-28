@@ -126,6 +126,22 @@ func TestParseRealUploadedFormats_PDF_DOCX_XLSX_CSV_MD(t *testing.T) {
 		if doc.FileType != "pdf" || !strings.Contains(doc.Content, "12 month hardware warranty") {
 			t.Fatalf("unexpected PDF parsed output: %+v", doc)
 		}
+		if !strings.Contains(doc.Content, "\n") {
+			t.Fatalf("expected PDF parser to preserve line breaks, got %q", doc.Content)
+		}
+	})
+
+	t.Run("PDFGarbledGuard", func(t *testing.T) {
+		garbled := "9HUD\x03÷\x0b9\x03\x15\x13\x15\x19\x03„®ïŒ\x1b —_2\x1e„®U(÷\x0b:œ—+iFX"
+		if !isLikelyGarbledPDFText(garbled) {
+			t.Fatalf("expected garbled CIDFont output to be rejected")
+		}
+		if isLikelyGarbledPDFText("Vera 旗舰店 2026 会员专属售后手册\n黑金会员享受 24 个月超长质保。") {
+			t.Fatalf("expected clean Chinese PDF text to pass guard")
+		}
+		if isLikelyGarbledPDFText("Vera Global 2026 Return & Warranty Manual (14 days).") {
+			t.Fatalf("expected clean English PDF text to pass guard")
+		}
 	})
 
 	t.Run("DOCX", func(t *testing.T) {
