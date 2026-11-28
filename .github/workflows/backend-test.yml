@@ -58,6 +58,7 @@ jobs:
           --health-retries=10
 
     env:
+      DATABASE_URL: postgres://vera:vera_dev_password@127.0.0.1:5433/vera?sslmode=disable
       POSTGRES_HOST: 127.0.0.1
       POSTGRES_PORT: "5433"
       POSTGRES_USER: vera
@@ -67,6 +68,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+      - name: Install Poppler (pdftotext) for CJK/EN PDF extraction
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

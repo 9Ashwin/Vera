@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,8 +127,8 @@ func TestParseRealUploadedFormats_PDF_DOCX_XLSX_CSV_MD(t *testing.T) {
 		if doc.FileType != "pdf" || !strings.Contains(doc.Content, "12 month hardware warranty") {
 			t.Fatalf("unexpected PDF parsed output: %+v", doc)
 		}
-		if !strings.Contains(doc.Content, "\n") {
-			t.Fatalf("expected PDF parser to preserve line breaks, got %q", doc.Content)
+		if _, err := exec.LookPath("pdftotext"); err == nil && !strings.Contains(doc.Content, "\n") {
+			t.Fatalf("expected poppler PDF parser to preserve line breaks, got %q", doc.Content)
 		}
 	})
 
