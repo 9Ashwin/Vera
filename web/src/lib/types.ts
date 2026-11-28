@@ -302,6 +302,107 @@ export interface FallbackRule {
   hit_count: number
 }
 
+export interface EvalDataset {
+  id: string
+  name: string
+  version: string
+  description: string
+  case_count?: number
+  created_at: string
+}
+
+export interface EvalCase {
+  id: string
+  dataset_id: string
+  case_key: string
+  category: string
+  buyer_external_id: string
+  input_message: string
+  reference_answer: string
+  expected_tools: string[]
+  forbidden_tools: string[]
+  must_contain: string[]
+  must_not_contain: string[]
+  require_citations: boolean
+  is_critical_gate: boolean
+  source_feedback_id?: string | null
+  created_at: string
+}
+
+export interface EvalRun {
+  id: string
+  dataset_id: string
+  candidate_name: string
+  model_slot: string
+  model_name: string
+  prompt_override: string
+  judge_enabled: boolean
+  status: 'running' | 'completed' | 'failed'
+  total_cases: number
+  completed_cases: number
+  passed_cases: number
+  critical_failures: number
+  avg_score: number
+  avg_latency_ms: number
+  total_tokens: number
+  decision: 'PENDING' | 'PROMOTE' | 'RETEST' | 'REJECT'
+  created_at: string
+  completed_at?: string | null
+}
+
+export interface EvalCaseResult {
+  id: string
+  run_id: string
+  case_id: string
+  case_key: string
+  category: string
+  input_message: string
+  actual_response: string
+  tools_called: string[]
+  citations: Array<{ title?: string; doc_id?: string }>
+  score: number
+  passed: boolean
+  critical_failure: boolean
+  failure_reasons: string[]
+  rubric_scores: {
+    accuracy?: number
+    policy_compliance?: number
+    completeness?: number
+    tone_clarity?: number
+    total?: number
+  }
+  judge_reason: string
+  latency_ms: number
+  created_at: string
+}
+
+export interface EvalCompareResult {
+  run_a: EvalRun
+  run_b: EvalRun
+  avg_score_delta: number
+  pass_rate_delta: number
+  improved_count: number
+  regressed_count: number
+  unchanged_count: number
+  cases: Array<{
+    case_key: string
+    category: string
+    input_message: string
+    score_a: number
+    score_b: number
+    delta: number
+    passed_a: boolean
+    passed_b: boolean
+    critical_a: boolean
+    critical_b: boolean
+    status: 'improved' | 'regressed' | 'unchanged'
+    response_a: string
+    response_b: string
+    judge_reason_a: string
+    judge_reason_b: string
+  }>
+}
+
 export interface MetricsResponse {
   summary: {
     total_runs: number

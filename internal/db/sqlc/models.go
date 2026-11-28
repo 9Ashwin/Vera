@@ -83,6 +83,80 @@ type Conversation struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 }
 
+type EvalCase struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	DatasetID        pgtype.UUID        `json:"dataset_id"`
+	CaseKey          string             `json:"case_key"`
+	Category         string             `json:"category"`
+	BuyerExternalID  string             `json:"buyer_external_id"`
+	InputMessage     string             `json:"input_message"`
+	ReferenceAnswer  string             `json:"reference_answer"`
+	ExpectedTools    []string           `json:"expected_tools"`
+	ForbiddenTools   []string           `json:"forbidden_tools"`
+	MustContain      []string           `json:"must_contain"`
+	MustNotContain   []string           `json:"must_not_contain"`
+	RequireCitations bool               `json:"require_citations"`
+	IsCriticalGate   bool               `json:"is_critical_gate"`
+	SourceFeedbackID pgtype.UUID        `json:"source_feedback_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+type EvalCaseResult struct {
+	ID              pgtype.UUID        `json:"id"`
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	RunID           pgtype.UUID        `json:"run_id"`
+	CaseID          pgtype.UUID        `json:"case_id"`
+	CaseKey         string             `json:"case_key"`
+	Category        string             `json:"category"`
+	InputMessage    string             `json:"input_message"`
+	ActualResponse  string             `json:"actual_response"`
+	ToolsCalled     []string           `json:"tools_called"`
+	Citations       json.RawMessage    `json:"citations"`
+	Score           float64            `json:"score"`
+	Passed          bool               `json:"passed"`
+	CriticalFailure bool               `json:"critical_failure"`
+	FailureReasons  []string           `json:"failure_reasons"`
+	RubricScores    json.RawMessage    `json:"rubric_scores"`
+	JudgeReason     string             `json:"judge_reason"`
+	LatencyMs       int64              `json:"latency_ms"`
+	TotalTokens     int32              `json:"total_tokens"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type EvalDataset struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Name        string             `json:"name"`
+	Version     string             `json:"version"`
+	Description string             `json:"description"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type EvalRun struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	DatasetID        pgtype.UUID        `json:"dataset_id"`
+	CandidateName    string             `json:"candidate_name"`
+	ModelSlot        string             `json:"model_slot"`
+	ModelName        string             `json:"model_name"`
+	PromptOverride   string             `json:"prompt_override"`
+	JudgeEnabled     bool               `json:"judge_enabled"`
+	Status           string             `json:"status"`
+	TotalCases       int32              `json:"total_cases"`
+	CompletedCases   int32              `json:"completed_cases"`
+	PassedCases      int32              `json:"passed_cases"`
+	CriticalFailures int32              `json:"critical_failures"`
+	AvgScore         float64            `json:"avg_score"`
+	AvgLatencyMs     int64              `json:"avg_latency_ms"`
+	TotalTokens      int32              `json:"total_tokens"`
+	Decision         string             `json:"decision"`
+	CreatedBy        pgtype.UUID        `json:"created_by"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	CompletedAt      pgtype.Timestamptz `json:"completed_at"`
+}
+
 type FallbackRule struct {
 	ID              pgtype.UUID        `json:"id"`
 	WorkspaceID     pgtype.UUID        `json:"workspace_id"`

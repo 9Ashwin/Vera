@@ -22,6 +22,7 @@ type Dependencies struct {
 	Knowledge        *handlers.KnowledgeHandler
 	Metrics          *handlers.MetricsHandler
 	OpsPhase2        *handlers.OpsPhase2Handler
+	EvalStudio       *handlers.EvalStudioHandler
 	AuthService      *auth.Service
 	Redis            *redis.Client
 	PublicRateLimit  int64
@@ -99,6 +100,11 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/knowledge/search", deps.Knowledge.SearchDocs)
 				r.Get("/skills", deps.Knowledge.ListSkills)
 				r.Get("/metrics", deps.Metrics.GetDeskMetrics)
+				r.Get("/evals/datasets", deps.EvalStudio.ListDatasets)
+				r.Get("/evals/datasets/{id}/cases", deps.EvalStudio.ListCases)
+				r.Get("/evals/runs", deps.EvalStudio.ListRuns)
+				r.Get("/evals/runs/{id}", deps.EvalStudio.GetRun)
+				r.Get("/evals/compare", deps.EvalStudio.CompareRuns)
 
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireRoles(auth.RoleAdmin, auth.RoleOperator))
@@ -115,6 +121,11 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/tickets/{id}/status", deps.OpsPhase2.UpdateTicketStatus)
 					r.Post("/tickets/{id}/urge", deps.OpsPhase2.UrgeTicket)
 					r.Patch("/feedback/{id}", deps.OpsPhase2.UpdateFeedbackStatus)
+					r.Post("/feedback/{id}/promote-eval", deps.EvalStudio.PromoteFeedback)
+					r.Post("/evals/datasets", deps.EvalStudio.CreateDataset)
+					r.Post("/evals/datasets/{id}/cases", deps.EvalStudio.CreateCase)
+					r.Delete("/evals/cases/{id}", deps.EvalStudio.DeleteCase)
+					r.Post("/evals/runs", deps.EvalStudio.RunExperiment)
 				})
 
 				// Admin-only routes

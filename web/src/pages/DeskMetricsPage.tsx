@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Clock,
   Cpu,
+  FlaskConical,
   ShieldAlert,
   ShieldCheck,
   ThumbsDown,
@@ -67,6 +68,12 @@ export function DeskMetricsPage() {
     await deskApi.upsertKnowledge(token, title, slug, content)
     await deskApi.updateFeedbackStatus(token, row.id, 'resolved')
     setNotice(`已沉淀至知识库（${slug}）并标记解决`)
+    await refresh()
+  }
+
+  const handlePromoteToEval = async (row: FeedbackRow) => {
+    await deskApi.promoteFeedbackToEval(token, row.id)
+    setNotice('已将该 Badcase 回流加入默认回归评测集（/desk/evals）')
     await refresh()
   }
 
@@ -175,6 +182,14 @@ export function DeskMetricsPage() {
                   </div>
                   {row.status !== 'resolved' && (
                     <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handlePromoteToEval(row)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-800 hover:bg-indigo-100"
+                      >
+                        <FlaskConical className="h-3 w-3" />
+                        加入评测集
+                      </button>
                       <button
                         type="button"
                         onClick={() => void handleMarkFeedback(row.id, 'reviewed')}

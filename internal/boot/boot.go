@@ -14,6 +14,7 @@ import (
 	internaldb "github.com/9Ashwin/relaydesk/internal/db"
 	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
 	"github.com/9Ashwin/relaydesk/internal/ecommerce"
+	"github.com/9Ashwin/relaydesk/internal/evalstudio"
 	"github.com/9Ashwin/relaydesk/internal/fallback"
 	"github.com/9Ashwin/relaydesk/internal/handlers"
 	"github.com/9Ashwin/relaydesk/internal/handoff"
@@ -56,6 +57,7 @@ type App struct {
 	KnowledgeService    *knowledge.Service
 	TicketService       *ticket.Service
 	FallbackService     *fallback.Service
+	EvalStudioService   *evalstudio.Service
 	Broker              *realtime.Broker
 	AssistantEngine     *assistant.Engine
 	skillsProvider      *skills.ContextProvider
@@ -71,7 +73,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	logger := slog.Default()
 
-	tp, err := telemetry.Setup(ctx, cfg.OTelServiceName, cfg.OTelEndpoint)
+	tp, err := telemetry.Setup(ctx, telemetry.Options{
+		ServiceName:       cfg.OTelServiceName,
+		OTLPEndpoint:      cfg.OTelEndpoint,
+		OTLPHeaders:       cfg.OTelHeaders,
+		LangfuseBaseURL:   cfg.LangfuseBaseURL,
+		LangfusePublicKey: cfg.LangfusePublicKey,
+		LangfuseSecretKey: cfg.LangfuseSecretKey,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("setup telemetry: %w", err)
 	}
@@ -217,6 +226,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoff.RegisterTool(engine, handoffSvc)
 	skillsProv, _ := knowledge.RegisterMAFProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
 
+	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine)
+	if err := evalStudioSvc.SeedDefaultDataset(ctx, authSvc.DefaultWorkspaceID()); err != nil {
+		_ = rdb.Close()
+		pool.Close()
+		_ = tp.Shutdown(ctx)
+		return nil, fmt.Errorf("seed default eval dataset: %w", err)
+	}
+
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
 	chatHandler := handlers.NewChatHandler(convSvc, engine, handoffSvc, broker)
@@ -225,6 +242,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
 	metricsHandler := handlers.NewMetricsHandler(queries)
 	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, ecomSvc, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc)
+	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:           healthHandler,
@@ -235,6 +253,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Knowledge:        knowledgeHandler,
 		Metrics:          metricsHandler,
 		OpsPhase2:        opsPhase2Handler,
+		EvalStudio:       evalStudioHandler,
 		AuthService:      authSvc,
 		Redis:            rdb,
 		PublicRateLimit:  opt.PublicRateLimit,
@@ -257,6 +276,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		KnowledgeService:    knowledgeSvc,
 		TicketService:       ticketSvc,
 		FallbackService:     fallbackSvc,
+		EvalStudioService:   evalStudioSvc,
 		Broker:              broker,
 		AssistantEngine:     engine,
 		skillsProvider:      skillsProv,

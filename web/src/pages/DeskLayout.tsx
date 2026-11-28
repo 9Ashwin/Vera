@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookOpen,
   ClipboardList,
+  FlaskConical,
   Headphones,
   Inbox,
   LogOut,
@@ -44,6 +45,7 @@ export function DeskLayout() {
     { to: '/desk/tickets', label: '工单', icon: ClipboardList },
     { to: '/desk/approvals', label: '审批', icon: ShieldCheck, badge: pendingApprovals },
     { to: '/desk/knowledge', label: '知识库', icon: BookOpen },
+    { to: '/desk/evals', label: '评测', icon: FlaskConical },
     { to: '/desk/metrics', label: '指标', icon: BarChart3 },
   ]
 

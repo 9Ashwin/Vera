@@ -7,6 +7,11 @@ import type {
   Conversation,
   CRMProfileResponse,
   DemoBuyer,
+  EvalCase,
+  EvalCaseResult,
+  EvalCompareResult,
+  EvalDataset,
+  EvalRun,
   FallbackRule,
   FeedbackRow,
   FeedbackStats,
@@ -387,4 +392,74 @@ export const deskApi = {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ enabled }),
     }),
+
+  listEvalDatasets: (token: string) =>
+    requestJSON<{ datasets: EvalDataset[]; otlp_target: string }>('/api/v1/desk/evals/datasets', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  createEvalDataset: (token: string, payload: { name: string; version: string; description: string }) =>
+    requestJSON<EvalDataset>('/api/v1/desk/evals/datasets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  listEvalCases: (token: string, datasetId: string) =>
+    requestJSON<{ cases: EvalCase[] }>(`/api/v1/desk/evals/datasets/${datasetId}/cases`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.cases ?? []),
+
+  createEvalCase: (token: string, datasetId: string, payload: Record<string, unknown>) =>
+    requestJSON<EvalCase>(`/api/v1/desk/evals/datasets/${datasetId}/cases`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteEvalCase: (token: string, caseId: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/evals/cases/${caseId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  promoteFeedbackToEval: (token: string, feedbackId: string, datasetId = '') =>
+    requestJSON<EvalCase>(`/api/v1/desk/feedback/${feedbackId}/promote-eval`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ dataset_id: datasetId }),
+    }),
+
+  listEvalRuns: (token: string, datasetId = '') =>
+    requestJSON<{ runs: EvalRun[] }>(
+      `/api/v1/desk/evals/runs${datasetId ? `?dataset_id=${encodeURIComponent(datasetId)}` : ''}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ).then((r) => r.runs ?? []),
+
+  runEvalExperiment: (
+    token: string,
+    payload: {
+      dataset_id: string
+      candidate_name: string
+      model_slot?: string
+      prompt_override?: string
+      judge_enabled?: boolean
+    },
+  ) =>
+    requestJSON<{ run: EvalRun; results: EvalCaseResult[] }>('/api/v1/desk/evals/runs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  getEvalRun: (token: string, runId: string) =>
+    requestJSON<{ run: EvalRun; results: EvalCaseResult[] }>(`/api/v1/desk/evals/runs/${runId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  compareEvalRuns: (token: string, runA: string, runB: string) =>
+    requestJSON<EvalCompareResult>(
+      `/api/v1/desk/evals/compare?run_a=${encodeURIComponent(runA)}&run_b=${encodeURIComponent(runB)}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
 }

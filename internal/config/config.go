@@ -36,8 +36,12 @@ type Config struct {
 	LLMFastModel     string
 	LLMFallbackModel string
 
-	OTelServiceName string
-	OTelEndpoint    string
+	OTelServiceName   string
+	OTelEndpoint      string
+	OTelHeaders       string
+	LangfuseBaseURL   string
+	LangfusePublicKey string
+	LangfuseSecretKey string
 }
 
 // Load reads configuration from the environment, loading a local .env file first if present.
@@ -73,8 +77,12 @@ func Load() (Config, error) {
 		LLMPrimaryModel:    cmp.Or(os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),
 		LLMFastModel:       cmp.Or(os.Getenv("LLM_FAST_MODEL"), os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),
 		LLMFallbackModel:   os.Getenv("LLM_FALLBACK_MODEL"),
-		OTelServiceName:    cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "relaydesk"),
-		OTelEndpoint:       os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+		OTelServiceName:   cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "relaydesk"),
+		OTelEndpoint:      os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+		OTelHeaders:       os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"),
+		LangfuseBaseURL:   os.Getenv("LANGFUSE_BASE_URL"),
+		LangfusePublicKey: os.Getenv("LANGFUSE_PUBLIC_KEY"),
+		LangfuseSecretKey: os.Getenv("LANGFUSE_SECRET_KEY"),
 	}
 	return cfg, nil
 }
