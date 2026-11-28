@@ -49,6 +49,7 @@ type Config struct {
 	VisitorMsgRateLimitDay     int
 	VisitorUploadRateLimitHour int
 
+	LLMProvider      string
 	LLMBaseURL       string
 	LLMAPIKey        string
 	LLMPrimaryModel  string
@@ -117,6 +118,12 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("parse VISITOR_UPLOAD_RATE_LIMIT_HOUR: %w", err)
 	}
 
+	llmProvider := strings.ToLower(strings.TrimSpace(cmp.Or(os.Getenv("LLM_PROVIDER"), "openai_completions")))
+	llmBaseURL := strings.TrimSpace(cmp.Or(os.Getenv("LLM_BASE_URL"), os.Getenv("OPENAI_BASE_URL")))
+	if llmBaseURL == "" && (llmProvider == "" || llmProvider == "openai_completions" || llmProvider == "openai_responses") {
+		llmBaseURL = "https://api.openai.com/v1"
+	}
+
 	cfg := Config{
 		AppAddr:                    cmp.Or(os.Getenv("APP_ADDR"), ":8088"),
 		AppEnv:                     cmp.Or(os.Getenv("APP_ENV"), "development"),
@@ -148,7 +155,8 @@ func Load() (Config, error) {
 		VisitorMsgRateLimitMin:     visitorMsgMin,
 		VisitorMsgRateLimitDay:     visitorMsgDay,
 		VisitorUploadRateLimitHour: visitorUploadHour,
-		LLMBaseURL:                 cmp.Or(os.Getenv("LLM_BASE_URL"), os.Getenv("OPENAI_BASE_URL"), "https://api.openai.com/v1"),
+		LLMProvider:                llmProvider,
+		LLMBaseURL:                 llmBaseURL,
 		LLMAPIKey:                  cmp.Or(os.Getenv("LLM_API_KEY"), os.Getenv("OPENAI_API_KEY")),
 		LLMPrimaryModel:            cmp.Or(os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),
 		LLMFastModel:               cmp.Or(os.Getenv("LLM_FAST_MODEL"), os.Getenv("LLM_PRIMARY_MODEL"), os.Getenv("OPENAI_CHAT_MODEL_NAME"), "gpt-4o-mini"),

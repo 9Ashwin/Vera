@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/felinics/twilight/sdk"
 	"github.com/google/uuid"
 )
@@ -456,5 +459,342 @@ func TestToolSummariesCompactionAndSSE(t *testing.T) {
 	}
 	if decoded.Type != "TEXT_MESSAGE_CONTENT" || decoded.Delta != "hello" {
 		t.Fatalf("unexpected decoded SSE event: %+v", decoded)
+	}
+}
+
+type fakeConversationStore struct {
+	mu       sync.Mutex
+	messages []sqlc.Message
+	appended []sqlc.Message
+}
+
+func (s *fakeConversationStore) ListMessages(_ context.Context, _, _ uuid.UUID) ([]sqlc.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]sqlc.Message, len(s.messages))
+	copy(out, s.messages)
+	return out, nil
+}
+
+func (s *fakeConversationStore) AppendMessage(_ context.Context, _, _ uuid.UUID, role, _, content string, _ map[string]any) (sqlc.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	msg := sqlc.Message{Role: role, Content: content}
+	s.messages = append(s.messages, msg)
+	s.appended = append(s.appended, msg)
+	return msg, nil
+}
+
+func TestEngineRunStreamMultiTurnHistoryAndPersistence(t *testing.T) {
+	longChinese := strings.Repeat("售后政策咨询", 40) // 240 runes -> must truncate safely without splitting UTF-8
+	store := &fakeConversationStore{}
+	for i := range 22 {
+		role := "visitor"
+		content := "历史问题"
+		if i == 0 {
+			content = longChinese
+		}
+		if i%2 == 1 {
+			role = "assistant"
+			content = "历史回复"
+		}
+		store.messages = append(store.messages, sqlc.Message{Role: role, Content: content})
+	}
+	// Trailing current visitor message (as persisted by ChatHandler before calling RunStream).
+	store.messages = append(store.messages, sqlc.Message{Role: "visitor", Content: "请继续跟进我的退货"})
+
+	prov := &fakeTwilightProvider{
+		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
+			func(req sdk.Request) ([]sdk.StreamPart, error) {
+				if len(req.Messages) == 0 || req.Messages[0].Role != sdk.MessageRoleSystem {
+					t.Fatalf("expected compacted summary system message first, got %+v", req.Messages)
+				}
+				summaryText := req.Messages[0].Content[0].(sdk.TextPart).Text
+				if !strings.Contains(summaryText, "[Earlier conversation summary]") || !strings.Contains(summaryText, "...") {
+					t.Fatalf("expected truncated summary block, got %q", summaryText)
+				}
+				return []sdk.StreamPart{
+					&sdk.StartStepPart{},
+					&sdk.TextDeltaPart{ID: "t1", Text: "好的，已结合您的历史记录继续跟进退货申请。"},
+					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop, Usage: sdk.Usage{InputTokens: 30, OutputTokens: 15}},
+				}, nil
+			},
+		},
+	}
+
+	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", Provider: prov})
+	engine := NewEngine(router, store)
+
+	var finalText strings.Builder
+	for ev, err := range engine.RunStream(context.Background(), RunInput{
+		WorkspaceID:    uuid.New(),
+		ConversationID: uuid.New(),
+		UserMessage:    "请继续跟进我的退货",
+	}) {
+		if err != nil {
+			t.Fatalf("unexpected stream error: %v", err)
+		}
+		if ev.Type == "TEXT_MESSAGE_CONTENT" {
+			finalText.WriteString(ev.Delta)
+		}
+	}
+
+	if finalText.String() != "好的，已结合您的历史记录继续跟进退货申请。" {
+		t.Fatalf("unexpected assistant text: %q", finalText.String())
+	}
+	if len(store.appended) != 1 || store.appended[0].Role != "assistant" || store.appended[0].Content != finalText.String() {
+		t.Fatalf("expected assistant reply persisted via ConversationStore, got %+v", store.appended)
+	}
+}
+
+func TestModelRouterMultiProviderSelection(t *testing.T) {
+	cases := []struct {
+		pt   ProviderType
+		want string
+	}{
+		{ProviderOpenAICompletions, "openai-completions"},
+		{ProviderOpenAIResponses, "openai-responses"},
+		{ProviderAnthropic, "anthropic-messages"},
+		{ProviderGoogle, "google-generative-ai"},
+	}
+	for _, tc := range cases {
+		r := NewModelRouter(RouterConfig{ProviderType: tc.pt, APIKey: "k-test", PrimaryModel: "m-test"})
+		if got := r.Provider().Name(); got != tc.want {
+			t.Errorf("ProviderType %q -> Provider().Name() = %q, want %q", tc.pt, got, tc.want)
+		}
+	}
+}
+
+func TestEncodeToolOutputTruncation(t *testing.T) {
+	huge := strings.Repeat("订单明细信息", 1200) // 7200 runes > maxToolOutputRunes (4000)
+	out, isErr := encodeToolOutput(huge, nil)
+	if isErr {
+		t.Fatalf("unexpected isErr=true")
+	}
+	if !strings.Contains(out.String(), "[truncated: original 7200 chars]") {
+		t.Fatalf("expected truncation marker in huge string output, got len=%d", len(out.String()))
+	}
+
+	hugeErr := errors.New(strings.Repeat("upstream error ", 80))
+	errOut, isErr := encodeToolOutput(nil, hugeErr)
+	if !isErr || !strings.Contains(errOut.String(), "[truncated:") {
+		t.Fatalf("expected truncated error JSON output, got (%q, %v)", errOut.String(), isErr)
+	}
+}
+
+func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
+	t.Run("retries 429 rate_limited without falling back", func(t *testing.T) {
+		calls := 0
+		prov := &fakeTwilightProvider{
+			steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
+				func(req sdk.Request) ([]sdk.StreamPart, error) {
+					calls++
+					return nil, &sdk.APIError{
+						Provider:   "openai-completions",
+						StatusCode: http.StatusTooManyRequests,
+						Kind:       sdk.KindRateLimited,
+						Message:    "slow down",
+					}
+				},
+				func(req sdk.Request) ([]sdk.StreamPart, error) {
+					calls++
+					if req.Model != "primary-m" {
+						t.Errorf("retry used model %q, want primary-m", req.Model)
+					}
+					return []sdk.StreamPart{
+						&sdk.StartStepPart{},
+						&sdk.TextDeltaPart{ID: "t1", Text: "重试后成功回复"},
+						&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
+					}, nil
+				},
+			},
+		}
+		router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", FallbackModel: "fallback-m", Provider: prov})
+		engine := NewEngine(router, nil)
+		engine.retryBaseDelay = time.Millisecond
+
+		var out string
+		for ev, err := range engine.RunStream(context.Background(), RunInput{
+			WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "查询政策",
+		}) {
+			if err != nil {
+				t.Fatalf("unexpected error after transient retry: %v", err)
+			}
+			if ev.Type == "TEXT_MESSAGE_CONTENT" {
+				out += ev.Delta
+			}
+		}
+		if calls != 2 || out != "重试后成功回复" {
+			t.Fatalf("calls=%d out=%q, want 2 and 重试后成功回复", calls, out)
+		}
+	})
+
+	t.Run("does not retry 401 authentication error", func(t *testing.T) {
+		calls := 0
+		prov := &fakeTwilightProvider{
+			steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
+				func(req sdk.Request) ([]sdk.StreamPart, error) {
+					calls++
+					return nil, &sdk.APIError{
+						Provider:   "openai-completions",
+						StatusCode: http.StatusUnauthorized,
+						Kind:       sdk.KindAuthentication,
+						Message:    "invalid key",
+					}
+				},
+			},
+		}
+		router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", Provider: prov})
+		engine := NewEngine(router, nil)
+		engine.retryBaseDelay = time.Millisecond
+
+		var gotErr error
+		for _, err := range engine.RunStream(context.Background(), RunInput{
+			WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "查询政策",
+		}) {
+			if err != nil {
+				gotErr = err
+			}
+		}
+		if gotErr == nil || calls != 1 {
+			t.Fatalf("calls=%d gotErr=%v, want 1 call and auth error", calls, gotErr)
+		}
+	})
+}
+
+func TestEmptyModelResponseTriggersFallback(t *testing.T) {
+	prov := &fakeTwilightProvider{
+		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
+			func(req sdk.Request) ([]sdk.StreamPart, error) {
+				return []sdk.StreamPart{
+					&sdk.StartStepPart{},
+					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
+				}, nil
+			},
+			func(req sdk.Request) ([]sdk.StreamPart, error) {
+				if req.Model != "fallback-m" {
+					t.Errorf("second call model = %q, want fallback-m", req.Model)
+				}
+				return []sdk.StreamPart{
+					&sdk.StartStepPart{},
+					&sdk.TextDeltaPart{ID: "t1", Text: "备用模型已正常回复"},
+					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
+				}, nil
+			},
+		},
+	}
+	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", FallbackModel: "fallback-m", Provider: prov})
+	engine := NewEngine(router, nil)
+
+	var out string
+	for ev, err := range engine.RunStream(context.Background(), RunInput{
+		WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "请问运费险怎么赔",
+	}) {
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if ev.Type == "TEXT_MESSAGE_CONTENT" {
+			out += ev.Delta
+		}
+	}
+	if out != "备用模型已正常回复" {
+		t.Fatalf("out = %q, want 备用模型已正常回复", out)
+	}
+}
+
+func TestTextLoopSentinelHaltsRepetition(t *testing.T) {
+	s := newTextLoopSentinel()
+	phrase := "请稍等我正在为您核实订单信息，"
+	halted := false
+	for range 8 {
+		if s.Observe(phrase) {
+			halted = true
+			break
+		}
+	}
+	if !halted {
+		t.Fatalf("expected textLoopSentinel to halt repeated phrase")
+	}
+}
+
+func TestParallelReadOnlyToolBatchPreservesOrder(t *testing.T) {
+	started := make(chan string, 2)
+	release := make(chan struct{})
+
+	type orderIn struct {
+		OrderID string `json:"order_id"`
+	}
+	queryOrder := MustNewTool("query_order", "query order", func(ctx context.Context, in orderIn) (map[string]any, error) {
+		started <- "order"
+		<-release
+		return map[string]any{"order_id": in.OrderID, "status": "shipped"}, nil
+	})
+	queryShipping := MustNewTool("query_shipping", "query shipping", func(ctx context.Context, in orderIn) (map[string]any, error) {
+		started <- "shipping"
+		<-release
+		return map[string]any{"order_id": in.OrderID, "carrier": "SF"}, nil
+	})
+
+	go func() {
+		// Both read-only tools MUST enter concurrently before either finishes.
+		<-started
+		<-started
+		close(release)
+	}()
+
+	prov := &fakeTwilightProvider{
+		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
+			func(req sdk.Request) ([]sdk.StreamPart, error) {
+				return []sdk.StreamPart{
+					&sdk.StartStepPart{},
+					&sdk.StreamToolCallPart{ToolCallID: "c-order", ToolName: "query_order", Input: sdk.ParseToolArguments(`{"order_id":"ORD-1"}`)},
+					&sdk.StreamToolCallPart{ToolCallID: "c-ship", ToolName: "query_shipping", Input: sdk.ParseToolArguments(`{"order_id":"ORD-1"}`)},
+					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonToolCalls},
+				}, nil
+			},
+			func(req sdk.Request) ([]sdk.StreamPart, error) {
+				last := req.Messages[len(req.Messages)-1]
+				if last.Role != sdk.MessageRoleTool || len(last.Content) != 2 {
+					t.Fatalf("expected 2 tool results in order, got %+v", last)
+				}
+				r0 := last.Content[0].(sdk.ToolResultPart)
+				r1 := last.Content[1].(sdk.ToolResultPart)
+				if r0.ToolCallID != "c-order" || r1.ToolCallID != "c-ship" {
+					t.Fatalf("tool result order broken: got %s, %s", r0.ToolCallID, r1.ToolCallID)
+				}
+				return []sdk.StreamPart{
+					&sdk.StartStepPart{},
+					&sdk.TextDeltaPart{ID: "t1", Text: "订单与物流已并行查清"},
+					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
+				}, nil
+			},
+		},
+	}
+
+	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", Provider: prov})
+	engine := NewEngine(router, nil)
+	engine.RegisterTool(queryOrder)
+	engine.RegisterTool(queryShipping)
+
+	var endOrder []string
+	var finalText strings.Builder
+	for ev, err := range engine.RunStream(context.Background(), RunInput{
+		WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "查一下 ORD-1 订单和物流",
+	}) {
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if ev.Type == "TOOL_CALL_END" {
+			endOrder = append(endOrder, ev.ToolCallID)
+		}
+		if ev.Type == "TEXT_MESSAGE_CONTENT" {
+			finalText.WriteString(ev.Delta)
+		}
+	}
+	if len(endOrder) != 2 || endOrder[0] != "c-order" || endOrder[1] != "c-ship" {
+		t.Fatalf("TOOL_CALL_END order = %v, want [c-order c-ship]", endOrder)
+	}
+	if finalText.String() != "订单与物流已并行查清" {
+		t.Fatalf("finalText = %q", finalText.String())
 	}
 }

@@ -6,7 +6,7 @@ AI-first transactional customer support desk with a decoupled Go API backend, an
 
 | Layer | Path | Port | Ownership |
 | --- | --- | --- | --- |
-| **Pure Go API** | `cmd/vera`, `internal/` | `:8088` | REST/SSE API, MAF Go assistant runtime, declarative Agent Profiles & editable workspace SOP playbooks, ParadeDB BM25 + `pgvector` hybrid retrieval, Redis locks/pub-sub, `/widget.js` SDK, multimodal uploads, background automations, OTLP/Langfuse tracing |
+| **Pure Go API** | `cmd/vera`, `internal/` | `:8088` | REST/SSE API, Twilight SDK explicit assistant runtime, declarative Agent Profiles & editable workspace SOP playbooks, ParadeDB BM25 + `pgvector` hybrid retrieval, Redis locks/pub-sub, `/widget.js` SDK, multimodal uploads, background automations, OTLP/Langfuse tracing |
 | **Reference Commerce API** | `cmd/sample-commerce`, `examples/sample-commerce/` | `:8090` | Standalone PostgreSQL-backed reference OMS/after-sales service (`model/`, `middleware/`, `store/`, `orders/`, `aftersales/`, `catalog/`, `db/`, `sqlc/`) called strictly over HMAC-SHA256 signed HTTP |
 | **Customer Portal** | `web/` (`VITE_APP_MODE=visitor`) | `:5173` | Mobile H5 customer chat (`/`), frameless iframe embed (`/embed`), storefront widget demo. **No Desk links or internal jargon.** |
 | **Operator Desk** | `web/` (`VITE_APP_MODE=desk`) | `:5174` | 3-column workbench, SLA tickets, two-tier approvals, hybrid KB & editable SOP playbooks, eval studio, Auto-QA metrics, declarative Agent Profiles, settings & channel center |
@@ -51,7 +51,7 @@ make release       # Package cross-platform release tarballs + SHA256SUMS.txt
   - Keep `web/src/i18n/locales/en.json` and `zh.json` in exact 1:1 key & placeholder parity. New Desk views and migrated pages must have zero hardcoded CJK strings outside locale files.
 - **Knowledge Retrieval**: Keep ParadeDB `pdb.jieba` BM25 minimum relevance filtering (`>= 6.0`) and `pgvector` cosine threshold (`>= 0.48`) calibrated so out-of-scope queries return zero hits and trigger `antiHallucinationNotice`.
 - **Multimodal Vision & Reasoning Models**: Leave sufficient token budget (`max_tokens >= 1500`, `reasoning_effort: "low"`) when calling reasoning-capable models for structured JSON or image summaries so reasoning tokens never starve `content`.
-- **UI Design Contract & Product Copy**: Read [`packages/ui/DESIGN.md`](packages/ui/DESIGN.md) before editing `web/src/pages/` or `packages/ui/src/`. Keep `#FAFAFA` chrome + `#FFFFFF` canvas, hairline dividers, single primary CTA per view, and **never leak internal infrastructure terms** (`ParadeDB`, `BM25`, `jieba`, `pgvector`, `OTLP`, `Redis`, `MAF`, `Badcase`, `Hard Gate`, `Slug`) into customer-facing copy.
+- **UI Design Contract & Product Copy**: Read [`packages/ui/DESIGN.md`](packages/ui/DESIGN.md) before editing `web/src/pages/` or `packages/ui/src/`. Keep `#FAFAFA` chrome + `#FFFFFF` canvas, hairline dividers, single primary CTA per view, and **never leak internal infrastructure terms** (`ParadeDB`, `BM25`, `jieba`, `pgvector`, `OTLP`, `Redis`, `Twilight`, `Badcase`, `Hard Gate`, `Slug`) into customer-facing copy.
 - **Releases & Changelog**: Update `CHANGELOG.md` and add `docs/releases/vX.Y.Z.md` before tagging `vX.Y.Z`. Build binaries via `make build` / `scripts/release.sh` so `internal/version` embeds tag, commit SHA, and build time into `--version` and `/healthz`.
 - **Secrets**: Keep `.env`, API keys, and `data/uploads/` strictly gitignored; never commit credentials or private customer data.
 

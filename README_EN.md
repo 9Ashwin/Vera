@@ -76,7 +76,7 @@ Vera uses a **decoupled multi-service architecture** with four independent deplo
 
 | Service | Default Port | Responsibility |
 | --- | --- | --- |
-| **Go API Server** (`cmd/vera`) | `:8088` | Pure REST + SSE API, MAF Go assistant runtime, ParadeDB BM25 + pgvector hybrid retrieval, Redis locks/events, Online Auto-QA, Knowledge Mining, `/widget.js` SDK, scheduled automations |
+| **Go API Server** (`cmd/vera`) | `:8088` | Pure REST + SSE API, Twilight SDK explicit multi-step assistant runtime, ParadeDB BM25 + pgvector hybrid retrieval, Redis locks/events, Online Auto-QA, Knowledge Mining, `/widget.js` SDK, scheduled automations |
 | **Reference Commerce API** (`cmd/sample-commerce`) | `:8090` | Modular PostgreSQL-backed reference e-commerce microservice (`examples/sample-commerce/`, `commerce` schema) with 5-min anti-replay `HMAC-SHA256` verification and idempotent refunds |
 | **Customer Portal Frontend** (`VITE_APP_MODE=visitor`) | `:5173` | Mobile H5 customer chat (`/`), frameless embed iframe (`/embed`), dual-store switcher (`CN` / `Global EN`), and storefront widget simulator |
 | **Operator Desk Frontend** (`VITE_APP_MODE=desk`) | `:5174` | 3-column workbench, SLA ticket desk with preset templates, approval queue, knowledge base &amp; mining, eval studio, Auto-QA metrics, and settings center |
@@ -84,7 +84,7 @@ Vera uses a **decoupled multi-service architecture** with four independent deplo
 ### Key Engineering Highlights
 - **Transactional Safety**: Double-key PostgreSQL `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry) + two-tier write gates (Customer Confirmation ≤ ¥500 vs. Operator Approval > ¥500) + signed HTTP commerce adapter.
 - **Declarative Agent Profiles &amp; Editable SOP Playbooks**: Configure per-store and per-skill-group personas, safe tool allowlists, deterministic handoff triggers, and live Markdown SOP playbooks — intentionally excluding arbitrary code/shell sandboxes from customer-facing support.
-- **Resilient AI Runtime**: Built on **Microsoft Agent Framework for Go (MAF)** with PostgreSQL history persistence, `primary`/`fast`/`fallback` model router, deterministic OWASP prompt-injection guardrail, and OpenTelemetry / Langfuse OTLP semantic tracing.
+- **Resilient AI Runtime**: Built on **Twilight SDK (`github.com/felinics/twilight`)** with an explicit multi-step Go agent loop, verbatim reasoning/tool step replay, PostgreSQL history persistence, `primary`/`fast`/`fallback` model router, deterministic OWASP prompt-injection guardrail, and OpenTelemetry / Langfuse OTLP semantic tracing.
 - **Online Auto-QA &amp; Offline Eval Studio**: 100% post-resolution QA scoring (policy accuracy, safety, etiquette, promise-fulfillment check) paired with a 22-case offline regression gate.
 - **Dual-Flagship Multi-Workspace Isolation**: Pre-seeded Chinese Flagship Store (`default`) and English Global Store (`global-flagship`) with isolated knowledge bases, settings, tickets, channels, RBAC, and synced bilingual UX.
 

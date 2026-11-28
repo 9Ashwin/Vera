@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
@@ -74,21 +73,23 @@ type FallbackResult struct {
 // FallbackHandler evaluates deterministic degradation rules (keyword -> menu -> handoff) when LLM calls fail.
 type FallbackHandler func(ctx context.Context, input RunInput, cause error) (FallbackResult, error)
 
-// Engine orchestrates the Twilight-backed Assistant loop, ModelRouter, PG history, and AG-UI event streaming.
+// Engine orchestrates the Twilight-backed Assistant loop, ModelRouter, conversation history, and AG-UI event streaming.
 type Engine struct {
 	router          *ModelRouter
-	convSvc         *conversation.Service
+	convSvc         ConversationStore
 	baseTools       []Tool
 	ctxProvs        []ContextProvider
 	toolMWs         []ToolMiddleware
 	observer        RunObserver
 	fallbackHandler FallbackHandler
+	retryBaseDelay  time.Duration
 }
 
-func NewEngine(router *ModelRouter, convSvc *conversation.Service) *Engine {
+func NewEngine(router *ModelRouter, convSvc ConversationStore) *Engine {
 	return &Engine{
-		router:  router,
-		convSvc: convSvc,
+		router:         router,
+		convSvc:        convSvc,
+		retryBaseDelay: 250 * time.Millisecond,
 	}
 }
 

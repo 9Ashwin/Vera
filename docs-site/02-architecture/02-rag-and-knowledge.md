@@ -1,6 +1,6 @@
-# 双阶段混合 RAG 与知识库
+# 双阶段混合 RAG、渐进式 SOP 与知识库
 
-Vera 的知识库与检索系统面向电商客服的高频口语、长政策手册与临时大促规则设计，全部基于 **PostgreSQL 17（ParadeDB + `pgvector`）+ Redis 7** 完成，无需额外部署独立向量库或图数据库。
+Vera 的知识库与检索系统面向电商客服的高频口语、长政策手册与临时大促规则设计，全部基于 **PostgreSQL 17（ParadeDB + `pgvector`）+ Redis 7** 完成，无需额外部署独立向量库或图数据库，并通过 `internal/knowledge/rag_context.go` 统一向 Assistant 运行时注入动态政策上下文与按需 SOP 技能。
 
 ## 检索管线（Two-Stage Hybrid RAG）
 
@@ -16,23 +16,27 @@ flowchart TD
     S2 -- "是" --> RR["Cross-Encoder 精排（BGE-Reranker-v2-m3）"]
     S2 -- "否" --> TH["动态相关性阈值过滤"]
     RR --> TH
-    TH -- "命中" --> CTX["注入官方政策上下文 + 推送 CITATIONS"]
+    TH -- "命中" --> CTX["ContextProvider 注入 <retrieved_policy> + 推送 CITATIONS"]
     TH -- "未命中" --> GR["注入防幻觉拒识护栏（严禁编造政策）"]
 ```
 
 ## 关键工程特性
 
-1. **双引擎中文 PDF 与多格式文档解析**：
+1. **显式上下文注入与渐进式 SOP 技能（`internal/knowledge/rag_context.go`）**：
+   - 通过 `RegisterProviders` 注册 RAG `assistant.ContextProvider`、内嵌 `skills/*/SKILL.md` 目录摘要 `ContextProvider` 与按需读取工具 `load_skill`（基于 `assistant.MustNewTool`）。
+   - 每轮仅在系统消息中注入轻量技能名称与简介；仅当问题命中退换货、物流异常或开票等流程时，模型才按需调用 `load_skill` 拉取完整 SOP，显著节省上下文 Token。
+   - 结合 `internal/memory/service.go` 的 `NewContextProvider()`，跨会话访客画像按需注入而无需侵入核心模型循环。
+2. **双引擎中文 PDF 与多格式文档解析**：
    - 支持上传 **PDF / DOCX / XLSX / CSV / Markdown / TXT**。
    - 针对中文 PDF（含 `Identity-H` 复合字体），优先调用 Poppler `pdftotext` 高保真提取文本，未安装时自动回退至纯 Go 行级解析器，并通过乱码检测护栏拦截异常解析结果。
-2. **结构化 FAQ + 生命周期治理**：
+3. **结构化 FAQ + 生命周期治理**：
    - 支持标准问、多条相似问扩展、生效/失效时间（`expires_at`，检索时自动过滤过期促销规则）以及实时命中统计（`hit_count`）。
    - 支持单条 Chunk 在线微调重索引与文档历史版本（`knowledge_doc_revisions`）一键回滚。
-3. **动态相关性阈值与防幻觉拒识**：
+4. **动态相关性阈值与防幻觉拒识**：
    - 启用向量模型时，采用 BM25 + 向量 RRF（`k=60`）双路融合并支持 Cross-Encoder 精排；
    - 未配置向量 Key 时自动无缝退化为纯 ParadeDB Jieba BM25，依然执行相关性门限过滤；
    - 遇到完全超纲问题（如门店代办股票开户、南极配送等），不强行返回低分碎片，而是注入系统级拒识约束并引导人工核实。
-4. **线上知识挖掘闭环**：
+5. **线上知识挖掘闭环**：
    - 自动聚合访客点踩、转人工缺口与未命中提问形成「知识挖掘队列」，运营人员补充核实答案后一键采纳入库并立即可被检索。
 
 ## 实测检索消融数据（16 条中英口语与越界查询）
@@ -41,4 +45,4 @@ flowchart TD
 | --- | :---: | :---: | :---: | :---: |
 | 仅 BM25（ParadeDB Jieba） | 61.5% | 69.2% | 0.654 | 100.0% |
 | BM25 + BGE-M3 向量 RRF | 84.6% | 92.3% | 0.885 | 100.0% |
-| **BM25 + BGE-M3 + BGE-Reranker-v2-m3** | **92.3%** | **100.0%** | **0.962** | **100.0%** |
+| **BM25 + BGE-M3 + BGE-Reranker-v2-m3** | **92.3%** | **100.0%** | **0.962** | **100.0%**|

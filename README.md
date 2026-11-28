@@ -76,7 +76,7 @@ Vera 采用 **2 个独立 Go 服务 + 2 个独立前端** 的解耦多服务架�
 
 | 服务 | 默认端口 | 职责 |
 | --- | --- | --- |
-| **Vera 客服核心 API**（`cmd/vera`） | `:8088` | REST / SSE 接口、MAF Go 智能体引擎、ParadeDB + pgvector 混合知识检索、Redis 锁与实时事件流、线上全量智能质检（Auto-QA）、知识挖掘、技能组排队与 `/widget.js` 挂件脚本 |
+| **Vera 客服核心 API**（`cmd/vera`） | `:8088` | REST / SSE 接口、Twilight SDK 显式多步智能体引擎、ParadeDB + pgvector 混合知识检索、Redis 锁与实时事件流、线上全量智能质检（Auto-QA）、知识挖掘、技能组排队与 `/widget.js` 挂件脚本 |
 | **独立参考电商业务后端**（`cmd/sample-commerce`） | `:8090` | 模块化分包实现（`examples/sample-commerce/`），独立 PostgreSQL `commerce` schema 持久化订单/物流/幂等退款流水，校验 `HMAC-SHA256` 5 分钟防重放签名，与客服核心彻底解耦 |
 | **客户端前端**（`VITE_APP_MODE=visitor`） | `:5173` | 手机版 H5 客服页（`/`）、无边框内嵌挂件页（`/embed`）、中英双旗舰店一键切换与商城悬浮挂件演示 |
 | **坐席工作台前端**（`VITE_APP_MODE=desk`） | `:5174` | 会话接待台（含左侧鱼眼时间线、可点政策溯源、`⌘K` 命令面板）、预设模板工单台、审批中心、知识库与知识挖掘、评测与智能质检、设置中心 |

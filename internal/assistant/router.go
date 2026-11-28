@@ -3,10 +3,14 @@ package assistant
 import (
 	"cmp"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
+	anthropicmessages "github.com/felinics/twilight/provider/anthropic/messages"
+	"github.com/felinics/twilight/provider/google/generativeai"
 	"github.com/felinics/twilight/provider/openai/completions"
+	"github.com/felinics/twilight/provider/openai/responses"
 	"github.com/felinics/twilight/sdk"
 )
 
@@ -19,15 +23,26 @@ const (
 	SlotFallback ModelSlot = "fallback"
 )
 
-// RouterConfig configures OpenAI-compatible endpoints and model names for each slot.
+// ProviderType selects which Twilight provider backend NewModelRouter constructs.
+type ProviderType string
+
+const (
+	ProviderOpenAICompletions ProviderType = "openai_completions"
+	ProviderOpenAIResponses   ProviderType = "openai_responses"
+	ProviderAnthropic         ProviderType = "anthropic"
+	ProviderGoogle            ProviderType = "google"
+)
+
+// RouterConfig configures provider backend, endpoints, and model names for each slot.
 type RouterConfig struct {
+	ProviderType  ProviderType
 	BaseURL       string
 	APIKey        string
 	PrimaryModel  string
 	FastModel     string
 	FallbackModel string
 	HTTPClient    *http.Client
-	Provider      sdk.Provider // Optional custom sdk.Provider override (e.g. Anthropic, Gemini, or unit-test stub).
+	Provider      sdk.Provider // Optional custom sdk.Provider override (e.g. unit-test stub).
 }
 
 // ModelRouter routes requests across primary, fast, and fallback model slots with circuit-breaker failover.
@@ -45,16 +60,7 @@ type ModelRouter struct {
 func NewModelRouter(cfg RouterConfig) *ModelRouter {
 	prov := cfg.Provider
 	if prov == nil {
-		opts := []completions.Option{
-			completions.WithAPIKey(cmp.Or(cfg.APIKey, "sk-placeholder")),
-		}
-		if cfg.BaseURL != "" {
-			opts = append(opts, completions.WithBaseURL(cfg.BaseURL))
-		}
-		if cfg.HTTPClient != nil {
-			opts = append(opts, completions.WithHTTPClient(cfg.HTTPClient))
-		}
-		prov = completions.New(opts...)
+		prov = buildTwilightProvider(cfg)
 	}
 
 	primary := cmp.Or(cfg.PrimaryModel, "gpt-4o-mini")
@@ -65,6 +71,50 @@ func NewModelRouter(cfg RouterConfig) *ModelRouter {
 		primaryModel:  primary,
 		fastModel:     fast,
 		fallbackModel: cfg.FallbackModel,
+	}
+}
+
+func buildTwilightProvider(cfg RouterConfig) sdk.Provider {
+	apiKey := cmp.Or(cfg.APIKey, "sk-placeholder")
+	kind := ProviderType(strings.ToLower(strings.TrimSpace(string(cfg.ProviderType))))
+
+	switch kind {
+	case ProviderOpenAIResponses:
+		opts := []responses.Option{responses.WithAPIKey(apiKey)}
+		if cfg.BaseURL != "" {
+			opts = append(opts, responses.WithBaseURL(cfg.BaseURL))
+		}
+		if cfg.HTTPClient != nil {
+			opts = append(opts, responses.WithHTTPClient(cfg.HTTPClient))
+		}
+		return responses.New(opts...)
+	case ProviderAnthropic:
+		opts := []anthropicmessages.Option{anthropicmessages.WithAPIKey(apiKey)}
+		if cfg.BaseURL != "" {
+			opts = append(opts, anthropicmessages.WithBaseURL(cfg.BaseURL))
+		}
+		if cfg.HTTPClient != nil {
+			opts = append(opts, anthropicmessages.WithHTTPClient(cfg.HTTPClient))
+		}
+		return anthropicmessages.New(opts...)
+	case ProviderGoogle:
+		opts := []generativeai.Option{generativeai.WithAPIKey(apiKey)}
+		if cfg.BaseURL != "" {
+			opts = append(opts, generativeai.WithBaseURL(cfg.BaseURL))
+		}
+		if cfg.HTTPClient != nil {
+			opts = append(opts, generativeai.WithHTTPClient(cfg.HTTPClient))
+		}
+		return generativeai.New(opts...)
+	default:
+		opts := []completions.Option{completions.WithAPIKey(apiKey)}
+		if cfg.BaseURL != "" {
+			opts = append(opts, completions.WithBaseURL(cfg.BaseURL))
+		}
+		if cfg.HTTPClient != nil {
+			opts = append(opts, completions.WithHTTPClient(cfg.HTTPClient))
+		}
+		return completions.New(opts...)
 	}
 }
 

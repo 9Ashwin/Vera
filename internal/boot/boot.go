@@ -213,6 +213,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	approvalSvc.SetBroker(broker)
 
 	modelRouter := assistant.NewModelRouter(assistant.RouterConfig{
+		ProviderType:  assistant.ProviderType(cfg.LLMProvider),
 		BaseURL:       cfg.LLMBaseURL,
 		APIKey:        cfg.LLMAPIKey,
 		PrimaryModel:  cfg.LLMPrimaryModel,

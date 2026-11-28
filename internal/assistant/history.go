@@ -5,17 +5,24 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/9Ashwin/vera/internal/conversation"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/felinics/twilight/sdk"
 	"github.com/google/uuid"
 )
+
+// ConversationStore is the narrow consumer-defined port required by the Assistant runtime
+// for reading prior conversation history and persisting assistant replies.
+type ConversationStore interface {
+	ListMessages(ctx context.Context, workspaceID, convID uuid.UUID) ([]sqlc.Message, error)
+	AppendMessage(ctx context.Context, workspaceID, convID uuid.UUID, role, senderType, content string, metadata map[string]any) (sqlc.Message, error)
+}
 
 const maxRawHistoryMessages = 20
 
 // LoadConversationHistory loads prior PostgreSQL messages as Twilight SDK messages.
 // It applies sliding-window compaction when message count exceeds maxRawHistoryMessages,
 // summarizing earlier turns while preserving recent messages verbatim.
-func LoadConversationHistory(ctx context.Context, convSvc *conversation.Service, workspaceID, convID uuid.UUID) ([]sdk.Message, error) {
+func LoadConversationHistory(ctx context.Context, convSvc ConversationStore, workspaceID, convID uuid.UUID) ([]sdk.Message, error) {
 	if convSvc == nil || convID == uuid.Nil {
 		return nil, nil
 	}
