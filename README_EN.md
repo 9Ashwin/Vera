@@ -20,7 +20,7 @@
   </p>
 </div>
 
-https://github.com/user-attachments/assets/e3881e09-56e7-44e7-abad-2fed4805d89e
+https://github.com/user-attachments/assets/6aa91cf2-ff10-49ce-89a8-6cd885f41f47
 
 <p align="center">
   <sub>▲ <strong>48s Live Full-Stack Walkthrough (1080p with audio)</strong>: Hybrid RAG streaming &amp; citations · Order tool verification &amp; two-tier refund guardrails · 3-column human takeover &amp; live return-to-AI sync · Knowledge Base / 91-case Eval Studio / 4-tier RBAC</sub>
