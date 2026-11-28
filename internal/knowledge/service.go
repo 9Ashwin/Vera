@@ -202,16 +202,16 @@ func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query strin
 		telemetry.FinishChildObservation(span, strings.Join(titles, "; "), resultErr)
 	}()
 
-	// Primary: ParadeDB native BM25 search via pg_search @@@ operator.
+	// Primary: ParadeDB native Chinese BM25 search via pg_search jieba index + Top-K pushdown.
 	bm25Query := sanitizeBM25Query(query)
 	if bm25Query != "" {
 		rows, err := s.pool.Query(ctx, `
-			SELECT c.id, c.doc_id, c.title, d.slug, c.content, paradedb.score(c.id)::float8 AS score
+			SELECT c.id, c.doc_id, c.title, d.slug, c.content, pdb.score(c.id)::float8
 			FROM knowledge_chunks c
 			JOIN knowledge_docs d ON d.id = c.doc_id
 			WHERE c.workspace_id = $1
-			  AND (c.content @@@ $2 OR c.title @@@ $2)
-			ORDER BY score DESC
+			  AND (c.content ||| $2 OR c.title ||| $2)
+			ORDER BY pdb.score(c.id) DESC
 			LIMIT $3
 		`, workspaceID, bm25Query, topK)
 		if err == nil {
