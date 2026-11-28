@@ -15,6 +15,7 @@ import (
 	"github.com/9Ashwin/relaydesk/internal/ecommerce"
 	"github.com/9Ashwin/relaydesk/internal/fallback"
 	"github.com/9Ashwin/relaydesk/internal/knowledge"
+	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/9Ashwin/relaydesk/internal/ticket"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -34,6 +35,7 @@ type OpsPhase2Handler struct {
 	ticketSvc   *ticket.Service
 	fallbackSvc *fallback.Service
 	authSvc     *auth.Service
+	tp          *telemetry.Provider
 }
 
 func NewOpsPhase2Handler(
@@ -45,6 +47,7 @@ func NewOpsPhase2Handler(
 	ticketSvc *ticket.Service,
 	fallbackSvc *fallback.Service,
 	authSvc *auth.Service,
+	tp *telemetry.Provider,
 ) *OpsPhase2Handler {
 	return &OpsPhase2Handler{
 		queries:     queries,
@@ -55,6 +58,7 @@ func NewOpsPhase2Handler(
 		ticketSvc:   ticketSvc,
 		fallbackSvc: fallbackSvc,
 		authSvc:     authSvc,
+		tp:          tp,
 	}
 }
 
@@ -145,6 +149,24 @@ func (h *OpsPhase2Handler) SubmitMessageFeedback(w http.ResponseWriter, r *http.
 	if err != nil {
 		apperror.WriteHTTP(w, apperror.Internal("save message feedback", err))
 		return
+	}
+	// Forward visitor feedback as a Langfuse Score when trace_id is present on the message.
+	if h.tp != nil {
+		var meta map[string]any
+		if json.Unmarshal(msg.Metadata, &meta) == nil {
+			if traceID, ok := meta["trace_id"].(string); ok && traceID != "" {
+				scoreVal := 1.0
+				if req.Rating == "down" {
+					scoreVal = 0.0
+				}
+				go h.tp.PostScore(r.Context(), telemetry.ScoreInput{
+					TraceID: traceID,
+					Name:    "visitor_feedback",
+					Value:   scoreVal,
+					Comment: strings.TrimSpace(req.Reason),
+				})
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, fb)
 }

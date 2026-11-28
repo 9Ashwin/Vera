@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
@@ -58,6 +59,18 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 	if modelName == "" {
 		_, modelName = e.router.Resolve(SlotPrimary)
 	}
+	spanCtx, span := telemetry.StartObservation(ctx, telemetry.TraceMeta{
+		Name:      "operator-copilot-assist",
+		UserID:    in.BuyerExternalID,
+		Input:     strings.Join(in.Transcript, "\n"),
+		Tags:      []string{"feature:copilot"},
+		ObsType:   "agent",
+		ModelName: modelName,
+	})
+	var finalOut AssistSuggestion
+	defer func() {
+		telemetry.FinishObservation(span, finalOut.SuggestedReply, finalOut.ModelName, 0, 0, nil)
+	}()
 
 	var prompt strings.Builder
 	prompt.WriteString("请基于以下会话记录、订单信息与官方政策片段，为人工坐席生成推荐回复 JSON：\n\n")
@@ -100,7 +113,7 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 		Model:        modelName,
 	})
 	var sb strings.Builder
-	for upd, sErr := range ag.RunText(ctx, prompt.String(), agent.Stream(true)) {
+	for upd, sErr := range ag.RunText(spanCtx, prompt.String(), agent.Stream(true)) {
 		if sErr != nil {
 			sb.Reset()
 			break
@@ -130,6 +143,7 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 				out.Confidence = parsed.Confidence
 			}
 			out.LatencyMs = time.Since(start).Milliseconds()
+			finalOut = out
 			return out
 		}
 	}
@@ -147,6 +161,7 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 	}
 	out.ModelName = "deterministic_copilot"
 	out.LatencyMs = time.Since(start).Milliseconds()
+	finalOut = out
 	return out
 }
 

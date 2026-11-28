@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/9Ashwin/relaydesk/internal/conversation"
+	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/google/uuid"
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/agent/harness/toolautocall"
@@ -142,12 +143,31 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		threadID := input.ConversationID.String()
 		msgID := uuid.NewString()
 
+		slot, modelName := e.router.Resolve(SlotPrimary)
+		traceName := "visitor-chat-turn"
+		tags := []string{"feature:chat", "slot:" + string(slot)}
+		if input.Instructions != "" {
+			traceName = "eval-case-run"
+			tags = []string{"feature:eval", "slot:" + string(slot)}
+		}
+		spanCtx, rootSpan := telemetry.StartObservation(ctx, telemetry.TraceMeta{
+			Name:      traceName,
+			SessionID: threadID,
+			UserID:    input.BuyerExternalID,
+			Input:     input.UserMessage,
+			Tags:      tags,
+			ObsType:   "agent",
+			ModelName: modelName,
+		})
+		traceID := telemetry.TraceID(spanCtx)
+
 		if !yield(AGUIEvent{
 			Type:      "RUN_STARTED",
 			ThreadID:  threadID,
 			RunID:     runID,
 			Timestamp: time.Now().UnixMilli(),
 		}, nil) {
+			telemetry.FinishObservation(rootSpan, "", modelName, 0, 0, nil)
 			return
 		}
 
@@ -155,7 +175,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		var recordedCitations []map[string]any
 		var recordedCards []map[string]any
 		seenCardKeys := make(map[string]bool)
-		turnCtx := WithTurnContext(ctx, TurnContext{
+		turnCtx := WithTurnContext(spanCtx, TurnContext{
 			WorkspaceID:     input.WorkspaceID,
 			ConversationID:  input.ConversationID,
 			VisitorID:       input.VisitorID,
@@ -197,7 +217,6 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			},
 		})
 
-		slot, modelName := e.router.Resolve(SlotPrimary)
 		text, reasoningText, toolSteps, usageIn, usageOut, toolCount, runErr := e.executeWithModel(turnCtx, input, modelName, threadID, runID, msgID, yield)
 
 		// Automatic failover to fallback slot when primary fails before emitting content.
@@ -274,8 +293,9 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 						outcome.Status = "resolved"
 					}
 					if e.observer != nil {
-						e.observer(ctx, input, outcome)
+						e.observer(spanCtx, input, outcome)
 					}
+					telemetry.FinishObservation(rootSpan, fbText, "deterministic_fallback", 0, 0, nil)
 					_ = yield(AGUIEvent{
 						Type:     "RUN_FINISHED",
 						ThreadID: threadID,
@@ -293,8 +313,9 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 
 			outcome.Status = "failed"
 			if e.observer != nil {
-				e.observer(ctx, input, outcome)
+				e.observer(spanCtx, input, outcome)
 			}
+			telemetry.FinishObservation(rootSpan, text, modelName, usageIn, usageOut, runErr)
 			_ = yield(AGUIEvent{
 				Type:      "RUN_ERROR",
 				ThreadID:  threadID,
@@ -308,6 +329,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		if strings.TrimSpace(text) != "" {
 			meta := map[string]any{
 				"run_id":     runID,
+				"trace_id":   traceID,
 				"model_slot": string(slot),
 				"model_name": modelName,
 				"latency_ms": outcome.LatencyMs,
@@ -328,8 +350,9 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		if e.observer != nil {
-			e.observer(ctx, input, outcome)
+			e.observer(spanCtx, input, outcome)
 		}
+		telemetry.FinishObservation(rootSpan, text, modelName, usageIn, usageOut, nil)
 
 		_ = yield(AGUIEvent{
 			Type:      "RUN_FINISHED",

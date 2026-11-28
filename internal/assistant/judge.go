@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/microsoft/agent-framework-go/agent"
 	"github.com/microsoft/agent-framework-go/message"
 	"github.com/microsoft/agent-framework-go/provider/openaiprovider"
@@ -66,13 +67,24 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 		in.ActualResponse,
 	)
 
+	spanCtx, span := telemetry.StartChildObservation(ctx, "llm-rubric-judge", "evaluator", in.InputMessage, modelName)
+	var finalRubric JudgeRubric
+	var finalOK bool
+	defer func() {
+		outStr := ""
+		if finalOK {
+			outStr = fmt.Sprintf("score=%.0f | %s", finalRubric.Total, finalRubric.Reason)
+		}
+		telemetry.FinishChildObservation(span, outStr, nil)
+	}()
+
 	ag := openaiprovider.NewChatCompletionsAgent(e.router.Client(), openaiprovider.AgentConfig{
 		Config:       agent.Config{Name: "RelayDeskEvalJudge"},
 		Instructions: judgeSystemPrompt,
 		Model:        modelName,
 	})
 	var sb strings.Builder
-	for upd, err := range ag.RunText(ctx, prompt.String(), agent.Stream(true)) {
+	for upd, err := range ag.RunText(spanCtx, prompt.String(), agent.Stream(true)) {
 		if err != nil {
 			return JudgeRubric{}, false
 		}
@@ -100,6 +112,8 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 	out.ToneClarity = clampScore(out.ToneClarity, 20)
 	out.Total = out.Accuracy + out.PolicyCompliance + out.Completeness + out.ToneClarity
 	out.Reason = strings.TrimSpace(out.Reason)
+	finalRubric = out
+	finalOK = true
 	return out, true
 }
 

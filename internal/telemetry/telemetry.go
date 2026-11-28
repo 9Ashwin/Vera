@@ -25,11 +25,15 @@ type Options struct {
 	LangfuseSecretKey string
 }
 
-// Provider wraps the configured OpenTelemetry tracer provider.
+// Provider wraps the configured OpenTelemetry tracer provider and optional Langfuse API credentials.
 type Provider struct {
-	tp             *sdktrace.TracerProvider
-	exportTarget   string
-	exportEnabled  bool
+	tp                *sdktrace.TracerProvider
+	exportTarget      string
+	exportEnabled     bool
+	langfuseEnabled   bool
+	langfuseBaseURL   string
+	langfusePublicKey string
+	langfuseSecretKey string
 }
 
 // ExportTarget returns a safe label describing the active OTLP export target (e.g. "langfuse_otlp", "otlp_http", or "local_only").
@@ -99,9 +103,13 @@ func Setup(ctx context.Context, opt Options) (*Provider, error) {
 	))
 
 	return &Provider{
-		tp:            tp,
-		exportTarget:  target,
-		exportEnabled: endpoint != "",
+		tp:                tp,
+		exportTarget:      target,
+		exportEnabled:     endpoint != "",
+		langfuseEnabled:   opt.LangfuseBaseURL != "" && opt.LangfusePublicKey != "" && opt.LangfuseSecretKey != "",
+		langfuseBaseURL:   normalizeBaseURL(opt.LangfuseBaseURL),
+		langfusePublicKey: opt.LangfusePublicKey,
+		langfuseSecretKey: opt.LangfuseSecretKey,
 	}, nil
 }
 

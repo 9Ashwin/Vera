@@ -8,6 +8,7 @@ import (
 	"github.com/9Ashwin/relaydesk/internal/apperror"
 	"github.com/9Ashwin/relaydesk/internal/auth"
 	"github.com/9Ashwin/relaydesk/internal/db/sqlc"
+	"github.com/9Ashwin/relaydesk/internal/telemetry"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -184,7 +185,7 @@ func (s *Service) DeleteDocument(ctx context.Context, actor auth.Principal, docI
 }
 
 // Search executes ParadeDB pg_search BM25 retrieval over knowledge_chunks with a CJK substring fallback.
-func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query string, topK int) ([]SearchHit, error) {
+func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query string, topK int) (resultHits []SearchHit, resultErr error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
@@ -192,6 +193,14 @@ func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query strin
 	if topK <= 0 || topK > 10 {
 		topK = 4
 	}
+	ctx, span := telemetry.StartChildObservation(ctx, "paradedb-bm25-search", "retriever", query, "")
+	defer func() {
+		titles := make([]string, 0, len(resultHits))
+		for _, h := range resultHits {
+			titles = append(titles, fmt.Sprintf("%s (%.2f)", h.Title, h.Score))
+		}
+		telemetry.FinishChildObservation(span, strings.Join(titles, "; "), resultErr)
+	}()
 
 	// Primary: ParadeDB native BM25 search via pg_search @@@ operator.
 	bm25Query := sanitizeBM25Query(query)

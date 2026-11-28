@@ -241,7 +241,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
 	metricsHandler := handlers.NewMetricsHandler(queries)
-	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, ecomSvc, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc)
+	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, ecomSvc, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
 
 	router := server.NewRouter(server.Dependencies{
