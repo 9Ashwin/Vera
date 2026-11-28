@@ -35,7 +35,7 @@ for target in $TARGETS; do
   CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
     go build -trimpath -ldflags "$LDFLAGS" -o "$STAGE/sample-commerce" ./cmd/sample-commerce
 
-  cp README.md README_CN.md CHANGELOG.md .env.example "$STAGE/"
+  cp README.md README_EN.md CHANGELOG.md .env.example "$STAGE/"
   tar -czf "$OUT_DIR/vera-${VERSION}-${GOOS}-${GOARCH}.tar.gz" -C "$STAGE" .
   rm -rf "$STAGE"
 done

@@ -3,6 +3,7 @@ package boot_test
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -103,14 +106,18 @@ func TestConversationMAFAssistantSSEAndModelFailover(t *testing.T) {
 	ts := httptest.NewServer(app.Handler)
 	t.Cleanup(ts.Close)
 
-	// Issue visitor token for buyer-alice.
-	vRes, err := http.Post(ts.URL+"/api/v1/visitor/token", "application/json", strings.NewReader(`{"external_id":"buyer-alice"}`))
+	// Issue visitor token for an isolated test visitor (never pollute the live demo buyer-alice).
+	testVisitorExtID := "test-assistant-buyer-" + uuid.NewString()[:8]
+	vRes, err := http.Post(ts.URL+"/api/v1/visitor/token", "application/json", strings.NewReader(fmt.Sprintf(`{"external_id":%q}`, testVisitorExtID)))
 	if err != nil || vRes.StatusCode != http.StatusOK {
 		t.Fatalf("visitor token: err=%v status=%v", err, vRes)
 	}
 	var tok auth.VisitorTokenResult
 	_ = json.NewDecoder(vRes.Body).Decode(&tok)
 	vRes.Body.Close()
+	t.Cleanup(func() {
+		_, _ = app.Pool.Exec(context.Background(), `DELETE FROM visitors WHERE external_id = $1`, testVisitorExtID)
+	})
 
 	// Create conversation.
 	cReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+"/api/v1/visitor/conversations", nil)

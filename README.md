@@ -1,134 +1,141 @@
 <div align="right">
-  <strong>English</strong> · <a href="./README_CN.md">简体中文</a>
+  <strong>简体中文</strong> · <a href="./README_EN.md">English</a>
 </div>
 
 <div align="center">
   <img src="./web/public/icons/vera-mascot.svg" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>An open-source AI customer support desk &amp; after-sales workflow framework</strong><br/>
-  Bringing policy retrieval, order lookup, approval guardrails, and human handoff into one workspace — Go API + Mobile H5 / Widget + 3-Column Operator Desk</p>
+  <p><strong>开源的 AI 智能客服与售后工作台框架</strong><br/>
+  面向电商与售后业务场景，把知识库检索、订单查询、退款审批与人工协同整合在同一套工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
     <a href="https://github.com/9Ashwin/vera/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-18181B?style=flat-square" alt="Release v0.1.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
     <img src="https://img.shields.io/badge/PostgreSQL_17-ParadeDB_%2B_pgvector-336791?style=flat-square&logo=postgresql&logoColor=white" alt="ParadeDB PG17" />
     <img src="https://img.shields.io/badge/Redis-7-DC382D?style=flat-square&logo=redis&logoColor=white" alt="Redis 7" />
-    <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4F46E5?style=flat-square" alt="OTLP" />
+    <img src="https://img.shields.io/badge/Langfuse-OTLP_%2B_Datasets_%2B_Scores-4F46E5?style=flat-square" alt="Langfuse" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/vera/">Documentation Site</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 Release Notes</a>
+    <a href="https://9ashwin.github.io/vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/vera/#promo-video">1080p 完整演示视频 (48s)</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 发布说明</a>
+  </p>
+  <p>
+    <a href="https://9ashwin.github.io/vera/#promo-video" title="点击观看 1080p 有声完整演示视频（48s）">
+      <img src="./docs/media/vera-promo-preview.gif" alt="Vera 全链路产品功能与真实对话能力演示视频" width="100%" />
+    </a>
+    <br />
+    <sub>▲ <strong>全链路实录演示</strong>：混合 RAG 流式问答与政策溯源 · 订单核验与两级退款护栏 · 三栏坐席接管/切回 AI 双端同步 · 知识库 / 91 题评测 / 4 级 RBAC — <a href="https://9ashwin.github.io/vera/#promo-video"><strong>▶ 点击播放 1080p 有声完整版（48s）</strong></a> · <a href="https://9ashwin.github.io/vera/media/vera-promo.mp4">直链 MP4</a></sub>
   </p>
 </div>
 
-> **Why "Vera"?** — From Latin ***vera*** (*true, verified, faithful*). In customer support, sounding fluent is not enough: every answer must stay grounded in **verified store policies and real-time order state**, and every monetary action must pass through a **deterministic approval &amp; idempotency ledger** with seamless human handoff when judgment is required.
+> **为什么叫 Vera？** — 源自拉丁语 ***vera***，意为**「真实、经核验、可信赖」**。在交易型客服场景中，回复“说得通顺”远远不够：每一条答复都必须建立在**经核验的官方政策与实时订单事实**之上，每一笔退款/退货等资金写操作都必须经过**确定性两级审批与幂等账本**约束，复杂异常则无缝移交人工坐席处理。
 
 ---
 
-## Product Showcase
+## 产品界面预览
 
-### 1. Mobile H5 Customer Portal &amp; Embeddable Storefront Widget
-- Native mobile H5 customer experience with streaming rich Markdown, order cards, image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
-- Drop-in `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>` floating widget with `window.Vera` JS SDK (`open()`, `close()`, `sendProductCard(card)`, `requestHuman()`, `on('satisfaction' | 'handoff', cb)`).
+### 1. 手机版 H5 客户端与官网悬浮挂件
+- 原生移动端 H5 客服交互体验，支持流式 Markdown 富文本回复、订单卡片、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
+- 提供一行嵌入脚本 `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>`，支持 `window.Vera.open()` / `sendProductCard(card)` / `requestHuman()` 等标准前端集成方法。
 
-| Mobile H5 Customer Support (Global EN) | Storefront Floating Widget Preview |
+| 手机 H5 客服咨询页 | 第三方商城内嵌悬浮挂件演示 |
 | :---: | :---: |
-| <img src="./docs/screenshots/en/visitor-h5.png" alt="Mobile H5 Customer Support" width="100%" /> | <img src="./docs/screenshots/en/storefront-widget.png" alt="Storefront Floating Widget" width="100%" /> |
+| <img src="./docs/screenshots/visitor-h5.png" alt="手机 H5 客服页" width="100%" /> | <img src="./docs/screenshots/storefront-widget.png" alt="商城内嵌悬浮挂件演示" width="100%" /> |
 
-### 2. Three-Column Operator Workbench, Timeline Minimap &amp; Cross-Session Memory
-- Unified multi-channel conversation queue (`Web` / `Widget` / `WeCom` / `Feishu` / `WeChat`), skill-group routing &amp; live queue position, real-time SSE handoff/approval sync, clickable policy citation inspection, left-edge fisheye Timeline Minimap, `⌘K` Command Palette, and cross-session visitor memory cards.
+### 2. 客服坐席三栏工作台与跨会话客户长期记忆
+- 统一汇聚全渠道会话（网页、网站挂件、企业微信、飞书、微信公众号），支持人工无缝接管、公开回复与内部备注隔离、智能回复助手（只读推荐）、订单/工单联查，以及跨会话自动沉淀的**客户长期记忆**（开票抬头、配送偏好、敏感诉求）。
 
 <p align="center">
-  <img src="./docs/screenshots/en/desk-workbench.png" alt="Operator Workbench and Visitor Memory" width="100%" />
+  <img src="./docs/screenshots/desk-workbench.png" alt="坐席三栏工作台与客户长期记忆" width="100%" />
 </p>
 
-### 3. Hybrid Knowledge Base &amp; Knowledge Mining Loop
-- Upload `.pdf`, `.docx`, `.xlsx`, `.csv`, `.md`, and `.txt` documents directly with category filtering, split live Markdown editor, per-chunk editing, version history rollback, hybrid BM25 + `pgvector` RRF retrieval, and a **Knowledge Mining** queue turning thumbs-down &amp; handoff gaps into indexed policies with one click.
+### 3. 混合检索知识库（多格式导入、分段微调与历史回滚）
+- 支持直接导入 **PDF、Word (`.docx`)、Excel (`.xlsx`)、CSV、Markdown、TXT** 文档，提供分类管理、分屏实时排版编辑、**切分段落逐段微调**、**历史版本一键回滚**，底层采用 **中文分词关键词（BM25）+ 向量语义相似度（pgvector）混合融合召回**。
 
 <p align="center">
-  <img src="./docs/screenshots/en/desk-knowledge.png" alt="Hybrid Knowledge Base Retrieval" width="100%" />
+  <img src="./docs/screenshots/desk-knowledge.png" alt="混合检索知识库" width="100%" />
 </p>
 
-### 4. Visual Settings Center, Declarative API Tool Groups &amp; Online Auto-QA
-- Categorized settings with live sidebar search, language &amp; density preferences, keyboard shortcuts, declarative HTTP API Tool Groups with `Bearer` / `HMAC-SHA256` signing and inline debugging, multi-channel webhooks, dual-flagship multi-store switching (`Vera 旗舰店 CN` ↔ `Vera Global Store EN`), and 100% automated online Quality Inspection (`Auto-QA`).
+### 4. 可视化系统设置、多渠道接入与自动化定时巡检
+- 后台界面化管理模型连接与连通测试、退款自助确认限额、客服回复规范、网站悬浮挂件样式、多渠道回调联调、外部工具扩展、多店铺空间切换，以及后台自动巡检任务（工单超时升级、静默会话结单、异常物流预警、定期质量回归评测）。
+
+| 网站挂件配置与全渠道接入 | 自动化与定时巡检任务 |
+| :---: | :---: |
+| <img src="./docs/screenshots/desk-channels-widget.png" alt="网站挂件与多渠道接入" width="100%" /> | <img src="./docs/screenshots/desk-automations.png" alt="自动化与定时任务" width="100%" /> |
+
+### 5. 服务质量评测工作台、生产飞轮与 Langfuse 全链路闭环
+- 内置脱敏双语回归评测语料 [`testdata/evals/`](./testdata/evals/)（中文 20 题 + 英文 16 题，融合核心售后政策、Bitext 口语变体、τ-bench 工具状态边界与红队硬门禁），支持 **`pass^3` 稳定性验证**、一键模拟生产飞轮（`make flywheel`）、**确定性安全硬门禁 + 智能语义评分**双层门禁、版本 A/B 对比，并自动过滤底层驱动噪音 Span、向 **Langfuse Cloud** 同步语义链路与 7 维评分。
 
 <p align="center">
-  <img src="./docs/screenshots/en/desk-settings.png" alt="Settings Center and Preferences" width="100%" />
-</p>
-
-### 5. Built-in Agent Evaluation Studio, Production Flywheel &amp; Langfuse Cloud Sync
-- Ships with desensitized bilingual regression suites under [`testdata/evals/`](./testdata/evals/) (20 ZH + 16 EN cases combining flagship policies, Bitext-adapted colloquial intents, τ-bench-style order/tool state assertions, and red-team hard gates), `pass^3` consistency verification, one-command live flywheel simulation (`make flywheel`), dual-layer grading (Hard Gate + LLM-as-a-Judge), A/B version diffing, and clean semantic **Langfuse Cloud** OTLP + Dataset/Score sync.
-
-<p align="center">
-  <img src="./docs/screenshots/en/desk-evals.png" alt="Evaluation Studio and Version Diff" width="100%" />
+  <img src="./docs/screenshots/desk-evals.png" alt="服务质量评测与版本对比" width="100%" />
 </p>
 
 ---
 
-## Core Architecture
+## 系统架构（彻底解耦多服务部署）
 
-Vera uses a **decoupled multi-service architecture** with four independent deployables (**2 Go services**: `cmd/vera` + `cmd/sample-commerce`, and **2 standalone React SPAs**: `visitor` + `desk`; plus the optional `cmd/vera-seed` CLI helper):
+Vera 采用 **2 个独立 Go 服务 + 2 个独立前端** 的解耦多服务架构（另附可选的 `cmd/vera-seed` 演示数据初始化工具）：
 
-| Service | Default Port | Responsibility |
+| 服务 | 默认端口 | 职责 |
 | --- | --- | --- |
-| **Go API Server** (`cmd/vera`) | `:8088` | Pure REST + SSE API, MAF Go assistant runtime, ParadeDB BM25 + pgvector hybrid retrieval, Redis locks/events, Online Auto-QA, Knowledge Mining, `/widget.js` SDK, scheduled automations |
-| **Reference Commerce API** (`cmd/sample-commerce`) | `:8090` | Modular PostgreSQL-backed reference e-commerce microservice (`examples/sample-commerce/`, `commerce` schema) with 5-min anti-replay `HMAC-SHA256` verification and idempotent refunds |
-| **Customer Portal Frontend** (`VITE_APP_MODE=visitor`) | `:5173` | Mobile H5 customer chat (`/`), frameless embed iframe (`/embed`), dual-store switcher (`CN` / `Global EN`), and storefront widget simulator |
-| **Operator Desk Frontend** (`VITE_APP_MODE=desk`) | `:5174` | 3-column workbench, SLA ticket desk with preset templates, approval queue, knowledge base &amp; mining, eval studio, Auto-QA metrics, and settings center |
+| **Vera 客服核心 API**（`cmd/vera`） | `:8088` | REST / SSE 接口、MAF Go 智能体引擎、ParadeDB + pgvector 混合知识检索、Redis 锁与实时事件流、线上全量智能质检（Auto-QA）、知识挖掘、技能组排队与 `/widget.js` 挂件脚本 |
+| **独立参考电商业务后端**（`cmd/sample-commerce`） | `:8090` | 模块化分包实现（`examples/sample-commerce/`），独立 PostgreSQL `commerce` schema 持久化订单/物流/幂等退款流水，校验 `HMAC-SHA256` 5 分钟防重放签名，与客服核心彻底解耦 |
+| **客户端前端**（`VITE_APP_MODE=visitor`） | `:5173` | 手机版 H5 客服页（`/`）、无边框内嵌挂件页（`/embed`）、中英双旗舰店一键切换与商城悬浮挂件演示 |
+| **坐席工作台前端**（`VITE_APP_MODE=desk`） | `:5174` | 会话接待台（含左侧鱼眼时间线、可点政策溯源、`⌘K` 命令面板）、预设模板工单台、审批中心、知识库与知识挖掘、评测与智能质检、设置中心 |
 
-### Key Engineering Highlights
-- **Transactional Safety**: Double-key PostgreSQL `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry) + two-tier write gates (Customer Confirmation ≤ ¥500 vs. Operator Approval > ¥500) + signed HTTP commerce adapter.
-- **Declarative Agent Profiles &amp; Editable SOP Playbooks**: Configure per-store and per-skill-group personas, safe tool allowlists, deterministic handoff triggers, and live Markdown SOP playbooks — intentionally excluding arbitrary code/shell sandboxes from customer-facing support.
-- **Resilient AI Runtime**: Built on **Microsoft Agent Framework for Go (MAF)** with PostgreSQL history persistence, `primary`/`fast`/`fallback` model router, deterministic OWASP prompt-injection guardrail, and OpenTelemetry / Langfuse OTLP semantic tracing.
-- **Online Auto-QA &amp; Offline Eval Studio**: 100% post-resolution QA scoring (policy accuracy, safety, etiquette, promise-fulfillment check) paired with a 22-case offline regression gate.
-- **Dual-Flagship Multi-Workspace Isolation**: Pre-seeded Chinese Flagship Store (`default`) and English Global Store (`global-flagship`) with isolated knowledge bases, settings, tickets, channels, RBAC, and synced bilingual UX.
+### 核心工程亮点
+- **交易级安全防线**：双键幂等工具执行账本（执行状态不确定时严禁自动重试）+ 两级资金审批门禁（限额内客户自助确认，超限额强制人工坐席审批）+ HMAC-SHA256 签名跨服务调用。
+- **声明式智能体定义与可编辑 SOP**：按店铺或技能组配置智能体人设、安全工具白名单、确定性转人工触发词与在线可编辑服务流程（SOP Playbooks），架构层面不向 C 端客服引入代码/Shell 执行沙箱。
+- **线上质检 + 离线评测双闭环**：会话解决后自动执行 4 维智能质检（含承诺兑现检测）+ 22 题离线回归评测与 Langfuse 联动；点踩与转人工缺口自动进入「知识挖掘」队列一键入库。
+- **中英双旗舰店多租户隔离**：默认预置 `Vera 旗舰店`（中文）与 `Vera Global Store`（全英文，含英文政策与英文对话）双工作空间，一键切换店铺并同步语言与隔离数据。
 
 ---
 
-## Quick Start
+## 快速启动
 
-### 1. Start Infrastructure (ParadeDB PG17 + Redis 7)
+### 1. 启动基础设施（ParadeDB PG17 + Redis 7）
 ```bash
 cp .env.example .env
 make up
 ```
 
-### 2. Start Reference Commerce API (`:8090`) &amp; Vera API (`:8088`)
+### 2. 启动独立参考电商后端（`:8090`）与 Vera 客服 API（`:8088`）
 ```bash
-# Terminal 1 — Independent PostgreSQL-backed Commerce Microservice
+# 终端 1 — 独立持久化电商业务后端
 make dev-commerce
 
-# Terminal 2 — Pure Go Vera Support API (set COMMERCE_API_URL=http://127.0.0.1:8090 in .env)
+# 终端 2 — Vera 纯 Go 客服核心 API（在 .env 配置 COMMERCE_API_URL=http://127.0.0.1:8090）
 make dev-api
 ```
 
-### 3. Start the Two Decoupled Frontends (`:5173` &amp; `:5174`)
+### 3. 启动两个独立前端（`:5173` 与 `:5174`）
 ```bash
-# Terminal 3 — Mobile H5 Customer Portal & Embed Demo
+# 终端 3 — 手机 H5 客户端与悬浮挂件演示
 make dev-visitor
 
-# Terminal 4 — Operator Desk Console
+# 终端 4 — 客服坐席运营工作台
 make dev-desk
 ```
 
-- **Customer H5 &amp; Widget Demo**: `http://127.0.0.1:5173` (supports `?workspace=global-flagship&lang=en`)
-- **Operator Desk**: `http://127.0.0.1:5174` (`admin@vera.local` / `vera-admin-123`)
-- **Vera API Health**: `http://127.0.0.1:8088/healthz`
-- **Commerce API Health**: `http://127.0.0.1:8090/healthz`
+打开浏览器访问：
+- **手机 H5 客户端 & 挂件演示**：`http://127.0.0.1:5173`（英文旗舰店可切右上角 `Global EN` 或访问 `?workspace=global-flagship&lang=en`）
+- **客服坐席运营工作台**：`http://127.0.0.1:5174`（默认管理员：`admin@vera.local` / `vera-admin-123`）
+- **客服 API 健康检查**：`http://127.0.0.1:8088/healthz`
+- **独立电商后端健康检查**：`http://127.0.0.1:8090/healthz`
 
 ---
 
-## Production Build &amp; Verification
+## 生产构建与测试验证
 
 ```bash
-# Run Go + Web static lint, sqlc guard, i18n parity & typecheck
+# 运行 Go + 前端静态检查、sqlc 护栏、双语校验与类型检查
 make lint
 
-# Build pure Go API binaries + two separate frontend bundles (dist-visitor / dist-desk)
+# 分别构建 Go 纯 API 二进制与两套独立前端产物（dist-visitor / dist-desk）
 make build
 
-# Run Go vet & race tests
+# 运行 Go 静态检查与竞态测试
 make test
 
-# Run offline 22-scenario trajectory evaluation suite
+# 运行离线 22 场景智能体轨迹回归测试
 make eval
 ```

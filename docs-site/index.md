@@ -30,3 +30,29 @@ features:
   - title: 开箱即用独立体验空间
     details: 支持 `make seed-demo` 与公网一键隔离体验空间（独立 Workspace + 完整多轮对话样例 + 待审批单 + 工单 + A/B 评测快照 + 交互式新手向导）。
 ---
+
+<script setup>
+import { withBase } from 'vitepress'
+const videoSrc = withBase('/media/vera-promo.mp4')
+const posterSrc = withBase('/media/vera-promo-poster.jpg')
+</script>
+
+<div id="promo-video" class="vera-video-showcase">
+  <div class="vera-video-head">
+    <span class="vera-video-badge">PRODUCT WALKTHROUGH · 1080P LIVE DEMO</span>
+    <h2>48 秒实录：完整产品功能与真实对话能力演示</h2>
+    <p>涵盖混合 RAG 流式问答与政策溯源、订单工具调用与两级退款护栏、三栏坐席接管与切回 AI 双端同步，以及知识库 / 91 题评测 / 4 级 RBAC 权限管理。</p>
+  </div>
+  <div class="vera-video-frame">
+    <video
+      :src="videoSrc"
+      :poster="posterSrc"
+      controls
+      autoplay
+      muted
+      loop
+      playsinline
+      preload="metadata"
+    ></video>
+  </div>
+</div>

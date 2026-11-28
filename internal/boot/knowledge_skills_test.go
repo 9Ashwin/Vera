@@ -2,6 +2,7 @@ package boot_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -77,7 +78,11 @@ func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	adminTok := loginOperator(t, ts.URL, auth.DefaultAdminEmail, auth.DefaultAdminPassword)
-	aliceTok := issueVisitorToken(t, ts.URL, "test-rag-buyer-"+uuid.NewString()[:8])
+	testVisitorExtID := "test-rag-buyer-" + uuid.NewString()[:8]
+	aliceTok := issueVisitorToken(t, ts.URL, testVisitorExtID)
+	t.Cleanup(func() {
+		_, _ = app.Pool.Exec(context.Background(), `DELETE FROM visitors WHERE external_id = $1`, testVisitorExtID)
+	})
 
 	// 1. Verify 4 seeded policies exist and BM25 search finds 运费险.
 	searchReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/desk/knowledge/search?q="+url.QueryEscape("运费险怎么赔付"), nil)

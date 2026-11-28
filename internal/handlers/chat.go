@@ -438,6 +438,20 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			}
 		}
 
+		if h.broker != nil {
+			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = h.broker.PublishWorkspace(pubCtx, p.WorkspaceID, realtime.Event{
+				Type:           "ASSISTANT_MESSAGE",
+				ConversationID: convID.String(),
+				Payload: map[string]any{
+					"role":      "assistant",
+					"run_id":    runID,
+					"timestamp": time.Now().UnixMilli(),
+				},
+			})
+			cancel()
+		}
+
 		if h.broker == nil {
 			return
 		}
