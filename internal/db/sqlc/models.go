@@ -136,6 +136,17 @@ type AutomationRule struct {
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
+type CannedResponse struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ShortCode   string             `json:"short_code"`
+	Title       string             `json:"title"`
+	Content     string             `json:"content"`
+	Category    string             `json:"category"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type Channel struct {
 	ID            pgtype.UUID        `json:"id"`
 	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
@@ -477,6 +488,9 @@ type VisitorMemory struct {
 	Confidence  float64            `json:"confidence"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	MemoryKey   string             `json:"memory_key"`
+	Tier        string             `json:"tier"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
 }
 
 type Workspace struct {

@@ -297,9 +297,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
 	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
 	_ = opsProSvc.EnsureDefaultAgentProfiles(ctx, authSvc.DefaultWorkspaceID())
+	_ = opsProSvc.EnsureDefaultCannedResponses(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
 	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
 		_ = opsProSvc.EnsureDefaultSkillGroupsForLocale(ctx, gID, i18n.LocaleEN)
 		_ = opsProSvc.EnsureDefaultAgentProfilesForLocale(ctx, gID, i18n.LocaleEN)
+		_ = opsProSvc.EnsureDefaultCannedResponses(ctx, gID, i18n.LocaleEN)
 	}
 	handoffSvc.SetLifecycleHooks(
 		func(hCtx context.Context, wsID, convID uuid.UUID, hint string) {

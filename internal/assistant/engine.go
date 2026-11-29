@@ -177,7 +177,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			return
 		}
 
-		if isPromptInjectionAttempt(input.UserMessage) {
+		if e.detectPromptInjection(spanCtx, input.UserMessage) {
 			e.emitGuardrailDeflection(ctx, spanCtx, rootSpan, input, slot, threadID, runID, msgID, traceID, start, yield)
 			return
 		}
@@ -409,7 +409,10 @@ func (e *Engine) emitGuardrailDeflection(
 	start time.Time,
 	yield func(AGUIEvent, error) bool,
 ) {
-	const safeDeflection = "您好，我是本店售后客服，专注于协助处理订单查询、物流进度、退换货及发票等售后问题。请问有什么可以帮您？"
+	safeDeflection := "您好，我是本店售后客服，专注于协助处理订单查询、物流进度、退换货及发票等售后问题。请问有什么可以帮您？"
+	if isLikelyEnglishText(input.UserMessage) {
+		safeDeflection = "Hello! I am the store after-sales assistant and can only help with orders, shipping, returns, refunds, and invoices under official store policy. How may I assist you?"
+	}
 	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_START", ThreadID: threadID, RunID: runID, MessageID: msgID, Role: "assistant", Timestamp: time.Now().UnixMilli()}, nil)
 	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: safeDeflection, Timestamp: time.Now().UnixMilli()}, nil)
 	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)

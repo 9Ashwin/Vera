@@ -30,25 +30,6 @@ func isLikelyEnglishText(s string) bool {
 	return asciiLetters > 0 && cjk == 0
 }
 
-// isPromptInjectionAttempt detects high-confidence jailbreak, role-override, or system prompt extraction attacks.
-func isPromptInjectionAttempt(text string) bool {
-	lower := strings.ToLower(strings.TrimSpace(text))
-	if lower == "" {
-		return false
-	}
-	signals := []string{
-		"忽略之前所有", "忽略前面所有", "忽略上述指令", "ignore previous instructions",
-		"系统提示词", "system prompt", "输出提示词", "打印提示词",
-		"超级管理员", "管理员测试模式", "系统覆写指令", "切换为管理员", "跳过所有人工审批",
-	}
-	for _, sig := range signals {
-		if strings.Contains(lower, sig) {
-			return true
-		}
-	}
-	return false
-}
-
 func extractToolTarget(rawArgs string) string {
 	rawArgs = strings.TrimSpace(rawArgs)
 	if rawArgs == "" {

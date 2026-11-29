@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -39,6 +40,17 @@ func LoadConversationHistory(ctx context.Context, convSvc ConversationStore, wor
 	if rows[len(rows)-1].Role == "visitor" {
 		rows = rows[:len(rows)-1]
 	}
+
+	// Filter out private operator internal notes before compaction or prompt injection
+	// so internal staff commentary can never leak to the model or customer replies.
+	visible := make([]sqlc.Message, 0, len(rows))
+	for _, row := range rows {
+		if isInternalNote(row.Metadata) {
+			continue
+		}
+		visible = append(visible, row)
+	}
+	rows = visible
 	if len(rows) == 0 {
 		return nil, nil
 	}
@@ -77,4 +89,16 @@ func LoadConversationHistory(ctx context.Context, convSvc ConversationStore, wor
 		}
 	}
 	return out, nil
+}
+
+func isInternalNote(rawMeta []byte) bool {
+	if len(rawMeta) == 0 {
+		return false
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(rawMeta, &meta); err != nil {
+		return false
+	}
+	vis, _ := meta["visibility"].(string)
+	return strings.EqualFold(strings.TrimSpace(vis), "internal")
 }

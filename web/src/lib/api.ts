@@ -1028,4 +1028,25 @@ export const deskApi = {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     }),
+
+  listCannedResponses: (token: string) =>
+    requestJSON<{ canned_responses: import('./types').CannedResponseRecord[] }>('/api/v1/desk/canned-responses', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.canned_responses ?? []),
+
+  upsertCannedResponse: (
+    token: string,
+    payload: { short_code: string; title: string; content: string; category?: string },
+  ) =>
+    requestJSON<import('./types').CannedResponseRecord>('/api/v1/desk/canned-responses', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteCannedResponse: (token: string, id: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/canned-responses/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
 }

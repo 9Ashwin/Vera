@@ -180,6 +180,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/api-tool-groups", deps.OpsPro.ListAPIToolGroups)
 					r.Get("/agent-profiles", deps.OpsPro.ListAgentProfiles)
 					r.Get("/workspace-skills", deps.OpsPro.ListWorkspaceSkills)
+					r.Get("/canned-responses", deps.OpsPro.ListCannedResponses)
 				}
 
 				// Operator+ routes (operator, admin, owner)
@@ -214,6 +215,8 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Post("/qa/reports/{id}/review", deps.OpsPro.MarkQAReviewed)
 						r.Post("/knowledge/mining/{id}/adopt", deps.OpsPro.AdoptMiningItem)
 						r.Post("/knowledge/mining/{id}/ignore", deps.OpsPro.IgnoreMiningItem)
+						r.Post("/canned-responses", deps.OpsPro.UpsertCannedResponse)
+						r.Delete("/canned-responses/{id}", deps.OpsPro.DeleteCannedResponse)
 					}
 				})
 

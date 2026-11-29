@@ -522,6 +522,7 @@ func SeedIsolatedSandboxWorkspace(ctx context.Context, app *App, wsID uuid.UUID,
 	if app.OpsProService != nil {
 		_ = app.OpsProService.EnsureDefaultSkillGroupsForLocale(ctx, wsID, loc)
 		_ = app.OpsProService.EnsureDefaultAgentProfilesForLocale(ctx, wsID, loc)
+		_ = app.OpsProService.EnsureDefaultCannedResponses(ctx, wsID, loc)
 	}
 
 	var sum ShowcaseSeedSummary

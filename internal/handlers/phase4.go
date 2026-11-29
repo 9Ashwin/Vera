@@ -560,14 +560,22 @@ func (h *Phase4Handler) AddConversationMemory(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var req struct {
-		Category string `json:"category"`
-		Content  string `json:"content"`
+		Category  string `json:"category"`
+		Content   string `json:"content"`
+		MemoryKey string `json:"memory_key"`
+		Tier      string `json:"tier"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
 		return
 	}
-	row, err := h.memorySvc.Add(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes), req.Category, req.Content, "operator")
+	row, err := h.memorySvc.AddGoverned(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes), memory.AddMemoryInput{
+		Category:  req.Category,
+		Content:   req.Content,
+		Source:    "operator",
+		MemoryKey: req.MemoryKey,
+		Tier:      req.Tier,
+	})
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return

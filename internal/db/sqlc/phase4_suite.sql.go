@@ -142,18 +142,21 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (C
 }
 
 const createVisitorMemory = `-- name: CreateVisitorMemory :one
-INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at
+INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence, memory_key, tier, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at
 `
 
 type CreateVisitorMemoryParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	VisitorID   pgtype.UUID `json:"visitor_id"`
-	Category    string      `json:"category"`
-	Content     string      `json:"content"`
-	Source      string      `json:"source"`
-	Confidence  float64     `json:"confidence"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	VisitorID   pgtype.UUID        `json:"visitor_id"`
+	Category    string             `json:"category"`
+	Content     string             `json:"content"`
+	Source      string             `json:"source"`
+	Confidence  float64            `json:"confidence"`
+	MemoryKey   string             `json:"memory_key"`
+	Tier        string             `json:"tier"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
 }
 
 func (q *Queries) CreateVisitorMemory(ctx context.Context, arg CreateVisitorMemoryParams) (VisitorMemory, error) {
@@ -164,6 +167,9 @@ func (q *Queries) CreateVisitorMemory(ctx context.Context, arg CreateVisitorMemo
 		arg.Content,
 		arg.Source,
 		arg.Confidence,
+		arg.MemoryKey,
+		arg.Tier,
+		arg.ExpiresAt,
 	)
 	var i VisitorMemory
 	err := row.Scan(
@@ -176,6 +182,9 @@ func (q *Queries) CreateVisitorMemory(ctx context.Context, arg CreateVisitorMemo
 		&i.Confidence,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemoryKey,
+		&i.Tier,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
@@ -581,10 +590,15 @@ func (q *Queries) ListChannelsByWorkspace(ctx context.Context, workspaceID pgtyp
 }
 
 const listVisitorMemories = `-- name: ListVisitorMemories :many
-SELECT id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at
+SELECT id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at
 FROM visitor_memories
-WHERE workspace_id = $1 AND visitor_id = $2
-ORDER BY updated_at DESC
+WHERE workspace_id = $1
+  AND visitor_id = $2
+  AND (expires_at IS NULL OR expires_at > NOW())
+ORDER BY
+    CASE WHEN source = 'operator' THEN 0 ELSE 1 END,
+    CASE WHEN tier = 'stable' THEN 0 ELSE 1 END,
+    updated_at DESC
 LIMIT 50
 `
 
@@ -612,6 +626,9 @@ func (q *Queries) ListVisitorMemories(ctx context.Context, arg ListVisitorMemori
 			&i.Confidence,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MemoryKey,
+			&i.Tier,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -905,6 +922,63 @@ func (q *Queries) UpsertAutomationRule(ctx context.Context, arg UpsertAutomation
 		&i.LastSummary,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertVisitorMemoryByKey = `-- name: UpsertVisitorMemoryByKey :one
+INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence, memory_key, tier, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (workspace_id, visitor_id, memory_key) WHERE memory_key <> ''
+DO UPDATE SET
+    category   = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.category ELSE visitor_memories.category END,
+    content    = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.content ELSE visitor_memories.content END,
+    source     = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.source ELSE visitor_memories.source END,
+    confidence = GREATEST(visitor_memories.confidence, EXCLUDED.confidence),
+    tier       = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.tier ELSE visitor_memories.tier END,
+    expires_at = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.expires_at ELSE visitor_memories.expires_at END,
+    updated_at = NOW()
+RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at
+`
+
+type UpsertVisitorMemoryByKeyParams struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	VisitorID   pgtype.UUID        `json:"visitor_id"`
+	Category    string             `json:"category"`
+	Content     string             `json:"content"`
+	Source      string             `json:"source"`
+	Confidence  float64            `json:"confidence"`
+	MemoryKey   string             `json:"memory_key"`
+	Tier        string             `json:"tier"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+func (q *Queries) UpsertVisitorMemoryByKey(ctx context.Context, arg UpsertVisitorMemoryByKeyParams) (VisitorMemory, error) {
+	row := q.db.QueryRow(ctx, upsertVisitorMemoryByKey,
+		arg.WorkspaceID,
+		arg.VisitorID,
+		arg.Category,
+		arg.Content,
+		arg.Source,
+		arg.Confidence,
+		arg.MemoryKey,
+		arg.Tier,
+		arg.ExpiresAt,
+	)
+	var i VisitorMemory
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.VisitorID,
+		&i.Category,
+		&i.Content,
+		&i.Source,
+		&i.Confidence,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.MemoryKey,
+		&i.Tier,
+		&i.ExpiresAt,
 	)
 	return i, err
 }

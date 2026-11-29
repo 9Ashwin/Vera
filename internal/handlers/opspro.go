@@ -334,3 +334,44 @@ func (h *OpsProHandler) DeleteWorkspaceSkill(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
+
+// --- Desk Endpoints: Canned Responses (/shortcut quick replies) ---
+
+func (h *OpsProHandler) ListCannedResponses(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	items, err := h.svc.ListCannedResponses(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"canned_responses": items})
+}
+
+func (h *OpsProHandler) UpsertCannedResponse(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var in opspro.UpsertCannedResponseInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	saved, err := h.svc.UpsertCannedResponse(r.Context(), p.WorkspaceID, in)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (h *OpsProHandler) DeleteCannedResponse(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid canned response id"))
+		return
+	}
+	if err := h.svc.DeleteCannedResponse(r.Context(), p.WorkspaceID, id); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}

@@ -648,7 +648,19 @@ export interface VisitorMemory {
   content: string
   source: 'auto' | 'operator'
   confidence: number
+  memory_key?: string
+  tier?: 'stable' | 'ephemeral'
+  expires_at?: string | null
   created_at: string
+  updated_at: string
+}
+
+export interface CannedResponseRecord {
+  id: string
+  short_code: string
+  title: string
+  content: string
+  category: string
   updated_at: string
 }
 

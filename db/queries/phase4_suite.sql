@@ -91,16 +91,35 @@ DELETE FROM channels WHERE id = $1 AND workspace_id = $2;
 UPDATE conversations SET channel_kind = $2, updated_at = NOW() WHERE id = $1;
 
 -- name: ListVisitorMemories :many
-SELECT id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at
+SELECT id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at
 FROM visitor_memories
-WHERE workspace_id = $1 AND visitor_id = $2
-ORDER BY updated_at DESC
+WHERE workspace_id = $1
+  AND visitor_id = $2
+  AND (expires_at IS NULL OR expires_at > NOW())
+ORDER BY
+    CASE WHEN source = 'operator' THEN 0 ELSE 1 END,
+    CASE WHEN tier = 'stable' THEN 0 ELSE 1 END,
+    updated_at DESC
 LIMIT 50;
 
 -- name: CreateVisitorMemory :one
-INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at;
+INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence, memory_key, tier, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at;
+
+-- name: UpsertVisitorMemoryByKey :one
+INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence, memory_key, tier, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (workspace_id, visitor_id, memory_key) WHERE memory_key <> ''
+DO UPDATE SET
+    category   = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.category ELSE visitor_memories.category END,
+    content    = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.content ELSE visitor_memories.content END,
+    source     = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.source ELSE visitor_memories.source END,
+    confidence = GREATEST(visitor_memories.confidence, EXCLUDED.confidence),
+    tier       = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.tier ELSE visitor_memories.tier END,
+    expires_at = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.expires_at ELSE visitor_memories.expires_at END,
+    updated_at = NOW()
+RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at;
 
 -- name: DeleteVisitorMemory :execrows
 DELETE FROM visitor_memories WHERE id = $1 AND workspace_id = $2;

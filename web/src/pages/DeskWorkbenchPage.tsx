@@ -113,11 +113,36 @@ export function DeskWorkbenchPage() {
   const [highlightedTurnId, setHighlightedTurnId] = useState<string | null>(null)
   const [skillGroups, setSkillGroups] = useState<SkillGroup[]>([])
   const [currentSkillGroup, setCurrentSkillGroup] = useState<string>('general')
+  const [cannedItems, setCannedItems] = useState<import('../lib/types').CannedResponseRecord[]>([])
+  const [cannedIdx, setCannedIdx] = useState(0)
 
   useEffect(() => {
     if (!token) return
     deskApi.listSkillGroups(token).then(setSkillGroups).catch(() => {})
+    deskApi.listCannedResponses(token).then(setCannedItems).catch(() => {})
   }, [token])
+
+  const effectiveCanned =
+    cannedItems.length > 0
+      ? cannedItems
+      : cannedReplies.map((content, i) => ({
+          id: `fallback-${i}`,
+          short_code: `q${i + 1}`,
+          title: content.slice(0, 18),
+          content,
+          category: 'general',
+          updated_at: '',
+        }))
+
+  const slashFilter = composer.startsWith('/') ? composer.slice(1).trim().toLowerCase() : ''
+  const filteredCanned = slashFilter
+    ? effectiveCanned.filter(
+        (item) =>
+          item.short_code.toLowerCase().includes(slashFilter) ||
+          item.title.toLowerCase().includes(slashFilter) ||
+          item.content.toLowerCase().includes(slashFilter),
+      )
+    : effectiveCanned
 
   // Keyboard shortcut ⌘. / Ctrl+. to toggle right inspector
   useEffect(() => {
@@ -782,11 +807,44 @@ export function DeskWorkbenchPage() {
                     rows={2}
                     value={composer}
                     onChange={(e) => {
-                      setComposer(e.target.value)
+                      const val = e.target.value
+                      setComposer(val)
+                      if (val.startsWith('/')) {
+                        setCannedOpen(true)
+                        setCannedIdx(0)
+                      } else if (cannedOpen && !val.startsWith('/')) {
+                        setCannedOpen(false)
+                      }
                       e.currentTarget.style.height = 'auto'
                       e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 150)}px`
                     }}
                     onKeyDown={(e) => {
+                      if (cannedOpen && filteredCanned.length > 0) {
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault()
+                          setCannedIdx((idx) => (idx + 1) % filteredCanned.length)
+                          return
+                        }
+                        if (e.key === 'ArrowUp') {
+                          e.preventDefault()
+                          setCannedIdx((idx) => (idx - 1 + filteredCanned.length) % filteredCanned.length)
+                          return
+                        }
+                        if ((e.key === 'Enter' || e.key === 'Tab') && !e.metaKey && !e.ctrlKey && composer.startsWith('/')) {
+                          e.preventDefault()
+                          const chosen = filteredCanned[Math.min(cannedIdx, filteredCanned.length - 1)]
+                          if (chosen) {
+                            setComposer(chosen.content)
+                            setCannedOpen(false)
+                          }
+                          return
+                        }
+                        if (e.key === 'Escape') {
+                          e.preventDefault()
+                          setCannedOpen(false)
+                          return
+                        }
+                      }
                       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                         e.preventDefault()
                         void handleReply()
@@ -844,19 +902,30 @@ export function DeskWorkbenchPage() {
                         <PopoverPanel
                           open={cannedOpen}
                           onClose={() => setCannedOpen(false)}
-                          className="absolute bottom-9 left-0 w-80 p-1.5"
+                          className="absolute bottom-9 left-0 max-h-72 w-96 overflow-y-auto p-1.5"
                         >
-                          {cannedReplies.map((tpl, idx) => (
+                          {filteredCanned.map((item, idx) => (
                             <button
-                              key={idx}
+                              key={item.id}
                               type="button"
                               onClick={() => {
-                                setComposer(tpl)
+                                setComposer(item.content)
                                 setCannedOpen(false)
                               }}
-                              className="block w-full rounded-lg px-3 py-2 text-left text-xs text-zinc-700 transition hover:bg-zinc-900/[0.04] hover:text-zinc-950"
+                              className={cn(
+                                'block w-full rounded-lg px-3 py-2 text-left text-xs transition',
+                                idx === cannedIdx && composer.startsWith('/')
+                                  ? 'bg-zinc-900/[0.08] text-zinc-950'
+                                  : 'text-zinc-700 hover:bg-zinc-900/[0.04] hover:text-zinc-950',
+                              )}
                             >
-                              {tpl}
+                              <div className="mb-0.5 flex items-center gap-2">
+                                <span className="rounded bg-zinc-900/[0.07] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-800">
+                                  /{item.short_code}
+                                </span>
+                                <span className="truncate font-medium text-zinc-900">{item.title}</span>
+                              </div>
+                              <div className="line-clamp-2 text-[11px] text-zinc-500">{item.content}</div>
                             </button>
                           ))}
                         </PopoverPanel>
