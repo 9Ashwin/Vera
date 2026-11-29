@@ -13,19 +13,22 @@ import (
 	"github.com/9Ashwin/vera/internal/ecommerce"
 	"github.com/9Ashwin/vera/internal/evalstudio"
 	"github.com/9Ashwin/vera/internal/realtime"
+	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Service manages scheduled automation rules and executes real customer-support housekeeping jobs.
+// Service manages scheduled automation rules, declarative event rules, and background housekeeping jobs.
 type Service struct {
-	pool     *pgxpool.Pool
-	queries  *sqlc.Queries
-	ecomSvc  ecommerce.Provider
-	evalSvc  *evalstudio.Service
-	broker   *realtime.Broker
-	stopChan chan struct{}
+	pool      *pgxpool.Pool
+	queries   *sqlc.Queries
+	ecomSvc   ecommerce.Provider
+	evalSvc   *evalstudio.Service
+	ticketSvc *ticket.Service
+	broker    *realtime.Broker
+	onTick    func(context.Context)
+	stopChan  chan struct{}
 }
 
 func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, ecomSvc ecommerce.Provider, evalSvc *evalstudio.Service, broker *realtime.Broker) *Service {
@@ -39,61 +42,81 @@ func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, ecomSvc ecommerce.Pro
 	}
 }
 
-// SeedDefaultRules idempotently creates 4 standard customer-support automation rules for workspaceID.
+// SetTicketService wires ticket creation support for declarative event automation rules.
+func (s *Service) SetTicketService(ticketSvc *ticket.Service) {
+	s.ticketSvc = ticketSvc
+}
+
+// SetTickHook registers a periodic housekeeping callback (e.g., waking due snoozed conversations).
+func (s *Service) SetTickHook(fn func(context.Context)) {
+	s.onTick = fn
+}
+
+// SeedDefaultRules idempotently creates standard scheduled & event-driven automation rules for workspaceID.
 func (s *Service) SeedDefaultRules(ctx context.Context, workspaceID uuid.UUID) error {
 	wsPG := pgtype.UUID{Bytes: workspaceID, Valid: true}
 	existing, err := s.queries.ListAutomationRules(ctx, wsPG)
-	if err == nil && len(existing) > 0 {
-		return nil
-	}
-
-	defaults := []sqlc.UpsertAutomationRuleParams{
-		{
-			WorkspaceID:     wsPG,
-			Name:            "工单超时预警与自动催办",
-			TriggerKind:     "ticket_sla_warn",
-			ScheduleLabel:   "每 15 分钟",
-			IntervalMinutes: 15,
-			Config:          json.RawMessage(`{"warn_before_minutes":30}`),
-			Enabled:         true,
-		},
-		{
-			WorkspaceID:     wsPG,
-			Name:            "静默会话自动结单",
-			TriggerKind:     "idle_conversation_close",
-			ScheduleLabel:   "每 60 分钟",
-			IntervalMinutes: 60,
-			Config:          json.RawMessage(`{"idle_hours":24}`),
-			Enabled:         true,
-		},
-		{
-			WorkspaceID:     wsPG,
-			Name:            "在途物流异常主动巡检",
-			TriggerKind:     "shipping_anomaly_notify",
-			ScheduleLabel:   "每 30 分钟",
-			IntervalMinutes: 30,
-			Config:          json.RawMessage(`{"stagnant_hours":48}`),
-			Enabled:         true,
-		},
-		{
-			WorkspaceID:     wsPG,
-			Name:            "每日客服质量回归巡检",
-			TriggerKind:     "eval_daily_regression",
-			ScheduleLabel:   "每天 02:00",
-			IntervalMinutes: 1440,
-			Config:          json.RawMessage(`{"judge_enabled":false}`),
-			Enabled:         false,
-		},
-	}
-	for _, d := range defaults {
-		if _, err := s.queries.UpsertAutomationRule(ctx, d); err != nil {
-			return fmt.Errorf("seed automation rule %s: %w", d.TriggerKind, err)
+	if err != nil || len(existing) == 0 {
+		defaults := []sqlc.UpsertAutomationRuleParams{
+			{
+				WorkspaceID:     wsPG,
+				Name:            "工单超时预警与自动催办",
+				TriggerKind:     "ticket_sla_warn",
+				ScheduleLabel:   "每 15 分钟",
+				IntervalMinutes: 15,
+				Config:          json.RawMessage(`{"warn_before_minutes":30}`),
+				Enabled:         true,
+				EventTrigger:    "",
+				Conditions:      json.RawMessage(`[]`),
+				Actions:         json.RawMessage(`[]`),
+			},
+			{
+				WorkspaceID:     wsPG,
+				Name:            "静默会话自动结单",
+				TriggerKind:     "idle_conversation_close",
+				ScheduleLabel:   "每 60 分钟",
+				IntervalMinutes: 60,
+				Config:          json.RawMessage(`{"idle_hours":24}`),
+				Enabled:         true,
+				EventTrigger:    "",
+				Conditions:      json.RawMessage(`[]`),
+				Actions:         json.RawMessage(`[]`),
+			},
+			{
+				WorkspaceID:     wsPG,
+				Name:            "在途物流异常主动巡检",
+				TriggerKind:     "shipping_anomaly_notify",
+				ScheduleLabel:   "每 30 分钟",
+				IntervalMinutes: 30,
+				Config:          json.RawMessage(`{"stagnant_hours":48}`),
+				Enabled:         true,
+				EventTrigger:    "",
+				Conditions:      json.RawMessage(`[]`),
+				Actions:         json.RawMessage(`[]`),
+			},
+			{
+				WorkspaceID:     wsPG,
+				Name:            "每日客服质量回归巡检",
+				TriggerKind:     "eval_daily_regression",
+				ScheduleLabel:   "每天 02:00",
+				IntervalMinutes: 1440,
+				Config:          json.RawMessage(`{"judge_enabled":false}`),
+				Enabled:         false,
+				EventTrigger:    "",
+				Conditions:      json.RawMessage(`[]`),
+				Actions:         json.RawMessage(`[]`),
+			},
+		}
+		for _, d := range defaults {
+			if _, err := s.queries.UpsertAutomationRule(ctx, d); err != nil {
+				return fmt.Errorf("seed automation rule %s: %w", d.TriggerKind, err)
+			}
 		}
 	}
-	return nil
+	return s.SeedDefaultEventRules(ctx, workspaceID)
 }
 
-// Start runs a background ticker that checks due automation rules every minute.
+// Start runs a background ticker that checks due automation rules and due snoozed conversations every minute.
 func (s *Service) Start(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(time.Minute)
@@ -106,6 +129,9 @@ func (s *Service) Start(ctx context.Context) {
 				return
 			case <-ticker.C:
 				s.runDueRules(ctx)
+				if s.onTick != nil {
+					s.onTick(ctx)
+				}
 			}
 		}
 	}()

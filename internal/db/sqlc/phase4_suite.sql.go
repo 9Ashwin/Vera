@@ -264,7 +264,8 @@ func (q *Queries) GetAttachmentByID(ctx context.Context, id pgtype.UUID) (Attach
 
 const getAutomationRuleByID = `-- name: GetAutomationRuleByID :one
 SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+       event_trigger, conditions, actions
 FROM automation_rules
 WHERE id = $1 AND workspace_id = $2
 `
@@ -291,6 +292,9 @@ func (q *Queries) GetAutomationRuleByID(ctx context.Context, arg GetAutomationRu
 		&i.LastSummary,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EventTrigger,
+		&i.Conditions,
+		&i.Actions,
 	)
 	return i, err
 }
@@ -397,7 +401,8 @@ func (q *Queries) GetWorkspaceByID(ctx context.Context, id pgtype.UUID) (GetWork
 const getWorkspaceSettings = `-- name: GetWorkspaceSettings :one
 SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url
+       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
+       working_hours_enabled, working_timezone, working_hours, off_hours_message
 FROM workspace_settings
 WHERE workspace_id = $1
 `
@@ -423,15 +428,21 @@ func (q *Queries) GetWorkspaceSettings(ctx context.Context, workspaceID pgtype.U
 		&i.McpServers,
 		&i.UpdatedAt,
 		&i.BotAvatarUrl,
+		&i.WorkingHoursEnabled,
+		&i.WorkingTimezone,
+		&i.WorkingHours,
+		&i.OffHoursMessage,
 	)
 	return i, err
 }
 
 const listAllEnabledAutomationRules = `-- name: ListAllEnabledAutomationRules :many
 SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+       event_trigger, conditions, actions
 FROM automation_rules
 WHERE enabled = TRUE
+  AND trigger_kind <> 'event_rule'
 ORDER BY created_at ASC
 `
 
@@ -458,6 +469,9 @@ func (q *Queries) ListAllEnabledAutomationRules(ctx context.Context) ([]Automati
 			&i.LastSummary,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.EventTrigger,
+			&i.Conditions,
+			&i.Actions,
 		); err != nil {
 			return nil, err
 		}
@@ -511,7 +525,8 @@ func (q *Queries) ListAllWorkspaces(ctx context.Context) ([]ListAllWorkspacesRow
 
 const listAutomationRules = `-- name: ListAutomationRules :many
 SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+       event_trigger, conditions, actions
 FROM automation_rules
 WHERE workspace_id = $1
 ORDER BY created_at ASC
@@ -540,6 +555,9 @@ func (q *Queries) ListAutomationRules(ctx context.Context, workspaceID pgtype.UU
 			&i.LastSummary,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.EventTrigger,
+			&i.Conditions,
+			&i.Actions,
 		); err != nil {
 			return nil, err
 		}
@@ -687,7 +705,8 @@ UPDATE automation_rules
 SET last_run_at = NOW(), last_status = $3, last_summary = $4, updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
 RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-          enabled, last_run_at, last_status, last_summary, created_at, updated_at
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+          event_trigger, conditions, actions
 `
 
 type RecordAutomationRunParams struct {
@@ -719,6 +738,9 @@ func (q *Queries) RecordAutomationRun(ctx context.Context, arg RecordAutomationR
 		&i.LastSummary,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EventTrigger,
+		&i.Conditions,
+		&i.Actions,
 	)
 	return i, err
 }
@@ -744,7 +766,8 @@ UPDATE automation_rules
 SET enabled = $3, updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
 RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-          enabled, last_run_at, last_status, last_summary, created_at, updated_at
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+          event_trigger, conditions, actions
 `
 
 type ToggleAutomationRuleParams struct {
@@ -770,6 +793,9 @@ func (q *Queries) ToggleAutomationRule(ctx context.Context, arg ToggleAutomation
 		&i.LastSummary,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EventTrigger,
+		&i.Conditions,
+		&i.Actions,
 	)
 	return i, err
 }
@@ -881,10 +907,11 @@ func (q *Queries) UpdateOperatorProfile(ctx context.Context, arg UpdateOperatorP
 }
 
 const upsertAutomationRule = `-- name: UpsertAutomationRule :one
-INSERT INTO automation_rules (workspace_id, name, trigger_kind, schedule_label, interval_minutes, config, enabled)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO automation_rules (workspace_id, name, trigger_kind, schedule_label, interval_minutes, config, enabled, event_trigger, conditions, actions)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-          enabled, last_run_at, last_status, last_summary, created_at, updated_at
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+          event_trigger, conditions, actions
 `
 
 type UpsertAutomationRuleParams struct {
@@ -895,6 +922,9 @@ type UpsertAutomationRuleParams struct {
 	IntervalMinutes int32           `json:"interval_minutes"`
 	Config          json.RawMessage `json:"config"`
 	Enabled         bool            `json:"enabled"`
+	EventTrigger    string          `json:"event_trigger"`
+	Conditions      json.RawMessage `json:"conditions"`
+	Actions         json.RawMessage `json:"actions"`
 }
 
 func (q *Queries) UpsertAutomationRule(ctx context.Context, arg UpsertAutomationRuleParams) (AutomationRule, error) {
@@ -906,6 +936,9 @@ func (q *Queries) UpsertAutomationRule(ctx context.Context, arg UpsertAutomation
 		arg.IntervalMinutes,
 		arg.Config,
 		arg.Enabled,
+		arg.EventTrigger,
+		arg.Conditions,
+		arg.Actions,
 	)
 	var i AutomationRule
 	err := row.Scan(
@@ -922,6 +955,9 @@ func (q *Queries) UpsertAutomationRule(ctx context.Context, arg UpsertAutomation
 		&i.LastSummary,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EventTrigger,
+		&i.Conditions,
+		&i.Actions,
 	)
 	return i, err
 }
@@ -987,8 +1023,9 @@ const upsertWorkspaceSettings = `-- name: UpsertWorkspaceSettings :one
 INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
+    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
+    working_hours_enabled, working_timezone, working_hours, off_hours_message, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -1005,29 +1042,38 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     widget_position = EXCLUDED.widget_position,
     mcp_servers = EXCLUDED.mcp_servers,
     bot_avatar_url = EXCLUDED.bot_avatar_url,
+    working_hours_enabled = EXCLUDED.working_hours_enabled,
+    working_timezone = EXCLUDED.working_timezone,
+    working_hours = EXCLUDED.working_hours,
+    off_hours_message = EXCLUDED.off_hours_message,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url
+          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
+          working_hours_enabled, working_timezone, working_hours, off_hours_message
 `
 
 type UpsertWorkspaceSettingsParams struct {
-	WorkspaceID        pgtype.UUID     `json:"workspace_id"`
-	BrandName          string          `json:"brand_name"`
-	PrimaryColor       string          `json:"primary_color"`
-	WelcomeMessage     string          `json:"welcome_message"`
-	QuickPrompts       json.RawMessage `json:"quick_prompts"`
-	RefundAutoLimitCny int32           `json:"refund_auto_limit_cny"`
-	SystemPrompt       string          `json:"system_prompt"`
-	PrimaryModel       string          `json:"primary_model"`
-	VisionModel        string          `json:"vision_model"`
-	EmbeddingModel     string          `json:"embedding_model"`
-	LlmBaseUrl         string          `json:"llm_base_url"`
-	LlmApiKey          string          `json:"llm_api_key"`
-	WidgetEnabled      bool            `json:"widget_enabled"`
-	WidgetPosition     string          `json:"widget_position"`
-	McpServers         json.RawMessage `json:"mcp_servers"`
-	BotAvatarUrl       string          `json:"bot_avatar_url"`
+	WorkspaceID         pgtype.UUID     `json:"workspace_id"`
+	BrandName           string          `json:"brand_name"`
+	PrimaryColor        string          `json:"primary_color"`
+	WelcomeMessage      string          `json:"welcome_message"`
+	QuickPrompts        json.RawMessage `json:"quick_prompts"`
+	RefundAutoLimitCny  int32           `json:"refund_auto_limit_cny"`
+	SystemPrompt        string          `json:"system_prompt"`
+	PrimaryModel        string          `json:"primary_model"`
+	VisionModel         string          `json:"vision_model"`
+	EmbeddingModel      string          `json:"embedding_model"`
+	LlmBaseUrl          string          `json:"llm_base_url"`
+	LlmApiKey           string          `json:"llm_api_key"`
+	WidgetEnabled       bool            `json:"widget_enabled"`
+	WidgetPosition      string          `json:"widget_position"`
+	McpServers          json.RawMessage `json:"mcp_servers"`
+	BotAvatarUrl        string          `json:"bot_avatar_url"`
+	WorkingHoursEnabled bool            `json:"working_hours_enabled"`
+	WorkingTimezone     string          `json:"working_timezone"`
+	WorkingHours        json.RawMessage `json:"working_hours"`
+	OffHoursMessage     string          `json:"off_hours_message"`
 }
 
 func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspaceSettingsParams) (WorkspaceSetting, error) {
@@ -1048,6 +1094,10 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		arg.WidgetPosition,
 		arg.McpServers,
 		arg.BotAvatarUrl,
+		arg.WorkingHoursEnabled,
+		arg.WorkingTimezone,
+		arg.WorkingHours,
+		arg.OffHoursMessage,
 	)
 	var i WorkspaceSetting
 	err := row.Scan(
@@ -1068,6 +1118,10 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		&i.McpServers,
 		&i.UpdatedAt,
 		&i.BotAvatarUrl,
+		&i.WorkingHoursEnabled,
+		&i.WorkingTimezone,
+		&i.WorkingHours,
+		&i.OffHoursMessage,
 	)
 	return i, err
 }

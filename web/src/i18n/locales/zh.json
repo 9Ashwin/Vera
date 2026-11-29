@@ -390,7 +390,21 @@
     "copilotSendNow": "直接发送",
     "copilotActions": "建议动作",
     "copilotCitations": "参考政策",
-    "copilotEmpty": "点击「生成建议」，结合订单与政策草拟回复（仅推荐，不自动发送）。"
+    "copilotEmpty": "点击「生成建议」，结合订单与政策草拟回复（仅推荐，不自动发送）。",
+    "macros": "一键宏",
+    "macrosEmpty": "暂无可用宏动作",
+    "macrosRunSuccess": "已执行宏「{name}」（共 {count} 步）",
+    "macrosRunFailed": "执行一键宏失败",
+    "macrosSteps": "{count} 个动作",
+    "snooze": "延后提醒",
+    "snoozedBadge": "已延后",
+    "snooze30m": "30 分钟后",
+    "snooze2h": "2 小时后",
+    "snoozeTomorrow": "明天 09:00",
+    "snoozeClear": "取消延后",
+    "snoozeSuccess": "已设置会话延后提醒",
+    "snoozeCleared": "已取消延后提醒",
+    "snoozeFailed": "更新延后提醒失败"
   },
   "agents": {
     "boundaryTitle": "零代码 / Shell 沙箱安全边界",

@@ -126,8 +126,14 @@ type Service struct {
 	convSvc      *conversation.Service
 	knowledgeSvc *knowledge.Service
 	ticketSvc    *ticket.Service
+	authSvc      *auth.Service
 	broker       *realtime.Broker
 	httpClient   *http.Client
+}
+
+// SetAuthService attaches optional audit logging support for Desk operations such as macro executions.
+func (s *Service) SetAuthService(authSvc *auth.Service) {
+	s.authSvc = authSvc
 }
 
 func NewService(

@@ -375,3 +375,86 @@ func (h *OpsProHandler) DeleteCannedResponse(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
+
+// --- Desk Endpoints: One-Click Macros & Conversation Snooze ---
+
+func (h *OpsProHandler) ListMacros(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	items, err := h.svc.ListMacros(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"macros": items})
+}
+
+func (h *OpsProHandler) UpsertMacro(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var in opspro.UpsertMacroInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	saved, err := h.svc.UpsertMacro(r.Context(), p.WorkspaceID, in)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (h *OpsProHandler) DeleteMacro(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid macro id"))
+		return
+	}
+	if err := h.svc.DeleteMacro(r.Context(), p.WorkspaceID, id); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (h *OpsProHandler) ExecuteMacro(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	macroID, err := uuid.Parse(chi.URLParam(r, "macroId"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid macro id"))
+		return
+	}
+	res, err := h.svc.ExecuteMacro(r.Context(), p, convID, macroID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *OpsProHandler) SnoozeConversation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	var req struct {
+		DurationMinutes int `json:"duration_minutes"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	res, err := h.svc.SnoozeConversation(r.Context(), p, convID, req.DurationMinutes)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}

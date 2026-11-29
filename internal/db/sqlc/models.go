@@ -134,6 +134,9 @@ type AutomationRule struct {
 	LastSummary     string             `json:"last_summary"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	EventTrigger    string             `json:"event_trigger"`
+	Conditions      json.RawMessage    `json:"conditions"`
+	Actions         json.RawMessage    `json:"actions"`
 }
 
 type CannedResponse struct {
@@ -172,6 +175,8 @@ type Conversation struct {
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	ChannelKind        string             `json:"channel_kind"`
 	SkillGroupSlug     string             `json:"skill_group_slug"`
+	SnoozedUntil       pgtype.Timestamptz `json:"snoozed_until"`
+	Tags               []string           `json:"tags"`
 }
 
 type ConversationQaReport struct {
@@ -190,6 +195,17 @@ type ConversationQaReport struct {
 	ReviewerStatus   string             `json:"reviewer_status"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type DeskMacro struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Slug        string             `json:"slug"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Actions     json.RawMessage    `json:"actions"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type EvalCase struct {
@@ -518,23 +534,27 @@ type WorkspaceInvitation struct {
 }
 
 type WorkspaceSetting struct {
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	BrandName          string             `json:"brand_name"`
-	PrimaryColor       string             `json:"primary_color"`
-	WelcomeMessage     string             `json:"welcome_message"`
-	QuickPrompts       json.RawMessage    `json:"quick_prompts"`
-	RefundAutoLimitCny int32              `json:"refund_auto_limit_cny"`
-	SystemPrompt       string             `json:"system_prompt"`
-	PrimaryModel       string             `json:"primary_model"`
-	VisionModel        string             `json:"vision_model"`
-	EmbeddingModel     string             `json:"embedding_model"`
-	LlmBaseUrl         string             `json:"llm_base_url"`
-	LlmApiKey          string             `json:"llm_api_key"`
-	WidgetEnabled      bool               `json:"widget_enabled"`
-	WidgetPosition     string             `json:"widget_position"`
-	McpServers         json.RawMessage    `json:"mcp_servers"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
-	BotAvatarUrl       string             `json:"bot_avatar_url"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	BrandName           string             `json:"brand_name"`
+	PrimaryColor        string             `json:"primary_color"`
+	WelcomeMessage      string             `json:"welcome_message"`
+	QuickPrompts        json.RawMessage    `json:"quick_prompts"`
+	RefundAutoLimitCny  int32              `json:"refund_auto_limit_cny"`
+	SystemPrompt        string             `json:"system_prompt"`
+	PrimaryModel        string             `json:"primary_model"`
+	VisionModel         string             `json:"vision_model"`
+	EmbeddingModel      string             `json:"embedding_model"`
+	LlmBaseUrl          string             `json:"llm_base_url"`
+	LlmApiKey           string             `json:"llm_api_key"`
+	WidgetEnabled       bool               `json:"widget_enabled"`
+	WidgetPosition      string             `json:"widget_position"`
+	McpServers          json.RawMessage    `json:"mcp_servers"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	BotAvatarUrl        string             `json:"bot_avatar_url"`
+	WorkingHoursEnabled bool               `json:"working_hours_enabled"`
+	WorkingTimezone     string             `json:"working_timezone"`
+	WorkingHours        json.RawMessage    `json:"working_hours"`
+	OffHoursMessage     string             `json:"off_hours_message"`
 }
 
 type WorkspaceSkill struct {

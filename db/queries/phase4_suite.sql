@@ -18,8 +18,9 @@ WHERE id = $1;
 INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, NOW())
+    llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
+    working_hours_enabled, working_timezone, working_hours, off_hours_message, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -36,15 +37,21 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     widget_position = EXCLUDED.widget_position,
     mcp_servers = EXCLUDED.mcp_servers,
     bot_avatar_url = EXCLUDED.bot_avatar_url,
+    working_hours_enabled = EXCLUDED.working_hours_enabled,
+    working_timezone = EXCLUDED.working_timezone,
+    working_hours = EXCLUDED.working_hours,
+    off_hours_message = EXCLUDED.off_hours_message,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url;
+          llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
+          working_hours_enabled, working_timezone, working_hours, off_hours_message;
 
 -- name: GetWorkspaceSettings :one
 SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
-       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url
+       llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
+       working_hours_enabled, working_timezone, working_hours, off_hours_message
 FROM workspace_settings
 WHERE workspace_id = $1;
 
@@ -126,41 +133,48 @@ DELETE FROM visitor_memories WHERE id = $1 AND workspace_id = $2;
 
 -- name: ListAutomationRules :many
 SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+       event_trigger, conditions, actions
 FROM automation_rules
 WHERE workspace_id = $1
 ORDER BY created_at ASC;
 
 -- name: ListAllEnabledAutomationRules :many
 SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+       event_trigger, conditions, actions
 FROM automation_rules
 WHERE enabled = TRUE
+  AND trigger_kind <> 'event_rule'
 ORDER BY created_at ASC;
 
 -- name: UpsertAutomationRule :one
-INSERT INTO automation_rules (workspace_id, name, trigger_kind, schedule_label, interval_minutes, config, enabled)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO automation_rules (workspace_id, name, trigger_kind, schedule_label, interval_minutes, config, enabled, event_trigger, conditions, actions)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-          enabled, last_run_at, last_status, last_summary, created_at, updated_at;
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+          event_trigger, conditions, actions;
 
 -- name: ToggleAutomationRule :one
 UPDATE automation_rules
 SET enabled = $3, updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
 RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-          enabled, last_run_at, last_status, last_summary, created_at, updated_at;
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+          event_trigger, conditions, actions;
 
 -- name: RecordAutomationRun :one
 UPDATE automation_rules
 SET last_run_at = NOW(), last_status = $3, last_summary = $4, updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
 RETURNING id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-          enabled, last_run_at, last_status, last_summary, created_at, updated_at;
+          enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+          event_trigger, conditions, actions;
 
 -- name: GetAutomationRuleByID :one
 SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
-       enabled, last_run_at, last_status, last_summary, created_at, updated_at
+       enabled, last_run_at, last_status, last_summary, created_at, updated_at,
+       event_trigger, conditions, actions
 FROM automation_rules
 WHERE id = $1 AND workspace_id = $2;
 

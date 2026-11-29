@@ -129,6 +129,9 @@ export interface Conversation {
   visitor_id: string
   status: ConversationStatus
   channel_kind?: string
+  skill_group_slug?: string
+  snoozed_until?: string | null
+  tags?: string[]
   assigned_operator_id?: string | null
   visitor_external_id?: string
   visitor_display_name?: string
@@ -586,6 +589,12 @@ export interface MCPServerConfig {
   auth_header?: string
 }
 
+export interface WorkingDaySchedule {
+  enabled: boolean
+  start: string
+  end: string
+}
+
 export interface WorkspaceSettings {
   workspace_id: string
   brand_name: string
@@ -603,6 +612,10 @@ export interface WorkspaceSettings {
   widget_position: 'bottom-right' | 'bottom-left'
   bot_avatar_url?: string
   mcp_servers: MCPServerConfig[]
+  working_hours_enabled?: boolean
+  working_timezone?: string
+  working_hours?: Record<string, WorkingDaySchedule>
+  off_hours_message?: string
   updated_at: string
 }
 
@@ -806,4 +819,41 @@ export interface WorkspaceSkill {
   enabled: boolean
   updated_by: string
   updated_at: string
+}
+
+export interface MacroAction {
+  type:
+    | 'assign_skill_group'
+    | 'add_tag'
+    | 'send_reply'
+    | 'create_ticket'
+    | 'resolve_conversation'
+    | 'return_to_ai'
+  value?: string
+  meta?: Record<string, string>
+}
+
+export interface DeskMacro {
+  id: string
+  slug: string
+  name: string
+  description: string
+  actions: MacroAction[]
+  updated_at: string
+}
+
+export interface MacroExecutionResult {
+  macro_id: string
+  macro_slug: string
+  macro_name: string
+  conversation_id: string
+  executed_steps: string[]
+  created_ticket_id?: string
+  tags?: string[]
+}
+
+export interface SnoozeResult {
+  conversation_id: string
+  snoozed_until: string | null
+  status: string
 }
