@@ -147,7 +147,7 @@ func (q *Queries) GetAPIKeyByHash(ctx context.Context, keyHash string) (ApiKey, 
 }
 
 const getOperatorByEmail = `-- name: GetOperatorByEmail :one
-SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password
+SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups
 FROM operators
 WHERE workspace_id = $1 AND LOWER(email) = LOWER($2::text)
 `
@@ -174,12 +174,14 @@ func (q *Queries) GetOperatorByEmail(ctx context.Context, arg GetOperatorByEmail
 		&i.Status,
 		&i.TokenVersion,
 		&i.MustChangePassword,
+		&i.MaxConcurrentChats,
+		&i.SkillGroups,
 	)
 	return i, err
 }
 
 const getOperatorByID = `-- name: GetOperatorByID :one
-SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password
+SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups
 FROM operators
 WHERE id = $1
 `
@@ -201,6 +203,8 @@ func (q *Queries) GetOperatorByID(ctx context.Context, id pgtype.UUID) (Operator
 		&i.Status,
 		&i.TokenVersion,
 		&i.MustChangePassword,
+		&i.MaxConcurrentChats,
+		&i.SkillGroups,
 	)
 	return i, err
 }
@@ -425,7 +429,7 @@ INSERT INTO operators (workspace_id, email, name, role, password_hash)
 VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (workspace_id, email) DO UPDATE
 SET name = EXCLUDED.name, role = EXCLUDED.role, updated_at = NOW()
-RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password
+RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups
 `
 
 type UpsertOperatorParams struct {
@@ -459,6 +463,8 @@ func (q *Queries) UpsertOperator(ctx context.Context, arg UpsertOperatorParams) 
 		&i.Status,
 		&i.TokenVersion,
 		&i.MustChangePassword,
+		&i.MaxConcurrentChats,
+		&i.SkillGroups,
 	)
 	return i, err
 }

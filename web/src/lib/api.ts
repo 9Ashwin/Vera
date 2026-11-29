@@ -187,6 +187,16 @@ export const visitorApi = {
       },
     ),
 
+  cancelRun: (token: string, convId: string, reason = 'visitor_stopped') =>
+    requestJSON<{ canceled: boolean; run_id: string; reason: string }>(
+      `/api/v1/visitor/conversations/${convId}/cancel`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
+        body: JSON.stringify({ reason }),
+      },
+    ),
+
   streamMessage: async (
     token: string,
     convId: string,
@@ -194,6 +204,7 @@ export const visitorApi = {
     onEvent: (evt: AGUIEvent) => void,
     card?: OrderCard,
     attachments?: UploadedAttachment[],
+    signal?: AbortSignal,
   ): Promise<void> => {
     const payload: Record<string, unknown> = { content }
     if (card) payload.card = card
@@ -202,6 +213,7 @@ export const visitorApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
       body: JSON.stringify(payload),
+      signal,
     })
     if (!res.ok || !res.body) {
       throw new Error(`Stream failed (${res.status})`)
@@ -1069,5 +1081,29 @@ export const deskApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ duration_minutes: durationMinutes }),
+    }),
+
+  updateOperatorCapacity: (token: string, maxConcurrentChats: number, skillGroups: string[]) =>
+    requestJSON<{ id: string; status: string; max_concurrent_chats: number; skill_groups: string[] }>(
+      '/api/v1/desk/profile/capacity',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ max_concurrent_chats: maxConcurrentChats, skill_groups: skillGroups }),
+      },
+    ),
+
+  drainACDQueue: (token: string) =>
+    requestJSON<{
+      assigned_count: number
+      assignments: Array<{
+        conversation_id: string
+        operator_id: string
+        operator_name: string
+        skill_group_slug: string
+      }>
+    }>('/api/v1/desk/acd/drain', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
     }),
 }

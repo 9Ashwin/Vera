@@ -773,7 +773,9 @@
     "storefrontSubtitle": "点击下方任意商品的「带商品卡片咨询」，即可模拟真实电商页面通过 JS 挂件自动唤起客服并推送商品卡片。",
     "storefrontAskCta": "带商品卡片咨询客服",
     "widgetOpenTitle": "打开在线客服",
-    "widgetCloseTitle": "收起客服挂件"
+    "widgetCloseTitle": "收起客服挂件",
+    "stopGenerating": "停止生成",
+    "stoppedNotice": "已停止本次回复生成。"
   },
   "invite": {
     "title": "加入 Vera 团队工作区",

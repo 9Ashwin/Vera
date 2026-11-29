@@ -69,6 +69,7 @@ type App struct {
 	AutomationService   *automation.Service
 	OpsProService       *opspro.Service
 	Broker              *realtime.Broker
+	RunRegistry         *realtime.RunRegistry
 	AssistantEngine     *assistant.Engine
 	stopSandboxReaper   context.CancelFunc
 	Handler             http.Handler
@@ -144,6 +145,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	convSvc := conversation.NewService(queries)
 	broker := realtime.NewBroker(rdb)
+	runRegistry := realtime.NewRunRegistry(rdb)
 	ecomSvc := ecommerce.NewService()
 	var commerceProv ecommerce.Provider = ecomSvc
 	if cfg.CommerceAPIURL != "" {
@@ -316,6 +318,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoffSvc.SetLifecycleHooks(
 		func(hCtx context.Context, wsID, convID uuid.UUID, hint string) {
 			opsProSvc.AutoAssignSkillGroup(hCtx, wsID, convID, hint)
+			_, _ = opsProSvc.DrainWaitingQueue(hCtx, wsID, false)
 		},
 		func(wsID, convID uuid.UUID) {
 			qaCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -323,6 +326,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 			_, _ = opsProSvc.InspectConversation(qaCtx, wsID, convID)
 		},
 	)
+	handoffSvc.SetSlotFreedHook(func(wsID uuid.UUID) {
+		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = opsProSvc.DrainWaitingQueue(drainCtx, wsID, false)
+	})
 
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
@@ -338,6 +346,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	chatHandler.ConfigurePhase4(memorySvc, settingsSvc, queries)
 	chatHandler.ConfigureOpsPro(opsProSvc)
 	chatHandler.ConfigureAutomation(automationSvc)
+	chatHandler.ConfigureRunRegistry(runRegistry)
 	chatHandler.ConfigureSandboxGuard(authSvc, cfg.SandboxMaxAITurns)
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
@@ -349,6 +358,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,
 		knowledgeSvc, fallbackSvc, convSvc, engine, broker, cfg.VisitorAppURL,
 	)
+	phase4Handler.SetOperatorOnlineHook(func(wsID uuid.UUID) {
+		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = opsProSvc.DrainWaitingQueue(drainCtx, wsID, false)
+	})
 	opsProHandler := handlers.NewOpsProHandler(opsProSvc)
 
 	router := server.NewRouter(server.Dependencies{
@@ -417,6 +431,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		AutomationService:   automationSvc,
 		OpsProService:       opsProSvc,
 		Broker:              broker,
+		RunRegistry:         runRegistry,
 		AssistantEngine:     engine,
 		stopSandboxReaper:   stopReaper,
 		Handler:             router,

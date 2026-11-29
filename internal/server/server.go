@@ -108,6 +108,7 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Post("/conversations/{id}/messages", deps.Chat.SendVisitorMessage)
 			})
 			r.Get("/conversations/{id}/stream/resume", deps.Chat.ResumeVisitorStream)
+			r.Post("/conversations/{id}/cancel", deps.Chat.CancelActiveRun)
 			r.Post("/conversations/{id}/request-human", deps.Chat.RequestHumanHandoff)
 			r.Post("/conversations/{id}/messages/{messageId}/feedback", deps.OpsPhase2.SubmitMessageFeedback)
 			r.Get("/conversations/{id}/events", deps.Handoff.StreamVisitorEvents)
@@ -222,6 +223,8 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Delete("/macros/{id}", deps.OpsPro.DeleteMacro)
 						r.Post("/conversations/{id}/macros/{macroId}/execute", deps.OpsPro.ExecuteMacro)
 						r.Post("/conversations/{id}/snooze", deps.OpsPro.SnoozeConversation)
+						r.Patch("/profile/capacity", deps.OpsPro.UpdateOperatorCapacity)
+						r.Post("/acd/drain", deps.OpsPro.DrainACDQueue)
 					}
 				})
 

@@ -50,6 +50,7 @@ type WorkspaceSettingsDTO struct {
 	WorkingTimezone     string                        `json:"working_timezone"`
 	WorkingHours        map[string]WorkingDaySchedule `json:"working_hours"`
 	OffHoursMessage     string                        `json:"off_hours_message"`
+	AutoAssignEnabled   bool                          `json:"auto_assign_enabled"`
 	UpdatedAt           time.Time                     `json:"updated_at"`
 }
 
@@ -74,6 +75,7 @@ type UpdateInput struct {
 	WorkingTimezone     string                        `json:"working_timezone"`
 	WorkingHours        map[string]WorkingDaySchedule `json:"working_hours"`
 	OffHoursMessage     string                        `json:"off_hours_message"`
+	AutoAssignEnabled   bool                          `json:"auto_assign_enabled"`
 }
 
 // Service manages workspace settings, embed widget config, external tool connections, and multi-channel adapters.
@@ -127,6 +129,7 @@ func (s *Service) EnsureDefaults(ctx context.Context, workspaceID uuid.UUID, bra
 			WorkingTimezone:     "Asia/Shanghai",
 			WorkingHours:        defaultWH,
 			OffHoursMessage:     defaultOffHoursMessageZH,
+			AutoAssignEnabled:   false,
 		})
 		if err != nil {
 			return fmt.Errorf("seed workspace settings: %w", err)
@@ -179,6 +182,7 @@ func (s *Service) EnsureEnglishGlobalDefaults(ctx context.Context, workspaceID u
 			WorkingTimezone:     "UTC",
 			WorkingHours:        defaultWH,
 			OffHoursMessage:     defaultOffHoursMessageEN,
+			AutoAssignEnabled:   false,
 		})
 		if err != nil {
 			return err
@@ -267,6 +271,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 		WorkingTimezone:     cmp.Or(strings.TrimSpace(in.WorkingTimezone), "Asia/Shanghai"),
 		WorkingHours:        workingHoursJSON,
 		OffHoursMessage:     cmp.Or(strings.TrimSpace(in.OffHoursMessage), defaultOffHoursMessageZH),
+		AutoAssignEnabled:   in.AutoAssignEnabled,
 	})
 	if err != nil {
 		return WorkspaceSettingsDTO{}, apperror.Internal("update workspace settings", err)
@@ -469,6 +474,7 @@ func (s *Service) toDTO(row sqlc.WorkspaceSetting) WorkspaceSettingsDTO {
 		WorkingTimezone:     cmp.Or(row.WorkingTimezone, "Asia/Shanghai"),
 		WorkingHours:        parseWorkingHoursJSON(row.WorkingHours),
 		OffHoursMessage:     cmp.Or(row.OffHoursMessage, defaultOffHoursMessageZH),
+		AutoAssignEnabled:   row.AutoAssignEnabled,
 		UpdatedAt:           row.UpdatedAt.Time,
 	}
 }

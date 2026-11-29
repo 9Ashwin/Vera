@@ -12,6 +12,7 @@ import {
   Send,
   Smartphone,
   Sparkles,
+  Square,
   Star,
   Store,
   ThumbsDown,
@@ -134,6 +135,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
 
   const feedRef = useRef<HTMLDivElement>(null)
   const imgInputRef = useRef<HTMLInputElement>(null)
+  const streamAbortRef = useRef<AbortController | null>(null)
 
   const [workspaceSlug, setWorkspaceSlug] = useState(() =>
     typeof window !== 'undefined'
@@ -378,6 +380,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       setMessages((prev) => [...prev, optimisticMsg])
       scrollToBottom()
 
+      const ac = new AbortController()
+      streamAbortRef.current = ac
+
       try {
         await visitorApi.streamMessage(
           token,
@@ -426,6 +431,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 }
               } else if (evt.name === 'ROUTED_TO_OPERATOR') {
                 setNotice('消息已同步发送给当前接待您的人工坐席。')
+              } else if (evt.name === 'RUN_CANCELED') {
+                setNotice(t('visitor.stoppedNotice'))
               }
             } else if (evt.type === 'RUN_ERROR') {
               setNotice(evt.message)
@@ -433,10 +440,18 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           },
           cardOverride,
           atts,
+          ac.signal,
         )
       } catch (err: unknown) {
-        setNotice(err instanceof Error ? err.message : '发送失败，请重试')
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setNotice(t('visitor.stoppedNotice'))
+        } else {
+          setNotice(err instanceof Error ? err.message : '发送失败，请重试')
+        }
       } finally {
+        if (streamAbortRef.current === ac) {
+          streamAbortRef.current = null
+        }
         setSending(false)
         setStreamingText('')
         setStreamingReasoning('')
@@ -446,11 +461,22 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         await loadConversation(token, activeConv.id)
       }
     },
-    [activeConv, embedMode, input, loadConversation, pendingImages, sending, token, visitor?.subject_id],
+    [activeConv, embedMode, input, loadConversation, pendingImages, sending, t, token, visitor?.subject_id],
   )
+
+  const handleStopGenerating = useCallback(async () => {
+    if (!token || !activeConv) return
+    streamAbortRef.current?.abort()
+    try {
+      await visitorApi.cancelRun(token, activeConv.id, 'visitor_stopped')
+    } catch {
+      // Best-effort server-side cancel alongside client stream abort.
+    }
+  }, [activeConv, token])
 
   const handleDirectHandoff = useCallback(async () => {
     if (!token || !activeConv) return
+    streamAbortRef.current?.abort()
     try {
       await visitorApi.requestHumanHandoff(token, activeConv.id, '客户点击转人工按钮')
       setActiveConv((prev) =>
@@ -1102,15 +1128,27 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             placeholder={t('visitor.inputPlaceholder')}
             className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
           />
-          <button
-            type="submit"
-            disabled={sending || (!input.trim() && pendingImages.length === 0)}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white transition disabled:opacity-40"
-            style={{ backgroundColor: brandColor }}
-            title="发送"
-          >
-            <Send className="h-3.5 w-3.5" />
-          </button>
+          {sending ? (
+            <button
+              type="button"
+              onClick={() => void handleStopGenerating()}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-700"
+              title={t('visitor.stopGenerating')}
+              aria-label={t('visitor.stopGenerating')}
+            >
+              <Square className="h-3 w-3 fill-current" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!input.trim() && pendingImages.length === 0}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white transition disabled:opacity-40"
+              style={{ backgroundColor: brandColor }}
+              title={t('visitor.sendTitle')}
+            >
+              <Send className="h-3.5 w-3.5" />
+            </button>
+          )}
         </form>
       </div>
 

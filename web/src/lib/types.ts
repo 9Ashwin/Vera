@@ -616,6 +616,7 @@ export interface WorkspaceSettings {
   working_timezone?: string
   working_hours?: Record<string, WorkingDaySchedule>
   off_hours_message?: string
+  auto_assign_enabled?: boolean
   updated_at: string
 }
 
@@ -626,6 +627,8 @@ export interface OperatorProfile {
   role: OperatorRole
   avatar_url: string
   status: 'online' | 'busy' | 'away'
+  max_concurrent_chats?: number
+  skill_groups?: string[]
 }
 
 export interface PublicWidgetConfig {
