@@ -181,6 +181,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/agent-profiles", deps.OpsPro.ListAgentProfiles)
 					r.Get("/workspace-skills", deps.OpsPro.ListWorkspaceSkills)
 					r.Get("/canned-responses", deps.OpsPro.ListCannedResponses)
+					r.Get("/macros", deps.OpsPro.ListMacros)
 				}
 
 				// Operator+ routes (operator, admin, owner)
@@ -217,6 +218,10 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Post("/knowledge/mining/{id}/ignore", deps.OpsPro.IgnoreMiningItem)
 						r.Post("/canned-responses", deps.OpsPro.UpsertCannedResponse)
 						r.Delete("/canned-responses/{id}", deps.OpsPro.DeleteCannedResponse)
+						r.Post("/macros", deps.OpsPro.UpsertMacro)
+						r.Delete("/macros/{id}", deps.OpsPro.DeleteMacro)
+						r.Post("/conversations/{id}/macros/{macroId}/execute", deps.OpsPro.ExecuteMacro)
+						r.Post("/conversations/{id}/snooze", deps.OpsPro.SnoozeConversation)
 					}
 				})
 
@@ -247,6 +252,7 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Post("/channels", deps.Phase4.CreateChannel)
 						r.Patch("/channels/{id}", deps.Phase4.UpdateChannel)
 						r.Delete("/channels/{id}", deps.Phase4.DeleteChannel)
+						r.Post("/automations", deps.Phase4.CreateAutomationRule)
 						r.Patch("/automations/{id}", deps.Phase4.ToggleAutomation)
 						r.Post("/workspaces", deps.Phase4.CreateWorkspace)
 					}

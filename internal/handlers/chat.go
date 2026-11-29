@@ -12,6 +12,7 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/automation"
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handoff"
@@ -34,6 +35,7 @@ type ChatHandler struct {
 	memorySvc       *memory.Service
 	settingsSvc     *settings.Service
 	opsProSvc       *opspro.Service
+	automationSvc   *automation.Service
 	authSvc         *auth.Service
 	sandboxMaxTurns int
 	queries         *sqlc.Queries
@@ -60,6 +62,11 @@ func (h *ChatHandler) ConfigureOpsPro(svc *opspro.Service) {
 	h.opsProSvc = svc
 }
 
+// ConfigureAutomation wires declarative event automation rules into visitor conversation events.
+func (h *ChatHandler) ConfigureAutomation(svc *automation.Service) {
+	h.automationSvc = svc
+}
+
 // ConfigureSandboxGuard enforces per-sandbox AI turn quotas on ephemeral demo workspaces.
 func (h *ChatHandler) ConfigureSandboxGuard(authSvc *auth.Service, maxTurns int) {
 	h.authSvc = authSvc
@@ -83,6 +90,24 @@ func (h *ChatHandler) CreateVisitorConversation(w http.ResponseWriter, r *http.R
 			ID:          conv.ID,
 			ChannelKind: req.ChannelKind,
 		})
+	}
+	if h.automationSvc != nil {
+		convUUID := uuid.UUID(conv.ID.Bytes)
+		go func() {
+			offHours := false
+			if h.settingsSvc != nil {
+				within, _ := h.settingsSvc.CheckWorkingHours(context.Background(), p.WorkspaceID, time.Now())
+				offHours = !within
+			}
+			h.automationSvc.EvaluateEvent(context.Background(), automation.EventContext{
+				WorkspaceID:    p.WorkspaceID,
+				ConversationID: convUUID,
+				VisitorID:      p.SubjectID,
+				EventType:      "conversation_created",
+				SkillGroup:     conv.SkillGroupSlug,
+				OffHours:       offHours,
+			})
+		}()
 	}
 	writeJSON(w, http.StatusCreated, conv)
 }
@@ -156,12 +181,18 @@ func (h *ChatHandler) RequestHumanHandoff(w http.ResponseWriter, r *http.Request
 		reason = "访客主动点击转人工客服"
 	}
 
+	withinHours := true
+	offHoursMsg := ""
+	if h.settingsSvc != nil {
+		withinHours, offHoursMsg = h.settingsSvc.CheckWorkingHours(r.Context(), p.WorkspaceID, time.Now())
+	}
+
 	pkg, err := h.handoffSvc.Escalate(r.Context(), handoff.EscalateInput{
 		WorkspaceID:       p.WorkspaceID,
 		ConversationID:    convID,
 		Reason:            "visitor_button_handoff",
 		Intent:            reason,
-		VerifiedEntities:  map[string]any{"buyer_external_id": p.ExternalID},
+		VerifiedEntities:  map[string]any{"buyer_external_id": p.ExternalID, "off_hours": !withinHours},
 		ActionsTaken:      []string{"visitor_direct_handoff"},
 		SuggestedNextStep: "客户主动发起人工服务请求，历史对话与订单/图片凭证已同步，请坐席尽快接管。",
 	})
@@ -169,10 +200,46 @@ func (h *ChatHandler) RequestHumanHandoff(w http.ResponseWriter, r *http.Request
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+
+	var offlineTicketID string
+	if !withinHours {
+		if h.opsProSvc != nil {
+			if tid, tErr := h.opsProSvc.CreateOfflineLeaveMessage(r.Context(), p, convID, reason); tErr == nil {
+				offlineTicketID = tid
+			}
+		}
+		if offHoursMsg != "" {
+			_, _ = h.convSvc.AppendMessage(r.Context(), p.WorkspaceID, convID, "assistant", "vera", offHoursMsg, map[string]any{
+				"off_hours":         true,
+				"offline_ticket_id": offlineTicketID,
+			})
+		}
+	}
+
+	if h.automationSvc != nil {
+		h.automationSvc.EvaluateEvent(r.Context(), automation.EventContext{
+			WorkspaceID:    p.WorkspaceID,
+			ConversationID: convID,
+			VisitorID:      p.SubjectID,
+			EventType:      "handoff_created",
+			MessageText:    reason,
+			SkillGroup:     conv.SkillGroupSlug,
+			OffHours:       !withinHours,
+		})
+	}
+
+	resp := map[string]any{
 		"status":          "human_handling",
 		"handoff_package": pkg,
-	})
+		"off_hours":       !withinHours,
+	}
+	if !withinHours {
+		resp["off_hours_message"] = offHoursMsg
+		if offlineTicketID != "" {
+			resp["offline_ticket_id"] = offlineTicketID
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 type messageAttachmentInput struct {
@@ -250,6 +317,27 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 	// Automatically extract durable cross-session facts/preferences into visitor long-term memory.
 	if h.memorySvc != nil {
 		go h.memorySvc.ExtractAndSave(context.Background(), p.WorkspaceID, p.SubjectID, req.Content)
+	}
+	// Evaluate declarative event automation rules asynchronously so chat latency is unaffected.
+	if h.automationSvc != nil {
+		msgContent := req.Content
+		skillGroup := conv.SkillGroupSlug
+		go func() {
+			offHours := false
+			if h.settingsSvc != nil {
+				within, _ := h.settingsSvc.CheckWorkingHours(context.Background(), p.WorkspaceID, time.Now())
+				offHours = !within
+			}
+			h.automationSvc.EvaluateEvent(context.Background(), automation.EventContext{
+				WorkspaceID:    p.WorkspaceID,
+				ConversationID: convID,
+				VisitorID:      p.SubjectID,
+				EventType:      "visitor_message",
+				MessageText:    msgContent,
+				SkillGroup:     skillGroup,
+				OffHours:       offHours,
+			})
+		}()
 	}
 
 	if h.broker != nil {

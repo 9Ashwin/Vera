@@ -609,6 +609,21 @@ func (h *Phase4Handler) ListAutomations(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"rules": rows})
 }
 
+func (h *Phase4Handler) CreateAutomationRule(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req automation.CreateEventRuleInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	row, err := h.automationSvc.CreateEventRule(r.Context(), p.WorkspaceID, req)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, row)
+}
+
 func (h *Phase4Handler) ToggleAutomation(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))

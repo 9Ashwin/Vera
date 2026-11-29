@@ -286,23 +286,33 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}
 
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
+	automationSvc.SetTicketService(ticketSvc)
 	if err := automationSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
 		_ = rdb.Close()
 		pool.Close()
 		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("seed default automation rules: %w", err)
 	}
-	automationSvc.Start(ctx)
+	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
+		_ = automationSvc.SeedDefaultRules(ctx, gID)
+	}
 
 	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
+	opsProSvc.SetAuthService(authSvc)
 	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
 	_ = opsProSvc.EnsureDefaultAgentProfiles(ctx, authSvc.DefaultWorkspaceID())
 	_ = opsProSvc.EnsureDefaultCannedResponses(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
+	_ = opsProSvc.EnsureDefaultMacros(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
 	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
 		_ = opsProSvc.EnsureDefaultSkillGroupsForLocale(ctx, gID, i18n.LocaleEN)
 		_ = opsProSvc.EnsureDefaultAgentProfilesForLocale(ctx, gID, i18n.LocaleEN)
 		_ = opsProSvc.EnsureDefaultCannedResponses(ctx, gID, i18n.LocaleEN)
+		_ = opsProSvc.EnsureDefaultMacros(ctx, gID, i18n.LocaleEN)
 	}
+	automationSvc.SetTickHook(func(tCtx context.Context) {
+		opsProSvc.WakeDueSnoozedConversations(tCtx)
+	})
+	automationSvc.Start(ctx)
 	handoffSvc.SetLifecycleHooks(
 		func(hCtx context.Context, wsID, convID uuid.UUID, hint string) {
 			opsProSvc.AutoAssignSkillGroup(hCtx, wsID, convID, hint)
@@ -327,6 +337,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	chatHandler := handlers.NewChatHandler(convSvc, engine, handoffSvc, broker)
 	chatHandler.ConfigurePhase4(memorySvc, settingsSvc, queries)
 	chatHandler.ConfigureOpsPro(opsProSvc)
+	chatHandler.ConfigureAutomation(automationSvc)
 	chatHandler.ConfigureSandboxGuard(authSvc, cfg.SandboxMaxAITurns)
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)

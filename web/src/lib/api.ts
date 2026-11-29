@@ -1049,4 +1049,25 @@ export const deskApi = {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     }),
+
+  listMacros: (token: string) =>
+    requestJSON<{ macros: import('./types').DeskMacro[] }>('/api/v1/desk/macros', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.macros ?? []),
+
+  executeMacro: (token: string, convId: string, macroId: string) =>
+    requestJSON<import('./types').MacroExecutionResult>(
+      `/api/v1/desk/conversations/${convId}/macros/${macroId}/execute`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+
+  snoozeConversation: (token: string, convId: string, durationMinutes: number) =>
+    requestJSON<import('./types').SnoozeResult>(`/api/v1/desk/conversations/${convId}/snooze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ duration_minutes: durationMinutes }),
+    }),
 }

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  Clock,
   Database,
   Headphones,
   Loader2,
@@ -19,6 +20,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Wand2,
   Zap,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
@@ -29,6 +31,7 @@ import type {
   ChatMessage,
   Conversation,
   CRMProfileResponse,
+  DeskMacro,
   HandoffPackage,
   OperatorProfile,
   Principal,
@@ -115,11 +118,16 @@ export function DeskWorkbenchPage() {
   const [currentSkillGroup, setCurrentSkillGroup] = useState<string>('general')
   const [cannedItems, setCannedItems] = useState<import('../lib/types').CannedResponseRecord[]>([])
   const [cannedIdx, setCannedIdx] = useState(0)
+  const [macros, setMacros] = useState<DeskMacro[]>([])
+  const [macroMenuOpen, setMacroMenuOpen] = useState(false)
+  const [macroRunningId, setMacroRunningId] = useState<string | null>(null)
+  const [snoozeMenuOpen, setSnoozeMenuOpen] = useState(false)
 
   useEffect(() => {
     if (!token) return
     deskApi.listSkillGroups(token).then(setSkillGroups).catch(() => {})
     deskApi.listCannedResponses(token).then(setCannedItems).catch(() => {})
+    deskApi.listMacros(token).then(setMacros).catch(() => {})
   }, [token])
 
   const effectiveCanned =
@@ -282,6 +290,46 @@ export function DeskWorkbenchPage() {
     }
   }
 
+  const handleExecuteMacro = async (macro: DeskMacro) => {
+    if (!token || !activeId || macroRunningId) return
+    setMacroRunningId(macro.id)
+    setMacroMenuOpen(false)
+    try {
+      const res = await deskApi.executeMacro(token, activeId, macro.id)
+      setTicketNotice(
+        t('wb.macrosRunSuccess', { name: res.macro_name, count: res.executed_steps.length }),
+      )
+      await Promise.all([refreshList(), refreshDetail(activeId)])
+    } catch {
+      setTicketNotice(t('wb.macrosRunFailed'))
+    } finally {
+      setMacroRunningId(null)
+    }
+  }
+
+  const handleSnooze = async (durationMinutes: number) => {
+    if (!token || !activeId || busy) return
+    setBusy(true)
+    setSnoozeMenuOpen(false)
+    try {
+      await deskApi.snoozeConversation(token, activeId, durationMinutes)
+      setTicketNotice(durationMinutes > 0 ? t('wb.snoozeSuccess') : t('wb.snoozeCleared'))
+      await Promise.all([refreshList(), refreshDetail(activeId)])
+    } catch {
+      setTicketNotice(t('wb.snoozeFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const minutesUntilTomorrowNine = () => {
+    const now = new Date()
+    const target = new Date(now)
+    target.setDate(now.getDate() + 1)
+    target.setHours(9, 0, 0, 0)
+    return Math.max(60, Math.round((target.getTime() - now.getTime()) / 60000))
+  }
+
   useEffect(() => {
     void refreshList()
   }, [refreshList])
@@ -441,6 +489,15 @@ export function DeskWorkbenchPage() {
                       </span>
                       <span className="text-zinc-300">·</span>
                       <span className="text-zinc-400">{channelBadgeLabel(c.channel_kind, locale)}</span>
+                      {c.snoozed_until && (
+                        <>
+                          <span className="text-zinc-300">·</span>
+                          <span className="inline-flex items-center gap-0.5 text-amber-600">
+                            <Clock className="h-3 w-3" />
+                            {t('wb.snoozedBadge')}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -468,6 +525,21 @@ export function DeskWorkbenchPage() {
                         {activeStatusMeta.label}
                       </span>
                     )}
+                    {activeConv.snoozed_until && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                        <Clock className="h-3 w-3" />
+                        {t('wb.snoozedBadge')}
+                      </span>
+                    )}
+                    {Array.isArray(activeConv.tags) &&
+                      activeConv.tags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-md border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
                     {skillGroups.length > 0 && (
                       <select
                         value={currentSkillGroup}
@@ -499,6 +571,120 @@ export function DeskWorkbenchPage() {
               </div>
 
               <div className="flex items-center gap-1.5">
+                <div className="relative">
+                  <button
+                    type="button"
+                    disabled={!!macroRunningId}
+                    onClick={() => {
+                      setSnoozeMenuOpen(false)
+                      setMacroMenuOpen((v) => !v)
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
+                  >
+                    {macroRunningId ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-700" />
+                    ) : (
+                      <Wand2 className="h-3.5 w-3.5" />
+                    )}
+                    {t('wb.macros')}
+                  </button>
+                  <PopoverPanel
+                    open={macroMenuOpen}
+                    onClose={() => setMacroMenuOpen(false)}
+                    className="right-0 top-full mt-1.5 w-72 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg"
+                  >
+                    {macros.length === 0 ? (
+                      <div className="px-3 py-2 text-xs text-zinc-400">{t('wb.macrosEmpty')}</div>
+                    ) : (
+                      <div className="space-y-0.5">
+                        {macros.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => void handleExecuteMacro(m)}
+                            className="flex w-full flex-col rounded-lg px-2.5 py-2 text-left transition hover:bg-zinc-100"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-medium text-zinc-900">
+                                {m.name}
+                              </span>
+                              <span className="shrink-0 text-[10px] text-zinc-400">
+                                {t('wb.macrosSteps', { count: m.actions.length })}
+                              </span>
+                            </div>
+                            {m.description && (
+                              <span className="mt-0.5 line-clamp-2 text-[11px] text-zinc-500">
+                                {m.description}
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </PopoverPanel>
+                </div>
+
+                <div className="relative">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setMacroMenuOpen(false)
+                      setSnoozeMenuOpen((v) => !v)
+                    }}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50',
+                      activeConv.snoozed_until
+                        ? 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                        : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
+                    )}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    {t('wb.snooze')}
+                  </button>
+                  <PopoverPanel
+                    open={snoozeMenuOpen}
+                    onClose={() => setSnoozeMenuOpen(false)}
+                    className="right-0 top-full mt-1.5 w-44 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg"
+                  >
+                    <div className="space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleSnooze(30)}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100"
+                      >
+                        <span>{t('wb.snooze30m')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSnooze(120)}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100"
+                      >
+                        <span>{t('wb.snooze2h')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSnooze(minutesUntilTomorrowNine())}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100"
+                      >
+                        <span>{t('wb.snoozeTomorrow')}</span>
+                      </button>
+                      {activeConv.snoozed_until && (
+                        <>
+                          <div className="my-1 h-px bg-zinc-100" />
+                          <button
+                            type="button"
+                            onClick={() => void handleSnooze(0)}
+                            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-amber-700 transition hover:bg-amber-50"
+                          >
+                            <span>{t('wb.snoozeClear')}</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </PopoverPanel>
+                </div>
+
                 <button
                   type="button"
                   disabled={assistLoading}

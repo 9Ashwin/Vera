@@ -390,7 +390,21 @@
     "copilotSendNow": "Send Now",
     "copilotActions": "Recommended Actions",
     "copilotCitations": "Referenced Policies",
-    "copilotEmpty": "Click \"Generate\" to draft a policy-grounded reply (suggestion only; never auto-sent)."
+    "copilotEmpty": "Click \"Generate\" to draft a policy-grounded reply (suggestion only; never auto-sent).",
+    "macros": "Macros",
+    "macrosEmpty": "No macros configured",
+    "macrosRunSuccess": "Executed macro \"{name}\" ({count} steps)",
+    "macrosRunFailed": "Failed to execute macro",
+    "macrosSteps": "{count} actions",
+    "snooze": "Snooze",
+    "snoozedBadge": "Snoozed",
+    "snooze30m": "30 minutes",
+    "snooze2h": "2 hours",
+    "snoozeTomorrow": "Tomorrow 09:00",
+    "snoozeClear": "Clear snooze",
+    "snoozeSuccess": "Conversation snoozed for follow-up",
+    "snoozeCleared": "Snooze cleared",
+    "snoozeFailed": "Failed to update snooze"
   },
   "agents": {
     "boundaryTitle": "Zero Code/Shell Sandbox Boundary",
