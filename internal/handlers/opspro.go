@@ -458,3 +458,47 @@ func (h *OpsProHandler) SnoozeConversation(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, http.StatusOK, res)
 }
+
+// --- Desk Endpoints: Event-Driven ACD Queue & Operator Capacity ---
+
+func (h *OpsProHandler) UpdateOperatorCapacity(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		MaxConcurrentChats int      `json:"max_concurrent_chats"`
+		SkillGroups        []string `json:"skill_groups"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	row, err := h.svc.UpdateOperatorCapacity(r.Context(), p.SubjectID, req.MaxConcurrentChats, req.SkillGroups)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if row.Status == "online" {
+		_, _ = h.svc.DrainWaitingQueue(r.Context(), p.WorkspaceID, false)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"id":                   uuid.UUID(row.ID.Bytes).String(),
+		"status":               row.Status,
+		"max_concurrent_chats": row.MaxConcurrentChats,
+		"skill_groups":         row.SkillGroups,
+	})
+}
+
+func (h *OpsProHandler) DrainACDQueue(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	assignments, err := h.svc.DrainWaitingQueue(r.Context(), p.WorkspaceID, true)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if assignments == nil {
+		assignments = []opspro.ACDAssignment{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"assigned_count": len(assignments),
+		"assignments":    assignments,
+	})
+}

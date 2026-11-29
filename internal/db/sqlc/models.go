@@ -406,6 +406,8 @@ type Operator struct {
 	Status             string             `json:"status"`
 	TokenVersion       int32              `json:"token_version"`
 	MustChangePassword bool               `json:"must_change_password"`
+	MaxConcurrentChats int32              `json:"max_concurrent_chats"`
+	SkillGroups        []string           `json:"skill_groups"`
 }
 
 type OperatorWorkspace struct {
@@ -555,6 +557,7 @@ type WorkspaceSetting struct {
 	WorkingTimezone     string             `json:"working_timezone"`
 	WorkingHours        json.RawMessage    `json:"working_hours"`
 	OffHoursMessage     string             `json:"off_hours_message"`
+	AutoAssignEnabled   bool               `json:"auto_assign_enabled"`
 }
 
 type WorkspaceSkill struct {

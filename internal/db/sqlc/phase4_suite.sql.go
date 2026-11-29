@@ -324,19 +324,21 @@ func (q *Queries) GetChannelByID(ctx context.Context, id pgtype.UUID) (Channel, 
 }
 
 const getOperatorProfile = `-- name: GetOperatorProfile :one
-SELECT id, workspace_id, email, name, role, avatar_url, status
+SELECT id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups
 FROM operators
 WHERE id = $1
 `
 
 type GetOperatorProfileRow struct {
-	ID          pgtype.UUID `json:"id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Email       string      `json:"email"`
-	Name        string      `json:"name"`
-	Role        string      `json:"role"`
-	AvatarUrl   string      `json:"avatar_url"`
-	Status      string      `json:"status"`
+	ID                 pgtype.UUID `json:"id"`
+	WorkspaceID        pgtype.UUID `json:"workspace_id"`
+	Email              string      `json:"email"`
+	Name               string      `json:"name"`
+	Role               string      `json:"role"`
+	AvatarUrl          string      `json:"avatar_url"`
+	Status             string      `json:"status"`
+	MaxConcurrentChats int32       `json:"max_concurrent_chats"`
+	SkillGroups        []string    `json:"skill_groups"`
 }
 
 func (q *Queries) GetOperatorProfile(ctx context.Context, id pgtype.UUID) (GetOperatorProfileRow, error) {
@@ -350,6 +352,8 @@ func (q *Queries) GetOperatorProfile(ctx context.Context, id pgtype.UUID) (GetOp
 		&i.Role,
 		&i.AvatarUrl,
 		&i.Status,
+		&i.MaxConcurrentChats,
+		&i.SkillGroups,
 	)
 	return i, err
 }
@@ -402,7 +406,7 @@ const getWorkspaceSettings = `-- name: GetWorkspaceSettings :one
 SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
        llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
-       working_hours_enabled, working_timezone, working_hours, off_hours_message
+       working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled
 FROM workspace_settings
 WHERE workspace_id = $1
 `
@@ -432,6 +436,7 @@ func (q *Queries) GetWorkspaceSettings(ctx context.Context, workspaceID pgtype.U
 		&i.WorkingTimezone,
 		&i.WorkingHours,
 		&i.OffHoursMessage,
+		&i.AutoAssignEnabled,
 	)
 	return i, err
 }
@@ -866,7 +871,7 @@ const updateOperatorProfile = `-- name: UpdateOperatorProfile :one
 UPDATE operators
 SET name = $2, avatar_url = $3, status = $4, updated_at = NOW()
 WHERE id = $1
-RETURNING id, workspace_id, email, name, role, avatar_url, status
+RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups
 `
 
 type UpdateOperatorProfileParams struct {
@@ -877,13 +882,15 @@ type UpdateOperatorProfileParams struct {
 }
 
 type UpdateOperatorProfileRow struct {
-	ID          pgtype.UUID `json:"id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Email       string      `json:"email"`
-	Name        string      `json:"name"`
-	Role        string      `json:"role"`
-	AvatarUrl   string      `json:"avatar_url"`
-	Status      string      `json:"status"`
+	ID                 pgtype.UUID `json:"id"`
+	WorkspaceID        pgtype.UUID `json:"workspace_id"`
+	Email              string      `json:"email"`
+	Name               string      `json:"name"`
+	Role               string      `json:"role"`
+	AvatarUrl          string      `json:"avatar_url"`
+	Status             string      `json:"status"`
+	MaxConcurrentChats int32       `json:"max_concurrent_chats"`
+	SkillGroups        []string    `json:"skill_groups"`
 }
 
 func (q *Queries) UpdateOperatorProfile(ctx context.Context, arg UpdateOperatorProfileParams) (UpdateOperatorProfileRow, error) {
@@ -902,6 +909,8 @@ func (q *Queries) UpdateOperatorProfile(ctx context.Context, arg UpdateOperatorP
 		&i.Role,
 		&i.AvatarUrl,
 		&i.Status,
+		&i.MaxConcurrentChats,
+		&i.SkillGroups,
 	)
 	return i, err
 }
@@ -1024,8 +1033,8 @@ INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
     llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
-    working_hours_enabled, working_timezone, working_hours, off_hours_message, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
+    working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -1046,11 +1055,12 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     working_timezone = EXCLUDED.working_timezone,
     working_hours = EXCLUDED.working_hours,
     off_hours_message = EXCLUDED.off_hours_message,
+    auto_assign_enabled = EXCLUDED.auto_assign_enabled,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
           llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
-          working_hours_enabled, working_timezone, working_hours, off_hours_message
+          working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled
 `
 
 type UpsertWorkspaceSettingsParams struct {
@@ -1074,6 +1084,7 @@ type UpsertWorkspaceSettingsParams struct {
 	WorkingTimezone     string          `json:"working_timezone"`
 	WorkingHours        json.RawMessage `json:"working_hours"`
 	OffHoursMessage     string          `json:"off_hours_message"`
+	AutoAssignEnabled   bool            `json:"auto_assign_enabled"`
 }
 
 func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspaceSettingsParams) (WorkspaceSetting, error) {
@@ -1098,6 +1109,7 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		arg.WorkingTimezone,
 		arg.WorkingHours,
 		arg.OffHoursMessage,
+		arg.AutoAssignEnabled,
 	)
 	var i WorkspaceSetting
 	err := row.Scan(
@@ -1122,6 +1134,7 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		&i.WorkingTimezone,
 		&i.WorkingHours,
 		&i.OffHoursMessage,
+		&i.AutoAssignEnabled,
 	)
 	return i, err
 }

@@ -19,8 +19,8 @@ INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
     llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
-    working_hours_enabled, working_timezone, working_hours, off_hours_message, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, NOW())
+    working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -41,22 +41,23 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     working_timezone = EXCLUDED.working_timezone,
     working_hours = EXCLUDED.working_hours,
     off_hours_message = EXCLUDED.off_hours_message,
+    auto_assign_enabled = EXCLUDED.auto_assign_enabled,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
           llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
-          working_hours_enabled, working_timezone, working_hours, off_hours_message;
+          working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled;
 
 -- name: GetWorkspaceSettings :one
 SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
        llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
-       working_hours_enabled, working_timezone, working_hours, off_hours_message
+       working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled
 FROM workspace_settings
 WHERE workspace_id = $1;
 
 -- name: GetOperatorProfile :one
-SELECT id, workspace_id, email, name, role, avatar_url, status
+SELECT id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups
 FROM operators
 WHERE id = $1;
 
@@ -64,7 +65,7 @@ WHERE id = $1;
 UPDATE operators
 SET name = $2, avatar_url = $3, status = $4, updated_at = NOW()
 WHERE id = $1
-RETURNING id, workspace_id, email, name, role, avatar_url, status;
+RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups;
 
 -- name: CreateChannel :one
 INSERT INTO channels (workspace_id, kind, name, status, config, webhook_secret)

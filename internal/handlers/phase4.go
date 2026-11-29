@@ -29,18 +29,24 @@ import (
 // Phase4Handler exposes multimodal attachments, embed widget SDK, settings center,
 // multi-channel webhook adapter, visitor long-term memories, automations, and multi-workspace switching.
 type Phase4Handler struct {
-	queries       *sqlc.Queries
-	authSvc       *auth.Service
-	attachSvc     *attachments.Service
-	settingsSvc   *settings.Service
-	memorySvc     *memory.Service
-	automationSvc *automation.Service
-	knowledgeSvc  *knowledge.Service
-	fallbackSvc   *fallback.Service
-	convSvc       *conversation.Service
-	engine        *assistant.Engine
-	broker        *realtime.Broker
-	visitorAppURL string
+	queries          *sqlc.Queries
+	authSvc          *auth.Service
+	attachSvc        *attachments.Service
+	settingsSvc      *settings.Service
+	memorySvc        *memory.Service
+	automationSvc    *automation.Service
+	knowledgeSvc     *knowledge.Service
+	fallbackSvc      *fallback.Service
+	convSvc          *conversation.Service
+	engine           *assistant.Engine
+	broker           *realtime.Broker
+	visitorAppURL    string
+	onOperatorOnline func(workspaceID uuid.UUID)
+}
+
+// SetOperatorOnlineHook registers an ACD queue-drain callback invoked when an operator becomes online.
+func (h *Phase4Handler) SetOperatorOnlineHook(fn func(workspaceID uuid.UUID)) {
+	h.onOperatorOnline = fn
 }
 
 func NewPhase4Handler(
@@ -725,12 +731,14 @@ func (h *Phase4Handler) GetOperatorProfile(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":         uuid.UUID(row.ID.Bytes).String(),
-		"email":      row.Email,
-		"name":       row.Name,
-		"role":       row.Role,
-		"avatar_url": cmp.Or(row.AvatarUrl, "preset:agent-luna"),
-		"status":     cmp.Or(row.Status, "online"),
+		"id":                   uuid.UUID(row.ID.Bytes).String(),
+		"email":                row.Email,
+		"name":                 row.Name,
+		"role":                 row.Role,
+		"avatar_url":           cmp.Or(row.AvatarUrl, "preset:agent-luna"),
+		"status":               cmp.Or(row.Status, "online"),
+		"max_concurrent_chats": row.MaxConcurrentChats,
+		"skill_groups":         row.SkillGroups,
 	})
 }
 
@@ -761,13 +769,18 @@ func (h *Phase4Handler) UpdateOperatorProfile(w http.ResponseWriter, r *http.Req
 		apperror.WriteHTTP(w, apperror.Internal("update operator profile", err))
 		return
 	}
+	if status == "online" && h.onOperatorOnline != nil {
+		go h.onOperatorOnline(p.WorkspaceID)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id":         uuid.UUID(row.ID.Bytes).String(),
-		"email":      row.Email,
-		"name":       row.Name,
-		"role":       row.Role,
-		"avatar_url": cmp.Or(row.AvatarUrl, "preset:agent-luna"),
-		"status":     cmp.Or(row.Status, "online"),
+		"id":                   uuid.UUID(row.ID.Bytes).String(),
+		"email":                row.Email,
+		"name":                 row.Name,
+		"role":                 row.Role,
+		"avatar_url":           cmp.Or(row.AvatarUrl, "preset:agent-luna"),
+		"status":               cmp.Or(row.Status, "online"),
+		"max_concurrent_chats": row.MaxConcurrentChats,
+		"skill_groups":         row.SkillGroups,
 	})
 }
 

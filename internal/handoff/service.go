@@ -56,12 +56,13 @@ type EscalateInput struct {
 
 // Service manages deterministic handoff, Handoff Packages, live Operator takeover, and return-to-AI.
 type Service struct {
-	queries    *sqlc.Queries
-	convSvc    *conversation.Service
-	authSvc    *auth.Service
-	broker     *realtime.Broker
-	onEscalate func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string)
-	onResolve  func(workspaceID, convID uuid.UUID)
+	queries     *sqlc.Queries
+	convSvc     *conversation.Service
+	authSvc     *auth.Service
+	broker      *realtime.Broker
+	onEscalate  func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string)
+	onResolve   func(workspaceID, convID uuid.UUID)
+	onSlotFreed func(workspaceID uuid.UUID)
 }
 
 // SetLifecycleHooks registers optional callbacks for skill-group routing on Escalate and online Auto-QA on Resolve.
@@ -71,6 +72,11 @@ func (s *Service) SetLifecycleHooks(
 ) {
 	s.onEscalate = onEscalate
 	s.onResolve = onResolve
+}
+
+// SetSlotFreedHook registers a callback invoked whenever an operator frees a human-handling slot (Resolve or ReturnToAI).
+func (s *Service) SetSlotFreedHook(fn func(workspaceID uuid.UUID)) {
+	s.onSlotFreed = fn
 }
 
 func NewService(queries *sqlc.Queries, convSvc *conversation.Service, authSvc *auth.Service, broker *realtime.Broker) *Service {
@@ -349,6 +355,9 @@ func (s *Service) ReturnToAI(ctx context.Context, op auth.Principal, convID uuid
 		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "STATUS_CHANGED", Payload: payload})
 		_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{Type: "STATUS_CHANGED", ConversationID: convID.String(), Payload: payload})
 	}
+	if s.onSlotFreed != nil {
+		go s.onSlotFreed(op.WorkspaceID)
+	}
 	return conv, nil
 }
 
@@ -380,6 +389,9 @@ func (s *Service) Resolve(ctx context.Context, op auth.Principal, convID uuid.UU
 	}
 	if s.onResolve != nil {
 		go s.onResolve(op.WorkspaceID, convID)
+	}
+	if s.onSlotFreed != nil {
+		go s.onSlotFreed(op.WorkspaceID)
 	}
 	return conv, nil
 }

@@ -32,6 +32,7 @@ type ChatHandler struct {
 	engine          *assistant.Engine
 	handoffSvc      *handoff.Service
 	broker          *realtime.Broker
+	runRegistry     *realtime.RunRegistry
 	memorySvc       *memory.Service
 	settingsSvc     *settings.Service
 	opsProSvc       *opspro.Service
@@ -65,6 +66,11 @@ func (h *ChatHandler) ConfigureOpsPro(svc *opspro.Service) {
 // ConfigureAutomation wires declarative event automation rules into visitor conversation events.
 func (h *ChatHandler) ConfigureAutomation(svc *automation.Service) {
 	h.automationSvc = svc
+}
+
+// ConfigureRunRegistry wires active AI run tracking for instant stop-generation and handoff interruption.
+func (h *ChatHandler) ConfigureRunRegistry(reg *realtime.RunRegistry) {
+	h.runRegistry = reg
 }
 
 // ConfigureSandboxGuard enforces per-sandbox AI turn quotas on ephemeral demo workspaces.
@@ -172,6 +178,9 @@ func (h *ChatHandler) RequestHumanHandoff(w http.ResponseWriter, r *http.Request
 		apperror.WriteHTTP(w, apperror.Forbidden("forbidden", "conversation belongs to another visitor"))
 		return
 	}
+	if h.runRegistry != nil {
+		h.runRegistry.Cancel(r.Context(), convID, "handoff_requested")
+	}
 	var req struct {
 		Reason string `json:"reason"`
 	}
@@ -240,6 +249,45 @@ func (h *ChatHandler) RequestHumanHandoff(w http.ResponseWriter, r *http.Request
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// CancelActiveRun immediately aborts any in-flight AI stream for the visitor's conversation.
+func (h *ChatHandler) CancelActiveRun(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	conv, err := h.convSvc.Get(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if uuid.UUID(conv.VisitorID.Bytes) != p.SubjectID {
+		apperror.WriteHTTP(w, apperror.Forbidden("forbidden", "conversation belongs to another visitor"))
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		reason = "visitor_stopped"
+	}
+	canceled := false
+	activeRunID := ""
+	if h.runRegistry != nil {
+		canceled, activeRunID = h.runRegistry.Cancel(r.Context(), convID, reason)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"canceled": canceled,
+		"run_id":   activeRunID,
+		"reason":   reason,
+	})
 }
 
 type messageAttachmentInput struct {
@@ -413,6 +461,9 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 	if h.handoffSvc != nil {
 		triggerMatched, hitProfileTrigger := opspro.MatchesHandoffTrigger(activeProfile, req.Content)
 		if handoff.IsExplicitHumanRequest(req.Content) || hitProfileTrigger {
+			if h.runRegistry != nil {
+				h.runRegistry.Cancel(r.Context(), convID, "handoff_requested")
+			}
 			reason := "visitor_requested_human"
 			nextStep := "访客主动要求人工服务，请坐席立即接待。"
 			actions := []string{"explicit_human_request_guardrail"}
@@ -510,8 +561,16 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	runCtx := r.Context()
+	if h.runRegistry != nil {
+		var cleanupRun func()
+		runCtx, cleanupRun = h.runRegistry.Register(r.Context(), convID, runID)
+		defer cleanupRun()
+	}
+
 	for {
-		for evt, streamErr := range h.engine.RunStream(r.Context(), assistant.RunInput{
+		canceled := false
+		for evt, streamErr := range h.engine.RunStream(runCtx, assistant.RunInput{
 			WorkspaceID:     p.WorkspaceID,
 			ConversationID:  convID,
 			VisitorID:       p.SubjectID,
@@ -520,10 +579,36 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			Instructions:    customInstructions,
 			AllowedTools:    allowedTools,
 		}) {
+			if reason, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
+				canceled = true
+				emit(assistant.AGUIEvent{
+					Type:      "CUSTOM",
+					ThreadID:  convID.String(),
+					Name:      "RUN_CANCELED",
+					Value:     map[string]any{"reason": reason, "run_id": runID},
+					Timestamp: time.Now().UnixMilli(),
+				})
+				emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convID.String(), Timestamp: time.Now().UnixMilli()})
+				break
+			}
 			emit(evt)
 			if streamErr != nil {
 				return
 			}
+		}
+		if canceled {
+			return
+		}
+		if reason, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
+			emit(assistant.AGUIEvent{
+				Type:      "CUSTOM",
+				ThreadID:  convID.String(),
+				Name:      "RUN_CANCELED",
+				Value:     map[string]any{"reason": reason, "run_id": runID},
+				Timestamp: time.Now().UnixMilli(),
+			})
+			emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convID.String(), Timestamp: time.Now().UnixMilli()})
+			return
 		}
 
 		if h.broker != nil {

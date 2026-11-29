@@ -773,7 +773,9 @@
     "storefrontSubtitle": "Click \"Ask with Product Card\" on any item below to launch the embedded support widget with product context.",
     "storefrontAskCta": "Ask with Product Card",
     "widgetOpenTitle": "Open Live Support",
-    "widgetCloseTitle": "Close Support Widget"
+    "widgetCloseTitle": "Close Support Widget",
+    "stopGenerating": "Stop generating",
+    "stoppedNotice": "Generation stopped."
   },
   "invite": {
     "title": "Join Vera Workspace",

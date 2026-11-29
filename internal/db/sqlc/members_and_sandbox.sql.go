@@ -54,7 +54,7 @@ func (q *Queries) CountWorkspaceOwners(ctx context.Context, workspaceID pgtype.U
 const createOperatorAccount = `-- name: CreateOperatorAccount :one
 INSERT INTO operators (workspace_id, email, name, role, password_hash, must_change_password)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password
+RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups
 `
 
 type CreateOperatorAccountParams struct {
@@ -90,6 +90,8 @@ func (q *Queries) CreateOperatorAccount(ctx context.Context, arg CreateOperatorA
 		&i.Status,
 		&i.TokenVersion,
 		&i.MustChangePassword,
+		&i.MaxConcurrentChats,
+		&i.SkillGroups,
 	)
 	return i, err
 }
@@ -189,7 +191,7 @@ func (q *Queries) DeleteExpiredSandboxes(ctx context.Context) (int64, error) {
 
 const findOperatorByEmailAnyWorkspace = `-- name: FindOperatorByEmailAnyWorkspace :one
 
-SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password
+SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups
 FROM operators
 WHERE LOWER(email) = LOWER($1)
 ORDER BY created_at ASC
@@ -214,6 +216,8 @@ func (q *Queries) FindOperatorByEmailAnyWorkspace(ctx context.Context, lower str
 		&i.Status,
 		&i.TokenVersion,
 		&i.MustChangePassword,
+		&i.MaxConcurrentChats,
+		&i.SkillGroups,
 	)
 	return i, err
 }
