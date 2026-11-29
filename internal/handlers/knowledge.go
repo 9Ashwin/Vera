@@ -116,6 +116,22 @@ func (h *KnowledgeHandler) UploadDoc(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, doc)
 }
 
+// ImportURL fetches a public help-center or policy web page (with SSRF validation) and ingests it into the KB.
+func (h *KnowledgeHandler) ImportURL(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req knowledge.ImportURLInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	doc, err := h.svc.ImportFromURL(r.Context(), p, req)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, doc)
+}
+
 func (h *KnowledgeHandler) ListChunks(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	docID, err := uuid.Parse(chi.URLParam(r, "id"))

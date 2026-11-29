@@ -5,6 +5,7 @@ import {
   Eye,
   FilePlus2,
   FileText,
+  Globe,
   History,
   Layers,
   Pencil,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { ModalDialog } from '@vera/ui'
 import { WorkspaceSkillsPanel } from '@/components/WorkspaceSkillsPanel'
 import type {
   KnowledgeChunk,
@@ -32,7 +34,7 @@ import { cn, formatTime } from '@/components/ui'
 export function DeskKnowledgePage() {
   const { token, operator } = useOutletContext<{ token: string; operator: Principal | null }>()
   const { locale, t } = useI18n()
-  const isAdmin = operator?.role === 'admin'
+  const isAdmin = operator?.role === 'admin' || operator?.role === 'owner'
 
   const categoryOptions = [
     { id: '__all__', label: t('knowledge.catAll') },
@@ -48,6 +50,11 @@ export function DeskKnowledgePage() {
   const [miningItems, setMiningItems] = useState<KnowledgeMiningItem[]>([])
   const [adoptingId, setAdoptingId] = useState<string | null>(null)
   const [adoptAnswer, setAdoptAnswer] = useState('')
+  const [urlModalOpen, setUrlModalOpen] = useState(false)
+  const [importUrl, setImportUrl] = useState('')
+  const [importUrlTitle, setImportUrlTitle] = useState('')
+  const [importUrlCat, setImportUrlCat] = useState('')
+  const [importingUrl, setImportingUrl] = useState(false)
   const [workspaceSkills, setWorkspaceSkills] = useState<WorkspaceSkill[]>([])
   const [activeCategory, setActiveCategory] = useState('__all__')
   const [docFilter, setDocFilter] = useState('')
@@ -360,6 +367,17 @@ export function DeskKnowledgePage() {
             >
               <Upload className="h-3.5 w-3.5" />
               {uploading ? t('knowledge.importing') : t('knowledge.importDoc')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg(null)
+                setUrlModalOpen(true)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              {t('knowledge.importUrl')}
             </button>
             <button
               type="button"
@@ -1058,6 +1076,81 @@ export function DeskKnowledgePage() {
           onNotice={setNotice}
         />
       )}
+
+      <ModalDialog
+        open={urlModalOpen}
+        onClose={() => !importingUrl && setUrlModalOpen(false)}
+        title={t('knowledge.importUrlTitle')}
+      >
+        <div className="space-y-3">
+          <div>
+            <input
+              type="url"
+              value={importUrl}
+              onChange={(e) => setImportUrl(e.target.value)}
+              placeholder={t('knowledge.importUrlPlaceholder')}
+              className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+            />
+            <p className="mt-1 text-[11px] text-zinc-400">{t('knowledge.importUrlHint')}</p>
+          </div>
+          <input
+            type="text"
+            value={importUrlTitle}
+            onChange={(e) => setImportUrlTitle(e.target.value)}
+            placeholder={t('knowledge.importUrlTitlePlaceholder')}
+            className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+          />
+          <input
+            type="text"
+            value={importUrlCat}
+            onChange={(e) => setImportUrlCat(e.target.value)}
+            placeholder={t('knowledge.importUrlCategoryPlaceholder')}
+            className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+          />
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={importingUrl}
+              onClick={() => setUrlModalOpen(false)}
+              className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
+            >
+              {t('knowledge.cancel')}
+            </button>
+            <button
+              type="button"
+              disabled={importingUrl || !importUrl.trim()}
+              onClick={async () => {
+                setImportingUrl(true)
+                setErrorMsg(null)
+                try {
+                  const doc = await deskApi.importKnowledgeURL(token, {
+                    url: importUrl.trim(),
+                    title: importUrlTitle.trim() || undefined,
+                    category: importUrlCat.trim() || undefined,
+                  })
+                  setUrlModalOpen(false)
+                  setImportUrl('')
+                  setImportUrlTitle('')
+                  setImportUrlCat('')
+                  setNotice(t('knowledge.importUrlDone'))
+                  await refresh()
+                  if (doc?.id) {
+                    setActiveDocId(doc.id)
+                    setEditorMode('view')
+                  }
+                } catch (err: unknown) {
+                  setErrorMsg(err instanceof Error ? err.message : t('knowledge.saveFailed'))
+                } finally {
+                  setImportingUrl(false)
+                }
+              }}
+              className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+            >
+              {importingUrl ? t('knowledge.importUrlFetching') : t('knowledge.importUrlSubmit')}
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
     </div>
   )
 }

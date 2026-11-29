@@ -469,6 +469,16 @@ export const deskApi = {
       }),
     }),
 
+  importKnowledgeURL: (
+    token: string,
+    payload: { url: string; title?: string; category?: string; slug?: string },
+  ) =>
+    requestJSON<KnowledgeDoc>('/api/v1/desk/knowledge/import-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
   uploadKnowledgeFile: async (token: string, file: File, category = '通用政策') => {
     const fd = new FormData()
     fd.append('file', file)

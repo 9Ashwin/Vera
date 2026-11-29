@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/telemetry"
@@ -197,6 +198,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		outcomeStatus := "resolved"
 		var recordedCitations []map[string]any
 		var recordedCards []map[string]any
+		var cardMu sync.Mutex
 		var lastApprovalVal map[string]any
 		var lastHandoffVal map[string]any
 		seenCardKeys := make(map[string]bool)
@@ -233,11 +235,14 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 					return
 				}
 				key := fmt.Sprintf("%v:%v", card["type"], card["order_id"])
+				cardMu.Lock()
 				if seenCardKeys[key] {
+					cardMu.Unlock()
 					return
 				}
 				seenCardKeys[key] = true
 				recordedCards = append(recordedCards, card)
+				cardMu.Unlock()
 				_ = yield(AGUIEvent{
 					Type:      "CUSTOM",
 					ThreadID:  threadID,

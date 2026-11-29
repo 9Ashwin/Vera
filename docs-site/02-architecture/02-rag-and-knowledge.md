@@ -26,8 +26,9 @@ flowchart TD
    - 通过 `RegisterProviders` 注册 RAG `assistant.ContextProvider`、内嵌 `skills/*/SKILL.md` 目录摘要 `ContextProvider` 与按需读取工具 `load_skill`（基于 `assistant.MustNewTool`）。
    - 每轮仅在系统消息中注入轻量技能名称与简介；仅当问题命中退换货、物流异常或开票等流程时，模型才按需调用 `load_skill` 拉取完整 SOP，显著节省上下文 Token。
    - 结合 `internal/memory/service.go` 的 `NewContextProvider()`，跨会话访客画像按需注入而无需侵入核心模型循环。
-2. **双引擎中文 PDF 与多格式文档解析**：
-   - 支持上传 **PDF / DOCX / XLSX / CSV / Markdown / TXT**。
+2. **双引擎中文 PDF、多格式文档与公网 URL 抓取解析**：
+   - 支持上传 **PDF / DOCX / XLSX / CSV / Markdown / TXT**，并支持通过 `POST /api/v1/desk/knowledge/import-url` 直接抓取公网帮助中心或政策网页自动清洗转 Markdown 入库。
+   - 网页抓取内置 **SSRF 防护**（仅允许 `http/https`，连接与重定向阶段均校验目标 IP，强制拦截回环、私网 RFC1918、CGNAT 与 `169.254.169.254` 等云元数据地址，限制 2MB 体积与 10s 超时）。
    - 针对中文 PDF（含 `Identity-H` 复合字体），优先调用 Poppler `pdftotext` 高保真提取文本，未安装时自动回退至纯 Go 行级解析器，并通过乱码检测护栏拦截异常解析结果。
 3. **结构化 FAQ + 生命周期治理**：
    - 支持标准问、多条相似问扩展、生效/失效时间（`expires_at`，检索时自动过滤过期促销规则）以及实时命中统计（`hit_count`）。

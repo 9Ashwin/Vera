@@ -137,6 +137,9 @@ func TestActiveRunCancellationAndACDQueueDrain(t *testing.T) {
 	}
 	_ = json.Unmarshal(wsCreateRec.Body.Bytes(), &createdWS)
 	acdWSID := uuid.MustParse(createdWS.ID)
+	t.Cleanup(func() {
+		_, _ = app.Pool.Exec(context.Background(), "DELETE FROM workspaces WHERE id = $1", acdWSID)
+	})
 
 	switchRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/workspaces/"+createdWS.ID+"/switch", nil, authHdr)
 	if switchRec.Code != http.StatusOK {

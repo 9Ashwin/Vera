@@ -42,10 +42,12 @@ make release       # Package cross-platform release tarballs + SHA256SUMS.txt
 - **SQL, `sqlc` & Immutable Migrations**:
   - Define every application query in `db/queries/*.sql` (or `examples/sample-commerce/db/queries/*.sql`) and run `make sqlc`. Never write raw `SELECT`/`INSERT`/`UPDATE`/`DELETE` strings in Go service packages (only extension operators that `sqlc` cannot parse, such as ParadeDB `|||` / `pdb.score`, may be exempted with `// sqlc:ignore <reason>`).
   - Append new columns at the end of `SELECT`/`RETURNING` lists in exact table column order so `sqlc` reuses table structs cleanly.
-  - **Never modify already-released migrations** (`000001_`..`000008_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
-- **Transactional Safety & Zero Code/Shell Sandbox (Non-Negotiable)**:
-  - Customer-facing support agents run strictly on declarative **Agent Profiles** (`agent_profiles`) with an explicit safe tool allowlist (`read_only` + `approval_guarded` + `handoff`) and editable **Workspace SOP Playbooks** (`workspace_skills`). **Never add arbitrary shell/code execution sandboxes to the support core.**
+  - **Never modify already-released migrations** (`000001_`..`000013_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
+- **Transactional Safety, SSRF Guard & Zero Code/Shell Sandbox (Non-Negotiable)**:
+  - Customer-facing support agents run strictly on declarative **Agent Profiles** (`agent_profiles`) with an explicit safe tool allowlist (`read_only` + `approval_guarded` + `handoff`), whitelisted structured UI cards (`order`, `logistics_timeline`, `after_sales_options`), and editable **Workspace SOP Playbooks** (`workspace_skills`). **Never add arbitrary shell/code execution sandboxes to the support core.**
   - All monetary/state write tools (`create_refund`, `create_return`) MUST pass through buyer ownership verification, PostgreSQL double-key `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry), and two-tier write gates (`<= ¥500` Visitor Confirmation vs. `> ¥500` Operator Approval).
+  - Website URL knowledge imports (`POST /api/v1/desk/knowledge/import-url`) MUST preserve `ValidatePublicURL` + dial-time/redirect SSRF blocking of private, loopback, CGNAT, and cloud-metadata IP ranges.
+  - Operator internal notes (`metadata.visibility == "internal"`) MUST remain excluded from LLM prompt history and visitor API responses; active AI streams MUST register with `realtime.RunRegistry` so visitor stop or human handoff cancels in-flight runs immediately.
 - **Bilingual i18n (Backend + Frontend)**:
   - Never hardcode Chinese-only seed text in Go services; add bilingual templates to `internal/i18n/locales/{en,zh}.json` and select via workspace locale.
   - Keep `web/src/i18n/locales/en.json` and `zh.json` in exact 1:1 key & placeholder parity. New Desk views and migrated pages must have zero hardcoded CJK strings outside locale files.

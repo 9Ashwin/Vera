@@ -34,6 +34,7 @@ import type {
   Principal,
   ProactivePromptsResponse,
   PublicWidgetConfig,
+  RichCard,
   ToolStep,
   UploadedAttachment,
   VisitorQueueStatus,
@@ -44,6 +45,7 @@ import {
   MarkdownBody,
 } from '@/components/MarkdownMessage'
 import { OrderCard as OrderCardView } from '@/components/OrderCard'
+import { StructuredCard } from '@/components/StructuredCard'
 import { UserAvatar } from '@/components/Avatar'
 import { cn, formatTime } from '@/components/ui'
 
@@ -104,7 +106,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const [streamingReasoning, setStreamingReasoning] = useState('')
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([])
   const [liveCitations, setLiveCitations] = useState<Citation[]>([])
-  const [liveCards, setLiveCards] = useState<OrderCard[]>([])
+  const [liveCards, setLiveCards] = useState<RichCard[]>([])
   const [notice, setNotice] = useState<string | null>(null)
 
   // Drawers & Modals
@@ -420,8 +422,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 setStreamingReasoning((prev) => prev + evt.delta)
               } else if (evt.name === 'CITATIONS' && Array.isArray(evt.value?.citations)) {
                 setLiveCitations(evt.value.citations as Citation[])
-              } else if (evt.name === 'ORDER_CARD' && evt.value) {
-                setLiveCards((prev) => [...prev, evt.value as unknown as OrderCard])
+              } else if ((evt.name === 'RICH_CARD' || evt.name === 'ORDER_CARD') && evt.value) {
+                setLiveCards((prev) => [...prev, evt.value as unknown as RichCard])
               } else if (evt.name === 'HANDOFF_CREATED') {
                 setActiveConv((prev) =>
                   prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
@@ -806,7 +808,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             }
             const meta = m.metadata ?? {}
             const msgAttachments = (meta.attachments ?? []) as UploadedAttachment[]
-            const cards: OrderCard[] = []
+            const cards: RichCard[] = []
             if (meta.card) cards.push(meta.card)
             if (Array.isArray(meta.cards)) cards.push(...meta.cards)
             const citations = Array.isArray(meta.citations) ? meta.citations : []
@@ -877,7 +879,18 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   {cards.length > 0 && (
                     <div className="mt-2 space-y-2">
                       {cards.map((c, idx) => (
-                        <OrderCardView key={`${c.order_id}-${idx}`} order={c} compact />
+                        <StructuredCard
+                          key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                          card={c}
+                          compact
+                          onAction={(act) => {
+                            if (act.action_uri?.startsWith('action://handoff/')) {
+                              void handleDirectHandoff()
+                            } else {
+                              void handleSend(act.prompt)
+                            }
+                          }}
+                        />
                       ))}
                     </div>
                   )}
@@ -956,7 +969,11 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 {liveCards.length > 0 && (
                   <div className="mt-2 space-y-2">
                     {liveCards.map((c, idx) => (
-                      <OrderCardView key={`${c.order_id}-${idx}`} order={c} compact />
+                      <StructuredCard
+                        key={`live-${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                        card={c}
+                        compact
+                      />
                     ))}
                   </div>
                 )}

@@ -182,6 +182,55 @@ export interface OrderCard {
   refund_id?: string
 }
 
+export interface CardAction {
+  id: string
+  label: string
+  action_uri?: string
+  prompt: string
+  variant?: 'primary' | 'secondary'
+}
+
+export interface LogisticsCheckpoint {
+  title: string
+  detail: string
+  time?: string
+  state: 'done' | 'current' | 'warning'
+}
+
+export interface LogisticsTimelineCard {
+  type: 'logistics_timeline'
+  order_id: string
+  item_name?: string
+  carrier?: string
+  tracking_no?: string
+  status?: string
+  anomaly?: boolean
+  summary?: string
+  checkpoints: LogisticsCheckpoint[]
+  actions?: CardAction[]
+}
+
+export interface AfterSalesOption {
+  id: string
+  label: string
+  description: string
+  badge?: string
+  action_uri?: string
+  prompt: string
+}
+
+export interface AfterSalesOptionsCard {
+  type: 'after_sales_options'
+  order_id: string
+  item_name?: string
+  amount_cny?: number
+  title: string
+  subtitle?: string
+  options: AfterSalesOption[]
+}
+
+export type RichCard = OrderCard | LogisticsTimelineCard | AfterSalesOptionsCard
+
 export interface ProactivePrompt {
   label: string
   prompt: string
@@ -205,7 +254,7 @@ export interface MessageMetadata {
   tool_steps?: ToolStep[]
   citations?: Citation[]
   card?: OrderCard
-  cards?: OrderCard[]
+  cards?: RichCard[]
   attachments?: UploadedAttachment[]
   fallback_rule?: string
   menu_options?: string[]

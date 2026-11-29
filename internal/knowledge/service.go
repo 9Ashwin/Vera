@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"time"
 
@@ -35,11 +36,19 @@ type Retriever interface {
 
 // Service manages workspace policy documents, structured FAQs, chunking, revisions, lifecycle, and two-stage hybrid retrieval.
 type Service struct {
-	pool     *pgxpool.Pool
-	queries  *sqlc.Queries
-	authSvc  *auth.Service
-	embedder *Embedder
-	reranker *Reranker
+	pool          *pgxpool.Pool
+	queries       *sqlc.Queries
+	authSvc       *auth.Service
+	embedder      *Embedder
+	reranker      *Reranker
+	urlHTTPClient *http.Client
+}
+
+// SetURLHTTPClient overrides the HTTP client used by ImportFromURL (intended for tests).
+func (s *Service) SetURLHTTPClient(c *http.Client) {
+	if s != nil {
+		s.urlHTTPClient = c
+	}
 }
 
 func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, authSvc *auth.Service, embedders ...*Embedder) *Service {

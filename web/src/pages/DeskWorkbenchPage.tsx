@@ -53,6 +53,7 @@ import {
 } from '@/components/ConversationTimeline'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { OrderCard } from '@/components/OrderCard'
+import { StructuredCard } from '@/components/StructuredCard'
 import { TimelineMinimap, buildTimelineTurns } from '@/components/TimelineMinimap'
 
 interface DeskContext {
@@ -511,35 +512,20 @@ export function DeskWorkbenchPage() {
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
         {activeConv ? (
           <>
-            <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-100 bg-white px-6">
-              <div className="flex min-w-0 items-center gap-3">
+            <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-100 bg-white px-5 py-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <UserAvatar name={activeVisitorName} size="sm" />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-semibold text-zinc-900">
                       {activeVisitorName}
                     </span>
                     {activeStatusMeta && (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500">
+                      <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-zinc-500">
                         <span className={cn('h-1.5 w-1.5 rounded-full', activeStatusMeta.dot)} />
                         {activeStatusMeta.label}
                       </span>
                     )}
-                    {activeConv.snoozed_until && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-200/80 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
-                        <Clock className="h-3 w-3" />
-                        {t('wb.snoozedBadge')}
-                      </span>
-                    )}
-                    {Array.isArray(activeConv.tags) &&
-                      activeConv.tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600"
-                        >
-                          #{tag}
-                        </span>
-                      ))}
                     {skillGroups.length > 0 && (
                       <select
                         value={currentSkillGroup}
@@ -551,7 +537,7 @@ export function DeskWorkbenchPage() {
                           }
                         }}
                         title={t('wb.skillGroupTitle')}
-                        className="rounded-md border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 focus:border-zinc-400 focus:outline-none"
+                        className="shrink-0 rounded-md border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 focus:border-zinc-400 focus:outline-none"
                       >
                         {skillGroups.map((g) => (
                           <option key={g.slug} value={g.slug}>
@@ -567,10 +553,30 @@ export function DeskWorkbenchPage() {
                       </select>
                     )}
                   </div>
+                  {(activeConv.snoozed_until ||
+                    (Array.isArray(activeConv.tags) && activeConv.tags.length > 0)) && (
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                      {activeConv.snoozed_until && (
+                        <span className="inline-flex items-center gap-1 rounded border border-amber-200/80 bg-amber-50 px-1.5 py-0.2 text-[10px] font-medium text-amber-700">
+                          <Clock className="h-2.5 w-2.5" />
+                          {t('wb.snoozedBadge')}
+                        </span>
+                      )}
+                      {Array.isArray(activeConv.tags) &&
+                        activeConv.tags.slice(0, 3).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.2 text-[10px] font-medium text-zinc-500"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <div className="relative">
                   <button
                     type="button"
@@ -579,7 +585,7 @@ export function DeskWorkbenchPage() {
                       setSnoozeMenuOpen(false)
                       setMacroMenuOpen((v) => !v)
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
                   >
                     {macroRunningId ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-700" />
@@ -591,7 +597,7 @@ export function DeskWorkbenchPage() {
                   <PopoverPanel
                     open={macroMenuOpen}
                     onClose={() => setMacroMenuOpen(false)}
-                    className="right-0 top-full mt-1.5 w-72 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg"
+                    className="absolute right-0 top-full mt-1.5 w-72 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg"
                   >
                     {macros.length === 0 ? (
                       <div className="px-3 py-2 text-xs text-zinc-400">{t('wb.macrosEmpty')}</div>
@@ -633,7 +639,7 @@ export function DeskWorkbenchPage() {
                       setSnoozeMenuOpen((v) => !v)
                     }}
                     className={cn(
-                      'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-50',
+                      'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium transition disabled:opacity-50',
                       activeConv.snoozed_until
                         ? 'bg-amber-50 text-amber-700 hover:bg-amber-100'
                         : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900',
@@ -645,7 +651,7 @@ export function DeskWorkbenchPage() {
                   <PopoverPanel
                     open={snoozeMenuOpen}
                     onClose={() => setSnoozeMenuOpen(false)}
-                    className="right-0 top-full mt-1.5 w-44 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg"
+                    className="absolute right-0 top-full mt-1.5 w-44 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-lg"
                   >
                     <div className="space-y-0.5">
                       <button
@@ -689,7 +695,7 @@ export function DeskWorkbenchPage() {
                   type="button"
                   disabled={assistLoading}
                   onClick={() => void handleGenerateAssist()}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
                 >
                   {assistLoading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
@@ -701,7 +707,7 @@ export function DeskWorkbenchPage() {
                 <button
                   type="button"
                   onClick={handleOpenTicketModal}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
                 >
                   <ClipboardList className="h-3.5 w-3.5" />
                   {t('wb.toTicket')}
@@ -711,7 +717,7 @@ export function DeskWorkbenchPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('return')}
-                    className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     {t('wb.returnAI')}
@@ -722,7 +728,7 @@ export function DeskWorkbenchPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('claim')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
                   >
                     <Headphones className="h-3.5 w-3.5" />
                     {isWaitingForHuman ? t('wb.claimNow') : t('wb.claim')}
@@ -952,8 +958,12 @@ export function DeskWorkbenchPage() {
                             </div>
                             {Array.isArray(m.metadata?.cards) && m.metadata.cards.length > 0 && (
                               <div className="mt-2.5 max-w-md space-y-2">
-                                {m.metadata.cards.map((card) => (
-                                  <OrderCard key={card.order_id} order={card} compact />
+                                {m.metadata.cards.map((card, cIdx) => (
+                                  <StructuredCard
+                                    key={`${card.type ?? 'order'}-${card.order_id}-${cIdx}`}
+                                    card={card}
+                                    compact
+                                  />
                                 ))}
                               </div>
                             )}

@@ -24,6 +24,13 @@ type returnInput struct {
 	Reason  string `json:"reason" jsonschema:"Customer reason for return"`
 }
 
+type presentOptionsInput struct {
+	OrderID  string             `json:"order_id" jsonschema:"Verified order ID such as ORD-10086"`
+	Title    string             `json:"title,omitempty" jsonschema:"Optional card heading"`
+	Subtitle string             `json:"subtitle,omitempty" jsonschema:"Optional concise subtitle"`
+	Options  []AfterSalesOption `json:"options,omitempty" jsonschema:"Optional custom list of after-sales resolution options"`
+}
+
 // RegisterTools registers read and write e-commerce tools plus the sequencing & two-tier approval middleware on engine.
 func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.ApprovalService) {
 	queryOrderTool := assistant.MustNewTool(
@@ -52,9 +59,31 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 			if err == nil && tc.RecordCard != nil {
 				if ord, oErr := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID); oErr == nil {
 					tc.RecordCard(OrderCardPayload(ord))
+					tc.RecordCard(LogisticsTimelineCardPayload(ord, res))
 				}
 			}
 			return res, err
+		},
+	)
+
+	presentOptionsTool := assistant.MustNewTool(
+		"present_after_sales_options",
+		"Present a structured interactive after-sales resolution options card (return/refund/specialist) for a verified order so the Visitor can pick their preferred action with one tap.",
+		func(ctx context.Context, in presentOptionsInput) (map[string]any, error) {
+			tc, _ := assistant.TurnContextFrom(ctx)
+			ord, err := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID)
+			if err != nil {
+				return nil, err
+			}
+			card := AfterSalesOptionsCardPayload(ord, in.Title, in.Subtitle, in.Options)
+			if tc.RecordCard != nil {
+				tc.RecordCard(card)
+			}
+			return map[string]any{
+				"status":   "presented",
+				"order_id": ord.OrderID,
+				"card":     card,
+			}, nil
 		},
 	)
 
@@ -75,7 +104,7 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 		},
 	)
 
-	for _, t := range []assistant.Tool{queryOrderTool, queryShippingTool, createRefundTool, createReturnTool} {
+	for _, t := range []assistant.Tool{queryOrderTool, queryShippingTool, presentOptionsTool, createRefundTool, createReturnTool} {
 		engine.RegisterTool(t)
 	}
 

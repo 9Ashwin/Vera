@@ -45,10 +45,13 @@ Vera API 服务默认监听 `:8088`，全部业务路由挂载在 `/api/v1` 前�
 
 | 分组 | 路径前缀 | 说明 |
 | --- | --- | --- |
-| **访客流式对话** | `POST /api/v1/visitor/conversations/{id}/messages` | AG-UI SSE 流式回答（受单 IP 限流与沙箱轮次配额保护） |
+| **访客流式对话** | `POST /api/v1/visitor/conversations/{id}/messages` | AG-UI SSE 流式回答（受单 IP 限流与沙箱轮次配额保护，支持 `RICH_CARD` 结构化卡片帧） |
+| **在途 AI 即时取消** | `POST /api/v1/visitor/conversations/{id}/cancel` | 通过 Redis Pub/Sub `RunRegistry` 立即中断当前对话的在途 AI 生成流并下发 `RUN_CANCELED` |
 | **SSE 断线续传** | `GET /api/v1/visitor/conversations/{id}/stream/resume` | 基于 Redis Stream Buffer 按 `X-Vera-Run-ID` 补发断网遗漏帧 |
+| **坐席效率与派单** | `/api/v1/desk/macros/*`、`/canned-responses`、`/conversations/{id}/snooze`、`/profile/capacity`、`/acd/drain` | 一键宏动作、`/` 快捷短语、会话延后提醒与到期唤起、坐席并发容量配置与事件驱动 ACD 自动派单 |
 | **审批与幂等账本** | `/api/v1/visitor/approvals/{id}/decide`、`/api/v1/desk/approvals/*` | 访客限额内自确认与坐席超限审批，关联 `tool_executions` 账本 |
-| **知识库与检索** | `/api/v1/desk/knowledge`、`/upload`、`/search`、`/reindex` | 多格式文档上传、结构化 FAQ、分块微调、版本回滚与混合检索调试 |
+| **知识库与检索** | `/api/v1/desk/knowledge`、`/upload`、`/import-url`、`/search`、`/reindex` | 多格式上传、SSRF 安全网页 URL 抓取入库、结构化 FAQ、分块微调、版本回滚与混合检索调试 |
+| **自动化与营业时间** | `/api/v1/desk/settings`、`GET / POST /api/v1/desk/automations` | 营业时间配置与非工作时段离线建单兜底、定时巡检任务与声明式 `Event → Conditions → Actions` 事件规则 |
 | **工单与评测** | `/api/v1/desk/tickets/*`、`/api/v1/desk/evals/*`、`/api/v1/desk/metrics` | SLA 工单协同、91 题多语回归评测、A/B 对比与 TTFT / Auto-QA 指标 |
 
 ## 3. AG-UI SSE 事件帧格式

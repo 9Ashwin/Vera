@@ -33,29 +33,29 @@ https://github.com/user-attachments/assets/6aa91cf2-ff10-49ce-89a8-6cd885f41f47
 ## Product Showcase
 
 ### 1. Mobile H5 Customer Portal &amp; Embeddable Storefront Widget
-- Native mobile H5 customer experience with streaming rich Markdown, order cards, image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
+- Native mobile H5 customer experience with streaming rich Markdown, **instant Stop-Generating cancellation**, **structured UI cards** (Order Card, Logistics Timeline Card with anomaly highlights &amp; quick actions, and interactive After-Sales Options Card), image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
 - Drop-in `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>` floating widget with `window.Vera` JS SDK (`open()`, `close()`, `sendProductCard(card)`, `requestHuman()`, `on('satisfaction' | 'handoff', cb)`).
 
 | Mobile H5 Customer Support (Global EN) | Storefront Floating Widget Preview |
 | :---: | :---: |
 | <img src="./docs/screenshots/en/visitor-h5.png" alt="Mobile H5 Customer Support" width="100%" /> | <img src="./docs/screenshots/en/storefront-widget.png" alt="Storefront Floating Widget" width="100%" /> |
 
-### 2. Three-Column Operator Workbench, Timeline Minimap &amp; Cross-Session Memory
-- Unified multi-channel conversation queue (`Web` / `Widget` / `WeCom` / `Feishu` / `WeChat`), skill-group routing &amp; live queue position, real-time SSE handoff/approval sync, clickable policy citation inspection, left-edge fisheye Timeline Minimap, `⌘K` Command Palette, and cross-session visitor memory cards.
+### 2. Three-Column Operator Workbench, One-Click Macros &amp; Event-Driven ACD
+- Unified multi-channel conversation queue (`Web` / `Widget` / `WeCom` / `Feishu` / `WeChat`), skill-group routing &amp; **event-driven least-loaded ACD auto-assignment**, **one-click Desk Macros**, **`/` Canned Responses**, **Conversation Snooze with automatic wake-up**, persistent tags, private **internal notes strictly isolated from LLM prompts**, real-time SSE handoff/approval sync, Timeline Minimap, `⌘K` Command Palette, and governed cross-session visitor memory (`stable`/`ephemeral` tier, conflict keys &amp; TTL).
 
 <p align="center">
   <img src="./docs/screenshots/en/desk-workbench.png" alt="Operator Workbench and Visitor Memory" width="100%" />
 </p>
 
-### 3. Hybrid Knowledge Base &amp; Knowledge Mining Loop
-- Upload `.pdf`, `.docx`, `.xlsx`, `.csv`, `.md`, and `.txt` documents directly with category filtering, split live Markdown editor, per-chunk editing, version history rollback, hybrid BM25 + `pgvector` RRF retrieval, and a **Knowledge Mining** queue turning thumbs-down &amp; handoff gaps into indexed policies with one click.
+### 3. Hybrid Knowledge Base, Website URL Ingestion &amp; Knowledge Mining Loop
+- Upload `.pdf`, `.docx`, `.xlsx`, `.csv`, `.md`, and `.txt` files or **import public help-center web pages by URL (with built-in SSRF protection)**, featuring category filtering, split live Markdown editor, per-chunk editing, version history rollback, hybrid BM25 + `pgvector` RRF retrieval, and a **Knowledge Mining** queue turning thumbs-down &amp; handoff gaps into indexed policies with one click.
 
 <p align="center">
   <img src="./docs/screenshots/en/desk-knowledge.png" alt="Hybrid Knowledge Base Retrieval" width="100%" />
 </p>
 
-### 4. Visual Settings Center, Declarative API Tool Groups &amp; Online Auto-QA
-- Categorized settings with live sidebar search, language &amp; density preferences, keyboard shortcuts, declarative HTTP API Tool Groups with `Bearer` / `HMAC-SHA256` signing and inline debugging, multi-channel webhooks, dual-flagship multi-store switching (`Vera 旗舰店 CN` ↔ `Vera Global Store EN`), and 100% automated online Quality Inspection (`Auto-QA`).
+### 4. Visual Settings Center, Working Hours Routing &amp; Declarative Event Rules
+- Categorized settings with live sidebar search, **Working Hours off-hours routing &amp; offline follow-up ticket fallback**, declarative **`Event → Conditions → Actions` automation rules** alongside scheduled inspection jobs, declarative HTTP API Tool Groups with `Bearer` / `HMAC-SHA256` signing and inline debugging, multi-channel webhooks, dual-flagship multi-store switching (`Vera 旗舰店 CN` ↔ `Vera Global Store EN`), and 100% automated online Quality Inspection (`Auto-QA`).
 
 <p align="center">
   <img src="./docs/screenshots/en/desk-settings.png" alt="Settings Center and Preferences" width="100%" />
@@ -82,9 +82,10 @@ Vera uses a **decoupled multi-service architecture** with four independent deplo
 | **Operator Desk Frontend** (`VITE_APP_MODE=desk`) | `:5174` | 3-column workbench, SLA ticket desk with preset templates, approval queue, knowledge base &amp; mining, eval studio, Auto-QA metrics, and settings center |
 
 ### Key Engineering Highlights
-- **Transactional Safety**: Double-key PostgreSQL `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry) + two-tier write gates (Customer Confirmation ≤ ¥500 vs. Operator Approval > ¥500) + signed HTTP commerce adapter.
-- **Declarative Agent Profiles &amp; Editable SOP Playbooks**: Configure per-store and per-skill-group personas, safe tool allowlists, deterministic handoff triggers, and live Markdown SOP playbooks — intentionally excluding arbitrary code/shell sandboxes from customer-facing support.
-- **Resilient AI Runtime**: Built on **Twilight SDK (`github.com/felinics/twilight`)** with an explicit multi-step Go agent loop, verbatim reasoning/tool step replay, PostgreSQL history persistence, `primary`/`fast`/`fallback` model router, deterministic OWASP prompt-injection guardrail, and OpenTelemetry / Langfuse OTLP semantic tracing.
+- **Transactional Safety &amp; Two-Stage Guardrail**: Double-key PostgreSQL `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry) + two-tier write gates (Customer Confirmation ≤ ¥500 vs. Operator Approval > ¥500) + two-stage prompt-injection guardrail (deterministic canonicalized check + suspicious-only fast-model semantic classifier) + signed HTTP commerce adapter.
+- **In-Flight Run Cancellation &amp; Event-Driven ACD**: Redis Pub/Sub active `RunRegistry` aborts in-flight AI streams immediately on Stop Generating or human handoff (preventing stale-reply races), paired with capacity-aware, least-loaded ACD queue draining on handoff, operator login, and chat resolution.
+- **Declarative Agent Profiles, Whitelisted UI Cards &amp; Editable SOP Playbooks**: Configure per-store and per-skill-group personas, safe tool allowlists, deterministic handoff triggers, whitelisted structured UI cards (`order`, `logistics_timeline`, `after_sales_options`), and live Markdown SOP playbooks — intentionally excluding arbitrary code/shell sandboxes from customer-facing support.
+- **Resilient AI Runtime**: Built on **Twilight SDK (`github.com/felinics/twilight`)** with an explicit multi-step Go agent loop, verbatim reasoning/tool step replay, internal-note context isolation, PostgreSQL history persistence, `primary`/`fast`/`fallback` model router, and OpenTelemetry / Langfuse OTLP semantic tracing.
 - **Online Auto-QA &amp; Offline Eval Studio**: 100% post-resolution QA scoring (policy accuracy, safety, etiquette, promise-fulfillment check) paired with a 22-case offline regression gate.
 - **Dual-Flagship Multi-Workspace Isolation**: Pre-seeded Chinese Flagship Store (`default`) and English Global Store (`global-flagship`) with isolated knowledge bases, settings, tickets, channels, RBAC, and synced bilingual UX.
 

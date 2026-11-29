@@ -233,6 +233,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Use(auth.RequireMinRole(auth.RoleAdmin))
 					r.Post("/knowledge", deps.Knowledge.UpsertDoc)
 					r.Post("/knowledge/upload", deps.Knowledge.UploadDoc)
+					r.Post("/knowledge/import-url", deps.Knowledge.ImportURL)
 					r.Post("/knowledge/reindex", deps.Knowledge.ReindexDocs)
 					r.Patch("/knowledge/chunks/{chunkId}", deps.Knowledge.UpdateChunk)
 					r.Post("/knowledge/{id}/revisions/{revId}/rollback", deps.Knowledge.RollbackRevision)
