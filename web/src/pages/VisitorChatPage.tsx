@@ -498,20 +498,32 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   useEffect(() => {
     if (!embedMode) return
     const onMsg = (ev: MessageEvent) => {
-      const data = ev.data as { target?: string; action?: string; payload?: OrderCard }
+      const data = ev.data as {
+        target?: string
+        action?: string
+        payload?: OrderCard | { event_type?: string; title?: string; page_url?: string; metadata?: Record<string, unknown> }
+      }
       if (!data || data.target !== 'vera-embed') return
-      if (data.action === 'sendProductCard' && data.payload) {
+      if (data.action === 'sendProductCard' && data.payload && 'order_id' in data.payload) {
         void handleSend(
           `我想咨询商品「${data.payload.item_name}」（订单 ${data.payload.order_id}，¥${data.payload.amount_cny}）`,
           data.payload,
         )
       } else if (data.action === 'requestHuman') {
         void handleDirectHandoff()
+      } else if (data.action === 'trackEvent' && data.payload && token) {
+        const evt = data.payload as {
+          event_type?: string
+          title?: string
+          page_url?: string
+          metadata?: Record<string, unknown>
+        }
+        void visitorApi.trackActivity(token, evt).catch(() => {})
       }
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
-  }, [embedMode, handleDirectHandoff, handleSend])
+  }, [embedMode, handleDirectHandoff, handleSend, token])
 
   const openOrderPicker = async (tab = 'all') => {
     if (!token) return
@@ -798,6 +810,17 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             const isVisitor = m.role === 'visitor'
             const isSystem = m.role === 'system'
             if (isSystem) {
+              if (m.metadata?.event === 'context_cleared') {
+                return (
+                  <div key={m.id} className="flex items-center gap-2.5 py-2">
+                    <div className="h-px flex-1 border-t border-dashed border-zinc-300" />
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] text-zinc-500 ring-1 ring-zinc-200/80">
+                      {t('wb.contextClearedDivider')}
+                    </span>
+                    <div className="h-px flex-1 border-t border-dashed border-zinc-300" />
+                  </div>
+                )
+              }
               return (
                 <div key={m.id} className="py-1 text-center">
                   <span className="inline-block rounded-full bg-zinc-200/70 px-3 py-0.5 text-[10px] text-zinc-600">

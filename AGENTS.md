@@ -42,19 +42,23 @@ make release       # Package cross-platform release tarballs + SHA256SUMS.txt
 - **SQL, `sqlc` & Immutable Migrations**:
   - Define every application query in `db/queries/*.sql` (or `examples/sample-commerce/db/queries/*.sql`) and run `make sqlc`. Never write raw `SELECT`/`INSERT`/`UPDATE`/`DELETE` strings in Go service packages (only extension operators that `sqlc` cannot parse, such as ParadeDB `|||` / `pdb.score`, may be exempted with `// sqlc:ignore <reason>`).
   - Append new columns at the end of `SELECT`/`RETURNING` lists in exact table column order so `sqlc` reuses table structs cleanly.
-  - **Never modify already-released migrations** (`000001_`..`000013_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
+  - **Never modify already-released migrations** (`000001_`..`000014_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
 - **Transactional Safety, SSRF Guard & Zero Code/Shell Sandbox (Non-Negotiable)**:
   - Customer-facing support agents run strictly on declarative **Agent Profiles** (`agent_profiles`) with an explicit safe tool allowlist (`read_only` + `approval_guarded` + `handoff`), whitelisted structured UI cards (`order`, `logistics_timeline`, `after_sales_options`), and editable **Workspace SOP Playbooks** (`workspace_skills`). **Never add arbitrary shell/code execution sandboxes to the support core.**
   - All monetary/state write tools (`create_refund`, `create_return`) MUST pass through buyer ownership verification, PostgreSQL double-key `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry), and two-tier write gates (`<= ¥500` Visitor Confirmation vs. `> ¥500` Operator Approval).
   - Website URL knowledge imports (`POST /api/v1/desk/knowledge/import-url`) MUST preserve `ValidatePublicURL` + dial-time/redirect SSRF blocking of private, loopback, CGNAT, and cloud-metadata IP ranges.
-  - Operator internal notes (`metadata.visibility == "internal"`) MUST remain excluded from LLM prompt history and visitor API responses; active AI streams MUST register with `realtime.RunRegistry` so visitor stop or human handoff cancels in-flight runs immediately.
+  - Operator internal notes (`metadata.visibility == "internal"`) MUST remain excluded from LLM prompt history and visitor API responses; non-destructive context clearance barriers (`metadata.event == "context_cleared"`) MUST bound AI prompt history without deleting archived messages; active AI streams MUST register with `realtime.RunRegistry` so visitor stop or human handoff cancels in-flight runs immediately.
 - **Bilingual i18n (Backend + Frontend)**:
   - Never hardcode Chinese-only seed text in Go services; add bilingual templates to `internal/i18n/locales/{en,zh}.json` and select via workspace locale.
   - Keep `web/src/i18n/locales/en.json` and `zh.json` in exact 1:1 key & placeholder parity. New Desk views and migrated pages must have zero hardcoded CJK strings outside locale files.
 - **Knowledge Retrieval**: Keep ParadeDB `pdb.jieba` BM25 minimum relevance filtering (`>= 6.0`) and `pgvector` cosine threshold (`>= 0.48`) calibrated so out-of-scope queries return zero hits and trigger `antiHallucinationNotice`.
 - **Multimodal Vision & Reasoning Models**: Leave sufficient token budget (`max_tokens >= 1500`, `reasoning_effort: "low"`) when calling reasoning-capable models for structured JSON or image summaries so reasoning tokens never starve `content`.
 - **UI Design Contract & Product Copy**: Read [`packages/ui/DESIGN.md`](packages/ui/DESIGN.md) before editing `web/src/pages/` or `packages/ui/src/`. Keep `#FAFAFA` chrome + `#FFFFFF` canvas, hairline dividers, single primary CTA per view, and **never leak internal infrastructure terms** (`ParadeDB`, `BM25`, `jieba`, `pgvector`, `OTLP`, `Redis`, `Twilight`, `Badcase`, `Hard Gate`, `Slug`) into customer-facing copy.
-- **Releases & Changelog**: Update `CHANGELOG.md` and add `docs/releases/vX.Y.Z.md` before tagging `vX.Y.Z`. Build binaries via `make build` / `scripts/release.sh` so `internal/version` embeds tag, commit SHA, and build time into `--version` and `/healthz`.
+- **Branching, Releases & Changelog Discipline**:
+  - Develop directly on `main` unless a separate feature branch is explicitly requested.
+  - Every user-facing feature batch pushed to `main` MUST update `CHANGELOG.md` (either under `## [Unreleased]` while iterating, or under a dated `## [X.Y.Z] - YYYY-MM-DD` section when cutting a release — never push multiple feature commits while leaving `[Unreleased]` blank/stale).
+  - When completing a milestone batch, cut (or propose cutting) the next SemVer annotated tag `vX.Y.Z`, synchronizing `CHANGELOG.md` (including bottom compare links), `docs/releases/vX.Y.Z.md`, `docs-site/07-releases/vX.Y.Z.md`, `docs-site/.vitepress/config.mts`, and `README.md` / `README_EN.md` release badges before pushing `main` and `vX.Y.Z` so `.github/workflows/release.yml` publishes the GitHub Release automatically.
+  - Build binaries via `make build` / `scripts/release.sh` so `internal/version` embeds tag, commit SHA, and build time into `--version` and `/healthz`.
 - **Secrets**: Keep `.env`, API keys, and `data/uploads/` strictly gitignored; never commit credentials or private customer data.
 
 ## Mandatory Runtime & Visual Verification

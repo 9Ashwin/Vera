@@ -128,6 +128,8 @@ func NewRouter(deps Dependencies) http.Handler {
 			if deps.OpsPro != nil {
 				r.Get("/conversations/{id}/queue-status", deps.OpsPro.GetVisitorQueueStatus)
 				r.Post("/conversations/{id}/leave-message", deps.OpsPro.CreateOfflineLeaveMessage)
+				r.Post("/conversations/{id}/clear-context", deps.OpsPro.ClearConversationContext)
+				r.Post("/activities", deps.OpsPro.TrackVisitorActivity)
 			}
 		})
 
@@ -175,6 +177,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/profile/avatar", deps.Phase4.UploadDeskAvatar)
 				}
 				if deps.OpsPro != nil {
+					r.Get("/conversations/{id}/insights", deps.OpsPro.GetConversationInsights)
 					r.Get("/skill-groups", deps.OpsPro.ListSkillGroups)
 					r.Get("/qa/reports", deps.OpsPro.ListQAReports)
 					r.Get("/knowledge/mining", deps.OpsPro.ListKnowledgeMining)
@@ -223,6 +226,7 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Delete("/macros/{id}", deps.OpsPro.DeleteMacro)
 						r.Post("/conversations/{id}/macros/{macroId}/execute", deps.OpsPro.ExecuteMacro)
 						r.Post("/conversations/{id}/snooze", deps.OpsPro.SnoozeConversation)
+						r.Post("/conversations/{id}/clear-context", deps.OpsPro.ClearConversationContext)
 						r.Patch("/profile/capacity", deps.OpsPro.UpdateOperatorCapacity)
 						r.Post("/acd/drain", deps.OpsPro.DrainACDQueue)
 					}

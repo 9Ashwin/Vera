@@ -197,6 +197,30 @@ export const visitorApi = {
       },
     ),
 
+  clearContext: (token: string, convId: string) =>
+    requestJSON<{ conversation_id: string; context_cleared_at: string }>(
+      `/api/v1/visitor/conversations/${convId}/clear-context`,
+      {
+        method: 'POST',
+        headers: { 'X-Visitor-Token': token },
+      },
+    ),
+
+  trackActivity: (
+    token: string,
+    payload: {
+      event_type?: string
+      title?: string
+      page_url?: string
+      metadata?: Record<string, unknown>
+    },
+  ) =>
+    requestJSON<import('./types').VisitorActivity>('/api/v1/visitor/activities', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
+      body: JSON.stringify(payload),
+    }),
+
   streamMessage: async (
     token: string,
     convId: string,
@@ -1116,4 +1140,21 @@ export const deskApi = {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     }),
+
+  clearContext: (token: string, convId: string) =>
+    requestJSON<{ conversation_id: string; context_cleared_at: string }>(
+      `/api/v1/desk/conversations/${convId}/clear-context`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+
+  getConversationInsights: (token: string, convId: string) =>
+    requestJSON<import('./types').VisitorInsightsBundle>(
+      `/api/v1/desk/conversations/${convId}/insights`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
 }

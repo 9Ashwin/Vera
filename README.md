@@ -8,7 +8,7 @@
   <p><strong>开源的 AI 智能客服与售后工作台框架</strong><br/>
   面向电商与售后业务场景，把知识库检索、订单查询、退款审批与人工协同整合在同一套工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-18181B?style=flat-square" alt="Release v0.1.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-18181B?style=flat-square" alt="Release v0.2.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
     <img src="https://img.shields.io/badge/PostgreSQL_17-ParadeDB_%2B_pgvector-336791?style=flat-square&logo=postgresql&logoColor=white" alt="ParadeDB PG17" />
@@ -16,7 +16,7 @@
     <img src="https://img.shields.io/badge/Langfuse-OTLP_%2B_Datasets_%2B_Scores-4F46E5?style=flat-square" alt="Langfuse" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 发布说明</a>
+    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v0.2.0.md">v0.2.0 发布说明</a>
   </p>
 </div>
 
@@ -34,14 +34,14 @@ https://github.com/user-attachments/assets/6aa91cf2-ff10-49ce-89a8-6cd885f41f47
 
 ### 1. 手机版 H5 客户端与官网悬浮挂件
 - 原生移动端 H5 客服交互体验，支持流式 Markdown 富文本回复、**在途回复即时停止生成**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
-- 提供一行嵌入脚本 `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>`，支持 `window.Vera.open()` / `sendProductCard(card)` / `requestHuman()` 等标准前端集成方法。
+- 提供一行嵌入脚本 `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>`，支持 `window.Vera.open()` / `sendProductCard(card)` / `requestHuman()` / `trackEvent(evt)` 等标准前端集成方法。
 
 | 手机 H5 客服咨询页 | 第三方商城内嵌悬浮挂件演示 |
 | :---: | :---: |
 | <img src="./docs/screenshots/visitor-h5.png" alt="手机 H5 客服页" width="100%" /> | <img src="./docs/screenshots/storefront-widget.png" alt="商城内嵌悬浮挂件演示" width="100%" /> |
 
 ### 2. 客服坐席三栏工作台、一键宏与事件驱动智能派单
-- 统一汇聚全渠道会话（网页、网站挂件、企业微信、飞书、微信公众号），支持人工无缝接管、公开回复与**内部备注（严格与 AI 上下文隔离）**、**`/` 快捷短语补全**、**一键宏动作（Macros）**、**会话延后提醒（Snooze）与到期自动唤起**、会话标签、事件驱动 **ACD 最小负载自动派单**、智能回复助手（只读推荐），以及支持分层治理与冲突覆盖的跨会话**客户长期记忆**。
+- 统一汇聚全渠道会话（网页、网站挂件、企业微信、飞书、微信公众号），支持人工无缝接管、公开回复与**内部备注（严格与 AI 上下文隔离）**、**无损 AI 上下文重置边界**、**实时访客情绪/意图洞察与进线浏览轨迹**、**`/` 快捷短语补全**、**一键宏动作（Macros）**、**会话延后提醒（Snooze）与到期自动唤起**、会话标签、事件驱动 **ACD 最小负载自动派单**、智能回复助手（只读推荐），以及支持分层治理与冲突覆盖的跨会话**客户长期记忆**。
 
 <p align="center">
   <img src="./docs/screenshots/desk-workbench.png" alt="坐席三栏工作台与客户长期记忆" width="100%" />

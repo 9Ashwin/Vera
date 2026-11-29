@@ -41,6 +41,12 @@ func LoadConversationHistory(ctx context.Context, convSvc ConversationStore, wor
 		rows = rows[:len(rows)-1]
 	}
 
+	// Honor non-destructive context clearance barriers: retain all earlier messages in PostgreSQL
+	// for operators/audit/Auto-QA, while starting the AI context window cleanly after the last barrier.
+	if barrierIdx := lastContextClearBarrierIndex(rows); barrierIdx >= 0 {
+		rows = rows[barrierIdx+1:]
+	}
+
 	// Filter out private operator internal notes before compaction or prompt injection
 	// so internal staff commentary can never leak to the model or customer replies.
 	visible := make([]sqlc.Message, 0, len(rows))
@@ -101,4 +107,25 @@ func isInternalNote(rawMeta []byte) bool {
 	}
 	vis, _ := meta["visibility"].(string)
 	return strings.EqualFold(strings.TrimSpace(vis), "internal")
+}
+
+func isContextClearBarrier(rawMeta []byte) bool {
+	if len(rawMeta) == 0 {
+		return false
+	}
+	var meta map[string]any
+	if err := json.Unmarshal(rawMeta, &meta); err != nil {
+		return false
+	}
+	evt, _ := meta["event"].(string)
+	return strings.EqualFold(strings.TrimSpace(evt), "context_cleared")
+}
+
+func lastContextClearBarrierIndex(rows []sqlc.Message) int {
+	for i := len(rows) - 1; i >= 0; i-- {
+		if isContextClearBarrier(rows[i].Metadata) {
+			return i
+		}
+	}
+	return -1
 }

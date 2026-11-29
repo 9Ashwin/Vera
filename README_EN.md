@@ -8,7 +8,7 @@
   <p><strong>An open-source AI customer support desk &amp; after-sales workflow framework</strong><br/>
   Bringing policy retrieval, order lookup, approval guardrails, and human handoff into one workspace — Go API + Mobile H5 / Widget + 3-Column Operator Desk</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v0.1.0"><img src="https://img.shields.io/badge/release-v0.1.0-18181B?style=flat-square" alt="Release v0.1.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-18181B?style=flat-square" alt="Release v0.2.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
     <img src="https://img.shields.io/badge/PostgreSQL_17-ParadeDB_%2B_pgvector-336791?style=flat-square&logo=postgresql&logoColor=white" alt="ParadeDB PG17" />
@@ -16,7 +16,7 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4F46E5?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.1.0.md">v0.1.0 Release Notes</a>
+    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.2.0.md">v0.2.0 Release Notes</a>
   </p>
 </div>
 
@@ -34,14 +34,14 @@ https://github.com/user-attachments/assets/6aa91cf2-ff10-49ce-89a8-6cd885f41f47
 
 ### 1. Mobile H5 Customer Portal &amp; Embeddable Storefront Widget
 - Native mobile H5 customer experience with streaming rich Markdown, **instant Stop-Generating cancellation**, **structured UI cards** (Order Card, Logistics Timeline Card with anomaly highlights &amp; quick actions, and interactive After-Sales Options Card), image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
-- Drop-in `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>` floating widget with `window.Vera` JS SDK (`open()`, `close()`, `sendProductCard(card)`, `requestHuman()`, `on('satisfaction' | 'handoff', cb)`).
+- Drop-in `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>` floating widget with `window.Vera` JS SDK (`open()`, `close()`, `sendProductCard(card)`, `requestHuman()`, `trackEvent(evt)`, `on('satisfaction' | 'handoff', cb)`).
 
 | Mobile H5 Customer Support (Global EN) | Storefront Floating Widget Preview |
 | :---: | :---: |
 | <img src="./docs/screenshots/en/visitor-h5.png" alt="Mobile H5 Customer Support" width="100%" /> | <img src="./docs/screenshots/en/storefront-widget.png" alt="Storefront Floating Widget" width="100%" /> |
 
 ### 2. Three-Column Operator Workbench, One-Click Macros &amp; Event-Driven ACD
-- Unified multi-channel conversation queue (`Web` / `Widget` / `WeCom` / `Feishu` / `WeChat`), skill-group routing &amp; **event-driven least-loaded ACD auto-assignment**, **one-click Desk Macros**, **`/` Canned Responses**, **Conversation Snooze with automatic wake-up**, persistent tags, private **internal notes strictly isolated from LLM prompts**, real-time SSE handoff/approval sync, Timeline Minimap, `⌘K` Command Palette, and governed cross-session visitor memory (`stable`/`ephemeral` tier, conflict keys &amp; TTL).
+- Unified multi-channel conversation queue (`Web` / `Widget` / `WeCom` / `Feishu` / `WeChat`), skill-group routing &amp; **event-driven least-loaded ACD auto-assignment**, **one-click Desk Macros**, **`/` Canned Responses**, **Conversation Snooze with automatic wake-up**, persistent tags, **non-destructive AI context reset barriers**, **real-time visitor emotion/intent insights &amp; storefront activity trail**, private **internal notes strictly isolated from LLM prompts**, real-time SSE handoff/approval sync, Timeline Minimap, `⌘K` Command Palette, and governed cross-session visitor memory (`stable`/`ephemeral` tier, conflict keys &amp; TTL).
 
 <p align="center">
   <img src="./docs/screenshots/en/desk-workbench.png" alt="Operator Workbench and Visitor Memory" width="100%" />

@@ -404,7 +404,22 @@
     "snoozeClear": "Clear snooze",
     "snoozeSuccess": "Conversation snoozed for follow-up",
     "snoozeCleared": "Snooze cleared",
-    "snoozeFailed": "Failed to update snooze"
+    "snoozeFailed": "Failed to update snooze",
+    "clearContext": "Reset AI Context",
+    "clearContextDone": "AI context reset — full history remains archived",
+    "clearContextFailed": "Failed to reset AI context",
+    "contextClearedDivider": "AI context reset · earlier history archived",
+    "insightsTitle": "Live Emotion & Intent",
+    "insightEmotion": "Mood",
+    "insightIntent": "Intent",
+    "activitiesTitle": "Recent Storefront Activity",
+    "activitiesEmpty": "No pre-chat browsing events recorded yet",
+    "intentComplaint": "Complaint",
+    "intentRefund": "After-Sales",
+    "intentShipping": "Shipping",
+    "intentInvoice": "Invoice",
+    "intentPurchase": "Pre-Sales",
+    "intentInquiry": "General"
   },
   "agents": {
     "boundaryTitle": "Zero Code/Shell Sandbox Boundary",

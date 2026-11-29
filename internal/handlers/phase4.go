@@ -226,6 +226,11 @@ func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
         iframe.contentWindow.postMessage({ target: 'vera-embed', action: 'requestHuman' }, '*');
       }
     },
+    trackEvent: function(evt){
+      if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage({ target: 'vera-embed', action: 'trackEvent', payload: evt || {} }, '*');
+      }
+    },
     on: function(event, cb){
       listeners[event] = listeners[event] || [];
       listeners[event].push(cb);

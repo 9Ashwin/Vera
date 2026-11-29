@@ -261,6 +261,7 @@ export interface MessageMetadata {
   handoff_package_id?: string
   reason?: string
   uncertain?: boolean
+  event?: string
 }
 
 export interface ChatMessage {
@@ -908,4 +909,26 @@ export interface SnoozeResult {
   conversation_id: string
   snoozed_until: string | null
   status: string
+}
+
+export interface VisitorInsight {
+  emotion_score: number
+  satisfaction_estimate: number
+  intent: string
+  summary: string
+  updated_at: string
+}
+
+export interface VisitorActivity {
+  id: string
+  event_type: string
+  title: string
+  page_url: string
+  metadata?: Record<string, unknown>
+  created_at: string
+}
+
+export interface VisitorInsightsBundle {
+  insight: VisitorInsight | null
+  activities: VisitorActivity[]
 }

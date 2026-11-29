@@ -366,6 +366,10 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 	if h.memorySvc != nil {
 		go h.memorySvc.ExtractAndSave(context.Background(), p.WorkspaceID, p.SubjectID, req.Content)
 	}
+	// Update real-time visitor emotion/intent insight snapshot asynchronously with zero chat latency.
+	if h.opsProSvc != nil {
+		go h.opsProSvc.RecordVisitorInsightFromMessage(context.Background(), p.WorkspaceID, p.SubjectID, req.Content)
+	}
 	// Evaluate declarative event automation rules asynchronously so chat latency is unaffected.
 	if h.automationSvc != nil {
 		msgContent := req.Content

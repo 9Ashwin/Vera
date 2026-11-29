@@ -177,6 +177,7 @@ type Conversation struct {
 	SkillGroupSlug     string             `json:"skill_group_slug"`
 	SnoozedUntil       pgtype.Timestamptz `json:"snoozed_until"`
 	Tags               []string           `json:"tags"`
+	ContextClearedAt   pgtype.Timestamptz `json:"context_cleared_at"`
 }
 
 type ConversationQaReport struct {
@@ -494,6 +495,27 @@ type Visitor struct {
 	Metadata    json.RawMessage    `json:"metadata"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type VisitorActivity struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	VisitorID   pgtype.UUID        `json:"visitor_id"`
+	EventType   string             `json:"event_type"`
+	Title       string             `json:"title"`
+	PageUrl     string             `json:"page_url"`
+	Metadata    json.RawMessage    `json:"metadata"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type VisitorInsight struct {
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	VisitorID            pgtype.UUID        `json:"visitor_id"`
+	EmotionScore         int32              `json:"emotion_score"`
+	SatisfactionEstimate int32              `json:"satisfaction_estimate"`
+	Intent               string             `json:"intent"`
+	Summary              string             `json:"summary"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
 }
 
 type VisitorMemory struct {

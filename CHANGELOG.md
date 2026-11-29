@@ -6,11 +6,43 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-29
+
+### Added
+- **Structured UI Cards & Action Protocol**:
+  - Added whitelisted `logistics_timeline` (auto-attached by `query_shipping` with anomaly highlights and one-tap quick actions) and `after_sales_options` (via `present_after_sales_options` tool) structured UI cards rendered in both Mobile H5 Customer Portal (`VisitorChatPage`) and Operator Desk (`DeskWorkbenchPage`).
+- **Active AI Run Registry & Instant Cancellation**:
+  - Added Redis Pub/Sub `realtime.RunRegistry` (`internal/realtime/run_registry.go`) and `POST /api/v1/visitor/conversations/{id}/cancel`, emitting `RUN_CANCELED` SSE events so visitors can stop in-flight AI generation immediately and operator handoff interrupts active LLM streams cleanly.
+- **Event-Driven ACD Smart Queue Auto-Assignment**:
+  - Added operator concurrency capacity & skill groups (`operators.max_concurrent_chats`, `operators.skill_groups`), workspace `auto_assign_enabled`, `PATCH /api/v1/desk/profile/capacity`, and `POST /api/v1/desk/acd/drain` for least-loaded automatic routing when conversations enter human queue, operators come online, or slots free up.
+- **Desk Efficiency Suite (Macros, Snooze, Tags, Canned Responses & Working Hours)**:
+  - Added one-click Desk Macros (`desk_macros`, `/api/v1/desk/macros/*`), Conversation Snooze (`conversations.snoozed_until` with automatic ticker wake-up), persistent conversation tags, `/` slash-triggered Canned Responses (`canned_responses`), Working Hours routing (`workspace_settings.working_hours*`) with off-hours offline leave-message fallback, and declarative `Event → Conditions → Actions` automation rules.
+- **Non-Destructive AI Context Clearance Barrier**:
+  - Added `conversations.context_cleared_at` and system barrier markers (`metadata.event == "context_cleared"`) via `POST /api/v1/desk/conversations/{id}/clear-context` and `POST /api/v1/visitor/conversations/{id}/clear-context`, letting operators or visitors reset the AI prompt window while preserving full history in PostgreSQL for Desk audit & Auto-QA.
+- **Real-Time Visitor Emotion/Intent Insights & Storefront Activity Trail**:
+  - Added `visitor_insights` and `visitor_activities` tables, zero-latency deterministic sentiment/intent analysis (`AnalyzeVisitorTurn`), `POST /api/v1/visitor/activities` + `/widget.js` `window.Vera.trackEvent(...)`, `GET /api/v1/desk/conversations/{id}/insights`, AI prompt injection (`<visitor_recent_activity>`), and Desk CRM real-time mood/intent & activity timeline cards.
+- **SSRF-Safe Website URL Knowledge Base Import**:
+  - Added `internal/knowledge/url_ingest.go` (`ValidatePublicURL` + dial-time & redirect SSRF blocking of private, loopback, CGNAT, and cloud-metadata IP ranges), `POST /api/v1/desk/knowledge/import-url`, and a Desk Knowledge Base **Import from URL** modal.
+- **Enterprise 4-Tier RBAC, Team Invitations & Public Sandbox Anti-Abuse**:
+  - Added 4-tier hierarchical RBAC (`owner > admin > operator > viewer`), member management, single/multi-use workspace invitation links (`/api/v1/desk/invitations`, `/api/v1/auth/invitations/{token}/accept`), token revocation on password reset/deactivation, and dual-window rate-limited ephemeral demo sandboxes with turn quotas and background cleanup.
+- **Two-Stage Input Guardrail, Internal Note Isolation & Governed Visitor Memory**:
+  - Added fast prompt-injection / jailbreak pre-checks, strict exclusion of operator private internal notes (`metadata.visibility == "internal"`) from LLM prompts and visitor APIs, and tiered cross-session visitor memory (`stable` vs. `ephemeral` with conflict-key replacement and TTL expiry).
+- **Documentation Site, Promo Video & Bilingual Showcase Refresh**:
+  - Added VitePress documentation site (`docs-site/` with dark mode, API reference, architecture & eval guides), embedded 1080p audio product walkthrough video, and refreshed all 13 ZH/EN screenshots.
+
+### Changed
+- **Assistant Runtime & Multi-Provider Routing**:
+  - Replaced legacy agent framework dependency with an explicit Twilight SDK assistant runtime featuring multi-provider routing (`primary` / `fast` / `fallback`), resilient loop guards, and modular domain services.
+- **Transactional Ledger Idempotency Hardening**:
+  - Hardened `tool_executions` claim path with atomic `ON CONFLICT` locking and detached writeback context so slow upstream responses never drop ledger state updates.
+- **Real CJK/EN PDF Ingestion**:
+  - Upgraded PDF parser to extract real CJK & English text cleanly (with `pdftotext` support and sample bilingual PDF fixture).
+
 ## [0.1.0] - 2026-11-28
 
 ### Added
 - **Decoupled Multi-Service Architecture**:
-  - Pure Go API server (`cmd/vera`, `:8088`) built on `chi/v5`, `pgx/v5`, ParadeDB PG17 + `pgvector`, Redis 7, and Microsoft Agent Framework for Go (MAF).
+  - Pure Go API server (`cmd/vera`, `:8088`) built on `chi/v5`, `pgx/v5`, ParadeDB PG17 + `pgvector`, and Redis 7.
   - Independent PostgreSQL-backed reference commerce microservice (`cmd/sample-commerce` & modular `examples/sample-commerce/`, `:8090`) communicating strictly over 5-minute anti-replay `HMAC-SHA256` signed HTTP.
   - Decoupled React 19 + Tailwind CSS v4 frontends (`VITE_APP_MODE=visitor` on `:5173` and `VITE_APP_MODE=desk` on `:5174`) sharing `@vera/ui` (`packages/ui/`).
 - **Transactional Safety & Two-Tier Approval Ledger**:
@@ -25,12 +57,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Three-column Operator Workbench with left-edge fisheye Timeline Minimap, clickable policy citations, cross-session Visitor Memory, AI Copilot read-only drafts, `⌘K` Command Palette, SLA Tickets with preset templates, Online Auto-QA (4-dimension scoring + promise-fulfillment verification), and Eval Studio (dual-layer Hard Gate + LLM-as-a-Judge + A/B diff + Langfuse OTLP sync).
   - Mobile H5 Customer Portal with streaming Markdown, collapsible AI progress stepper, order picker, multimodal image evidence upload, embeddable `/widget.js` SDK, and 5-star CSAT rating.
 - **Full Bilingual i18n & Dual-Flagship Multi-Workspace Support**:
-  - Dedicated frontend `web/src/i18n/` (`en.json` & `zh.json`, 666 parity-verified keys) and backend `internal/i18n/` (`en.json` & `zh.json`) with pre-seeded Chinese Flagship (`default`) and English Global (`global-flagship`) stores.
+  - Dedicated frontend `web/src/i18n/` (`en.json` & `zh.json`) and backend `internal/i18n/` (`en.json` & `zh.json`) with pre-seeded Chinese Flagship (`default`) and English Global (`global-flagship`) stores.
 - **Engineering Quality & Release Automation**:
   - Redis-backed resumable SSE stream buffer (`internal/realtime/stream_buffer.go`, `GET /api/v1/visitor/conversations/{id}/stream/resume`, `X-Vera-Run-ID`, `Last-Event-ID`) for reconnect/reload stream recovery.
   - Desensitized bilingual e-commerce evaluation fixtures (`testdata/evals/ecommerce_aftersales_{zh,en}.json` & `testdata/policies/`).
   - Full `sqlc` coverage across core and `sample-commerce` queries guarded by `scripts/check-sqlc-guard.sh`.
   - Dual-stack linting (`golangci-lint` v2 + ESLint 10 + `pnpm check:i18n` + TypeScript strict check), Playwright E2E test suite (`web/e2e/`), version metadata (`--version` & `/healthz`), modular GitHub Actions workflows (`go-lint.yml`, `backend-test.yml`, `frontend.yml`, `release.yml`), and `scripts/release.sh`.
 
-[Unreleased]: https://github.com/9Ashwin/Vera/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/9Ashwin/Vera/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/9Ashwin/Vera/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/9Ashwin/Vera/releases/tag/v0.1.0

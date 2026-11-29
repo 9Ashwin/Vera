@@ -24,7 +24,7 @@ export default withMermaid({
       { text: 'API 参考', link: '/04-api/01-api-overview' },
       { text: '评测与性能', link: '/05-eval-and-perf/01-eval-studio' },
       { text: '开发指南', link: '/06-development/01-dev-guide' },
-      { text: 'v0.1.0', link: '/07-releases/v0.1.0' },
+      { text: 'v0.2.0', link: '/07-releases/v0.2.0' },
     ],
 
     sidebar: [
@@ -74,6 +74,7 @@ export default withMermaid({
       {
         text: '版本发布',
         items: [
+          { text: 'v0.2.0 发布说明', link: '/07-releases/v0.2.0' },
           { text: 'v0.1.0 发布说明', link: '/07-releases/v0.1.0' },
         ],
       },

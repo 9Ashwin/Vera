@@ -301,6 +301,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
 	opsProSvc.SetAuthService(authSvc)
+	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
 	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
 	_ = opsProSvc.EnsureDefaultAgentProfiles(ctx, authSvc.DefaultWorkspaceID())
 	_ = opsProSvc.EnsureDefaultCannedResponses(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
 import {
+  Activity,
   AlertTriangle,
   ArrowUp,
   Brain,
@@ -17,6 +18,7 @@ import {
   PanelRight,
   Plus,
   RotateCcw,
+  Scissors,
   Search,
   Sparkles,
   Trash2,
@@ -38,6 +40,7 @@ import type {
   SkillGroup,
   ToolExecutionRecord,
   UploadedAttachment,
+  VisitorInsightsBundle,
   VisitorMemory,
 } from '@/lib/types'
 import { FloatingToast, Kbd, ModalDialog, PopoverPanel, UserAvatar, cn, formatTime } from '@vera/ui'
@@ -107,6 +110,7 @@ export function DeskWorkbenchPage() {
   const [visibility, setVisibility] = useState<'public' | 'internal'>('public')
   const [busy, setBusy] = useState(false)
   const [memories, setMemories] = useState<VisitorMemory[]>([])
+  const [insights, setInsights] = useState<VisitorInsightsBundle | null>(null)
   const [newMemCat, setNewMemCat] = useState<VisitorMemory['category']>('preference')
   const [newMemText, setNewMemText] = useState('')
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
@@ -227,11 +231,12 @@ export function DeskWorkbenchPage() {
   const refreshDetail = useCallback(
     async (convId: string) => {
       if (!token || !convId) return
-      const [detail, trace, crmData, memList] = await Promise.all([
+      const [detail, trace, crmData, memList, insightData] = await Promise.all([
         deskApi.getConversation(token, convId),
         deskApi.listToolExecutions(token, convId),
         deskApi.getConversationCRM(token, convId).catch(() => null),
         deskApi.listConversationMemories(token, convId).catch(() => []),
+        deskApi.getConversationInsights(token, convId).catch(() => null),
       ])
       setActiveConv(detail.conversation)
       setMessages(detail.messages ?? [])
@@ -239,6 +244,7 @@ export function DeskWorkbenchPage() {
       setToolTrace(trace)
       setCrm(crmData)
       setMemories(memList)
+      setInsights(insightData)
     },
     [token],
   )
@@ -318,6 +324,20 @@ export function DeskWorkbenchPage() {
       await Promise.all([refreshList(), refreshDetail(activeId)])
     } catch {
       setTicketNotice(t('wb.snoozeFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleClearContext = async () => {
+    if (!token || !activeId || busy) return
+    setBusy(true)
+    try {
+      await deskApi.clearContext(token, activeId)
+      setTicketNotice(t('wb.clearContextDone'))
+      await refreshDetail(activeId)
+    } catch {
+      setTicketNotice(t('wb.clearContextFailed'))
     } finally {
       setBusy(false)
     }
@@ -693,6 +713,16 @@ export function DeskWorkbenchPage() {
 
                 <button
                   type="button"
+                  disabled={busy}
+                  onClick={() => void handleClearContext()}
+                  title={t('wb.clearContext')}
+                  className="inline-flex shrink-0 items-center justify-center rounded-lg p-1.5 text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
+                >
+                  <Scissors className="h-3.5 w-3.5" />
+                </button>
+
+                <button
+                  type="button"
                   disabled={assistLoading}
                   onClick={() => void handleGenerateAssist()}
                   className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
@@ -833,6 +863,24 @@ export function DeskWorkbenchPage() {
                     }
 
                     if (m.role === 'system') {
+                      if (meta.event === 'context_cleared') {
+                        return (
+                          <div key={m.id} className="space-y-4">
+                            {dayDividerEl}
+                            <div className="flex items-center gap-3 py-1">
+                              <div className="h-px flex-1 border-t border-dashed border-zinc-300" />
+                              <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-zinc-500">
+                                <Scissors className="h-3 w-3 text-zinc-400" />
+                                <span>{t('wb.contextClearedDivider')}</span>
+                                <span className="text-[10px] font-normal text-zinc-400 tabular-nums">
+                                  {formatTime(m.created_at)}
+                                </span>
+                              </span>
+                              <div className="h-px flex-1 border-t border-dashed border-zinc-300" />
+                            </div>
+                          </div>
+                        )
+                      }
                       return (
                         <div key={m.id} className="space-y-4">
                           {dayDividerEl}
@@ -1335,6 +1383,81 @@ export function DeskWorkbenchPage() {
                         </div>
                       )}
                     </div>
+
+                    {/* Real-Time Emotion & Intent Insights + Storefront Activity Trail */}
+                    {(insights?.insight || (insights?.activities?.length ?? 0) > 0) && (
+                      <div className="space-y-3 py-4">
+                        {insights?.insight && (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <h4 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
+                                <Activity className="h-3.5 w-3.5 text-zinc-400" />
+                                {t('wb.insightsTitle')}
+                              </h4>
+                              <span
+                                className={cn(
+                                  'rounded-full px-2 py-0.5 text-[10px] font-medium tabular-nums',
+                                  insights.insight.emotion_score <= 2
+                                    ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/80'
+                                    : insights.insight.emotion_score >= 4
+                                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80'
+                                      : 'bg-zinc-100 text-zinc-700',
+                                )}
+                              >
+                                {t('wb.insightEmotion')} {insights.insight.emotion_score}/5
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] text-zinc-400">{t('wb.insightIntent')}</span>
+                              <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
+                                {insights.insight.intent === 'complaint'
+                                  ? t('wb.intentComplaint')
+                                  : insights.insight.intent === 'refund'
+                                    ? t('wb.intentRefund')
+                                    : insights.insight.intent === 'shipping'
+                                      ? t('wb.intentShipping')
+                                      : insights.insight.intent === 'invoice'
+                                        ? t('wb.intentInvoice')
+                                        : insights.insight.intent === 'purchase'
+                                          ? t('wb.intentPurchase')
+                                          : t('wb.intentInquiry')}
+                              </span>
+                            </div>
+                            <p className="rounded-lg bg-white px-2.5 py-2 text-[11px] leading-relaxed text-zinc-600 ring-1 ring-zinc-200/60">
+                              {insights.insight.summary}
+                            </p>
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          <h4 className="text-[11px] font-medium text-zinc-600">
+                            {t('wb.activitiesTitle')} ({insights?.activities?.length ?? 0})
+                          </h4>
+                          {(insights?.activities?.length ?? 0) === 0 ? (
+                            <p className="text-[11px] text-zinc-400">{t('wb.activitiesEmpty')}</p>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {(insights?.activities ?? []).slice(0, 6).map((act) => (
+                                <div
+                                  key={act.id}
+                                  className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] ring-1 ring-zinc-200/60"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="truncate font-medium text-zinc-700">{act.title}</span>
+                                    <span className="shrink-0 text-[10px] text-zinc-400 tabular-nums">
+                                      {formatTime(act.created_at)}
+                                    </span>
+                                  </div>
+                                  {act.page_url && (
+                                    <div className="truncate text-[10px] text-zinc-400">{act.page_url}</div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Cross-session Visitor Long-Term Memory (progressive disclosure form) */}
                     <div className="py-4">

@@ -185,7 +185,7 @@ UPDATE conversations
 SET snoozed_until = $3,
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at
 `
 
 type SetConversationSnoozeParams struct {
@@ -211,6 +211,7 @@ func (q *Queries) SetConversationSnooze(ctx context.Context, arg SetConversation
 		&i.SkillGroupSlug,
 		&i.SnoozedUntil,
 		&i.Tags,
+		&i.ContextClearedAt,
 	)
 	return i, err
 }

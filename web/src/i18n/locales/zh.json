@@ -404,7 +404,22 @@
     "snoozeClear": "取消延后",
     "snoozeSuccess": "已设置会话延后提醒",
     "snoozeCleared": "已取消延后提醒",
-    "snoozeFailed": "更新延后提醒失败"
+    "snoozeFailed": "更新延后提醒失败",
+    "clearContext": "重置 AI 上下文",
+    "clearContextDone": "已重置 AI 上下文，以上历史仍完整归档保留",
+    "clearContextFailed": "重置 AI 上下文失败",
+    "contextClearedDivider": "AI 上下文已重置 · 以上历史已归档",
+    "insightsTitle": "实时情绪与意图洞察",
+    "insightEmotion": "情绪分",
+    "insightIntent": "主意图",
+    "activitiesTitle": "进线浏览轨迹",
+    "activitiesEmpty": "暂无进线前页面或商品浏览记录",
+    "intentComplaint": "投诉风险",
+    "intentRefund": "售后退换",
+    "intentShipping": "物流进度",
+    "intentInvoice": "发票开具",
+    "intentPurchase": "售前咨询",
+    "intentInquiry": "常规咨询"
   },
   "agents": {
     "boundaryTitle": "零代码 / Shell 沙箱安全边界",

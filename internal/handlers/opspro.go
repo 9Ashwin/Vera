@@ -502,3 +502,50 @@ func (h *OpsProHandler) DrainACDQueue(w http.ResponseWriter, r *http.Request) {
 		"assignments":    assignments,
 	})
 }
+
+// --- Context Clearance Barrier & Real-Time Visitor Insights / Activities ---
+
+func (h *OpsProHandler) ClearConversationContext(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	res, err := h.svc.ClearConversationContext(r.Context(), p, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *OpsProHandler) TrackVisitorActivity(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var in opspro.TrackActivityInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	act, err := h.svc.TrackVisitorActivity(r.Context(), p.WorkspaceID, p.SubjectID, in)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, act)
+}
+
+func (h *OpsProHandler) GetConversationInsights(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid conversation id"))
+		return
+	}
+	bundle, err := h.svc.GetConversationInsights(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, bundle)
+}
