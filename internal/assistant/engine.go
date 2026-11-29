@@ -354,7 +354,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			}
 		}
 
-		if strings.TrimSpace(text) != "" {
+		if ctx.Err() == nil && strings.TrimSpace(text) != "" {
 			meta := map[string]any{
 				"run_id":     runID,
 				"trace_id":   traceID,

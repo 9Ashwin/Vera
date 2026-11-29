@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Preempt-Cancel Follow-Up Messages & External IM Burst Debounce**:
+  - Rapid visitor follow-up messages on `/api/v1/visitor/conversations/{id}/messages` now preempt-cancel any in-flight AI run (`superseded_by_new_message`), acquire the conversation lock cleanly, and generate a single coherent reply over the full PostgreSQL message history; `VisitorChatPage` allows typing and sending follow-ups mid-stream without waiting for manual stop.
+  - Wired `RunRegistry`, per-conversation lock preemption, human-handling short-circuit (`routed_to_operator`), and optional per-channel `config.debounce_ms` burst coalescing into `/api/v1/channels/{id}/webhook` (ready for Feishu Bot, WeCom, and WeChat MP burst messages).
+
 ## [0.2.0] - 2026-11-29
 
 ### Added

@@ -507,8 +507,13 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 	}
 
 	lockToken := uuid.NewString()
+	if h.runRegistry != nil {
+		// Preempt any in-flight AI run for this conversation so rapid follow-up messages
+		// supersede stale generation and trigger one coherent reply over the full PG history.
+		h.runRegistry.Cancel(r.Context(), convID, "superseded_by_new_message")
+	}
 	if h.broker != nil {
-		acquired, lErr := h.broker.AcquireConvLock(r.Context(), convID, lockToken, 60*time.Second)
+		acquired, lErr := acquireConvLockWithPreempt(r.Context(), h.broker, convID, lockToken, 60*time.Second, 1500*time.Millisecond)
 		if lErr == nil && !acquired {
 			_ = h.broker.EnqueueBurst(r.Context(), convID, req.Content)
 			emit(assistant.AGUIEvent{
@@ -638,6 +643,33 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		}
 		currentPrompt = strings.Join(queued, "\n")
 	}
+}
+
+// acquireConvLockWithPreempt tries to acquire the per-conversation Redis lock, retrying briefly
+// so a just-preempted AI run has time to unwind and release its lock before falling back to burst queueing.
+func acquireConvLockWithPreempt(ctx context.Context, broker *realtime.Broker, convID uuid.UUID, token string, ttl, waitBudget time.Duration) (bool, error) {
+	if broker == nil {
+		return true, nil
+	}
+	acquired, err := broker.AcquireConvLock(ctx, convID, token, ttl)
+	if err != nil || acquired || waitBudget <= 0 {
+		return acquired, err
+	}
+	deadline := time.Now().Add(waitBudget)
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-ticker.C:
+			acquired, err = broker.AcquireConvLock(ctx, convID, token, ttl)
+			if err != nil || acquired {
+				return acquired, err
+			}
+		}
+	}
+	return false, nil
 }
 
 func (h *ChatHandler) ListDeskConversations(w http.ResponseWriter, r *http.Request) {

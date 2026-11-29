@@ -350,7 +350,14 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     async (textOverride?: string, cardOverride?: OrderCard) => {
       const text = (textOverride ?? input).trim()
       const atts = pendingImages
-      if ((!text && !cardOverride && atts.length === 0) || !token || !activeConv || sending) return
+      if ((!text && !cardOverride && atts.length === 0) || !token || !activeConv) return
+
+      // If an AI stream is already running, abort it cleanly so the new follow-up message
+      // supersedes it both on the client and via backend RunRegistry preemption.
+      if (streamAbortRef.current) {
+        streamAbortRef.current.abort()
+      }
+
       const content =
         text ||
         (cardOverride
@@ -391,6 +398,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           activeConv.id,
           content,
           (evt: AGUIEvent) => {
+            if (streamAbortRef.current !== ac) return
             if (evt.type === 'TEXT_MESSAGE_CONTENT') {
               setStreamingText((prev) => prev + evt.delta)
               scrollToBottom()
@@ -434,7 +442,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               } else if (evt.name === 'ROUTED_TO_OPERATOR') {
                 setNotice('消息已同步发送给当前接待您的人工坐席。')
               } else if (evt.name === 'RUN_CANCELED') {
-                setNotice(t('visitor.stoppedNotice'))
+                if (evt.value?.reason !== 'superseded_by_new_message') {
+                  setNotice(t('visitor.stoppedNotice'))
+                }
               }
             } else if (evt.type === 'RUN_ERROR') {
               setNotice(evt.message)
@@ -445,6 +455,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           ac.signal,
         )
       } catch (err: unknown) {
+        if (streamAbortRef.current !== ac) return
         if (err instanceof DOMException && err.name === 'AbortError') {
           setNotice(t('visitor.stoppedNotice'))
         } else {
@@ -453,17 +464,17 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       } finally {
         if (streamAbortRef.current === ac) {
           streamAbortRef.current = null
+          setSending(false)
+          setStreamingText('')
+          setStreamingReasoning('')
+          setLiveSteps([])
+          setLiveCitations([])
+          setLiveCards([])
+          await loadConversation(token, activeConv.id)
         }
-        setSending(false)
-        setStreamingText('')
-        setStreamingReasoning('')
-        setLiveSteps([])
-        setLiveCitations([])
-        setLiveCards([])
-        await loadConversation(token, activeConv.id)
       }
     },
-    [activeConv, embedMode, input, loadConversation, pendingImages, sending, t, token, visitor?.subject_id],
+    [activeConv, embedMode, input, loadConversation, pendingImages, t, token, visitor?.subject_id],
   )
 
   const handleStopGenerating = useCallback(async () => {
@@ -1168,7 +1179,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             placeholder={t('visitor.inputPlaceholder')}
             className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
           />
-          {sending ? (
+          {sending && !input.trim() && pendingImages.length === 0 ? (
             <button
               type="button"
               onClick={() => void handleStopGenerating()}

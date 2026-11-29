@@ -170,8 +170,10 @@ func (r *RunRegistry) Cancel(ctx context.Context, convID uuid.UUID, reason strin
 				canceled = true
 			}
 		}
-		if payload, err := json.Marshal(cancelSignalPayload{RunID: activeRunID, Reason: reason}); err == nil {
-			_ = r.rdb.Publish(ctx, runCancelChan(convID), payload).Err()
+		if canceled && activeRunID != "" {
+			if payload, err := json.Marshal(cancelSignalPayload{RunID: activeRunID, Reason: reason}); err == nil {
+				_ = r.rdb.Publish(ctx, runCancelChan(convID), payload).Err()
+			}
 		}
 	}
 	return canceled, activeRunID

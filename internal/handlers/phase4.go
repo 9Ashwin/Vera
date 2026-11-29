@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
@@ -40,6 +41,7 @@ type Phase4Handler struct {
 	convSvc          *conversation.Service
 	engine           *assistant.Engine
 	broker           *realtime.Broker
+	runRegistry      *realtime.RunRegistry
 	visitorAppURL    string
 	onOperatorOnline func(workspaceID uuid.UUID)
 }
@@ -47,6 +49,12 @@ type Phase4Handler struct {
 // SetOperatorOnlineHook registers an ACD queue-drain callback invoked when an operator becomes online.
 func (h *Phase4Handler) SetOperatorOnlineHook(fn func(workspaceID uuid.UUID)) {
 	h.onOperatorOnline = fn
+}
+
+// ConfigureRunRegistry wires active AI run tracking so external IM webhooks (e.g. Feishu)
+// preempt stale in-flight runs cleanly when visitors send burst follow-up messages.
+func (h *Phase4Handler) ConfigureRunRegistry(reg *realtime.RunRegistry) {
+	h.runRegistry = reg
 }
 
 func NewPhase4Handler(
@@ -486,23 +494,6 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 	if h.memorySvc != nil {
 		go h.memorySvc.ExtractAndSave(context.Background(), wsID, visitorID, msgText)
 	}
-
-	var reply strings.Builder
-	for evt, sErr := range h.engine.RunStream(r.Context(), assistant.RunInput{
-		WorkspaceID:     wsID,
-		ConversationID:  convID,
-		VisitorID:       visitorID,
-		BuyerExternalID: extID,
-		UserMessage:     msgText,
-	}) {
-		if evt.Type == "TEXT_MESSAGE_CONTENT" {
-			reply.WriteString(evt.Delta)
-		}
-		if sErr != nil {
-			break
-		}
-	}
-
 	if h.broker != nil {
 		_ = h.broker.PublishWorkspace(r.Context(), wsID, realtime.Event{
 			Type:           "VISITOR_MESSAGE",
@@ -514,11 +505,135 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		})
 	}
 
+	// If a human operator already owns the conversation in Desk, do not let AI auto-reply on the IM channel.
+	if conv, cErr := h.convSvc.Get(r.Context(), wsID, convID); cErr == nil && conv.Status == string(conversation.StatusHumanHandling) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"conversation_id":    convID.String(),
+			"channel_kind":       ch.Kind,
+			"routed_to_operator": true,
+			"reply":              "",
+		})
+		return
+	}
+
+	runID := uuid.NewString()
+	if h.runRegistry != nil {
+		h.runRegistry.Cancel(r.Context(), convID, "superseded_by_new_message")
+	}
+	lockToken := uuid.NewString()
+	if h.broker != nil {
+		acquired, lErr := acquireConvLockWithPreempt(r.Context(), h.broker, convID, lockToken, 60*time.Second, 1500*time.Millisecond)
+		if lErr == nil && !acquired {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"conversation_id": convID.String(),
+				"channel_kind":    ch.Kind,
+				"superseded":      true,
+				"reply":           "",
+			})
+			return
+		}
+		defer func() {
+			relCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = h.broker.ReleaseConvLock(relCtx, convID, lockToken)
+		}()
+	}
+
+	runCtx := r.Context()
+	if h.runRegistry != nil {
+		var cleanupRun func()
+		runCtx, cleanupRun = h.runRegistry.Register(r.Context(), convID, runID)
+		defer cleanupRun()
+	}
+
+	// Optional per-channel burst debounce (config.debounce_ms, e.g. 800ms for Feishu/WeCom):
+	// if another message arrives during the debounce window, this run is superseded cleanly
+	// so the latest message replies once over the full accumulated PG history.
+	if debounceMs := channelDebounceMs(ch.Config); debounceMs > 0 {
+		timer := time.NewTimer(time.Duration(debounceMs) * time.Millisecond)
+		select {
+		case <-runCtx.Done():
+			timer.Stop()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"conversation_id": convID.String(),
+				"channel_kind":    ch.Kind,
+				"superseded":      true,
+				"reply":           "",
+			})
+			return
+		case <-timer.C:
+		}
+	}
+
+	var reply strings.Builder
+	for evt, sErr := range h.engine.RunStream(runCtx, assistant.RunInput{
+		WorkspaceID:     wsID,
+		ConversationID:  convID,
+		VisitorID:       visitorID,
+		BuyerExternalID: extID,
+		UserMessage:     msgText,
+	}) {
+		if _, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"conversation_id": convID.String(),
+				"channel_kind":    ch.Kind,
+				"superseded":      true,
+				"reply":           "",
+			})
+			return
+		}
+		if evt.Type == "TEXT_MESSAGE_CONTENT" {
+			reply.WriteString(evt.Delta)
+		}
+		if sErr != nil {
+			break
+		}
+	}
+	if _, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"conversation_id": convID.String(),
+			"channel_kind":    ch.Kind,
+			"superseded":      true,
+			"reply":           "",
+		})
+		return
+	}
+
+	if h.broker != nil && strings.TrimSpace(reply.String()) != "" {
+		pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = h.broker.PublishWorkspace(pubCtx, wsID, realtime.Event{
+			Type:           "ASSISTANT_MESSAGE",
+			ConversationID: convID.String(),
+			Payload: map[string]any{
+				"role":         "assistant",
+				"channel_kind": ch.Kind,
+				"run_id":       runID,
+				"timestamp":    time.Now().UnixMilli(),
+			},
+		})
+		cancel()
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"conversation_id": convID.String(),
 		"channel_kind":    ch.Kind,
 		"reply":           strings.TrimSpace(reply.String()),
 	})
+}
+
+func channelDebounceMs(rawConfig []byte) int {
+	if len(rawConfig) == 0 {
+		return 0
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(rawConfig, &cfg); err != nil {
+		return 0
+	}
+	v, ok := cfg["debounce_ms"].(float64)
+	if !ok || v <= 0 {
+		return 0
+	}
+	return min(int(v), 5000)
 }
 
 func channelKindLabel(k string) string {

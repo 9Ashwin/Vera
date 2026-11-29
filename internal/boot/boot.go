@@ -359,6 +359,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,
 		knowledgeSvc, fallbackSvc, convSvc, engine, broker, cfg.VisitorAppURL,
 	)
+	phase4Handler.ConfigureRunRegistry(runRegistry)
 	phase4Handler.SetOperatorOnlineHook(func(wsID uuid.UUID) {
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
