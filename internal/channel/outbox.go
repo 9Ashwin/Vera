@@ -139,6 +139,14 @@ func WithWorkerBatchSize(batchSize int32) OutboxOption {
 	}
 }
 
+// WithWorkerChannelType restricts StartWorker polling ticks to a specific channel_type.
+// When empty (default), StartWorker claims due rows across all channel types.
+func WithWorkerChannelType(channelType string) OutboxOption {
+	return func(s *OutboxService) {
+		s.workerChannelType = strings.TrimSpace(channelType)
+	}
+}
+
 // WithClock overrides the time source used for backoff scheduling (primarily for tests).
 func WithClock(now func() time.Time) OutboxOption {
 	return func(s *OutboxService) {
@@ -159,6 +167,7 @@ type OutboxService struct {
 	maxBackoff         time.Duration
 	defaultMaxAttempts int32
 	workerBatchSize    int32
+	workerChannelType  string
 	now                func() time.Time
 	wg                 sync.WaitGroup
 }
@@ -413,7 +422,7 @@ func (s *OutboxService) runWorkerTick(ctx context.Context) {
 			slog.Error("recovered panic in channel outbox worker", "panic", r)
 		}
 	}()
-	if _, err := s.ProcessOnce(ctx, "", s.workerBatchSize); err != nil && !errors.Is(err, context.Canceled) {
+	if _, err := s.ProcessOnce(ctx, s.workerChannelType, s.workerBatchSize); err != nil && !errors.Is(err, context.Canceled) {
 		slog.Error("channel outbox worker tick failed", "error", err)
 	}
 }

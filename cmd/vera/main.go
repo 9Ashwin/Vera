@@ -90,7 +90,53 @@ func main() {
 	}
 }
 
+func newADKLauncher() launcher.Launcher {
+	return universal.NewLauncher(
+		console.NewLauncher(),
+		web.NewLauncher(
+			webui.NewLauncher(),
+			a2a.NewLauncher(),
+			appinfo.NewLauncher(),
+			api.NewLauncher(),
+		),
+	)
+}
+
+func isADKHelpRequest(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		return true
+	}
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			return true
+		}
+	}
+	return false
+}
+
+func printADKUsage(l launcher.Launcher) {
+	fmt.Println("Usage: vera adk <command> [flags]")
+	fmt.Println()
+	fmt.Println("Commands:")
+	fmt.Println("  console                  Start an interactive CLI chat session with the Vera ADK agent")
+	fmt.Println("  web [sublaunchers...]    Start the ADK HTTP server with webui, a2a, appinfo, and api sublaunchers")
+	fmt.Println("                           (defaults to -write-timeout 10m unless explicitly overridden)")
+	fmt.Println()
+	fmt.Println("ADK Launcher Syntax:")
+	fmt.Println(l.CommandLineSyntax())
+}
+
 func runADKCLI(rawArgs []string) {
+	l := newADKLauncher()
+	if isADKHelpRequest(rawArgs) {
+		printADKUsage(l)
+		return
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -138,16 +184,10 @@ func runADKCLI(rawArgs []string) {
 		}
 	}
 
-	l := universal.NewLauncher(
-		console.NewLauncher(),
-		web.NewLauncher(
-			webui.NewLauncher(),
-			a2a.NewLauncher(),
-			appinfo.NewLauncher(),
-			api.NewLauncher(),
-		),
-	)
 	if err := l.Execute(ctx, launcherCfg, args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
 		slog.Error("vera adk launcher failed", "error", err)
 		fmt.Fprintf(os.Stderr, "\n%s\n", l.CommandLineSyntax())
 		os.Exit(1)

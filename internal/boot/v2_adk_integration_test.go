@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"github.com/9Ashwin/vera/internal/config"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/redact"
+	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -172,6 +174,13 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse channel uuid: %v", err)
 		}
+		chPG := pgtype.UUID{Bytes: chUUID, Valid: true}
+		t.Cleanup(func() {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _ = app.Pool.Exec(cleanupCtx, `DELETE FROM channel_message_outbox WHERE channel_id = $1`, chPG)
+			_, _ = app.Pool.Exec(cleanupCtx, `DELETE FROM channels WHERE id = $1`, chPG)
+		})
 
 		wsID := app.AuthService.DefaultWorkspaceID()
 		payloadJSON, err := channel.MarshalOutboundPayload(channel.OutboundMessage{
@@ -183,7 +192,7 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 		}
 		row, inserted, err := app.OutboxService.Enqueue(ctx, channel.EnqueueInput{
 			WorkspaceID:    pgtype.UUID{Bytes: wsID, Valid: true},
-			ChannelID:      pgtype.UUID{Bytes: chUUID, Valid: true},
+			ChannelID:      chPG,
 			ChannelType:    channel.TypeWebhook,
 			ExternalUserID: "outbox-user-1",
 			IdempotencyKey: "v2-test-dead-" + uuid.NewString(),
@@ -194,6 +203,11 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 			t.Fatalf("enqueue outbox: err=%v inserted=%v", err, inserted)
 		}
 		outboxUUID := uuid.UUID(row.ID.Bytes)
+		t.Cleanup(func() {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _ = app.Pool.Exec(cleanupCtx, `DELETE FROM channel_message_outbox WHERE id = $1`, row.ID)
+		})
 
 		// Mark the row dead directly via sqlc so retry behavior is deterministic.
 		if _, err := app.Queries.MarkChannelOutboxDead(ctx, sqlc.MarkChannelOutboxDeadParams{
@@ -289,6 +303,51 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 		for _, m := range msgs {
 			if strings.Contains(m.Content, "STALE-PREEMPTED-ASSISTANT-REPLY") {
 				t.Fatalf("stale assistant message leaked into PostgreSQL messages: %+v", m)
+			}
+		}
+
+		// Auto-claim via public operator reply on an ai_handling conversation MUST also tombstone the fence.
+		autoConv, err := app.ConversationService.Create(ctx, wsID, visID, visExt)
+		if err != nil {
+			t.Fatalf("create auto-claim conversation: %v", err)
+		}
+		autoConvID := uuid.UUID(autoConv.ID.Bytes)
+		autoConvPG := pgtype.UUID{Bytes: autoConvID, Valid: true}
+		autoTok, err := app.FenceService.Acquire(ctx, wsPG, autoConvPG, "run-stale-autoclaim-1")
+		if err != nil {
+			t.Fatalf("acquire auto-claim fence: %v", err)
+		}
+
+		replyRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+autoConvID.String()+"/reply", map[string]any{
+			"content":    "Operator auto-claim takeover reply",
+			"visibility": "public",
+		}, deskHdr)
+		if replyRec.Code != http.StatusCreated {
+			t.Fatalf("operator auto-claim reply failed: %d %s", replyRec.Code, replyRec.Body.String())
+		}
+
+		autoStaleErr := app.FenceService.GuardTx(ctx, autoTok, func(q *sqlc.Queries) error {
+			_, err := q.CreateMessage(ctx, sqlc.CreateMessageParams{
+				ConversationID: autoConvPG,
+				WorkspaceID:    wsPG,
+				Role:           "assistant",
+				SenderID:       "assistant",
+				Content:        "STALE-AUTOCLAIM-ASSISTANT-REPLY",
+				Metadata:       []byte(`{}`),
+			})
+			return err
+		})
+		if !errors.Is(autoStaleErr, runtimefence.ErrFenceTombstoned) {
+			t.Fatalf("expected GuardTx to return ErrFenceTombstoned after operator auto-claim, got: %v", autoStaleErr)
+		}
+
+		autoMsgs, err := app.ConversationService.ListMessages(ctx, wsID, autoConvID)
+		if err != nil {
+			t.Fatalf("list auto-claim messages: %v", err)
+		}
+		for _, m := range autoMsgs {
+			if strings.Contains(m.Content, "STALE-AUTOCLAIM-ASSISTANT-REPLY") {
+				t.Fatalf("stale assistant message leaked after operator auto-claim: %+v", m)
 			}
 		}
 	})

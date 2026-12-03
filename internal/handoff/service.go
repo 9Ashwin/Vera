@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/9Ashwin/vera/internal/apperror"
@@ -72,6 +73,24 @@ func (s *Service) SetFenceService(svc *runtimefence.Service) {
 	s.fenceSvc = svc
 }
 
+func (s *Service) tombstoneFence(ctx context.Context, workspaceID, convID uuid.UUID, reason string) {
+	if s.fenceSvc == nil {
+		return
+	}
+	if err := s.fenceSvc.Tombstone(
+		ctx,
+		pgtype.UUID{Bytes: workspaceID, Valid: true},
+		pgtype.UUID{Bytes: convID, Valid: true},
+	); err != nil {
+		slog.Warn("tombstone runtime fence failed",
+			"reason", reason,
+			"workspace_id", workspaceID,
+			"conversation_id", convID,
+			"error", err,
+		)
+	}
+}
+
 // SetLifecycleHooks registers optional callbacks for skill-group routing on Escalate and online Auto-QA on Resolve.
 func (s *Service) SetLifecycleHooks(
 	onEscalate func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string),
@@ -128,14 +147,8 @@ func (s *Service) Escalate(ctx context.Context, in EscalateInput) (sqlc.HandoffP
 	if _, err := s.convSvc.UpdateStatus(ctx, in.WorkspaceID, in.ConversationID, conversation.StatusHumanHandling, nil); err != nil {
 		return sqlc.HandoffPackage{}, err
 	}
-	if s.fenceSvc != nil {
-		if _, inActiveFence := runtimefence.FromContext(ctx); !inActiveFence {
-			_ = s.fenceSvc.Tombstone(
-				ctx,
-				pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
-				pgtype.UUID{Bytes: in.ConversationID, Valid: true},
-			)
-		}
+	if _, inActiveFence := runtimefence.FromContext(ctx); !inActiveFence {
+		s.tombstoneFence(ctx, in.WorkspaceID, in.ConversationID, "escalate")
 	}
 	if s.onEscalate != nil {
 		s.onEscalate(ctx, in.WorkspaceID, in.ConversationID, in.Intent+" "+in.Reason)
@@ -252,13 +265,7 @@ func (s *Service) Claim(ctx context.Context, op auth.Principal, convID uuid.UUID
 	if err != nil {
 		return sqlc.Conversation{}, err
 	}
-	if s.fenceSvc != nil {
-		_ = s.fenceSvc.Tombstone(
-			ctx,
-			pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
-			pgtype.UUID{Bytes: convID, Valid: true},
-		)
-	}
+	s.tombstoneFence(ctx, op.WorkspaceID, convID, "claim")
 	_ = s.queries.UpdateHandoffPackageStatus(ctx, sqlc.UpdateHandoffPackageStatusParams{
 		WorkspaceID:    pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
 		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
@@ -304,6 +311,7 @@ func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, conv
 	if visibility == "public" && (!existing.AssignedOperatorID.Valid || existing.Status != string(conversation.StatusHumanHandling)) {
 		opID := op.SubjectID
 		if _, err := s.convSvc.UpdateStatus(ctx, op.WorkspaceID, convID, conversation.StatusHumanHandling, &opID); err == nil {
+			s.tombstoneFence(ctx, op.WorkspaceID, convID, "operator_auto_claim")
 			_ = s.queries.UpdateHandoffPackageStatus(ctx, sqlc.UpdateHandoffPackageStatusParams{
 				WorkspaceID:    pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
 				ConversationID: pgtype.UUID{Bytes: convID, Valid: true},

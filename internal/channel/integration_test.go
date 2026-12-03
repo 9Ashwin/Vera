@@ -294,13 +294,30 @@ func (s *stubAdapter) Send(ctx context.Context, cfg ChannelConfig, msg OutboundM
 	return s.sendFn(ctx, cfg, msg)
 }
 
+type scopedChannelResolver struct {
+	inner       ChannelResolver
+	channelType string
+}
+
+func (r scopedChannelResolver) ResolveChannel(ctx context.Context, workspaceID, channelID pgtype.UUID) (ChannelConfig, string, error) {
+	cfg, _, err := r.inner.ResolveChannel(ctx, workspaceID, channelID)
+	if err != nil {
+		return ChannelConfig{}, "", err
+	}
+	return cfg, r.channelType, nil
+}
+
 func TestOutboxServiceLivePG(t *testing.T) {
 	t.Run("idempotent enqueue", func(t *testing.T) {
 		fx := setupLivePG(t)
-		ch := fx.createChannel(t, "webhook", "Outbox Idem Channel", map[string]any{
+		chType := "webhook_test_" + uuid.NewString()[:8]
+		ch := fx.createChannel(t, TypeWebhook, "Outbox Idem Channel", map[string]any{
 			"webhook_url": "https://example.invalid/outbox",
 		})
-		resolver := NewQueriesChannelResolver(fx.queries)
+		resolver := scopedChannelResolver{
+			inner:       NewQueriesChannelResolver(fx.queries),
+			channelType: chType,
+		}
 		reg := NewRegistry(nil)
 		svc := NewOutboxService(fx.queries, reg, resolver)
 
@@ -311,7 +328,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 		in := EnqueueInput{
 			WorkspaceID:    fx.workspaceID,
 			ChannelID:      ch.ID,
-			ChannelType:    TypeWebhook,
+			ChannelType:    chType,
 			ExternalUserID: "u-idem",
 			IdempotencyKey: "idem-key-" + uuid.NewString(),
 			Payload:        payload,
@@ -331,8 +348,12 @@ func TestOutboxServiceLivePG(t *testing.T) {
 
 	t.Run("concurrent ProcessOnce SKIP LOCKED non-overlap", func(t *testing.T) {
 		fxConc := setupLivePG(t)
-		chConc := fxConc.createChannel(t, "webhook", "Concurrent Channel", map[string]any{})
-		resConc := NewQueriesChannelResolver(fxConc.queries)
+		chType := "webhook_test_" + uuid.NewString()[:8]
+		chConc := fxConc.createChannel(t, TypeWebhook, "Concurrent Channel", map[string]any{})
+		resConc := scopedChannelResolver{
+			inner:       NewQueriesChannelResolver(fxConc.queries),
+			channelType: chType,
+		}
 
 		var (
 			mu        sync.Mutex
@@ -340,7 +361,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 		)
 		reg := NewRegistry(nil)
 		reg.Register(&stubAdapter{
-			typ: TypeWebhook,
+			typ: chType,
 			sendFn: func(_ context.Context, _ ChannelConfig, msg OutboundMessage) error {
 				// Hold briefly so concurrent workers overlap while claiming rows.
 				time.Sleep(25 * time.Millisecond)
@@ -361,7 +382,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 			if _, created, err := svc.Enqueue(t.Context(), EnqueueInput{
 				WorkspaceID:    fxConc.workspaceID,
 				ChannelID:      chConc.ID,
-				ChannelType:    TypeWebhook,
+				ChannelType:    chType,
 				ExternalUserID: fmt.Sprintf("user-%d", i),
 				IdempotencyKey: fmt.Sprintf("conc-%s-%d", uuid.NewString()[:6], i),
 				Payload:        payload,
@@ -375,7 +396,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 		for range 4 {
 			wg.Go(func() {
 				for {
-					st, err := svc.ProcessOnce(t.Context(), TypeWebhook, 2)
+					st, err := svc.ProcessOnce(t.Context(), chType, 2)
 					if err != nil {
 						t.Errorf("ProcessOnce error: %v", err)
 						return
@@ -406,13 +427,17 @@ func TestOutboxServiceLivePG(t *testing.T) {
 
 	t.Run("exponential backoff to dead-letter then RetryDead and NonRetryableError immediate dead-letter", func(t *testing.T) {
 		fxFlow := setupLivePG(t)
-		chFlow := fxFlow.createChannel(t, "webhook", "Retry & Dead-Letter Channel", map[string]any{})
-		resFlow := NewQueriesChannelResolver(fxFlow.queries)
+		chType := "webhook_test_" + uuid.NewString()[:8]
+		chFlow := fxFlow.createChannel(t, TypeWebhook, "Retry & Dead-Letter Channel", map[string]any{})
+		resFlow := scopedChannelResolver{
+			inner:       NewQueriesChannelResolver(fxFlow.queries),
+			channelType: chType,
+		}
 
 		var mode atomic.Int32 // 0 = retryable fail, 1 = non-retryable fail, 2 = succeed
 		reg := NewRegistry(nil)
 		reg.Register(&stubAdapter{
-			typ: TypeWebhook,
+			typ: chType,
 			sendFn: func(_ context.Context, _ ChannelConfig, msg OutboundMessage) error {
 				switch mode.Load() {
 				case 0:
@@ -437,7 +462,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 		rowRetry, created, err := svc.Enqueue(t.Context(), EnqueueInput{
 			WorkspaceID:    fxFlow.workspaceID,
 			ChannelID:      chFlow.ID,
-			ChannelType:    TypeWebhook,
+			ChannelType:    chType,
 			ExternalUserID: "u-retry",
 			IdempotencyKey: "retry-flow-" + uuid.NewString(),
 			Payload:        p1,
@@ -448,7 +473,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 		}
 
 		mode.Store(0)
-		st1, err := svc.ProcessOnce(t.Context(), TypeWebhook, 10)
+		st1, err := svc.ProcessOnce(t.Context(), chType, 10)
 		if err != nil || st1.Rescheduled != 1 || st1.Dead != 0 {
 			t.Fatalf("attempt 1 stats = %+v, err=%v; want Rescheduled=1", st1, err)
 		}
@@ -456,7 +481,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 		// Wait for 30ms backoff window to elapse.
 		time.Sleep(60 * time.Millisecond)
 
-		st2, err := svc.ProcessOnce(t.Context(), TypeWebhook, 10)
+		st2, err := svc.ProcessOnce(t.Context(), chType, 10)
 		if err != nil || st2.Dead != 1 {
 			t.Fatalf("attempt 2 stats = %+v, err=%v; want Dead=1", st2, err)
 		}
@@ -466,7 +491,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 		rowPerm, _, err := svc.Enqueue(t.Context(), EnqueueInput{
 			WorkspaceID:    fxFlow.workspaceID,
 			ChannelID:      chFlow.ID,
-			ChannelType:    TypeWebhook,
+			ChannelType:    chType,
 			ExternalUserID: "u-perm",
 			IdempotencyKey: "perm-fail-" + uuid.NewString(),
 			Payload:        p2,
@@ -476,7 +501,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 			t.Fatalf("enqueue permanent fail item: %v", err)
 		}
 		mode.Store(1)
-		stPerm, err := svc.ProcessOnce(t.Context(), TypeWebhook, 10)
+		stPerm, err := svc.ProcessOnce(t.Context(), chType, 10)
 		if err != nil || stPerm.Dead != 1 || stPerm.Rescheduled != 0 {
 			t.Fatalf("non-retryable stats = %+v, err=%v; want Dead=1 immediately", stPerm, err)
 		}
@@ -504,7 +529,7 @@ func TestOutboxServiceLivePG(t *testing.T) {
 			t.Fatalf("RetryDead = (status=%s attempts=%d err=%v), want pending/0", retried.Status, retried.Attempts, err)
 		}
 		mode.Store(2)
-		stSuccess, err := svc.ProcessOnce(t.Context(), TypeWebhook, 10)
+		stSuccess, err := svc.ProcessOnce(t.Context(), chType, 10)
 		if err != nil || stSuccess.Sent != 1 {
 			t.Fatalf("post-RetryDead ProcessOnce = %+v, err=%v; want Sent=1", stSuccess, err)
 		}
@@ -517,23 +542,29 @@ func TestOutboxServiceLivePG(t *testing.T) {
 
 	t.Run("StartWorker background loop and graceful cancellation", func(t *testing.T) {
 		fxWorker := setupLivePG(t)
+		chType := "webhook_test_" + uuid.NewString()[:8]
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		}))
 		defer srv.Close()
 
-		chWorker := fxWorker.createChannel(t, "webhook", "Worker Channel", map[string]any{
+		chWorker := fxWorker.createChannel(t, TypeWebhook, "Worker Channel", map[string]any{
 			"webhook_url": srv.URL,
 		})
 		reg := NewRegistry(srv.Client())
-		svc := NewOutboxService(fxWorker.queries, reg, NewQueriesChannelResolver(fxWorker.queries))
+		svc := NewOutboxService(
+			fxWorker.queries,
+			reg,
+			NewQueriesChannelResolver(fxWorker.queries),
+			WithWorkerChannelType(chType),
+		)
 
 		payload, _ := MarshalOutboundPayload(OutboundMessage{ExternalUserID: "u-worker", Text: "deliver in background"})
 		row, _, err := svc.Enqueue(t.Context(), EnqueueInput{
 			WorkspaceID:    fxWorker.workspaceID,
 			ChannelID:      chWorker.ID,
-			ChannelType:    TypeWebhook,
+			ChannelType:    chType,
 			ExternalUserID: "u-worker",
 			IdempotencyKey: "worker-" + uuid.NewString(),
 			Payload:        payload,
