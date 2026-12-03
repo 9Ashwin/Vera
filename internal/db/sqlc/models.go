@@ -11,6 +11,80 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+type AdkAppState struct {
+	AppName   string             `json:"app_name"`
+	State     json.RawMessage    `json:"state"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AdkArtifact struct {
+	AppName        string             `json:"app_name"`
+	UserID         string             `json:"user_id"`
+	SessionID      string             `json:"session_id"`
+	Filename       string             `json:"filename"`
+	Version        int64              `json:"version"`
+	MimeType       string             `json:"mime_type"`
+	Payload        []byte             `json:"payload"`
+	CustomMetadata json.RawMessage    `json:"custom_metadata"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+type AdkEvent struct {
+	AppName        string             `json:"app_name"`
+	UserID         string             `json:"user_id"`
+	SessionID      string             `json:"session_id"`
+	EventID        string             `json:"event_id"`
+	Author         string             `json:"author"`
+	InvocationID   string             `json:"invocation_id"`
+	Branch         string             `json:"branch"`
+	EventTimestamp pgtype.Timestamptz `json:"event_timestamp"`
+	Payload        json.RawMessage    `json:"payload"`
+	Seq            int64              `json:"seq"`
+}
+
+type AdkMemory struct {
+	ID             int64              `json:"id"`
+	AppName        string             `json:"app_name"`
+	UserID         string             `json:"user_id"`
+	SessionID      string             `json:"session_id"`
+	Author         string             `json:"author"`
+	EventTimestamp pgtype.Timestamptz `json:"event_timestamp"`
+	ContentText    string             `json:"content_text"`
+	ContentJson    json.RawMessage    `json:"content_json"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	EventID        string             `json:"event_id"`
+	CustomMetadata json.RawMessage    `json:"custom_metadata"`
+}
+
+type AdkRuntimeFence struct {
+	WorkspaceID             pgtype.UUID        `json:"workspace_id"`
+	ConversationID          pgtype.UUID        `json:"conversation_id"`
+	GenerationID            int64              `json:"generation_id"`
+	RunID                   string             `json:"run_id"`
+	Status                  string             `json:"status"`
+	ContextClearedWatermark pgtype.Timestamptz `json:"context_cleared_watermark"`
+	TombstonedAt            pgtype.Timestamptz `json:"tombstoned_at"`
+	CreatedAt               pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt               pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AdkSession struct {
+	AppName        string             `json:"app_name"`
+	UserID         string             `json:"user_id"`
+	SessionID      string             `json:"session_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	State          json.RawMessage    `json:"state"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type AdkUserState struct {
+	AppName   string             `json:"app_name"`
+	UserID    string             `json:"user_id"`
+	State     json.RawMessage    `json:"state"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
 type AgentProfile struct {
 	ID                    pgtype.UUID        `json:"id"`
 	WorkspaceID           pgtype.UUID        `json:"workspace_id"`
@@ -161,6 +235,39 @@ type Channel struct {
 	LastEventAt   pgtype.Timestamptz `json:"last_event_at"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ChannelInboundDedup struct {
+	ChannelID       pgtype.UUID        `json:"channel_id"`
+	ExternalEventID string             `json:"external_event_id"`
+	ReceivedAt      pgtype.Timestamptz `json:"received_at"`
+}
+
+type ChannelMessageOutbox struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	MessageID      pgtype.UUID        `json:"message_id"`
+	ChannelType    string             `json:"channel_type"`
+	ExternalUserID string             `json:"external_user_id"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	Payload        json.RawMessage    `json:"payload"`
+	Status         string             `json:"status"`
+	Attempts       int32              `json:"attempts"`
+	MaxAttempts    int32              `json:"max_attempts"`
+	NextAttemptAt  pgtype.Timestamptz `json:"next_attempt_at"`
+	LockedUntil    pgtype.Timestamptz `json:"locked_until"`
+	LastError      string             `json:"last_error"`
+	SentAt         pgtype.Timestamptz `json:"sent_at"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ChannelSyncCursor struct {
+	ChannelID   pgtype.UUID        `json:"channel_id"`
+	CursorValue string             `json:"cursor_value"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
 type Conversation struct {
