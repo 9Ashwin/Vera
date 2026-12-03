@@ -4,16 +4,68 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"iter"
 	"net/http"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
-	"github.com/felinics/twilight/sdk"
 	"github.com/google/uuid"
+	"github.com/openai/openai-go/v3"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/genai"
 )
+
+type fakeADKStep func(req *model.LLMRequest, stream bool) ([]*model.LLMResponse, error)
+
+type fakeADKModel struct {
+	name     string
+	mu       sync.Mutex
+	requests []*model.LLMRequest
+	steps    []fakeADKStep
+}
+
+func (f *fakeADKModel) Name() string {
+	if f.name != "" {
+		return f.name
+	}
+	return "fake-adk-model"
+}
+
+func (f *fakeADKModel) Capabilities() model.Capabilities {
+	return model.Capabilities{}
+}
+
+func (f *fakeADKModel) GenerateContent(_ context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		f.mu.Lock()
+		idx := len(f.requests)
+		f.requests = append(f.requests, req)
+		var stepFn fakeADKStep
+		if idx < len(f.steps) {
+			stepFn = f.steps[idx]
+		}
+		f.mu.Unlock()
+
+		if stepFn == nil {
+			yield(nil, errors.New("unexpected extra LLM call"))
+			return
+		}
+		resps, err := stepFn(req, stream)
+		if err != nil {
+			yield(nil, err)
+			return
+		}
+		for _, r := range resps {
+			if !yield(r, nil) {
+				return
+			}
+		}
+	}
+}
 
 func TestModelRouterCircuitBreakerAndSlots(t *testing.T) {
 	r := NewModelRouter(RouterConfig{
@@ -22,14 +74,14 @@ func TestModelRouterCircuitBreakerAndSlots(t *testing.T) {
 		FallbackModel: "deepseek-chat",
 	})
 
-	if slot, model := r.Resolve(SlotPrimary); slot != SlotPrimary || model != "qwen-plus" {
-		t.Fatalf("Resolve(primary) = (%q, %q), want (primary, qwen-plus)", slot, model)
+	if slot, m := r.Resolve(SlotPrimary); slot != SlotPrimary || m != "qwen-plus" {
+		t.Fatalf("Resolve(primary) = (%q, %q), want (primary, qwen-plus)", slot, m)
 	}
-	if slot, model := r.Resolve(SlotFast); slot != SlotFast || model != "qwen-turbo" {
-		t.Fatalf("Resolve(fast) = (%q, %q), want (fast, qwen-turbo)", slot, model)
+	if slot, m := r.Resolve(SlotFast); slot != SlotFast || m != "qwen-turbo" {
+		t.Fatalf("Resolve(fast) = (%q, %q), want (fast, qwen-turbo)", slot, m)
 	}
-	if slot, model := r.Resolve(SlotFallback); slot != SlotFallback || model != "deepseek-chat" {
-		t.Fatalf("Resolve(fallback) = (%q, %q), want (fallback, deepseek-chat)", slot, model)
+	if slot, m := r.Resolve(SlotFallback); slot != SlotFallback || m != "deepseek-chat" {
+		t.Fatalf("Resolve(fallback) = (%q, %q), want (fallback, deepseek-chat)", slot, m)
 	}
 
 	// Single failure keeps circuit closed.
@@ -40,27 +92,27 @@ func TestModelRouterCircuitBreakerAndSlots(t *testing.T) {
 
 	// Second failure opens circuit and fails over to fallback model.
 	r.RecordPrimaryFailure()
-	if slot, model := r.Resolve(SlotPrimary); slot != SlotFallback || model != "deepseek-chat" {
-		t.Fatalf("circuit open should route to fallback, got (%q, %q)", slot, model)
+	if slot, m := r.Resolve(SlotPrimary); slot != SlotFallback || m != "deepseek-chat" {
+		t.Fatalf("circuit open should route to fallback, got (%q, %q)", slot, m)
 	}
 
 	// Fast slot is unaffected by primary circuit breaker.
-	if slot, model := r.Resolve(SlotFast); slot != SlotFast || model != "qwen-turbo" {
-		t.Fatalf("fast slot should stay independent, got (%q, %q)", slot, model)
+	if slot, m := r.Resolve(SlotFast); slot != SlotFast || m != "qwen-turbo" {
+		t.Fatalf("fast slot should stay independent, got (%q, %q)", slot, m)
 	}
 
 	// Success resets circuit breaker back to primary.
 	r.RecordPrimarySuccess()
-	if slot, model := r.Resolve(SlotPrimary); slot != SlotPrimary || model != "qwen-plus" {
-		t.Fatalf("RecordPrimarySuccess should restore primary, got (%q, %q)", slot, model)
+	if slot, m := r.Resolve(SlotPrimary); slot != SlotPrimary || m != "qwen-plus" {
+		t.Fatalf("RecordPrimarySuccess should restore primary, got (%q, %q)", slot, m)
 	}
 
 	// Without fallback configured, defaults still resolve cleanly even after failures.
 	noFallback := NewModelRouter(RouterConfig{PrimaryModel: "gpt-4o-mini"})
 	noFallback.RecordPrimaryFailure()
 	noFallback.RecordPrimaryFailure()
-	if slot, model := noFallback.Resolve(SlotPrimary); slot != SlotPrimary || model != "gpt-4o-mini" {
-		t.Fatalf("no-fallback router = (%q, %q), want (primary, gpt-4o-mini)", slot, model)
+	if slot, m := noFallback.Resolve(SlotPrimary); slot != SlotPrimary || m != "gpt-4o-mini" {
+		t.Fatalf("no-fallback router = (%q, %q), want (primary, gpt-4o-mini)", slot, m)
 	}
 }
 
@@ -77,7 +129,7 @@ func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
 
 	// First call executes next.
 	c1 := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-10086"}`}
-	res1, err := mw(next, context.Background(), c1)
+	res1, err := mw(next, t.Context(), c1)
 	if err != nil || calls != 1 {
 		t.Fatalf("first read call: err=%v calls=%d", err, calls)
 	}
@@ -87,7 +139,7 @@ func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
 
 	// Identical second call is deduped without invoking next.
 	c2 := &ToolInvocationContext{Tool: queryTool, Arguments: ` {"order_id":"ORD-10086"} `}
-	res2, err := mw(next, context.Background(), c2)
+	res2, err := mw(next, t.Context(), c2)
 	if err != nil || calls != 1 {
 		t.Fatalf("duplicate read call: err=%v calls=%d (want 1)", err, calls)
 	}
@@ -98,14 +150,14 @@ func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
 
 	// Different arguments bypass cache.
 	c3 := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-10087"}`}
-	if _, err := mw(next, context.Background(), c3); err != nil || calls != 2 {
+	if _, err := mw(next, t.Context(), c3); err != nil || calls != 2 {
 		t.Fatalf("distinct args call: err=%v calls=%d (want 2)", err, calls)
 	}
 
 	// Write tool is never deduped.
 	w1 := &ToolInvocationContext{Tool: writeTool, Arguments: `{"order_id":"ORD-10086"}`}
-	_, _ = mw(next, context.Background(), w1)
-	_, _ = mw(next, context.Background(), w1)
+	_, _ = mw(next, t.Context(), w1)
+	_, _ = mw(next, t.Context(), w1)
 	if calls != 4 {
 		t.Fatalf("write tool calls = %d, want 4", calls)
 	}
@@ -117,110 +169,96 @@ func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
 		return nil, errors.New("upstream timeout")
 	}
 	cErr := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-ERR"}`}
-	_, _ = mw(failNext, context.Background(), cErr)
-	_, _ = mw(failNext, context.Background(), cErr)
+	_, _ = mw(failNext, t.Context(), cErr)
+	_, _ = mw(failNext, t.Context(), cErr)
 	if errCalls != 2 {
 		t.Fatalf("errored read calls = %d, want 2 (must not cache errors)", errCalls)
 	}
 }
 
-type fakeTwilightProvider struct {
-	mu       sync.Mutex
-	requests []sdk.Request
-	steps    []func(req sdk.Request) ([]sdk.StreamPart, error)
-}
-
-func (f *fakeTwilightProvider) Name() string                                    { return "fake-twilight" }
-func (f *fakeTwilightProvider) ListModels(context.Context) ([]sdk.Model, error) { return nil, nil }
-func (f *fakeTwilightProvider) Test(context.Context) error                      { return nil }
-func (f *fakeTwilightProvider) TestModel(context.Context, string) (*sdk.ModelTestResult, error) {
-	return nil, nil
-}
-func (f *fakeTwilightProvider) DoGenerate(context.Context, sdk.Request) (sdk.ModelResult, error) {
-	return sdk.ModelResult{}, errors.New("not implemented")
-}
-func (f *fakeTwilightProvider) DoStream(_ context.Context, req sdk.Request) (<-chan sdk.StreamPart, error) {
-	f.mu.Lock()
-	idx := len(f.requests)
-	f.requests = append(f.requests, req)
-	var stepFn func(sdk.Request) ([]sdk.StreamPart, error)
-	if idx < len(f.steps) {
-		stepFn = f.steps[idx]
-	}
-	f.mu.Unlock()
-
-	if stepFn == nil {
-		return nil, errors.New("unexpected extra LLM call")
-	}
-	parts, err := stepFn(req)
-	if err != nil {
-		return nil, err
-	}
-	ch := make(chan sdk.StreamPart, len(parts))
-	for _, p := range parts {
-		ch <- p
-	}
-	close(ch)
-	return ch, nil
-}
-
-func TestTwilightMultiStepLoopToolReplayAndFailover(t *testing.T) {
-	prov := &fakeTwilightProvider{
-		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
-			// Call 1 (primary): simulate transient 503 -> triggers automatic failover to fallback slot.
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
-				if req.Model != "primary-m" {
-					t.Errorf("step 1 model = %q, want primary-m", req.Model)
-				}
-				return nil, errors.New("503 overloaded")
+func TestADKMultiStepLoopToolReplayAndFailover(t *testing.T) {
+	primary := &fakeADKModel{
+		name: "primary-m",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return nil, &openai.Error{StatusCode: http.StatusServiceUnavailable}
 			},
-			// Call 2 (fallback): emits reasoning + tool call query_order.
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
-				if req.Model != "fallback-m" {
-					t.Errorf("step 2 model = %q, want fallback-m", req.Model)
-				}
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.ReasoningDeltaPart{Text: "checking order ORD-10086"},
-					&sdk.StreamToolCallPart{
-						ToolCallID: "call-1",
-						ToolName:   "query_order",
-						Input:      sdk.ParseToolArguments(`{"order_id":"ORD-10086"}`),
+		},
+	}
+	fallback := &fakeADKModel{
+		name: "fallback-m",
+		steps: []fakeADKStep{
+			// Step 1 (fallback): emits reasoning + tool call query_order.
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{
+					{
+						Content: &genai.Content{
+							Role: genai.RoleModel,
+							Parts: []*genai.Part{
+								{Text: "checking order ORD-10086", Thought: true},
+							},
+						},
+						Partial: true,
 					},
-					&sdk.FinishStepPart{
-						FinishReason: sdk.FinishReasonToolCalls,
-						Usage:        sdk.Usage{InputTokens: 20, OutputTokens: 10},
+					{
+						Content: &genai.Content{
+							Role: genai.RoleModel,
+							Parts: []*genai.Part{
+								{Text: "checking order ORD-10086", Thought: true},
+								{
+									FunctionCall: &genai.FunctionCall{
+										ID:   "call-1",
+										Name: "query_order",
+										Args: map[string]any{"order_id": "ORD-10086"},
+									},
+								},
+							},
+						},
+						UsageMetadata: &genai.GenerateContentResponseUsageMetadata{
+							PromptTokenCount:     20,
+							CandidatesTokenCount: 10,
+						},
+						TurnComplete: true,
 					},
 				}, nil
 			},
-			// Call 3 (fallback post-tool): receives replayed assistant + tool messages, streams final text.
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
+			// Step 2 (fallback post-tool): receives replayed model tool call + tool response, streams final text.
+			func(req *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
 				var sawAssistantToolCall, sawToolResult bool
-				for _, m := range req.Messages {
-					if m.Role == sdk.MessageRoleAssistant {
-						for _, p := range m.Content {
-							if tc, ok := p.(sdk.ToolCallPart); ok && tc.ToolCallID == "call-1" {
-								sawAssistantToolCall = true
-							}
-						}
+				for _, c := range req.Contents {
+					if c == nil {
+						continue
 					}
-					if m.Role == sdk.MessageRoleTool {
-						for _, p := range m.Content {
-							if tr, ok := p.(sdk.ToolResultPart); ok && tr.ToolCallID == "call-1" && strings.Contains(tr.Result.String(), "ORD-10086") {
+					for _, p := range c.Parts {
+						if p == nil {
+							continue
+						}
+						if p.FunctionCall != nil && p.FunctionCall.ID == "call-1" {
+							sawAssistantToolCall = true
+						}
+						if p.FunctionResponse != nil && p.FunctionResponse.ID == "call-1" {
+							raw, _ := json.Marshal(p.FunctionResponse.Response)
+							if strings.Contains(string(raw), "ORD-10086") {
 								sawToolResult = true
 							}
 						}
 					}
 				}
 				if !sawAssistantToolCall || !sawToolResult {
-					t.Errorf("missing replayed step messages: assistantToolCall=%v toolResult=%v", sawAssistantToolCall, sawToolResult)
+					t.Errorf("missing replayed step contents: assistantToolCall=%v toolResult=%v", sawAssistantToolCall, sawToolResult)
 				}
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.TextDeltaPart{Text: "已查到您的订单 ORD-10086，状态为已签收。"},
-					&sdk.FinishStepPart{
-						FinishReason: sdk.FinishReasonStop,
-						Usage:        sdk.Usage{InputTokens: 35, OutputTokens: 15},
+				return []*model.LLMResponse{
+					{
+						Content: genai.NewContentFromText("已查到您的订单 ORD-10086，状态为已签收。", genai.RoleModel),
+						Partial: true,
+					},
+					{
+						Content: genai.NewContentFromText("已查到您的订单 ORD-10086，状态为已签收。", genai.RoleModel),
+						UsageMetadata: &genai.GenerateContentResponseUsageMetadata{
+							PromptTokenCount:     35,
+							CandidatesTokenCount: 15,
+						},
+						TurnComplete: true,
 					},
 				}, nil
 			},
@@ -230,7 +268,8 @@ func TestTwilightMultiStepLoopToolReplayAndFailover(t *testing.T) {
 	router := NewModelRouter(RouterConfig{
 		PrimaryModel:  "primary-m",
 		FallbackModel: "fallback-m",
-		Provider:      prov,
+		PrimaryLLM:    primary,
+		FallbackLLM:   fallback,
 	})
 	engine := NewEngine(router, nil)
 	engine.RegisterContextProvider(func(_ context.Context, _ string) (string, error) {
@@ -286,25 +325,34 @@ func TestTwilightMultiStepLoopToolReplayAndFailover(t *testing.T) {
 	}
 }
 
-func TestTwilightLoopEarlyTerminationOnApprovalMiddleware(t *testing.T) {
-	prov := &fakeTwilightProvider{
-		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
-			func(sdk.Request) ([]sdk.StreamPart, error) {
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.StreamToolCallPart{
-						ToolCallID: "call-refund",
-						ToolName:   "create_refund",
-						Input:      sdk.ParseToolArguments(`{"order_id":"ORD-10087","reason":"damaged"}`),
+func TestADKLoopEarlyTerminationOnApprovalMiddleware(t *testing.T) {
+	primary := &fakeADKModel{
+		name: "p1",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{
+					{
+						Content: &genai.Content{
+							Role: genai.RoleModel,
+							Parts: []*genai.Part{
+								{
+									FunctionCall: &genai.FunctionCall{
+										ID:   "call-refund",
+										Name: "create_refund",
+										Args: map[string]any{"order_id": "ORD-10087", "reason": "damaged"},
+									},
+								},
+							},
+						},
+						TurnComplete: true,
 					},
-					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonToolCalls},
 				}, nil
 			},
-			// A second LLM call must NEVER happen once middleware sets call.Terminate = true.
+			// A second LLM call must NEVER happen once middleware sets call.Terminate = true (SkipSummarization).
 		},
 	}
 
-	router := NewModelRouter(RouterConfig{PrimaryModel: "p1", Provider: prov})
+	router := NewModelRouter(RouterConfig{PrimaryModel: "p1", PrimaryLLM: primary})
 	engine := NewEngine(router, nil)
 	type refundArgs struct {
 		OrderID string `json:"order_id"`
@@ -343,8 +391,8 @@ func TestTwilightLoopEarlyTerminationOnApprovalMiddleware(t *testing.T) {
 		}
 	}
 
-	if len(prov.requests) != 1 {
-		t.Fatalf("expected exactly 1 LLM call before early termination, got %d", len(prov.requests))
+	if len(primary.requests) != 1 {
+		t.Fatalf("expected exactly 1 LLM call before early termination, got %d", len(primary.requests))
 	}
 	if !strings.Contains(text.String(), "ORD-10087") || !strings.Contains(text.String(), "500 元") {
 		t.Fatalf("expected terminal approval followup summary, got %q", text.String())
@@ -503,30 +551,40 @@ func TestEngineRunStreamMultiTurnHistoryAndPersistence(t *testing.T) {
 	// Trailing current visitor message (as persisted by ChatHandler before calling RunStream).
 	store.messages = append(store.messages, sqlc.Message{Role: "visitor", Content: "请继续跟进我的退货"})
 
-	prov := &fakeTwilightProvider{
-		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
-				if len(req.Messages) == 0 || req.Messages[0].Role != sdk.MessageRoleSystem {
-					t.Fatalf("expected compacted summary system message first, got %+v", req.Messages)
+	primary := &fakeADKModel{
+		name: "primary-m",
+		steps: []fakeADKStep{
+			func(req *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				if len(req.Contents) == 0 || len(req.Contents[0].Parts) == 0 {
+					t.Fatalf("expected compacted summary content first, got %+v", req.Contents)
 				}
-				summaryText := req.Messages[0].Content[0].(sdk.TextPart).Text
+				summaryText := req.Contents[0].Parts[0].Text
 				if !strings.Contains(summaryText, "[Earlier conversation summary]") || !strings.Contains(summaryText, "...") {
 					t.Fatalf("expected truncated summary block, got %q", summaryText)
 				}
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.TextDeltaPart{ID: "t1", Text: "好的，已结合您的历史记录继续跟进退货申请。"},
-					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop, Usage: sdk.Usage{InputTokens: 30, OutputTokens: 15}},
+				return []*model.LLMResponse{
+					{
+						Content: genai.NewContentFromText("好的，已结合您的历史记录继续跟进退货申请。", genai.RoleModel),
+						Partial: true,
+					},
+					{
+						Content: genai.NewContentFromText("好的，已结合您的历史记录继续跟进退货申请。", genai.RoleModel),
+						UsageMetadata: &genai.GenerateContentResponseUsageMetadata{
+							PromptTokenCount:     30,
+							CandidatesTokenCount: 15,
+						},
+						TurnComplete: true,
+					},
 				}, nil
 			},
 		},
 	}
 
-	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", Provider: prov})
+	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", PrimaryLLM: primary})
 	engine := NewEngine(router, store)
 
 	var finalText strings.Builder
-	for ev, err := range engine.RunStream(context.Background(), RunInput{
+	for ev, err := range engine.RunStream(t.Context(), RunInput{
 		WorkspaceID:    uuid.New(),
 		ConversationID: uuid.New(),
 		UserMessage:    "请继续跟进我的退货",
@@ -550,17 +608,20 @@ func TestEngineRunStreamMultiTurnHistoryAndPersistence(t *testing.T) {
 func TestModelRouterMultiProviderSelection(t *testing.T) {
 	cases := []struct {
 		pt   ProviderType
-		want string
+		want adkruntime.ProviderKind
 	}{
-		{ProviderOpenAICompletions, "openai-completions"},
-		{ProviderOpenAIResponses, "openai-responses"},
-		{ProviderAnthropic, "anthropic-messages"},
-		{ProviderGoogle, "google-generative-ai"},
+		{ProviderOpenAICompletions, adkruntime.ProviderOpenAICompletions},
+		{ProviderOpenAIResponses, adkruntime.ProviderOpenAIResponses},
+		{ProviderAnthropic, adkruntime.ProviderAnthropic},
+		{ProviderGoogle, adkruntime.ProviderGemini},
 	}
 	for _, tc := range cases {
 		r := NewModelRouter(RouterConfig{ProviderType: tc.pt, APIKey: "k-test", PrimaryModel: "m-test"})
-		if got := r.Provider().Name(); got != tc.want {
-			t.Errorf("ProviderType %q -> Provider().Name() = %q, want %q", tc.pt, got, tc.want)
+		if got := r.ProviderKind(); got != tc.want {
+			t.Errorf("ProviderType %q -> ProviderKind() = %q, want %q", tc.pt, got, tc.want)
+		}
+		if r.PrimaryLLM() == nil || r.PrimaryLLM().Name() != "m-test" {
+			t.Errorf("ProviderType %q -> PrimaryLLM() invalid: %v", tc.pt, r.PrimaryLLM())
 		}
 	}
 }
@@ -571,50 +632,55 @@ func TestEncodeToolOutputTruncation(t *testing.T) {
 	if isErr {
 		t.Fatalf("unexpected isErr=true")
 	}
-	if !strings.Contains(out.String(), "[truncated: original 7200 chars]") {
-		t.Fatalf("expected truncation marker in huge string output, got len=%d", len(out.String()))
+	raw, _ := json.Marshal(out)
+	if !strings.Contains(string(raw), "[truncated: original 7200 chars]") {
+		t.Fatalf("expected truncation marker in huge string output, got len=%d", len(raw))
 	}
 
 	hugeErr := errors.New(strings.Repeat("upstream error ", 80))
 	errOut, isErr := encodeToolOutput(nil, hugeErr)
-	if !isErr || !strings.Contains(errOut.String(), "[truncated:") {
-		t.Fatalf("expected truncated error JSON output, got (%q, %v)", errOut.String(), isErr)
+	rawErr, _ := json.Marshal(errOut)
+	if !isErr || !strings.Contains(string(rawErr), "[truncated:") {
+		t.Fatalf("expected truncated error JSON output, got (%q, %v)", string(rawErr), isErr)
 	}
 }
 
 func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
 	t.Run("retries 429 rate_limited without falling back", func(t *testing.T) {
 		calls := 0
-		prov := &fakeTwilightProvider{
-			steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
-				func(req sdk.Request) ([]sdk.StreamPart, error) {
+		primary := &fakeADKModel{
+			name: "primary-m",
+			steps: []fakeADKStep{
+				func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
 					calls++
-					return nil, &sdk.APIError{
-						Provider:   "openai-completions",
+					return nil, &openai.Error{
 						StatusCode: http.StatusTooManyRequests,
-						Kind:       sdk.KindRateLimited,
 						Message:    "slow down",
 					}
 				},
-				func(req sdk.Request) ([]sdk.StreamPart, error) {
+				func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
 					calls++
-					if req.Model != "primary-m" {
-						t.Errorf("retry used model %q, want primary-m", req.Model)
-					}
-					return []sdk.StreamPart{
-						&sdk.StartStepPart{},
-						&sdk.TextDeltaPart{ID: "t1", Text: "重试后成功回复"},
-						&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
+					return []*model.LLMResponse{
+						{
+							Content:      genai.NewContentFromText("重试后成功回复", genai.RoleModel),
+							TurnComplete: true,
+						},
 					}, nil
 				},
 			},
 		}
-		router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", FallbackModel: "fallback-m", Provider: prov})
+		fallback := &fakeADKModel{name: "fallback-m"}
+		router := NewModelRouter(RouterConfig{
+			PrimaryModel:  "primary-m",
+			FallbackModel: "fallback-m",
+			PrimaryLLM:    primary,
+			FallbackLLM:   fallback,
+		})
 		engine := NewEngine(router, nil)
 		engine.retryBaseDelay = time.Millisecond
 
 		var out string
-		for ev, err := range engine.RunStream(context.Background(), RunInput{
+		for ev, err := range engine.RunStream(t.Context(), RunInput{
 			WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "查询政策",
 		}) {
 			if err != nil {
@@ -627,29 +693,31 @@ func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
 		if calls != 2 || out != "重试后成功回复" {
 			t.Fatalf("calls=%d out=%q, want 2 and 重试后成功回复", calls, out)
 		}
+		if len(fallback.requests) != 0 {
+			t.Fatalf("fallback should not be invoked when 429 retry succeeds")
+		}
 	})
 
 	t.Run("does not retry 401 authentication error", func(t *testing.T) {
 		calls := 0
-		prov := &fakeTwilightProvider{
-			steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
-				func(req sdk.Request) ([]sdk.StreamPart, error) {
+		primary := &fakeADKModel{
+			name: "primary-m",
+			steps: []fakeADKStep{
+				func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
 					calls++
-					return nil, &sdk.APIError{
-						Provider:   "openai-completions",
+					return nil, &openai.Error{
 						StatusCode: http.StatusUnauthorized,
-						Kind:       sdk.KindAuthentication,
 						Message:    "invalid key",
 					}
 				},
 			},
 		}
-		router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", Provider: prov})
+		router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", PrimaryLLM: primary})
 		engine := NewEngine(router, nil)
 		engine.retryBaseDelay = time.Millisecond
 
 		var gotErr error
-		for _, err := range engine.RunStream(context.Background(), RunInput{
+		for _, err := range engine.RunStream(t.Context(), RunInput{
 			WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "查询政策",
 		}) {
 			if err != nil {
@@ -663,31 +731,39 @@ func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
 }
 
 func TestEmptyModelResponseTriggersFallback(t *testing.T) {
-	prov := &fakeTwilightProvider{
-		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
-				}, nil
-			},
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
-				if req.Model != "fallback-m" {
-					t.Errorf("second call model = %q, want fallback-m", req.Model)
-				}
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.TextDeltaPart{ID: "t1", Text: "备用模型已正常回复"},
-					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
+	primary := &fakeADKModel{
+		name: "primary-m",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{
+					{TurnComplete: true},
 				}, nil
 			},
 		},
 	}
-	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", FallbackModel: "fallback-m", Provider: prov})
+	fallback := &fakeADKModel{
+		name: "fallback-m",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{
+					{
+						Content:      genai.NewContentFromText("备用模型已正常回复", genai.RoleModel),
+						TurnComplete: true,
+					},
+				}, nil
+			},
+		},
+	}
+	router := NewModelRouter(RouterConfig{
+		PrimaryModel:  "primary-m",
+		FallbackModel: "fallback-m",
+		PrimaryLLM:    primary,
+		FallbackLLM:   fallback,
+	})
 	engine := NewEngine(router, nil)
 
 	var out string
-	for ev, err := range engine.RunStream(context.Background(), RunInput{
+	for ev, err := range engine.RunStream(t.Context(), RunInput{
 		WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "请问运费险怎么赔",
 	}) {
 		if err != nil {
@@ -724,12 +800,12 @@ func TestParallelReadOnlyToolBatchPreservesOrder(t *testing.T) {
 	type orderIn struct {
 		OrderID string `json:"order_id"`
 	}
-	queryOrder := MustNewTool("query_order", "query order", func(ctx context.Context, in orderIn) (map[string]any, error) {
+	queryOrder := MustNewTool("query_order", "query order", func(_ context.Context, in orderIn) (map[string]any, error) {
 		started <- "order"
 		<-release
 		return map[string]any{"order_id": in.OrderID, "status": "shipped"}, nil
 	})
-	queryShipping := MustNewTool("query_shipping", "query shipping", func(ctx context.Context, in orderIn) (map[string]any, error) {
+	queryShipping := MustNewTool("query_shipping", "query shipping", func(_ context.Context, in orderIn) (map[string]any, error) {
 		started <- "shipping"
 		<-release
 		return map[string]any{"order_id": in.OrderID, "carrier": "SF"}, nil
@@ -742,43 +818,61 @@ func TestParallelReadOnlyToolBatchPreservesOrder(t *testing.T) {
 		close(release)
 	}()
 
-	prov := &fakeTwilightProvider{
-		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.StreamToolCallPart{ToolCallID: "c-order", ToolName: "query_order", Input: sdk.ParseToolArguments(`{"order_id":"ORD-1"}`)},
-					&sdk.StreamToolCallPart{ToolCallID: "c-ship", ToolName: "query_shipping", Input: sdk.ParseToolArguments(`{"order_id":"ORD-1"}`)},
-					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonToolCalls},
+	primary := &fakeADKModel{
+		name: "primary-m",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{
+					{
+						Content: &genai.Content{
+							Role: genai.RoleModel,
+							Parts: []*genai.Part{
+								{
+									FunctionCall: &genai.FunctionCall{
+										ID:   "c-order",
+										Name: "query_order",
+										Args: map[string]any{"order_id": "ORD-1"},
+									},
+								},
+								{
+									FunctionCall: &genai.FunctionCall{
+										ID:   "c-ship",
+										Name: "query_shipping",
+										Args: map[string]any{"order_id": "ORD-1"},
+									},
+								},
+							},
+						},
+						TurnComplete: true,
+					},
 				}, nil
 			},
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
-				last := req.Messages[len(req.Messages)-1]
-				if last.Role != sdk.MessageRoleTool || len(last.Content) != 2 {
-					t.Fatalf("expected 2 tool results in order, got %+v", last)
+			func(req *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				last := req.Contents[len(req.Contents)-1]
+				if len(last.Parts) != 2 || last.Parts[0].FunctionResponse == nil || last.Parts[1].FunctionResponse == nil {
+					t.Fatalf("expected 2 function response parts in order, got %+v", last)
 				}
-				r0 := last.Content[0].(sdk.ToolResultPart)
-				r1 := last.Content[1].(sdk.ToolResultPart)
-				if r0.ToolCallID != "c-order" || r1.ToolCallID != "c-ship" {
-					t.Fatalf("tool result order broken: got %s, %s", r0.ToolCallID, r1.ToolCallID)
+				if last.Parts[0].FunctionResponse.ID != "c-order" || last.Parts[1].FunctionResponse.ID != "c-ship" {
+					t.Fatalf("tool result order broken: got %s, %s", last.Parts[0].FunctionResponse.ID, last.Parts[1].FunctionResponse.ID)
 				}
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.TextDeltaPart{ID: "t1", Text: "订单与物流已并行查清"},
-					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
+				return []*model.LLMResponse{
+					{
+						Content:      genai.NewContentFromText("订单与物流已并行查清", genai.RoleModel),
+						TurnComplete: true,
+					},
 				}, nil
 			},
 		},
 	}
 
-	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", Provider: prov})
+	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", PrimaryLLM: primary})
 	engine := NewEngine(router, nil)
 	engine.RegisterTool(queryOrder)
 	engine.RegisterTool(queryShipping)
 
 	var endOrder []string
 	var finalText strings.Builder
-	for ev, err := range engine.RunStream(context.Background(), RunInput{
+	for ev, err := range engine.RunStream(t.Context(), RunInput{
 		WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "查一下 ORD-1 订单和物流",
 	}) {
 		if err != nil {

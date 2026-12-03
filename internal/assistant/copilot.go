@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/telemetry"
-	"github.com/felinics/twilight/sdk"
 )
 
 // AssistCitation represents a policy document chunk surfaced to the Operator Copilot.
@@ -53,9 +53,10 @@ Rules:
 // GenerateAssist produces a read-only draft reply and recommended actions for an Operator without writing to the conversation.
 func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSuggestion {
 	start := time.Now()
-	_, modelName := e.router.Resolve(SlotFast)
-	if modelName == "" {
-		_, modelName = e.router.Resolve(SlotPrimary)
+	llm := e.router.FastLLM()
+	modelName := ""
+	if llm != nil {
+		modelName = llm.Name()
 	}
 	spanCtx, span := telemetry.StartObservation(ctx, telemetry.TraceMeta{
 		Name:      "operator-copilot-assist",
@@ -103,33 +104,34 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 		out.Confidence = "high"
 	}
 
-	model := e.router.ChatModel(modelName)
-	res, err := streamAndCollect(spanCtx, model, sdk.Request{
-		System:         copilotSystemPrompt,
-		Messages:       []sdk.Message{sdk.UserMessage(prompt.String())},
-		ResponseFormat: &sdk.ResponseFormat{Type: sdk.ResponseFormatJSONObject},
-	})
-	if err == nil && res != nil {
-		inTokens = res.Usage.InputTokens
-		outTokens = res.Usage.OutputTokens
-		raw := cleanJSONFence(res.Text)
-		if raw != "" {
-			var parsed struct {
-				Summary            string   `json:"summary"`
-				SuggestedReply     string   `json:"suggested_reply"`
-				RecommendedActions []string `json:"recommended_actions"`
-				Confidence         string   `json:"confidence"`
-			}
-			if jErr := json.Unmarshal([]byte(raw), &parsed); jErr == nil && strings.TrimSpace(parsed.SuggestedReply) != "" {
-				out.Summary = strings.TrimSpace(parsed.Summary)
-				out.SuggestedReply = strings.TrimSpace(parsed.SuggestedReply)
-				out.RecommendedActions = parsed.RecommendedActions
-				if parsed.Confidence == "high" || parsed.Confidence == "medium" || parsed.Confidence == "low" {
-					out.Confidence = parsed.Confidence
+	if llm != nil {
+		if copilotAgent, agErr := adkruntime.NewCopilotAgent(llm, copilotSystemPrompt); agErr == nil {
+			resText, usage, runErr := adkruntime.RunSingleTurnAgent(spanCtx, copilotAgent, prompt.String())
+			if runErr == nil {
+				if usage != nil {
+					inTokens = int(usage.PromptTokenCount)
+					outTokens = int(usage.CandidatesTokenCount)
 				}
-				out.LatencyMs = time.Since(start).Milliseconds()
-				finalOut = out
-				return out
+				raw := cleanJSONFence(resText)
+				if raw != "" {
+					var parsed struct {
+						Summary            string   `json:"summary"`
+						SuggestedReply     string   `json:"suggested_reply"`
+						RecommendedActions []string `json:"recommended_actions"`
+						Confidence         string   `json:"confidence"`
+					}
+					if jErr := json.Unmarshal([]byte(raw), &parsed); jErr == nil && strings.TrimSpace(parsed.SuggestedReply) != "" {
+						out.Summary = strings.TrimSpace(parsed.Summary)
+						out.SuggestedReply = strings.TrimSpace(parsed.SuggestedReply)
+						out.RecommendedActions = parsed.RecommendedActions
+						if parsed.Confidence == "high" || parsed.Confidence == "medium" || parsed.Confidence == "low" {
+							out.Confidence = parsed.Confidence
+						}
+						out.LatencyMs = time.Since(start).Milliseconds()
+						finalOut = out
+						return out
+					}
+				}
 			}
 		}
 	}

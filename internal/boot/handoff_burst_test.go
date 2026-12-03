@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/boot"
 	"github.com/9Ashwin/vera/internal/config"
@@ -184,41 +185,60 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 	}
 	csatRes.Body.Close()
 
-	// --- Scenario 2: Burst coalescing (3 rapid visitor messages -> 2 LLM turns, never 3 concurrent runs) ---
+	// --- Scenario 2: Rapid burst preemption/coalescing (3 rapid visitor messages -> <= 2 LLM turns, never 3 concurrent runs) ---
 	conv2 := createVisitorConv(t, ts.URL, aliceTok.Token)
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		_ = sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv2, "第一条：在吗")
-	})
-	time.Sleep(40 * time.Millisecond) // Ensure turn 1 holds the Redis lock.
-	wg.Go(func() {
-		evts := sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv2, "第二条：订单 ORD-10086")
-		foundQueued := false
+	var (
+		wg          sync.WaitGroup
+		resMu       sync.Mutex
+		superseded  int
+		completed   int
+		queuedCount int
+	)
+	recordBurstResult := func(evts []assistant.AGUIEvent) {
+		var isCanceled, isQueued, hasText bool
 		for _, e := range evts {
+			if e.Type == "CUSTOM" && e.Name == "RUN_CANCELED" {
+				isCanceled = true
+			}
 			if e.Type == "CUSTOM" && e.Name == "MESSAGE_QUEUED" {
-				foundQueued = true
+				isQueued = true
+			}
+			if e.Type == "TEXT_MESSAGE_CONTENT" && strings.TrimSpace(e.Delta) != "" {
+				hasText = true
 			}
 		}
-		if !foundQueued {
-			t.Errorf("expected burst message 2 to be queued, got %+v", evts)
+		resMu.Lock()
+		defer resMu.Unlock()
+		switch {
+		case isQueued:
+			queuedCount++
+		case isCanceled:
+			superseded++
+		case hasText:
+			completed++
 		}
+	}
+
+	wg.Go(func() {
+		recordBurstResult(sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv2, "第一条：在吗"))
+	})
+	time.Sleep(40 * time.Millisecond) // Let turn 1 enter active processing before burst follow-ups arrive.
+	wg.Go(func() {
+		recordBurstResult(sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv2, "第二条：订单 ORD-10086"))
 	})
 	wg.Go(func() {
-		evts := sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv2, "第三条：什么时候到")
-		foundQueued := false
-		for _, e := range evts {
-			if e.Type == "CUSTOM" && e.Name == "MESSAGE_QUEUED" {
-				foundQueued = true
-			}
-		}
-		if !foundQueued {
-			t.Errorf("expected burst message 3 to be queued, got %+v", evts)
-		}
+		recordBurstResult(sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv2, "第三条：什么时候到"))
 	})
 	wg.Wait()
 
-	if got := llmCalls.Load(); got != 2 {
-		t.Fatalf("expected 3 rapid burst messages to coalesce into 2 LLM calls (1 active + 1 coalesced), got %d", got)
+	if superseded+queuedCount == 0 {
+		t.Fatalf("expected at least 1 burst message to be preempted or queued, got completed=%d superseded=%d queued=%d", completed, superseded, queuedCount)
+	}
+	if completed == 0 {
+		t.Fatalf("expected at least 1 coherent assistant reply for burst messages, got completed=%d superseded=%d queued=%d", completed, superseded, queuedCount)
+	}
+	if got := llmCalls.Load(); got < 1 || got > 2 {
+		t.Fatalf("expected 3 rapid burst messages to coalesce/preempt into 1..2 LLM calls (never 3 concurrent), got %d", got)
 	}
 }
 

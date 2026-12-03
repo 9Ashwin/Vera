@@ -12,7 +12,6 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/log"
-	logglobal "go.opentelemetry.io/otel/log/global"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -115,7 +114,7 @@ func TestSetupSharedSingleProviderReceivesADKAndAppSpansAndLogs(t *testing.T) {
 	// Emit a log record through global OTel logger provider.
 	var rec log.Record
 	rec.SetBody(attribute.StringValue("adk debug event"))
-	logglobal.Logger("gcp.vertex.agent").Emit(rootCtx, rec)
+	otel.Logger("gcp.vertex.agent").Emit(rootCtx, rec)
 
 	prov.ForceFlush(ctx)
 

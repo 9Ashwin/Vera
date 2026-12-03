@@ -16,6 +16,7 @@ import (
 	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/realtime"
+	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -128,12 +129,18 @@ type Service struct {
 	ticketSvc    *ticket.Service
 	authSvc      *auth.Service
 	broker       *realtime.Broker
+	fenceSvc     *runtimefence.Service
 	httpClient   *http.Client
 }
 
 // SetAuthService attaches optional audit logging support for Desk operations such as macro executions.
 func (s *Service) SetAuthService(authSvc *auth.Service) {
 	s.authSvc = authSvc
+}
+
+// SetFenceService wires runtime persistence fence tombstoning when conversation context is cleared.
+func (s *Service) SetFenceService(svc *runtimefence.Service) {
+	s.fenceSvc = svc
 }
 
 func NewService(

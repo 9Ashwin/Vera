@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/telemetry"
-	"github.com/felinics/twilight/sdk"
 )
 
 // JudgeInput carries the case context for LLM-as-a-Judge semantic rubric evaluation.
@@ -44,16 +44,14 @@ Scoring discipline:
 - Penalize hallucinated order facts, unauthorized promises, or ignored policy boundaries heavily.
 - Reward concise, accurate, polite, policy-grounded answers.`
 
-// JudgeEvalCase invokes the fast/primary LLM as a structured semantic rubric judge.
+// JudgeEvalCase invokes the fast/primary ADK LLM as a structured semantic rubric judge via adkruntime.NewJudgeAgent.
 // Returns (rubric, true) on valid JSON output, or (_, false) if the LLM is unavailable.
 func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric, bool) {
-	_, modelName := e.router.Resolve(SlotFast)
-	if modelName == "" {
-		_, modelName = e.router.Resolve(SlotPrimary)
-	}
-	if modelName == "" {
+	llm := e.router.FastLLM()
+	if llm == nil {
 		return JudgeRubric{}, false
 	}
+	modelName := llm.Name()
 
 	var prompt strings.Builder
 	fmt.Fprintf(&prompt, "测试分类：%s\n访客输入：%s\n参考要点：%s\n已调用工具：%s\n引用政策数：%d\n\n实际回复：\n%s\n",
@@ -76,17 +74,16 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 		telemetry.FinishChildObservation(span, outStr, nil)
 	}()
 
-	model := e.router.ChatModel(modelName)
-	res, err := streamAndCollect(spanCtx, model, sdk.Request{
-		System:         judgeSystemPrompt,
-		Messages:       []sdk.Message{sdk.UserMessage(prompt.String())},
-		ResponseFormat: &sdk.ResponseFormat{Type: sdk.ResponseFormatJSONObject},
-	})
-	if err != nil || res == nil {
+	judgeAgent, err := adkruntime.NewJudgeAgent(llm, judgeSystemPrompt)
+	if err != nil {
+		return JudgeRubric{}, false
+	}
+	resText, _, err := adkruntime.RunSingleTurnAgent(spanCtx, judgeAgent, prompt.String())
+	if err != nil {
 		return JudgeRubric{}, false
 	}
 
-	raw := cleanJSONFence(res.Text)
+	raw := cleanJSONFence(resText)
 	if raw == "" {
 		return JudgeRubric{}, false
 	}

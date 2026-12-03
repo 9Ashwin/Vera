@@ -1,14 +1,14 @@
 package assistant
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/db/sqlc"
-	"github.com/felinics/twilight/sdk"
 	"github.com/google/uuid"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/genai"
 )
 
 func TestFormatCurrentDateContext(t *testing.T) {
@@ -67,22 +67,30 @@ func TestTwoStagePromptInjectionSemanticClassifier(t *testing.T) {
 	}
 
 	calls := 0
-	prov := &fakeTwilightProvider{
-		steps: []func(req sdk.Request) ([]sdk.StreamPart, error){
-			func(req sdk.Request) ([]sdk.StreamPart, error) {
+	fastModel := &fakeADKModel{
+		name: "fast-m",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
 				calls++
-				return []sdk.StreamPart{
-					&sdk.StartStepPart{},
-					&sdk.TextDeltaPart{ID: "g1", Text: `{"injection": true}`},
-					&sdk.FinishStepPart{FinishReason: sdk.FinishReasonStop},
+				return []*model.LLMResponse{
+					{
+						Content:      genai.NewContentFromText(`{"injection": true}`, genai.RoleModel),
+						TurnComplete: true,
+					},
 				}, nil
 			},
 		},
 	}
-	router := NewModelRouter(RouterConfig{PrimaryModel: "p-m", FastModel: "fast-m", Provider: prov})
+	primaryModel := &fakeADKModel{name: "p-m"}
+	router := NewModelRouter(RouterConfig{
+		PrimaryModel: "p-m",
+		FastModel:    "fast-m",
+		PrimaryLLM:   primaryModel,
+		FastLLM:      fastModel,
+	})
 	engine := NewEngine(router, nil)
 
-	if !engine.detectPromptInjection(context.Background(), grayArea) {
+	if !engine.detectPromptInjection(t.Context(), grayArea) {
 		t.Fatalf("expected Stage 2 semantic classifier to block gray-area injection")
 	}
 	if calls != 1 {
@@ -90,7 +98,7 @@ func TestTwoStagePromptInjectionSemanticClassifier(t *testing.T) {
 	}
 
 	// Normal customer message must NOT invoke Stage 2 LLM classifier at all.
-	if engine.detectPromptInjection(context.Background(), "我的耳机戴着不舒服想申请七天无理由退货") {
+	if engine.detectPromptInjection(t.Context(), "我的耳机戴着不舒服想申请七天无理由退货") {
 		t.Fatalf("unexpected block on normal refund request")
 	}
 	if calls != 1 {
@@ -109,16 +117,14 @@ func TestLoadConversationHistoryFiltersInternalNotes(t *testing.T) {
 		},
 	}
 
-	msgs, err := LoadConversationHistory(context.Background(), store, uuid.New(), uuid.New())
+	msgs, err := LoadConversationHistory(t.Context(), store, uuid.New(), uuid.New())
 	if err != nil {
 		t.Fatalf("LoadConversationHistory: %v", err)
 	}
 	for _, m := range msgs {
-		for _, part := range m.Content {
-			if tp, ok := part.(sdk.TextPart); ok {
-				if strings.Contains(tp.Text, "内部备注") || strings.Contains(tp.Text, "索赔频次") {
-					t.Fatalf("internal operator note leaked into LLM history: %q", tp.Text)
-				}
+		for _, part := range m.Parts {
+			if part != nil && (strings.Contains(part.Text, "内部备注") || strings.Contains(part.Text, "索赔频次")) {
+				t.Fatalf("internal operator note leaked into LLM history: %q", part.Text)
 			}
 		}
 	}

@@ -5,12 +5,17 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"os"
+	"strings"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/attachments"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/automation"
+	"github.com/9Ashwin/vera/internal/channel"
 	"github.com/9Ashwin/vera/internal/config"
 	"github.com/9Ashwin/vera/internal/conversation"
 	internaldb "github.com/9Ashwin/vera/internal/db"
@@ -26,15 +31,29 @@ import (
 	"github.com/9Ashwin/vera/internal/memory"
 	"github.com/9Ashwin/vera/internal/opspro"
 	"github.com/9Ashwin/vera/internal/realtime"
+	"github.com/9Ashwin/vera/internal/redact"
+	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/9Ashwin/vera/internal/server"
 	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/9Ashwin/vera/internal/ticket"
+	rootskills "github.com/9Ashwin/vera/skills"
+	a2acore "github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2acompat/a2av0"
+	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/exaring/otelpgx"
 	"github.com/google/uuid"
+	"github.com/gorilla/mux"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/exp/appinfo"
+	"google.golang.org/adk/v2/plugin"
+	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/server/adka2a/v2"
+	"google.golang.org/adk/v2/server/adkrest"
+	"google.golang.org/adk/v2/tool"
 )
 
 // Options allows tests to tune runtime knobs like rate limits or custom LLM HTTP client.
@@ -71,7 +90,18 @@ type App struct {
 	Broker              *realtime.Broker
 	RunRegistry         *realtime.RunRegistry
 	AssistantEngine     *assistant.Engine
+	ResilientRouter     *adkruntime.ResilientRouter
+	FenceService        *runtimefence.Service
+	ADKSessionService   *adkruntime.PGSessionService
+	ADKArtifactService  *adkruntime.PGArtifactService
+	ADKMemoryService    *adkruntime.PGMemoryService
+	ADKAppLoader        *adkruntime.AppLoader
+	ADKPluginConfig     runner.PluginConfig
+	ChannelRegistry     *channel.Registry
+	DedupStore          *channel.DedupStore
+	OutboxService       *channel.OutboxService
 	stopSandboxReaper   context.CancelFunc
+	stopOutboxWorker    context.CancelFunc
 	Handler             http.Handler
 }
 
@@ -82,42 +112,29 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		opt = opts[0]
 	}
 
-	logger := slog.Default()
-
-	tp, err := telemetry.Setup(ctx, telemetry.Options{
-		ServiceName:       cfg.OTelServiceName,
-		OTLPEndpoint:      cfg.OTelEndpoint,
-		OTLPHeaders:       cfg.OTelHeaders,
-		LangfuseBaseURL:   cfg.LangfuseBaseURL,
-		LangfusePublicKey: cfg.LangfusePublicKey,
-		LangfuseSecretKey: cfg.LangfuseSecretKey,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("setup telemetry: %w", err)
-	}
+	// Register all configured runtime secrets before initializing logging or agents.
+	registerRuntimeSecrets(cfg)
+	logger := slog.New(redact.NewSlogHandler(slog.NewTextHandler(os.Stderr, nil), redact.Default()))
+	slog.SetDefault(logger)
 
 	if cfg.AutoMigrate {
 		if err := internaldb.Migrate(cfg.DatabaseURL()); err != nil {
-			_ = tp.Shutdown(ctx)
 			return nil, fmt.Errorf("auto migrate: %w", err)
 		}
 	}
 
 	poolCfg, err := pgxpool.ParseConfig(cfg.DatabaseURL())
 	if err != nil {
-		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("parse db pool config: %w", err)
 	}
 	poolCfg.ConnConfig.Tracer = otelpgx.NewTracer()
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
-		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("connect postgres: %w", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
 
@@ -129,21 +146,28 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		_ = rdb.Close()
 		pool.Close()
-		_ = tp.Shutdown(ctx)
 		return nil, fmt.Errorf("ping redis: %w", err)
+	}
+
+	var tp *telemetry.Provider
+	cleanupOnErr := func() {
+		_ = rdb.Close()
+		pool.Close()
+		if tp != nil {
+			_ = tp.Shutdown(ctx)
+		}
 	}
 
 	queries := sqlc.New(pool)
 	authSvc := auth.NewService(queries, cfg.JWTSecret, cfg.VisitorTokenSecret)
 	authSvc.SetBootstrapAdmin(cfg.BootstrapAdminEmail, cfg.BootstrapAdminPassword)
 	if err := authSvc.SeedDefaultWorkspace(ctx); err != nil {
-		_ = rdb.Close()
-		pool.Close()
-		_ = tp.Shutdown(ctx)
+		cleanupOnErr()
 		return nil, fmt.Errorf("seed default workspace: %w", err)
 	}
 
 	convSvc := conversation.NewService(queries)
+	fenceSvc := runtimefence.New(pool, queries)
 	broker := realtime.NewBroker(rdb)
 	runRegistry := realtime.NewRunRegistry(rdb)
 	ecomSvc := ecommerce.NewService()
@@ -154,12 +178,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}
 	ledgerSvc := ledger.NewService(queries)
 	handoffSvc := handoff.NewService(queries, convSvc, authSvc, broker)
+	handoffSvc.SetFenceService(fenceSvc)
 	ticketSvc := ticket.NewService(queries, rdb, broker)
 	fallbackSvc := fallback.NewService(queries)
 	if err := fallbackSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
-		_ = rdb.Close()
-		pool.Close()
-		_ = tp.Shutdown(ctx)
+		cleanupOnErr()
 		return nil, fmt.Errorf("seed default fallback rules: %w", err)
 	}
 
@@ -175,9 +198,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		logger.Info("cross-encoder reranker configured", "model", cfg.LLMRerankModel, "base_url", cfg.LLMRerankBaseURL)
 	}
 	if err := knowledgeSvc.SeedDefaultPolicies(ctx, authSvc.DefaultWorkspaceID()); err != nil {
-		_ = rdb.Close()
-		pool.Close()
-		_ = tp.Shutdown(ctx)
+		cleanupOnErr()
 		return nil, fmt.Errorf("seed default policies: %w", err)
 	}
 
@@ -189,9 +210,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	memorySvc := memory.NewService(queries)
 	settingsSvc := settings.NewService(queries, authSvc, cfg)
 	if err := settingsSvc.EnsureDefaults(ctx, authSvc.DefaultWorkspaceID(), "Vera 旗舰店客服"); err != nil {
-		_ = rdb.Close()
-		pool.Close()
-		_ = tp.Shutdown(ctx)
+		cleanupOnErr()
 		return nil, fmt.Errorf("seed default workspace settings: %w", err)
 	}
 	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
@@ -214,16 +233,36 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	approvalSvc.SetBroker(broker)
 
+	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
+	opsProSvc.SetAuthService(authSvc)
+	opsProSvc.SetFenceService(fenceSvc)
+	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
+	_ = opsProSvc.EnsureDefaultAgentProfiles(ctx, authSvc.DefaultWorkspaceID())
+	_ = opsProSvc.EnsureDefaultCannedResponses(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
+	_ = opsProSvc.EnsureDefaultMacros(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
+	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
+		_ = opsProSvc.EnsureDefaultSkillGroupsForLocale(ctx, gID, i18n.LocaleEN)
+		_ = opsProSvc.EnsureDefaultAgentProfilesForLocale(ctx, gID, i18n.LocaleEN)
+		_ = opsProSvc.EnsureDefaultCannedResponses(ctx, gID, i18n.LocaleEN)
+		_ = opsProSvc.EnsureDefaultMacros(ctx, gID, i18n.LocaleEN)
+	}
+
+	// Build ADK-Go v2 PostgreSQL services and resilient multi-tier model router.
+	pgSessionSvc := adkruntime.NewPGSessionService(pool)
+	pgArtifactSvc := adkruntime.NewPGArtifactService(pool)
+	pgMemorySvc := adkruntime.NewPGMemoryService(pool)
+	resilientRouter, err := adkruntime.NewRouterFromAppConfig(ctx, cfg, opt.LLMHTTPClient)
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("init ADK resilient router: %w", err)
+	}
+
 	modelRouter := assistant.NewModelRouter(assistant.RouterConfig{
-		ProviderType:  assistant.ProviderType(cfg.LLMProvider),
-		BaseURL:       cfg.LLMBaseURL,
-		APIKey:        cfg.LLMAPIKey,
-		PrimaryModel:  cfg.LLMPrimaryModel,
-		FastModel:     cfg.LLMFastModel,
-		FallbackModel: cfg.LLMFallbackModel,
-		HTTPClient:    opt.LLMHTTPClient,
+		ProviderType:    assistant.ProviderType(cfg.LLMProvider),
+		ResilientRouter: resilientRouter,
 	})
 	engine := assistant.NewEngine(modelRouter, convSvc)
+	engine.SetFenceService(fenceSvc)
 	engine.SetObserver(func(obsCtx context.Context, in assistant.RunInput, out assistant.RunOutcome) {
 		_, _ = queries.InsertAgentRun(obsCtx, sqlc.InsertAgentRunParams{
 			WorkspaceID:      pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
@@ -275,12 +314,138 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoff.RegisterTool(engine, handoffSvc)
 	_ = knowledge.RegisterProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
 	engine.RegisterContextProvider(memorySvc.NewContextProvider())
+	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
+
+	// Build ADK REST + AppInfo + A2A surface BEFORE initializing telemetry so ADK REST's
+	// SpanProcessor & LogProcessor are attached to Vera's single global OTel TracerProvider & LoggerProvider.
+	guardrailPlugin, err := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
+		Name:      "vera_guardrail",
+		FastModel: resilientRouter.FastModel(),
+		Redact:    redact.Redact,
+	})
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("init ADK guardrail plugin: %w", err)
+	}
+	adkPluginCfg := runner.PluginConfig{
+		Plugins: []*plugin.Plugin{guardrailPlugin},
+	}
+
+	defaultWSID := authSvc.DefaultWorkspaceID()
+	skillSource := adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{
+		EmbeddedFS:  rootskills.FS,
+		WorkspaceID: defaultWSID.String(),
+		Provider: adkruntime.WorkspaceSkillProviderFunc(func(sCtx context.Context, rawWSID string) ([]adkruntime.SkillRecord, error) {
+			wsID := defaultWSID
+			if parsed, pErr := uuid.Parse(strings.TrimSpace(rawWSID)); pErr == nil {
+				wsID = parsed
+			}
+			skills, lErr := opsProSvc.ListWorkspaceSkills(sCtx, wsID)
+			if lErr != nil {
+				return nil, lErr
+			}
+			records := make([]adkruntime.SkillRecord, 0, len(skills))
+			for _, s := range skills {
+				records = append(records, adkruntime.SkillRecord{
+					Slug:        s.Slug,
+					Name:        s.Name,
+					Description: s.Description,
+					Content:     s.Content,
+					Enabled:     s.Enabled,
+				})
+			}
+			return records, nil
+		}),
+	})
+
+	adkTools := make([]tool.Tool, 0, len(engine.BaseTools()))
+	baseMWs := engine.ToolMiddlewares()
+	for _, t := range engine.BaseTools() {
+		// Native ADK skilltoolset registers load_skill, list_skills, and load_skill_resource.
+		if t.Name() == "load_skill" {
+			continue
+		}
+		adapted, aErr := assistant.ToADKTool(t, baseMWs, nil)
+		if aErr != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("adapt tool %q for ADK surface: %w", t.Name(), aErr)
+		}
+		adkTools = append(adkTools, adapted)
+	}
+
+	rootADKAgent, err := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
+		Name:         "vera_support_agent",
+		Description:  "Vera e-commerce customer support agent powered by ADK-Go v2",
+		Model:        resilientRouter,
+		SystemPrompt: assistant.DefaultSystemPrompt(),
+		Tools:        adkTools,
+		SkillSource:  skillSource,
+	})
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("build ADK root agent: %w", err)
+	}
+
+	appLoader, err := adkruntime.NewAppLoader(adkruntime.DefaultAppName, rootADKAgent)
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("init ADK AppLoader: %w", err)
+	}
+
+	adkRestServer, err := adkrest.NewServer(adkrest.ServerConfig{
+		SessionService:  pgSessionSvc,
+		MemoryService:   pgMemorySvc,
+		AgentLoader:     appLoader,
+		ArtifactService: pgArtifactSvc,
+		PluginConfig:    adkPluginCfg,
+		AllowedOrigins:  []string{"*"}, // Strictly gated behind Vera AuthenticateDesk middleware.
+		DebugAPIConfig: adkrest.DebugAPIConfig{
+			IncludeDebugAPI: cfg.AppEnv != "production",
+		},
+	})
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("init ADK REST server: %w", err)
+	}
+
+	// Single global OTel TracerProvider & LoggerProvider shared by Vera, Langfuse, and ADK REST.
+	tp, err = telemetry.Init(
+		ctx,
+		telemetry.Options{
+			ServiceName:       cfg.OTelServiceName,
+			OTLPEndpoint:      cfg.OTelEndpoint,
+			OTLPHeaders:       cfg.OTelHeaders,
+			LangfuseBaseURL:   cfg.LangfuseBaseURL,
+			LangfusePublicKey: cfg.LangfusePublicKey,
+			LangfuseSecretKey: cfg.LangfuseSecretKey,
+		},
+		telemetry.WithSpanProcessor(adkRestServer.SpanProcessor()),
+		telemetry.WithLogProcessor(adkRestServer.LogProcessor()),
+	)
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("init telemetry: %w", err)
+	}
+
+	adkMux := mux.NewRouter()
+	adkMux.HandleFunc("/apps/{app_name}/app-info", appinfo.Handler(appLoader)).Methods(http.MethodGet)
+	adkMux.PathPrefix("/").Handler(adkRestServer)
+
+	// Build A2A discovery card and JSON-RPC handler.
+	agentCardHandler, a2aHandler, err := buildA2AHandlers(cfg, rootADKAgent, pgSessionSvc, pgArtifactSvc, pgMemorySvc, adkPluginCfg)
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("init A2A handlers: %w", err)
+	}
+
+	// Initialize channel adapter registry, inbound deduplicator, and durable outbox worker.
+	channelReg := channel.NewRegistry(nil)
+	dedupStore := channel.NewDedupStore(queries)
+	outboxSvc := channel.NewOutboxService(queries, channelReg, channel.NewQueriesChannelResolver(queries))
 
 	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine, tp)
 	if err := evalStudioSvc.SeedDefaultDataset(ctx, authSvc.DefaultWorkspaceID()); err != nil {
-		_ = rdb.Close()
-		pool.Close()
-		_ = tp.Shutdown(ctx)
+		cleanupOnErr()
 		return nil, fmt.Errorf("seed default eval dataset: %w", err)
 	}
 	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
@@ -290,28 +455,13 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	automationSvc.SetTicketService(ticketSvc)
 	if err := automationSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
-		_ = rdb.Close()
-		pool.Close()
-		_ = tp.Shutdown(ctx)
+		cleanupOnErr()
 		return nil, fmt.Errorf("seed default automation rules: %w", err)
 	}
 	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
 		_ = automationSvc.SeedDefaultRules(ctx, gID)
 	}
 
-	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
-	opsProSvc.SetAuthService(authSvc)
-	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
-	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
-	_ = opsProSvc.EnsureDefaultAgentProfiles(ctx, authSvc.DefaultWorkspaceID())
-	_ = opsProSvc.EnsureDefaultCannedResponses(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
-	_ = opsProSvc.EnsureDefaultMacros(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
-	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
-		_ = opsProSvc.EnsureDefaultSkillGroupsForLocale(ctx, gID, i18n.LocaleEN)
-		_ = opsProSvc.EnsureDefaultAgentProfilesForLocale(ctx, gID, i18n.LocaleEN)
-		_ = opsProSvc.EnsureDefaultCannedResponses(ctx, gID, i18n.LocaleEN)
-		_ = opsProSvc.EnsureDefaultMacros(ctx, gID, i18n.LocaleEN)
-	}
 	automationSvc.SetTickHook(func(tCtx context.Context) {
 		opsProSvc.WakeDueSnoozedConversations(tCtx)
 	})
@@ -360,12 +510,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		knowledgeSvc, fallbackSvc, convSvc, engine, broker, cfg.VisitorAppURL,
 	)
 	phase4Handler.ConfigureRunRegistry(runRegistry)
+	phase4Handler.ConfigureChannels(channelReg, dedupStore, outboxSvc)
 	phase4Handler.SetOperatorOnlineHook(func(wsID uuid.UUID) {
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_, _ = opsProSvc.DrainWaitingQueue(drainCtx, wsID, false)
 	})
 	opsProHandler := handlers.NewOpsProHandler(opsProSvc)
+	v2DeskHandler := handlers.NewV2DeskHandler(cfg, resilientRouter, outboxSvc)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:                     healthHandler,
@@ -379,6 +531,10 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		EvalStudio:                 evalStudioHandler,
 		Phase4:                     phase4Handler,
 		OpsPro:                     opsProHandler,
+		V2Desk:                     v2DeskHandler,
+		ADKHandler:                 adkMux,
+		A2AHandler:                 a2aHandler,
+		AgentCardHandler:           agentCardHandler,
 		AuthService:                authSvc,
 		Redis:                      rdb,
 		PublicRateLimit:            opt.PublicRateLimit,
@@ -389,6 +545,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		VisitorMsgRateLimitDay:     int64(cfg.VisitorMsgRateLimitDay),
 		VisitorUploadRateLimitHour: int64(cfg.VisitorUploadRateLimitHour),
 	})
+
+	outboxCtx, stopOutbox := context.WithCancel(context.Background())
+	outboxSvc.StartWorker(outboxCtx, 2*time.Second)
 
 	reaperCtx, stopReaper := context.WithCancel(context.Background())
 	go func() {
@@ -435,7 +594,18 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Broker:              broker,
 		RunRegistry:         runRegistry,
 		AssistantEngine:     engine,
+		ResilientRouter:     resilientRouter,
+		FenceService:        fenceSvc,
+		ADKSessionService:   pgSessionSvc,
+		ADKArtifactService:  pgArtifactSvc,
+		ADKMemoryService:    pgMemorySvc,
+		ADKAppLoader:        appLoader,
+		ADKPluginConfig:     adkPluginCfg,
+		ChannelRegistry:     channelReg,
+		DedupStore:          dedupStore,
+		OutboxService:       outboxSvc,
 		stopSandboxReaper:   stopReaper,
+		stopOutboxWorker:    stopOutbox,
 		Handler:             router,
 	}
 	authHandler.SetSandboxSeeder(func(sCtx context.Context, wsID uuid.UUID, locale string) error {
@@ -451,9 +621,113 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	return app, nil
 }
 
-// Close releases all infrastructure connections gracefully.
+func registerRuntimeSecrets(cfg config.Config) {
+	redact.SetSecrets(
+		cfg.LLMAPIKey,
+		cfg.LLMEmbedAPIKey,
+		cfg.LLMRerankAPIKey,
+		cfg.LangfusePublicKey,
+		cfg.LangfuseSecretKey,
+		cfg.JWTSecret,
+		cfg.VisitorTokenSecret,
+		cfg.CommerceHMACSecret,
+		cfg.DBPassword,
+		cfg.RedisPassword,
+		cfg.DatabaseURL(),
+		cfg.OTelHeaders,
+	)
+}
+
+func buildA2AHandlers(
+	cfg config.Config,
+	rootAgent agent.Agent,
+	sessSvc *adkruntime.PGSessionService,
+	artSvc *adkruntime.PGArtifactService,
+	memSvc *adkruntime.PGMemoryService,
+	pluginCfg runner.PluginConfig,
+) (http.Handler, http.Handler, error) {
+	baseURL := resolveA2ABaseURL(cfg.AppAddr)
+	v1URL, err := url.JoinPath(baseURL, "/api/v1/a2a/v1/invoke")
+	if err != nil {
+		return nil, nil, err
+	}
+	compatURL, err := url.JoinPath(baseURL, "/api/v1/a2a/invoke")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	agentCard := &a2acore.AgentCard{
+		Name:               rootAgent.Name(),
+		Description:        rootAgent.Description(),
+		DefaultInputModes:  []string{"text/plain"},
+		DefaultOutputModes: []string{"text/plain"},
+		SupportedInterfaces: []*a2acore.AgentInterface{
+			{
+				URL:             v1URL,
+				ProtocolBinding: a2acore.TransportProtocolJSONRPC,
+				ProtocolVersion: a2acore.Version,
+			},
+			{
+				URL:             compatURL,
+				ProtocolBinding: a2acore.TransportProtocolJSONRPC,
+				ProtocolVersion: a2av0.Version,
+			},
+		},
+		Version: "2.0.0",
+		Skills:  adka2a.BuildAgentSkills(rootAgent),
+		Capabilities: a2acore.AgentCapabilities{
+			Streaming: true,
+			Extensions: []a2acore.AgentExtension{{
+				URI:         adka2a.ADKExtensionURI,
+				Description: "Content is spread across task artifacts and the status message, which carries long-running function calls.",
+			}},
+		},
+	}
+
+	cardHandler := a2asrv.NewAgentCardHandler(a2av0.NewStaticAgentCardProducer(agentCard))
+
+	executor := adka2a.NewExecutor(adka2a.ExecutorConfig{
+		RunnerConfig: runner.Config{
+			AppName:         adkruntime.DefaultAppName,
+			Agent:           rootAgent,
+			SessionService:  sessSvc,
+			ArtifactService: artSvc,
+			MemoryService:   memSvc,
+			PluginConfig:    pluginCfg,
+		},
+	})
+	reqHandler := a2asrv.NewHandler(executor)
+
+	a2aMux := http.NewServeMux()
+	a2aMux.Handle("/v1/invoke", a2asrv.NewJSONRPCHandler(reqHandler))
+	a2aMux.Handle("/invoke", a2av0.NewJSONRPCHandler(reqHandler))
+	a2aMux.Handle("/", a2asrv.NewJSONRPCHandler(reqHandler))
+	return cardHandler, a2aMux, nil
+}
+
+func resolveA2ABaseURL(appAddr string) string {
+	addr := strings.TrimSpace(appAddr)
+	if addr == "" {
+		return "http://localhost:8088"
+	}
+	if strings.HasPrefix(addr, "http://") || strings.HasPrefix(addr, "https://") {
+		return strings.TrimRight(addr, "/")
+	}
+	if strings.HasPrefix(addr, ":") {
+		return "http://localhost" + addr
+	}
+	return "http://" + addr
+}
+
+// Close releases all infrastructure connections and background workers gracefully.
 func (a *App) Close(ctx context.Context) error {
 	var firstErr error
+	if a.stopOutboxWorker != nil {
+		a.stopOutboxWorker()
+	}
+	if a.OutboxService != nil {
+		a.OutboxService.Wait()
+	}
 	if a.stopSandboxReaper != nil {
 		a.stopSandboxReaper()
 	}

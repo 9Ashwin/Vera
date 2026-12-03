@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/9Ashwin/vera/internal/attachments"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/automation"
+	"github.com/9Ashwin/vera/internal/channel"
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/fallback"
@@ -42,8 +44,18 @@ type Phase4Handler struct {
 	engine           *assistant.Engine
 	broker           *realtime.Broker
 	runRegistry      *realtime.RunRegistry
+	channelRegistry  *channel.Registry
+	dedupStore       *channel.DedupStore
+	outboxSvc        *channel.OutboxService
 	visitorAppURL    string
 	onOperatorOnline func(workspaceID uuid.UUID)
+}
+
+// ConfigureChannels wires the Vera 2.0 channel adapter registry, inbound deduplicator, and durable outbox.
+func (h *Phase4Handler) ConfigureChannels(reg *channel.Registry, dedup *channel.DedupStore, outbox *channel.OutboxService) {
+	h.channelRegistry = reg
+	h.dedupStore = dedup
+	h.outboxSvc = outbox
 }
 
 // SetOperatorOnlineHook registers an ACD queue-drain callback invoked when an operator becomes online.
@@ -402,8 +414,9 @@ func (h *Phase4Handler) DeleteChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
-// HandleChannelWebhook receives normalized inbound messages from WeCom / Feishu / WeChat MP / Generic Webhook
-// and routes them straight into the workspace Conversation Queue + AI Assistant.
+// HandleChannelWebhook receives normalized inbound messages from Feishu / WeCom / WeCom KF / WeChat MP / Generic Webhook
+// via internal/channel.Registry + DedupStore, routes them into the workspace Conversation Queue + AI Assistant,
+// and durably enqueues outbound channel replies via OutboxService.
 func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Request) {
 	chID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -420,37 +433,105 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	var req struct {
-		Challenge string `json:"challenge"` // Feishu URL verification challenge
-		Secret    string `json:"secret"`
-		UserID    string `json:"user_id"`
-		UserName  string `json:"user_name"`
-		Text      string `json:"text"`
-		Content   string `json:"content"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "消息体格式无效"))
-		return
-	}
-	if req.Challenge != "" {
-		writeJSON(w, http.StatusOK, map[string]string{"challenge": req.Challenge})
-		return
-	}
-	providedSecret := cmp.Or(r.Header.Get("X-Channel-Secret"), req.Secret)
-	if ch.WebhookSecret != "" && providedSecret != "" && providedSecret != ch.WebhookSecret {
-		apperror.WriteHTTP(w, apperror.Unauthorized("invalid_secret", "渠道密钥校验失败"))
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("read_body_failed", "读取消息体失败"))
 		return
 	}
 
-	msgText := strings.TrimSpace(cmp.Or(req.Text, req.Content))
+	// Preserve legacy X-Channel-Secret / JSON "secret" verification when configured on channel.
+	if ch.WebhookSecret != "" {
+		providedSecret := strings.TrimSpace(r.Header.Get("X-Channel-Secret"))
+		if providedSecret == "" {
+			var secretEnvelope struct {
+				Secret string `json:"secret"`
+			}
+			if json.Unmarshal(rawBody, &secretEnvelope) == nil {
+				providedSecret = strings.TrimSpace(secretEnvelope.Secret)
+			}
+		}
+		if providedSecret != "" && providedSecret != ch.WebhookSecret {
+			apperror.WriteHTTP(w, apperror.Unauthorized("invalid_secret", "渠道密钥校验失败"))
+			return
+		}
+	}
+
+	chCfg, err := channel.ParseChannelConfig(ch.Config)
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("parse channel config", err))
+		return
+	}
+
+	reg := h.channelRegistry
+	if reg == nil {
+		reg = channel.NewRegistry(nil)
+	}
+	adapter, ok := reg.Get(ch.Kind)
+	if !ok {
+		adapter, _ = reg.Get(channel.TypeWebhook)
+	}
+
+	parseRes, parseErr := adapter.ParseWebhook(r.Context(), chCfg, r.Header, rawBody)
+	if parseErr != nil {
+		switch {
+		case errors.Is(parseErr, channel.ErrInvalidVerificationToken):
+			apperror.WriteHTTP(w, apperror.Unauthorized("invalid_token", "渠道校验令牌无效"))
+		case errors.Is(parseErr, channel.ErrEmptyMessage):
+			apperror.WriteHTTP(w, apperror.BadRequest("empty_message", "消息内容不能为空"))
+		default:
+			apperror.WriteHTTP(w, apperror.BadRequest("invalid_payload", "消息体格式无效"))
+		}
+		return
+	}
+
+	// Handle platform URL verification challenge (Feishu, WeCom, WeChat MP, Webhook).
+	if len(parseRes.ChallengeResponse) > 0 {
+		w.Header().Set("Content-Type", cmp.Or(parseRes.ChallengeContentType, "application/json; charset=utf-8"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(parseRes.ChallengeResponse)
+		return
+	}
+
+	// Ignore non-message callbacks (e.g., Feishu app echoes, WeCom KF sync triggers).
+	if len(parseRes.Messages) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":       "ignored",
+			"channel_kind": ch.Kind,
+			"sync_trigger": parseRes.SyncTrigger,
+			"reply":        "",
+		})
+		return
+	}
+
+	inMsg := parseRes.Messages[0]
+	msgText := strings.TrimSpace(inMsg.Text)
 	if msgText == "" {
 		apperror.WriteHTTP(w, apperror.BadRequest("empty_message", "消息内容不能为空"))
 		return
 	}
 
+	// Deduplicate redelivered external webhook events via channel_inbound_dedup.
+	if h.dedupStore != nil && strings.TrimSpace(inMsg.ExternalEventID) != "" {
+		isNew, dedupErr := h.dedupStore.CheckAndRecord(r.Context(), ch.ID, inMsg.ExternalEventID)
+		if dedupErr != nil {
+			apperror.WriteHTTP(w, apperror.Internal("dedup channel webhook", dedupErr))
+			return
+		}
+		if !isNew {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status":       "duplicate",
+				"duplicate":    true,
+				"channel_kind": ch.Kind,
+				"event_id":     inMsg.ExternalEventID,
+				"reply":        "",
+			})
+			return
+		}
+	}
+
 	wsID := uuid.UUID(ch.WorkspaceID.Bytes)
-	extID := cmp.Or(strings.TrimSpace(req.UserID), ch.Kind+"-user-"+uuid.NewString()[:6])
-	displayName := cmp.Or(strings.TrimSpace(req.UserName), channelKindLabel(ch.Kind)+"客户 "+extID)
+	extID := cmp.Or(strings.TrimSpace(inMsg.ExternalUserID), ch.Kind+"-user-"+uuid.NewString()[:6])
+	displayName := cmp.Or(strings.TrimSpace(inMsg.ExternalUserName), channelKindLabel(ch.Kind)+"客户 "+extID)
 
 	visitor, err := h.queries.UpsertVisitor(r.Context(), sqlc.UpsertVisitorParams{
 		WorkspaceID: ch.WorkspaceID,
@@ -483,10 +564,14 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 	})
 	h.settingsSvc.TouchChannelEvent(r.Context(), chID)
 
-	_, err = h.convSvc.AppendMessage(r.Context(), wsID, convID, "visitor", visitorID.String(), msgText, map[string]any{
+	msgMeta := map[string]any{
 		"channel_kind": ch.Kind,
 		"channel_name": ch.Name,
-	})
+	}
+	if inMsg.ExternalEventID != "" {
+		msgMeta["external_event_id"] = inMsg.ExternalEventID
+	}
+	_, err = h.convSvc.AppendMessage(r.Context(), wsID, convID, "visitor", visitorID.String(), msgText, msgMeta)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
@@ -599,7 +684,8 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if h.broker != nil && strings.TrimSpace(reply.String()) != "" {
+	replyText := strings.TrimSpace(reply.String())
+	if h.broker != nil && replyText != "" {
 		pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = h.broker.PublishWorkspace(pubCtx, wsID, realtime.Event{
 			Type:           "ASSISTANT_MESSAGE",
@@ -614,11 +700,44 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		cancel()
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	var outboxID string
+	if h.outboxSvc != nil && replyText != "" {
+		payloadJSON, mErr := channel.MarshalOutboundPayload(channel.OutboundMessage{
+			ExternalUserID: extID,
+			Text:           replyText,
+			ContentType:    "text",
+			ReplyToEventID: inMsg.ExternalEventID,
+			Metadata: map[string]any{
+				"conversation_id": convID.String(),
+				"run_id":          runID,
+			},
+		})
+		if mErr == nil {
+			idemSuffix := cmp.Or(strings.TrimSpace(inMsg.ExternalEventID), runID)
+			idemKey := fmt.Sprintf("channel-reply:%s:%s:%s", chID.String(), convID.String(), idemSuffix)
+			if obRow, _, obErr := h.outboxSvc.Enqueue(r.Context(), channel.EnqueueInput{
+				WorkspaceID:    ch.WorkspaceID,
+				ChannelID:      ch.ID,
+				ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+				ChannelType:    channel.NormalizeChannelType(ch.Kind),
+				ExternalUserID: extID,
+				IdempotencyKey: idemKey,
+				Payload:        payloadJSON,
+			}); obErr == nil && obRow.ID.Valid {
+				outboxID = uuid.UUID(obRow.ID.Bytes).String()
+			}
+		}
+	}
+
+	resp := map[string]any{
 		"conversation_id": convID.String(),
 		"channel_kind":    ch.Kind,
-		"reply":           strings.TrimSpace(reply.String()),
-	})
+		"reply":           replyText,
+	}
+	if outboxID != "" {
+		resp["outbox_id"] = outboxID
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func channelDebounceMs(rawConfig []byte) int {

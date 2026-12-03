@@ -143,18 +143,16 @@ func TestPreemptCancelOnFollowUpAndFeishuBurstDebounce(t *testing.T) {
 		t.Fatalf("create feishu channel failed: %d %s", chRec.Code, chRec.Body.String())
 	}
 	var chResp struct {
-		Channel struct {
-			ID string `json:"id"`
-		} `json:"channel"`
+		ID string `json:"id"`
 	}
 	_ = json.Unmarshal(chRec.Body.Bytes(), &chResp)
-	if chResp.Channel.ID == "" {
+	if chResp.ID == "" {
 		t.Fatalf("missing channel id in response: %s", chRec.Body.String())
 	}
 
 	feishuDone1 := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
-		feishuDone1 <- doJSON(t, app.Handler, http.MethodPost, "/api/v1/channels/"+chResp.Channel.ID+"/webhook", map[string]any{
+		feishuDone1 <- doJSON(t, app.Handler, http.MethodPost, "/api/v1/channels/"+chResp.ID+"/webhook", map[string]any{
 			"external_id": "feishu-user-burst-1",
 			"message":     "FEISHU-PART-1 你好在吗",
 		}, nil)
@@ -162,7 +160,7 @@ func TestPreemptCancelOnFollowUpAndFeishuBurstDebounce(t *testing.T) {
 
 	time.Sleep(60 * time.Millisecond)
 
-	feishuRec2 := doJSON(t, app.Handler, http.MethodPost, "/api/v1/channels/"+chResp.Channel.ID+"/webhook", map[string]any{
+	feishuRec2 := doJSON(t, app.Handler, http.MethodPost, "/api/v1/channels/"+chResp.ID+"/webhook", map[string]any{
 		"external_id": "feishu-user-burst-1",
 		"message":     "FEISHU-PART-2 帮我看下发票怎么开",
 	}, nil)

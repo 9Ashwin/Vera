@@ -1,18 +1,31 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"net"
+	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/9Ashwin/vera/internal/telemetry"
-	"github.com/felinics/twilight/sdk"
+	"github.com/9Ashwin/vera/internal/adkruntime"
+	"github.com/9Ashwin/vera/internal/redact"
+	"github.com/openai/openai-go/v3"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/model/anthropicmodel"
+	"google.golang.org/adk/v2/plugin"
+	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/genai"
 )
 
 const (
@@ -25,12 +38,25 @@ const (
 // ErrEmptyModelResponse indicates the model finished normally with neither text nor tool calls.
 var ErrEmptyModelResponse = errors.New("assistant: model returned empty response")
 
+type toolCallMeta struct {
+	stepIdx   int
+	name      string
+	target    string
+	startedAt time.Time
+}
+
 func (e *Engine) executeWithModel(
 	ctx context.Context,
 	input RunInput,
-	modelName, threadID, runID, msgID string,
+	llm model.LLM,
+	threadID, runID, msgID string,
+	drainCustom func() bool,
 	yield func(AGUIEvent, error) bool,
 ) (fullText, reasoningText string, toolSteps []map[string]any, promptTokens, completionTokens, toolCalls int, err error) {
+	if llm == nil {
+		return "", "", nil, 0, 0, 0, errors.New("assistant: model is nil")
+	}
+
 	instructions := defaultSystemInstructions
 	if strings.TrimSpace(input.Instructions) != "" {
 		instructions = defaultSystemInstructions + "\n\n[Workspace / Experiment Instructions]\n" + strings.TrimSpace(input.Instructions)
@@ -40,14 +66,7 @@ func (e *Engine) executeWithModel(
 		instructions += fmt.Sprintf("\nCurrent verified Visitor external_id: %s", input.BuyerExternalID)
 	}
 
-	toolByName, toolDefs := e.resolveTurnTools(input)
-
-	allMWs := make([]ToolMiddleware, 0, len(e.toolMWs)+len(input.ToolMiddlewares)+1)
-	allMWs = append(allMWs, perTurnReadToolDedupMiddleware())
-	allMWs = append(allMWs, e.toolMWs...)
-	allMWs = append(allMWs, input.ToolMiddlewares...)
-
-	historyMsgs, histErr := LoadConversationHistory(ctx, e.convSvc, input.WorkspaceID, input.ConversationID)
+	historyContents, histErr := LoadConversationHistory(ctx, e.convSvc, input.WorkspaceID, input.ConversationID)
 	if histErr != nil {
 		return "", "", nil, 0, 0, 0, histErr
 	}
@@ -56,8 +75,7 @@ func (e *Engine) executeWithModel(
 	allCtxProvs = append(allCtxProvs, e.ctxProvs...)
 	allCtxProvs = append(allCtxProvs, input.ContextProviders...)
 
-	messages := make([]sdk.Message, 0, len(historyMsgs)+len(allCtxProvs)+2)
-	messages = append(messages, historyMsgs...)
+	contextBlocks := make([]string, 0, len(allCtxProvs))
 	for _, cp := range allCtxProvs {
 		if cp == nil {
 			continue
@@ -66,61 +84,373 @@ func (e *Engine) executeWithModel(
 		if cpErr != nil {
 			return "", "", nil, 0, 0, 0, fmt.Errorf("context provider: %w", cpErr)
 		}
-		if strings.TrimSpace(block) != "" {
-			messages = append(messages, sdk.SystemMessage(block))
+		if trimmed := strings.TrimSpace(block); trimmed != "" {
+			contextBlocks = append(contextBlocks, trimmed)
 		}
 	}
-	messages = append(messages, sdk.UserMessage(input.UserMessage))
+	if drainCustom != nil && !drainCustom() {
+		return "", "", nil, 0, 0, 0, nil
+	}
 
-	model := e.router.ChatModel(modelName)
-	var sb strings.Builder
-	var rsb strings.Builder
-	startedText := false
-	terminated := false
+	// Track per-tool execution outcomes safely across concurrent ADK parallel tool goroutines.
+	var (
+		outcomeMu    sync.Mutex
+		toolOutcomes = make(map[string]struct {
+			res        any
+			terminated bool
+			err        error
+		})
+		terminated bool
+	)
 
-	hasFallback := e.router.FallbackModel() != "" && modelName != e.router.FallbackModel()
-	for step := range maxToolIterations {
-		res, stepAborted, stepErr := e.streamModelStepWithRetry(
-			ctx, model, modelName, runID, threadID, msgID, step, hasFallback,
-			sdk.Request{System: instructions, Messages: messages, Tools: toolDefs},
-			input.UserMessage, &sb, &rsb, &startedText, yield,
-		)
-		if stepAborted {
-			return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, nil
+	allMWs := make([]ToolMiddleware, 0, len(e.toolMWs)+len(input.ToolMiddlewares))
+	allMWs = append(allMWs, e.toolMWs...)
+	allMWs = append(allMWs, input.ToolMiddlewares...)
+
+	activeTools := e.resolveTurnTools(input)
+	adkTools := make([]tool.Tool, 0, len(activeTools))
+	for _, t := range activeTools {
+		adapted, aErr := ToADKTool(t, allMWs, func(callID string, res any, term bool, tErr error) {
+			outcomeMu.Lock()
+			toolOutcomes[callID] = struct {
+				res        any
+				terminated bool
+				err        error
+			}{res: res, terminated: term, err: tErr}
+			if term {
+				terminated = true
+			}
+			outcomeMu.Unlock()
+		})
+		if aErr != nil {
+			return "", "", nil, 0, 0, 0, aErr
 		}
-		if stepErr != nil {
-			return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, stepErr
-		}
-		if res != nil {
-			promptTokens += res.Usage.InputTokens
-			completionTokens += res.Usage.OutputTokens
-		}
+		adkTools = append(adkTools, adapted)
+	}
 
-		if res == nil || len(res.ToolCalls) == 0 {
-			break
+	hasFallback := e.router != nil && e.router.FallbackLLM() != nil && llm.Name() != e.router.FallbackModel()
+	baseDelay := e.retryBaseDelay
+	if baseDelay <= 0 {
+		baseDelay = defaultRetryBaseDelay
+	}
+	wrappedModel := &retryingADKModel{
+		inner:       llm,
+		baseDelay:   baseDelay,
+		hasFallback: hasFallback,
+		runID:       runID,
+	}
+
+	supportAgent, agErr := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
+		Name:         "vera_support_agent",
+		Description:  "Vera e-commerce customer support agent",
+		Model:        wrappedModel,
+		SystemPrompt: instructions,
+		Tools:        adkTools,
+		AllowedTools: input.AllowedTools,
+	})
+	if agErr != nil {
+		return "", "", nil, 0, 0, 0, agErr
+	}
+
+	guardrailPlugin, gpErr := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
+		Name:               "vera_turn_guardrail",
+		MaxToolOutputChars: maxToolOutputRunes,
+		Redact:             redact.Redact,
+	})
+	if gpErr != nil {
+		return "", "", nil, 0, 0, 0, gpErr
+	}
+
+	isGemini := e.router != nil && e.router.ProviderKind() == adkruntime.ProviderGemini
+	ctxPlugin, cpPluginErr := newContextInjectionPlugin(len(historyContents), contextBlocks, isGemini)
+	if cpPluginErr != nil {
+		return "", "", nil, 0, 0, 0, cpPluginErr
+	}
+
+	sessSvc := session.InMemoryService()
+	userID := cmp.Or(strings.TrimSpace(input.BuyerExternalID), "visitor")
+	sessResp, sErr := sessSvc.Create(ctx, &session.CreateRequest{
+		AppName:   adkruntime.DefaultAppName,
+		UserID:    userID,
+		SessionID: runID,
+	})
+	if sErr != nil {
+		return "", "", nil, 0, 0, 0, fmt.Errorf("assistant: create turn session: %w", sErr)
+	}
+
+	// Pre-seed projected PostgreSQL conversation history into the turn session.
+	for i, content := range historyContents {
+		if content == nil {
+			continue
 		}
-
-		// Replay assistant step verbatim (including reasoning blocks and opaque ProviderMetadata)
-		// before appending tool results.
-		messages = append(messages, buildAssistantStepMessage(res))
-
-		var toolResults []sdk.ToolResultPart
-		var abortedByYield bool
-		if len(res.ToolCalls) > 1 && allReadOnlyToolCalls(res.ToolCalls) {
-			toolResults, abortedByYield = executeReadOnlyToolBatch(ctx, res.ToolCalls, toolByName, allMWs, threadID, runID, &toolSteps, &toolCalls, yield)
+		ev := session.NewEvent(ctx, fmt.Sprintf("hist-%d", i))
+		ev.Content = content
+		if content.Role == genai.RoleModel {
+			ev.Author = supportAgent.Name()
 		} else {
-			toolResults, terminated, abortedByYield = executeSequentialToolBatch(ctx, res.ToolCalls, toolByName, allMWs, threadID, runID, &toolSteps, &toolCalls, yield)
+			ev.Author = "user"
 		}
-		if abortedByYield {
-			return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, nil
+		if aErr := sessSvc.AppendEvent(ctx, sessResp.Session, ev); aErr != nil {
+			return "", "", nil, 0, 0, 0, fmt.Errorf("assistant: seed history event: %w", aErr)
 		}
-		if terminated {
-			break
-		}
-		messages = append(messages, sdk.ToolMessage(toolResults...))
 	}
 
-	if !terminated && strings.TrimSpace(sb.String()) == "" && toolCalls == 0 {
+	adkRunner, rErr := runner.New(runner.Config{
+		AppName:        adkruntime.DefaultAppName,
+		Agent:          supportAgent,
+		SessionService: sessSvc,
+		PluginConfig: runner.PluginConfig{
+			Plugins: []*plugin.Plugin{guardrailPlugin, ctxPlugin},
+		},
+	})
+	if rErr != nil {
+		return "", "", nil, 0, 0, 0, fmt.Errorf("assistant: create ADK runner: %w", rErr)
+	}
+
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+
+	var (
+		sb                 strings.Builder
+		rsb                strings.Builder
+		startedText        bool
+		streamedTextInStep bool
+		aborted            bool
+		loopHalted         bool
+		sentinel           = newTextLoopSentinel()
+		activeCalls        = make(map[string]*toolCallMeta)
+	)
+
+	emitTextPart := func(p *genai.Part) bool {
+		if p == nil || p.Text == "" {
+			return true
+		}
+		if p.Thought {
+			rsb.WriteString(p.Text)
+			if !yield(AGUIEvent{
+				Type:      "CUSTOM",
+				ThreadID:  threadID,
+				RunID:     runID,
+				Name:      "REASONING_DELTA",
+				Delta:     p.Text,
+				Timestamp: time.Now().UnixMilli(),
+			}, nil) {
+				aborted = true
+				cancelRun()
+				return false
+			}
+			return true
+		}
+		if strings.Contains(p.Text, "<｜DSML｜") || strings.Contains(p.Text, "</｜DSML｜") {
+			return true
+		}
+		if sentinel.Observe(p.Text) {
+			slog.WarnContext(ctx, "assistant text repetition loop detected, halting stream",
+				"run_id", runID, "model", llm.Name())
+			loopHalted = true
+			cancelRun()
+			return false
+		}
+		if !startedText {
+			startedText = true
+			if !yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_START",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Role:      "assistant",
+				Timestamp: time.Now().UnixMilli(),
+			}, nil) {
+				aborted = true
+				cancelRun()
+				return false
+			}
+		}
+		sb.WriteString(p.Text)
+		if !yield(AGUIEvent{
+			Type:      "TEXT_MESSAGE_CONTENT",
+			ThreadID:  threadID,
+			RunID:     runID,
+			MessageID: msgID,
+			Delta:     p.Text,
+			Timestamp: time.Now().UnixMilli(),
+		}, nil) {
+			aborted = true
+			cancelRun()
+			return false
+		}
+		return true
+	}
+
+	var runErr error
+	for ev, evErr := range adkRunner.Run(
+		runCtx,
+		userID,
+		sessResp.Session.ID(),
+		genai.NewContentFromText(input.UserMessage, genai.RoleUser),
+		agent.RunConfig{
+			StreamingMode: agent.StreamingModeSSE,
+			MaxLLMCalls:   maxToolIterations,
+		},
+	) {
+		if drainCustom != nil && !drainCustom() {
+			aborted = true
+			cancelRun()
+			break
+		}
+		if evErr != nil {
+			if loopHalted {
+				break
+			}
+			if errors.Is(evErr, agent.ErrLLMCallsLimitExceeded) {
+				// Graceful stop after max tool iterations, matching prior loop bound.
+				break
+			}
+			runErr = evErr
+			break
+		}
+		if ev == nil {
+			continue
+		}
+		if ev.UsageMetadata != nil && !ev.Partial {
+			promptTokens += int(ev.UsageMetadata.PromptTokenCount)
+			completionTokens += int(ev.UsageMetadata.CandidatesTokenCount)
+		}
+		if ev.Content == nil {
+			continue
+		}
+
+		if ev.Partial {
+			for _, p := range ev.Content.Parts {
+				if p == nil || p.Text == "" {
+					continue
+				}
+				if !p.Thought {
+					streamedTextInStep = true
+				}
+				if !emitTextPart(p) {
+					break
+				}
+			}
+			if aborted || loopHalted {
+				break
+			}
+			continue
+		}
+
+		// Non-partial event: either final model step (text and/or function calls) or merged function responses.
+		hasFuncCalls := false
+		hasFuncResponses := false
+		for _, p := range ev.Content.Parts {
+			if p == nil {
+				continue
+			}
+			if p.FunctionCall != nil {
+				hasFuncCalls = true
+			}
+			if p.FunctionResponse != nil {
+				hasFuncResponses = true
+			}
+		}
+
+		if !hasFuncResponses && !streamedTextInStep {
+			for _, p := range ev.Content.Parts {
+				if p == nil || p.Text == "" {
+					continue
+				}
+				if !emitTextPart(p) {
+					break
+				}
+			}
+			if aborted || loopHalted {
+				break
+			}
+		}
+		if !hasFuncResponses {
+			streamedTextInStep = false
+		}
+
+		if hasFuncCalls {
+			for _, p := range ev.Content.Parts {
+				if p == nil || p.FunctionCall == nil {
+					continue
+				}
+				fc := p.FunctionCall
+				toolCalls++
+				rawArgsBytes, _ := json.Marshal(fc.Args)
+				target := extractToolTarget(string(rawArgsBytes))
+				stepIdx := appendRunningToolStep(&toolSteps, fc.ID, fc.Name, target)
+				activeCalls[fc.ID] = &toolCallMeta{
+					stepIdx:   stepIdx,
+					name:      fc.Name,
+					target:    target,
+					startedAt: time.Now(),
+				}
+				if !yieldToolStart(fc.ID, fc.Name, target, threadID, runID, yield) {
+					aborted = true
+					cancelRun()
+					break
+				}
+			}
+			if aborted {
+				break
+			}
+		}
+
+		if hasFuncResponses {
+			for _, p := range ev.Content.Parts {
+				if p == nil || p.FunctionResponse == nil {
+					continue
+				}
+				fr := p.FunctionResponse
+				meta := activeCalls[fr.ID]
+				if meta == nil {
+					stepIdx := appendRunningToolStep(&toolSteps, fr.ID, fr.Name, "")
+					meta = &toolCallMeta{
+						stepIdx:   stepIdx,
+						name:      fr.Name,
+						startedAt: time.Now(),
+					}
+				}
+				outcomeMu.Lock()
+				recorded, hasRec := toolOutcomes[fr.ID]
+				outcomeMu.Unlock()
+
+				var resVal any = fr.Response
+				var toolErr error
+				if hasRec {
+					resVal = recorded.res
+					toolErr = recorded.err
+				}
+				endVal := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, resVal, toolErr)
+				if !yieldToolEnd(fr.ID, endVal, threadID, runID, yield) {
+					aborted = true
+					cancelRun()
+					break
+				}
+			}
+			if aborted {
+				break
+			}
+		}
+	}
+
+	if drainCustom != nil {
+		_ = drainCustom()
+	}
+
+	if aborted {
+		return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, nil
+	}
+	if runErr != nil {
+		return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, runErr
+	}
+
+	outcomeMu.Lock()
+	wasTerminated := terminated
+	outcomeMu.Unlock()
+
+	if !wasTerminated && !loopHalted && strings.TrimSpace(sb.String()) == "" && toolCalls == 0 {
 		return "", rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, ErrEmptyModelResponse
 	}
 
@@ -137,196 +467,156 @@ func (e *Engine) executeWithModel(
 	return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, nil
 }
 
-func (e *Engine) streamModelStepWithRetry(
-	ctx context.Context,
-	model *sdk.Model,
-	modelName, runID, threadID, msgID string,
-	step int,
-	hasFallback bool,
-	req sdk.Request,
-	userInput string,
-	sb, rsb *strings.Builder,
-	startedText *bool,
-	yield func(AGUIEvent, error) bool,
-) (*sdk.ModelResult, bool, error) {
-	baseDelay := e.retryBaseDelay
-	if baseDelay <= 0 {
-		baseDelay = defaultRetryBaseDelay
-	}
+// newContextInjectionPlugin splices evaluated Vera ContextProvider blocks (RAG policies, skills catalog,
+// visitor memory, visitor activities) into each ADK LLMRequest right before the current user turn.
+func newContextInjectionPlugin(historyLen int, contextBlocks []string, appendToSystemInstruction bool) (*plugin.Plugin, error) {
+	return plugin.New(plugin.Config{
+		Name: "vera_context_injection",
+		BeforeModelCallback: func(_ agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
+			if req == nil || len(contextBlocks) == 0 {
+				return nil, nil
+			}
+			if appendToSystemInstruction {
+				if req.Config == nil {
+					req.Config = &genai.GenerateContentConfig{}
+				}
+				if req.Config.SystemInstruction == nil {
+					req.Config.SystemInstruction = &genai.Content{Role: genai.RoleUser}
+				}
+				for _, block := range contextBlocks {
+					req.Config.SystemInstruction.Parts = append(req.Config.SystemInstruction.Parts, genai.NewPartFromText(block))
+				}
+				return nil, nil
+			}
 
-	for attempt := 0; ; attempt++ {
-		hadTextBefore := *startedText
-		stepCtx, stepCancel := context.WithCancel(ctx)
-		genCtx, genSpan := telemetry.StartChildObservation(stepCtx, fmt.Sprintf("llm-step-%d", step+1), "generation", userInput, modelName)
-		reqID := fmt.Sprintf("%s-step-%d", runID, step+1)
-		if attempt > 0 {
-			reqID = fmt.Sprintf("%s-step-%d-r%d", runID, step+1, attempt)
-		}
-		reqCtx := sdk.WithClientRequestID(genCtx, reqID)
+			insertAt := min(max(historyLen, 0), len(req.Contents))
+			ctxContents := make([]*genai.Content, 0, len(contextBlocks))
+			for _, block := range contextBlocks {
+				ctxContents = append(ctxContents, &genai.Content{
+					Role:  "system",
+					Parts: []*genai.Part{genai.NewPartFromText(block)},
+				})
+			}
+			req.Contents = slices.Insert(req.Contents, insertAt, ctxContents...)
+			return nil, nil
+		},
+	})
+}
 
-		stream, streamErr := model.Stream(reqCtx, req)
-		if streamErr != nil {
-			stepCancel()
-			telemetry.FinishChildObservation(genSpan, "", streamErr)
-			if attempt < maxStepRetryAttempts && !hadTextBefore {
-				if delay, ok := classifyTransientModelError(streamErr, baseDelay, hasFallback); ok {
+// retryingADKModel wraps an ADK model.LLM with single-attempt transient retry for HTTP 429 / timeouts
+// before any output is streamed, while letting 5xx fail fast for ResilientRouter/Engine fallback.
+type retryingADKModel struct {
+	inner       model.LLM
+	baseDelay   time.Duration
+	hasFallback bool
+	runID       string
+}
+
+func (m *retryingADKModel) Name() string {
+	return m.inner.Name()
+}
+
+func (m *retryingADKModel) Capabilities() model.Capabilities {
+	return m.inner.Capabilities()
+}
+
+func (m *retryingADKModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		for attempt := 0; ; attempt++ {
+			emittedAny := false
+			var stepErr error
+			for resp, err := range m.inner.GenerateContent(ctx, req, stream) {
+				if err != nil {
+					stepErr = err
+					break
+				}
+				emittedAny = true
+				if !yield(resp, nil) {
+					return
+				}
+			}
+			if stepErr == nil {
+				return
+			}
+			if attempt < maxStepRetryAttempts && !emittedAny {
+				if delay, ok := classifyTransientModelError(ctx, stepErr, m.baseDelay, m.hasFallback); ok {
 					slog.WarnContext(ctx, "assistant model call failed transiently, retrying",
-						"run_id", runID, "step", step+1, "attempt", attempt+1, "model", modelName, "delay_ms", delay.Milliseconds(), "error", streamErr)
+						"run_id", m.runID, "attempt", attempt+1, "model", m.inner.Name(), "delay_ms", delay.Milliseconds(), "error", stepErr)
 					if sleepErr := sleepWithContext(ctx, delay); sleepErr != nil {
-						return nil, false, sleepErr
+						yield(nil, sleepErr)
+						return
 					}
 					continue
 				}
 			}
-			return nil, false, streamErr
+			yield(nil, stepErr)
+			return
 		}
-
-		var stepErr error
-		aborted := false
-		loopHalted := false
-		sentinel := newTextLoopSentinel()
-
-		for part := range stream.Parts {
-			if aborted || loopHalted {
-				continue
-			}
-			switch p := part.(type) {
-			case *sdk.ReasoningDeltaPart:
-				if p.Text == "" {
-					continue
-				}
-				rsb.WriteString(p.Text)
-				if !yield(AGUIEvent{
-					Type:      "CUSTOM",
-					ThreadID:  threadID,
-					RunID:     runID,
-					Name:      "REASONING_DELTA",
-					Delta:     p.Text,
-					Timestamp: time.Now().UnixMilli(),
-				}, nil) {
-					aborted = true
-					stepCancel()
-				}
-			case *sdk.TextDeltaPart:
-				if p.Text == "" || strings.Contains(p.Text, "<｜DSML｜") || strings.Contains(p.Text, "</｜DSML｜") {
-					continue
-				}
-				if sentinel.Observe(p.Text) {
-					slog.WarnContext(ctx, "assistant text repetition loop detected, halting stream",
-						"run_id", runID, "step", step+1, "model", modelName)
-					loopHalted = true
-					stepCancel()
-					continue
-				}
-				if !*startedText {
-					*startedText = true
-					if !yield(AGUIEvent{
-						Type:      "TEXT_MESSAGE_START",
-						ThreadID:  threadID,
-						RunID:     runID,
-						MessageID: msgID,
-						Role:      "assistant",
-						Timestamp: time.Now().UnixMilli(),
-					}, nil) {
-						aborted = true
-						stepCancel()
-						continue
-					}
-				}
-				sb.WriteString(p.Text)
-				if !yield(AGUIEvent{
-					Type:      "TEXT_MESSAGE_CONTENT",
-					ThreadID:  threadID,
-					RunID:     runID,
-					MessageID: msgID,
-					Delta:     p.Text,
-					Timestamp: time.Now().UnixMilli(),
-				}, nil) {
-					aborted = true
-					stepCancel()
-				}
-			case *sdk.ErrorPart:
-				if p.Error != nil {
-					stepErr = p.Error
-				}
-			}
-		}
-
-		res, resErr := stream.Result()
-		stepCancel()
-		if aborted {
-			telemetry.FinishChildObservation(genSpan, sb.String(), nil)
-			return nil, true, nil
-		}
-		if loopHalted {
-			telemetry.FinishChildObservation(genSpan, sb.String(), nil)
-			return &sdk.ModelResult{Text: sb.String(), FinishReason: sdk.FinishReasonStop}, false, nil
-		}
-		if stepErr == nil && resErr != nil {
-			stepErr = resErr
-		}
-		if stepErr != nil {
-			telemetry.FinishChildObservation(genSpan, sb.String(), stepErr)
-			if attempt < maxStepRetryAttempts && !*startedText {
-				if delay, ok := classifyTransientModelError(stepErr, baseDelay, hasFallback); ok {
-					slog.WarnContext(ctx, "assistant stream failed transiently before text, retrying",
-						"run_id", runID, "step", step+1, "attempt", attempt+1, "model", modelName, "delay_ms", delay.Milliseconds(), "error", stepErr)
-					if sleepErr := sleepWithContext(ctx, delay); sleepErr != nil {
-						return nil, false, sleepErr
-					}
-					continue
-				}
-			}
-			return nil, false, stepErr
-		}
-		if res != nil {
-			telemetry.FinishChildObservation(genSpan, res.Text, nil)
-		} else {
-			telemetry.FinishChildObservation(genSpan, "", nil)
-		}
-		return res, false, nil
 	}
 }
 
-func classifyTransientModelError(err error, baseDelay time.Duration, hasFallback bool) (time.Duration, bool) {
-	if err == nil || errors.Is(err, context.Canceled) {
+func classifyTransientModelError(ctx context.Context, err error, baseDelay time.Duration, hasFallback bool) (time.Duration, bool) {
+	if err == nil || errors.Is(err, context.Canceled) || (ctx != nil && errors.Is(ctx.Err(), context.Canceled)) {
 		return 0, false
 	}
-	if apiErr, ok := errors.AsType[*sdk.APIError](err); ok {
-		kind := sdk.KindOf(err)
-		switch kind {
-		case sdk.KindAuthentication, sdk.KindPermissionDenied, sdk.KindQuotaExhausted:
+	if statusCode, ok := extractHTTPStatusCode(err); ok {
+		switch {
+		case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || statusCode == http.StatusBadRequest:
 			return 0, false
-		case sdk.KindRateLimited:
-			return pickRetryDelay(apiErr, baseDelay), true
-		case sdk.KindServerError:
+		case statusCode == http.StatusTooManyRequests:
+			return min(baseDelay, maxRetryAfterCap), true
+		case statusCode >= 500 && statusCode <= 599:
 			// When a fallback model is configured, fail over immediately on 5xx instead of waiting on a degraded primary.
 			if hasFallback {
 				return 0, false
 			}
-			return pickRetryDelay(apiErr, baseDelay), true
+			return min(baseDelay, maxRetryAfterCap), true
+		default:
+			return 0, false
 		}
-		if apiErr.StatusCode == 429 {
-			return pickRetryDelay(apiErr, baseDelay), true
-		}
-		if apiErr.StatusCode >= 500 && !hasFallback {
-			return pickRetryDelay(apiErr, baseDelay), true
-		}
-		return 0, false
 	}
 	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
-		return baseDelay, true
+		return min(baseDelay, maxRetryAfterCap), true
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "429") || strings.Contains(msg, "rate limit") || strings.Contains(msg, "too many requests") {
+		return min(baseDelay, maxRetryAfterCap), true
+	}
+	if !hasFallback && (strings.Contains(msg, "503") || strings.Contains(msg, "502") || strings.Contains(msg, "500") || strings.Contains(msg, "overloaded")) {
+		return min(baseDelay, maxRetryAfterCap), true
 	}
 	return 0, false
 }
 
-func pickRetryDelay(apiErr *sdk.APIError, baseDelay time.Duration) time.Duration {
-	if apiErr != nil {
-		if d, ok := apiErr.RetryAfter(); ok && d > 0 {
-			return min(d, maxRetryAfterCap)
+func isFailoverEligible(ctx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrEmptyModelResponse) {
+		return true
+	}
+	if statusCode, ok := extractHTTPStatusCode(err); ok {
+		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || statusCode == http.StatusBadRequest {
+			return false
 		}
 	}
-	return baseDelay
+	return adkruntime.IsTransientModelError(ctx, err)
+}
+
+func extractHTTPStatusCode(err error) (int, bool) {
+	if oaiErr, ok := errors.AsType[*openai.Error](err); ok && oaiErr != nil {
+		return oaiErr.StatusCode, true
+	}
+	if antErr, ok := errors.AsType[*anthropicmodel.APIError](err); ok && antErr != nil {
+		return antErr.StatusCode, true
+	}
+	if gErr, ok := errors.AsType[genai.APIError](err); ok && gErr.Code > 0 {
+		return gErr.Code, true
+	}
+	if gErrPtr, ok := errors.AsType[*genai.APIError](err); ok && gErrPtr != nil && gErrPtr.Code > 0 {
+		return gErrPtr.Code, true
+	}
+	return 0, false
 }
 
 func sleepWithContext(ctx context.Context, d time.Duration) error {
@@ -343,167 +633,16 @@ func sleepWithContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func allReadOnlyToolCalls(calls []sdk.ToolCall) bool {
-	for _, tc := range calls {
-		if !isReadOnlyTool(tc.ToolName) {
-			return false
-		}
-	}
-	return true
-}
-
-func executeSequentialToolBatch(
-	ctx context.Context,
-	calls []sdk.ToolCall,
-	toolByName map[string]Tool,
-	allMWs []ToolMiddleware,
-	threadID, runID string,
-	toolSteps *[]map[string]any,
-	toolCalls *int,
-	yield func(AGUIEvent, error) bool,
-) ([]sdk.ToolResultPart, bool, bool) {
-	toolResults := make([]sdk.ToolResultPart, 0, len(calls))
-	for _, tc := range calls {
-		*toolCalls++
-		callStart := time.Now()
-		rawArgsText := tc.Input.String()
-		target := extractToolTarget(rawArgsText)
-		stepIdx := appendRunningToolStep(toolSteps, tc, target)
-
-		if !yieldToolStart(tc, target, threadID, runID, yield) {
-			return nil, false, true
-		}
-
-		toolCtx, toolSpan := telemetry.StartChildObservation(ctx, "tool:"+tc.ToolName, "tool", rawArgsText, "")
-		resVal, callTerminated, toolErr := executeToolWithMiddlewares(toolCtx, tc, toolByName, allMWs)
-		telemetry.FinishChildObservation(toolSpan, fmt.Sprint(resVal), toolErr)
-
-		endVal := finalizeToolStep((*toolSteps)[stepIdx], tc.ToolName, target, callStart, resVal, toolErr)
-		if !yieldToolEnd(tc.ToolCallID, endVal, threadID, runID, yield) {
-			return nil, false, true
-		}
-
-		out, isErr := encodeToolOutput(resVal, toolErr)
-		toolResults = append(toolResults, sdk.ToolResultPart{
-			ToolCallID: tc.ToolCallID,
-			ToolName:   tc.ToolName,
-			Result:     out,
-			IsError:    isErr,
-		})
-		if callTerminated {
-			return toolResults, true, false
-		}
-	}
-	return toolResults, false, false
-}
-
-// executeReadOnlyToolBatch runs independent read-only tool calls concurrently while preserving
-// deterministic SSE event ordering and original ToolCall result ordering.
-func executeReadOnlyToolBatch(
-	ctx context.Context,
-	calls []sdk.ToolCall,
-	toolByName map[string]Tool,
-	allMWs []ToolMiddleware,
-	threadID, runID string,
-	toolSteps *[]map[string]any,
-	toolCalls *int,
-	yield func(AGUIEvent, error) bool,
-) ([]sdk.ToolResultPart, bool) {
-	type bufferedCustom struct {
-		name  string
-		value map[string]any
-	}
-	type batchOutcome struct {
-		stepIdx   int
-		target    string
-		callStart time.Time
-		resVal    any
-		toolErr   error
-		cards     []map[string]any
-		customs   []bufferedCustom
-	}
-
-	outcomes := make([]batchOutcome, len(calls))
-	for i, tc := range calls {
-		*toolCalls++
-		target := extractToolTarget(tc.Input.String())
-		stepIdx := appendRunningToolStep(toolSteps, tc, target)
-		outcomes[i] = batchOutcome{
-			stepIdx:   stepIdx,
-			target:    target,
-			callStart: time.Now(),
-		}
-		if !yieldToolStart(tc, target, threadID, runID, yield) {
-			return nil, true
-		}
-	}
-
-	parentTC, hasParentTC := TurnContextFrom(ctx)
-	var wg sync.WaitGroup
-	for i, tc := range calls {
-		wg.Go(func() {
-			callCtx := ctx
-			if hasParentTC {
-				localTC := parentTC
-				localTC.RecordCard = func(card map[string]any) {
-					outcomes[i].cards = append(outcomes[i].cards, card)
-				}
-				localTC.EmitCustom = func(name string, value map[string]any) {
-					outcomes[i].customs = append(outcomes[i].customs, bufferedCustom{name: name, value: value})
-				}
-				callCtx = WithTurnContext(ctx, localTC)
-			}
-			toolCtx, toolSpan := telemetry.StartChildObservation(callCtx, "tool:"+tc.ToolName, "tool", tc.Input.String(), "")
-			resVal, _, toolErr := executeToolWithMiddlewares(toolCtx, tc, toolByName, allMWs)
-			telemetry.FinishChildObservation(toolSpan, fmt.Sprint(resVal), toolErr)
-			outcomes[i].resVal = resVal
-			outcomes[i].toolErr = toolErr
-		})
-	}
-	wg.Wait()
-
-	toolResults := make([]sdk.ToolResultPart, 0, len(calls))
-	for i, tc := range calls {
-		out := outcomes[i]
-		if hasParentTC {
-			if parentTC.RecordCard != nil {
-				for _, card := range out.cards {
-					parentTC.RecordCard(card)
-				}
-			}
-			if parentTC.EmitCustom != nil {
-				for _, ev := range out.customs {
-					parentTC.EmitCustom(ev.name, ev.value)
-				}
-			}
-		}
-
-		endVal := finalizeToolStep((*toolSteps)[out.stepIdx], tc.ToolName, out.target, out.callStart, out.resVal, out.toolErr)
-		if !yieldToolEnd(tc.ToolCallID, endVal, threadID, runID, yield) {
-			return nil, true
-		}
-
-		encoded, isErr := encodeToolOutput(out.resVal, out.toolErr)
-		toolResults = append(toolResults, sdk.ToolResultPart{
-			ToolCallID: tc.ToolCallID,
-			ToolName:   tc.ToolName,
-			Result:     encoded,
-			IsError:    isErr,
-		})
-	}
-	return toolResults, false
-}
-
-func appendRunningToolStep(toolSteps *[]map[string]any, tc sdk.ToolCall, target string) int {
+func appendRunningToolStep(toolSteps *[]map[string]any, callID, toolName, target string) int {
 	stepRecord := map[string]any{
-		"call_id": tc.ToolCallID,
-		"name":    tc.ToolName,
+		"call_id": callID,
+		"name":    toolName,
 		"status":  "running",
 	}
 	if target != "" {
 		stepRecord["target"] = target
 	}
-	if tc.ToolName == "load_skill" {
+	if toolName == "load_skill" {
 		stepRecord["internal"] = true
 	}
 	idx := len(*toolSteps)
@@ -525,7 +664,7 @@ func finalizeToolStep(stepRecord map[string]any, toolName, target string, callSt
 	return nil
 }
 
-func yieldToolStart(tc sdk.ToolCall, target, threadID, runID string, yield func(AGUIEvent, error) bool) bool {
+func yieldToolStart(callID, toolName, target, threadID, runID string, yield func(AGUIEvent, error) bool) bool {
 	var startVal map[string]any
 	if target != "" {
 		startVal = map[string]any{"target": target}
@@ -534,8 +673,8 @@ func yieldToolStart(tc sdk.ToolCall, target, threadID, runID string, yield func(
 		Type:         "TOOL_CALL_START",
 		ThreadID:     threadID,
 		RunID:        runID,
-		ToolCallID:   tc.ToolCallID,
-		ToolCallName: tc.ToolName,
+		ToolCallID:   callID,
+		ToolCallName: toolName,
 		Value:        startVal,
 		Timestamp:    time.Now().UnixMilli(),
 	}, nil)
@@ -596,113 +735,23 @@ func (s *textLoopSentinel) Observe(delta string) bool {
 	return false
 }
 
-func (e *Engine) resolveTurnTools(input RunInput) (map[string]Tool, []sdk.ToolDefinition) {
+func (e *Engine) resolveTurnTools(input RunInput) []Tool {
 	rawTools := make([]Tool, 0, len(e.baseTools)+len(input.Tools))
 	rawTools = append(rawTools, e.baseTools...)
 	rawTools = append(rawTools, input.Tools...)
 
-	active := rawTools
-	if len(input.AllowedTools) > 0 {
-		allowSet := make(map[string]bool, len(input.AllowedTools))
-		for _, name := range input.AllowedTools {
-			allowSet[strings.TrimSpace(name)] = true
-		}
-		filtered := make([]Tool, 0, len(rawTools))
-		for _, t := range rawTools {
-			if allowSet[t.Name()] {
-				filtered = append(filtered, t)
-			}
-		}
-		active = filtered
+	if len(input.AllowedTools) == 0 {
+		return rawTools
 	}
-
-	byName := make(map[string]Tool, len(active))
-	defs := make([]sdk.ToolDefinition, 0, len(active))
-	for _, t := range active {
-		byName[t.Name()] = t
-		defs = append(defs, t.Definition)
+	allowSet := make(map[string]bool, len(input.AllowedTools))
+	for _, name := range input.AllowedTools {
+		allowSet[strings.TrimSpace(name)] = true
 	}
-	return byName, defs
-}
-
-func buildAssistantStepMessage(res *sdk.ModelResult) sdk.Message {
-	parts := make([]sdk.MessagePart, 0, len(res.ReasoningParts)+1+len(res.ToolCalls))
-	for _, rp := range res.ReasoningParts {
-		parts = append(parts, rp)
-	}
-	if res.Text != "" {
-		parts = append(parts, sdk.TextPart{
-			Text:             res.Text,
-			ProviderMetadata: res.TextProviderMetadata,
-		})
-	}
-	for _, tc := range res.ToolCalls {
-		parts = append(parts, sdk.ToolCallPart{
-			ToolCallID:       tc.ToolCallID,
-			ToolName:         tc.ToolName,
-			Input:            replayArguments(tc.Input),
-			ProviderMetadata: tc.ProviderMetadata,
-		})
-	}
-	return sdk.Message{
-		Role:    sdk.MessageRoleAssistant,
-		Content: parts,
-	}
-}
-
-// replayArguments normalizes malformed non-JSON tool call arguments to an empty JSON object
-// before replaying history so OpenAI-compatible backends do not reject subsequent turns with HTTP 400.
-func replayArguments(input sdk.ToolArguments) sdk.ToolArguments {
-	if input.Valid() {
-		return input
-	}
-	return sdk.ToolArguments{JSON: json.RawMessage(`{}`)}
-}
-
-func executeToolWithMiddlewares(
-	ctx context.Context,
-	tc sdk.ToolCall,
-	toolByName map[string]Tool,
-	mws []ToolMiddleware,
-) (any, bool, error) {
-	t, ok := toolByName[tc.ToolName]
-	if !ok {
-		return nil, false, fmt.Errorf("unknown tool %q", tc.ToolName)
-	}
-	if !tc.Input.Valid() {
-		return nil, false, fmt.Errorf("invalid JSON arguments for tool %q", tc.ToolName)
-	}
-
-	call := &ToolInvocationContext{
-		CallID:    tc.ToolCallID,
-		Tool:      t,
-		Arguments: tc.Input.String(),
-		RawArgs:   tc.Input,
-	}
-
-	handler := func(hctx context.Context, c *ToolInvocationContext) (any, error) {
-		return c.Tool.Execute(hctx, c.RawArgs)
-	}
-	for i := len(mws) - 1; i >= 0; i-- {
-		mw := mws[i]
-		next := handler
-		handler = func(hctx context.Context, c *ToolInvocationContext) (any, error) {
-			return mw(next, hctx, c)
+	filtered := make([]Tool, 0, len(rawTools))
+	for _, t := range rawTools {
+		if allowSet[t.Name()] {
+			filtered = append(filtered, t)
 		}
 	}
-
-	res, err := handler(ctx, call)
-	return res, call.Terminate, err
-}
-
-// streamAndCollect executes a single streaming model call and returns the assembled ModelResult
-// without wrapping Twilight's stream assembler twice.
-func streamAndCollect(ctx context.Context, model *sdk.Model, req sdk.Request) (*sdk.ModelResult, error) {
-	stream, err := model.Stream(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	for range stream.Parts {
-	}
-	return stream.Result()
+	return filtered
 }

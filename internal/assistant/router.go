@@ -2,16 +2,14 @@ package assistant
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	anthropicmessages "github.com/felinics/twilight/provider/anthropic/messages"
-	"github.com/felinics/twilight/provider/google/generativeai"
-	"github.com/felinics/twilight/provider/openai/completions"
-	"github.com/felinics/twilight/provider/openai/responses"
-	"github.com/felinics/twilight/sdk"
+	"github.com/9Ashwin/vera/internal/adkruntime"
+	"google.golang.org/adk/v2/model"
 )
 
 // ModelSlot identifies a logical model routing role.
@@ -23,7 +21,7 @@ const (
 	SlotFallback ModelSlot = "fallback"
 )
 
-// ProviderType selects which Twilight provider backend NewModelRouter constructs.
+// ProviderType selects which native ADK model.LLM connector NewModelRouter constructs.
 type ProviderType string
 
 const (
@@ -31,6 +29,7 @@ const (
 	ProviderOpenAIResponses   ProviderType = "openai_responses"
 	ProviderAnthropic         ProviderType = "anthropic"
 	ProviderGoogle            ProviderType = "google"
+	ProviderGemini            ProviderType = "gemini"
 )
 
 // RouterConfig configures provider backend, endpoints, and model names for each slot.
@@ -42,12 +41,21 @@ type RouterConfig struct {
 	FastModel     string
 	FallbackModel string
 	HTTPClient    *http.Client
-	Provider      sdk.Provider // Optional custom sdk.Provider override (e.g. unit-test stub).
+
+	// Optional pre-built ADK model.LLM / ResilientRouter overrides (used by boot and unit tests).
+	ResilientRouter *adkruntime.ResilientRouter
+	PrimaryLLM      model.LLM
+	FastLLM         model.LLM
+	FallbackLLM     model.LLM
 }
 
-// ModelRouter routes requests across primary, fast, and fallback model slots with circuit-breaker failover.
+// ModelRouter routes requests across primary, fast, and fallback ADK model.LLM slots with circuit-breaker failover.
 type ModelRouter struct {
-	provider      sdk.Provider
+	providerKind  adkruntime.ProviderKind
+	resilient     *adkruntime.ResilientRouter
+	primaryLLM    model.LLM
+	fastLLM       model.LLM
+	fallbackLLM   model.LLM
 	primaryModel  string
 	fastModel     string
 	fallbackModel string
@@ -57,77 +65,161 @@ type ModelRouter struct {
 	openUntil    time.Time
 }
 
+// NewModelRouter builds a ModelRouter backed by ADK-Go v2 model.LLM connectors and adkruntime.ResilientRouter.
 func NewModelRouter(cfg RouterConfig) *ModelRouter {
-	prov := cfg.Provider
-	if prov == nil {
-		prov = buildTwilightProvider(cfg)
+	if cfg.ResilientRouter != nil {
+		primary := cfg.ResilientRouter.PrimaryModel()
+		fast := cfg.ResilientRouter.FastModel()
+		fallback := cfg.ResilientRouter.FallbackModel()
+		fallbackName := ""
+		if fallback != nil {
+			fallbackName = fallback.Name()
+		}
+		return &ModelRouter{
+			providerKind:  mapProviderKind(cfg.ProviderType),
+			resilient:     cfg.ResilientRouter,
+			primaryLLM:    primary,
+			fastLLM:       fast,
+			fallbackLLM:   fallback,
+			primaryModel:  primary.Name(),
+			fastModel:     fast.Name(),
+			fallbackModel: fallbackName,
+		}
 	}
 
-	primary := cmp.Or(cfg.PrimaryModel, "gpt-4o-mini")
-	fast := cmp.Or(cfg.FastModel, primary)
+	kind := mapProviderKind(cfg.ProviderType)
+	primaryName := cmp.Or(strings.TrimSpace(cfg.PrimaryModel), "gpt-4o-mini")
+	fastName := cmp.Or(strings.TrimSpace(cfg.FastModel), primaryName)
+	fallbackName := strings.TrimSpace(cfg.FallbackModel)
+
+	ctx := context.Background()
+	primaryLLM := cfg.PrimaryLLM
+	if primaryLLM == nil {
+		primaryLLM = mustBuildADKModel(ctx, adkruntime.ModelConfig{
+			Provider:   kind,
+			ModelName:  primaryName,
+			APIKey:     cfg.APIKey,
+			BaseURL:    cfg.BaseURL,
+			HTTPClient: cfg.HTTPClient,
+		})
+	} else {
+		primaryName = cmp.Or(primaryLLM.Name(), primaryName)
+	}
+
+	fastLLM := cfg.FastLLM
+	if fastLLM == nil {
+		if fastName == primaryName {
+			fastLLM = primaryLLM
+		} else if cfg.PrimaryLLM != nil {
+			fastLLM = primaryLLM
+		} else {
+			fastLLM = mustBuildADKModel(ctx, adkruntime.ModelConfig{
+				Provider:   kind,
+				ModelName:  fastName,
+				APIKey:     cfg.APIKey,
+				BaseURL:    cfg.BaseURL,
+				HTTPClient: cfg.HTTPClient,
+			})
+		}
+	} else {
+		fastName = cmp.Or(fastLLM.Name(), fastName)
+	}
+
+	fallbackLLM := cfg.FallbackLLM
+	if fallbackLLM == nil && fallbackName != "" && cfg.PrimaryLLM == nil {
+		fallbackLLM = mustBuildADKModel(ctx, adkruntime.ModelConfig{
+			Provider:   kind,
+			ModelName:  fallbackName,
+			APIKey:     cfg.APIKey,
+			BaseURL:    cfg.BaseURL,
+			HTTPClient: cfg.HTTPClient,
+		})
+	} else if fallbackLLM != nil {
+		fallbackName = cmp.Or(fallbackLLM.Name(), fallbackName)
+	}
+
+	resilient, _ := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+		Primary:  primaryLLM,
+		Fast:     fastLLM,
+		Fallback: fallbackLLM,
+	})
 
 	return &ModelRouter{
-		provider:      prov,
-		primaryModel:  primary,
-		fastModel:     fast,
-		fallbackModel: cfg.FallbackModel,
+		providerKind:  kind,
+		resilient:     resilient,
+		primaryLLM:    primaryLLM,
+		fastLLM:       fastLLM,
+		fallbackLLM:   fallbackLLM,
+		primaryModel:  primaryName,
+		fastModel:     fastName,
+		fallbackModel: fallbackName,
 	}
 }
 
-func buildTwilightProvider(cfg RouterConfig) sdk.Provider {
-	apiKey := cmp.Or(cfg.APIKey, "sk-placeholder")
-	kind := ProviderType(strings.ToLower(strings.TrimSpace(string(cfg.ProviderType))))
-
-	switch kind {
-	case ProviderOpenAIResponses:
-		opts := []responses.Option{responses.WithAPIKey(apiKey)}
-		if cfg.BaseURL != "" {
-			opts = append(opts, responses.WithBaseURL(cfg.BaseURL))
-		}
-		if cfg.HTTPClient != nil {
-			opts = append(opts, responses.WithHTTPClient(cfg.HTTPClient))
-		}
-		return responses.New(opts...)
-	case ProviderAnthropic:
-		opts := []anthropicmessages.Option{anthropicmessages.WithAPIKey(apiKey)}
-		if cfg.BaseURL != "" {
-			opts = append(opts, anthropicmessages.WithBaseURL(cfg.BaseURL))
-		}
-		if cfg.HTTPClient != nil {
-			opts = append(opts, anthropicmessages.WithHTTPClient(cfg.HTTPClient))
-		}
-		return anthropicmessages.New(opts...)
-	case ProviderGoogle:
-		opts := []generativeai.Option{generativeai.WithAPIKey(apiKey)}
-		if cfg.BaseURL != "" {
-			opts = append(opts, generativeai.WithBaseURL(cfg.BaseURL))
-		}
-		if cfg.HTTPClient != nil {
-			opts = append(opts, generativeai.WithHTTPClient(cfg.HTTPClient))
-		}
-		return generativeai.New(opts...)
+func mapProviderKind(pt ProviderType) adkruntime.ProviderKind {
+	switch strings.ToLower(strings.TrimSpace(string(pt))) {
+	case "anthropic", "claude":
+		return adkruntime.ProviderAnthropic
+	case "google", "gemini", "google_ai", "google_genai":
+		return adkruntime.ProviderGemini
+	case "openai_responses", "responses":
+		return adkruntime.ProviderOpenAIResponses
 	default:
-		opts := []completions.Option{completions.WithAPIKey(apiKey)}
-		if cfg.BaseURL != "" {
-			opts = append(opts, completions.WithBaseURL(cfg.BaseURL))
-		}
-		if cfg.HTTPClient != nil {
-			opts = append(opts, completions.WithHTTPClient(cfg.HTTPClient))
-		}
-		return completions.New(opts...)
+		return adkruntime.ProviderOpenAICompletions
 	}
 }
 
-// Provider returns the underlying Twilight SDK provider.
-func (r *ModelRouter) Provider() sdk.Provider {
-	return r.provider
+func mustBuildADKModel(ctx context.Context, cfg adkruntime.ModelConfig) model.LLM {
+	if strings.TrimSpace(cfg.APIKey) == "" {
+		cfg.APIKey = "sk-placeholder"
+	}
+	llm, err := adkruntime.NewProviderModel(ctx, cfg)
+	if err != nil {
+		panic("assistant: build ADK provider model: " + err.Error())
+	}
+	return llm
 }
 
-// ChatModel binds a model ID to the router's provider for streaming or non-streaming calls.
-func (r *ModelRouter) ChatModel(modelID string) *sdk.Model {
-	return &sdk.Model{
-		ID:       modelID,
-		Provider: r.provider,
+// ProviderKind returns the canonical ADK provider kind configured on this router.
+func (r *ModelRouter) ProviderKind() adkruntime.ProviderKind {
+	return r.providerKind
+}
+
+// ResilientRouter returns the underlying ADK adkruntime.ResilientRouter.
+func (r *ModelRouter) ResilientRouter() *adkruntime.ResilientRouter {
+	return r.resilient
+}
+
+// PrimaryLLM returns the configured primary ADK model.LLM.
+func (r *ModelRouter) PrimaryLLM() model.LLM {
+	return r.primaryLLM
+}
+
+// FastLLM returns the configured fast ADK model.LLM (falling back to primary).
+func (r *ModelRouter) FastLLM() model.LLM {
+	if r.fastLLM != nil {
+		return r.fastLLM
+	}
+	return r.primaryLLM
+}
+
+// FallbackLLM returns the configured fallback ADK model.LLM, or nil if unset.
+func (r *ModelRouter) FallbackLLM() model.LLM {
+	return r.fallbackLLM
+}
+
+// ModelForSlot returns the ADK model.LLM corresponding to slot.
+func (r *ModelRouter) ModelForSlot(slot ModelSlot) model.LLM {
+	switch slot {
+	case SlotFast:
+		return r.FastLLM()
+	case SlotFallback:
+		if r.fallbackLLM != nil {
+			return r.fallbackLLM
+		}
+		return r.primaryLLM
+	default:
+		return r.primaryLLM
 	}
 }
 

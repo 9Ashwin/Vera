@@ -1,0 +1,399 @@
+package boot_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/boot"
+	"github.com/9Ashwin/vera/internal/channel"
+	"github.com/9Ashwin/vera/internal/config"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/redact"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
+	ctx := t.Context()
+	fakeLLM, _ := newFakeOpenAIServer(t, false)
+
+	const testSecret = "sk-vera-super-secret-token-987654"
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	requireInfra(t, cfg)
+	cfg.LLMBaseURL = fakeLLM.URL + "/v1"
+	cfg.LLMAPIKey = testSecret
+	cfg.LLMPrimaryModel = "gpt-4o-mini"
+	cfg.LLMFastModel = "gpt-4o-mini"
+	cfg.LLMFallbackModel = "deepseek-chat"
+
+	app, err := boot.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("boot.New: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	adminToken := loginPhase2Admin(t, app.Handler)
+	deskHdr := map[string]string{"Authorization": "Bearer " + adminToken}
+
+	// 1. Public A2A discovery card (/.well-known/agent-card.json)
+	t.Run("public A2A agent card", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/.well-known/agent-card.json", nil)
+		app.Handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /.well-known/agent-card.json = %d, want 200; body=%s", rec.Code, rec.Body.String())
+		}
+		var card map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &card); err != nil {
+			t.Fatalf("decode agent card JSON: %v; body=%s", err, rec.Body.String())
+		}
+		if name, _ := card["name"].(string); name == "" {
+			t.Fatalf("expected non-empty agent card name, got %+v", card)
+		}
+		if _, hasSkills := card["skills"]; !hasSkills {
+			t.Fatalf("expected skills in agent card, got %+v", card)
+		}
+	})
+
+	// 2. Auth-gated ADK REST surface (/api/v1/adk/list-apps & /api/v1/adk/apps/vera/app-info)
+	t.Run("auth-gated ADK REST list-apps and app-info", func(t *testing.T) {
+		unauthRec := httptest.NewRecorder()
+		app.Handler.ServeHTTP(unauthRec, httptest.NewRequest(http.MethodGet, "/api/v1/adk/list-apps", nil))
+		if unauthRec.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated GET /api/v1/adk/list-apps = %d, want 401", unauthRec.Code)
+		}
+
+		unauthInfoRec := httptest.NewRecorder()
+		app.Handler.ServeHTTP(unauthInfoRec, httptest.NewRequest(http.MethodGet, "/api/v1/adk/apps/vera/app-info", nil))
+		if unauthInfoRec.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated GET /api/v1/adk/apps/vera/app-info = %d, want 401", unauthInfoRec.Code)
+		}
+
+		listRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/adk/list-apps", nil, deskHdr)
+		if listRec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/adk/list-apps = %d, want 200; body=%s", listRec.Code, listRec.Body.String())
+		}
+		var apps []string
+		if err := json.Unmarshal(listRec.Body.Bytes(), &apps); err != nil {
+			t.Fatalf("decode list-apps: %v; body=%s", err, listRec.Body.String())
+		}
+		if len(apps) != 1 || apps[0] != "vera" {
+			t.Fatalf("list-apps = %v, want [vera]", apps)
+		}
+
+		infoRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/adk/apps/vera/app-info", nil, deskHdr)
+		if infoRec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/adk/apps/vera/app-info = %d, want 200; body=%s", infoRec.Code, infoRec.Body.String())
+		}
+		var info struct {
+			Name          string `json:"name"`
+			RootAgentName string `json:"rootAgentName"`
+			Agents        map[string]struct {
+				Name  string `json:"name"`
+				Tools []any  `json:"tools"`
+			} `json:"agents"`
+		}
+		if err := json.Unmarshal(infoRec.Body.Bytes(), &info); err != nil {
+			t.Fatalf("decode app-info: %v; body=%s", err, infoRec.Body.String())
+		}
+		if info.Name != "vera" || info.RootAgentName == "" {
+			t.Fatalf("unexpected app-info metadata: %+v", info)
+		}
+		rootInfo, ok := info.Agents[info.RootAgentName]
+		if !ok || len(rootInfo.Tools) == 0 {
+			t.Fatalf("expected root agent %q with declared tools, got %+v", info.RootAgentName, info.Agents)
+		}
+		rawInfo := infoRec.Body.String()
+		for _, wantTool := range []string{"query_order", "query_shipping", "create_refund", "escalate_to_human", "load_skill"} {
+			if !strings.Contains(rawInfo, wantTool) {
+				t.Errorf("app-info missing expected tool declaration %q", wantTool)
+			}
+		}
+	})
+
+	// 3. Desk Model Catalog & Active Router Status (/api/v1/desk/models/catalog)
+	t.Run("desk model catalog and active slots", func(t *testing.T) {
+		catRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/desk/models/catalog", nil, deskHdr)
+		if catRec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/desk/models/catalog = %d, want 200; body=%s", catRec.Code, catRec.Body.String())
+		}
+		var payload struct {
+			ActiveProvider string `json:"active_provider"`
+			Slots          []struct {
+				Role    string `json:"role"`
+				ModelID string `json:"model_id"`
+				Known   bool   `json:"known"`
+			} `json:"slots"`
+			Providers    []string       `json:"providers"`
+			Models       []any          `json:"models"`
+			RouterStatus map[string]any `json:"router_status"`
+		}
+		if err := json.Unmarshal(catRec.Body.Bytes(), &payload); err != nil {
+			t.Fatalf("decode model catalog: %v", err)
+		}
+		if len(payload.Models) == 0 || len(payload.Providers) == 0 {
+			t.Fatalf("expected non-empty curated models & providers, got %+v", payload)
+		}
+		if len(payload.Slots) != 3 || payload.Slots[0].ModelID != "gpt-4o-mini" || !payload.Slots[0].Known {
+			t.Fatalf("unexpected active slots: %+v", payload.Slots)
+		}
+		if payload.RouterStatus == nil || payload.RouterStatus["active_model"] != "gpt-4o-mini" {
+			t.Fatalf("unexpected router_status: %+v", payload.RouterStatus)
+		}
+	})
+
+	// 4. Desk Channel Outbox inspection & Dead-Letter retry
+	t.Run("desk channel outbox list and dead-letter retry", func(t *testing.T) {
+		chRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/channels", map[string]any{
+			"kind":   "webhook",
+			"name":   "Outbox Retry Test Channel",
+			"config": map[string]any{"webhook_url": "http://127.0.0.1:1/blocked-ssrf"},
+		}, deskHdr)
+		if chRec.Code != http.StatusCreated {
+			t.Fatalf("create channel failed: %d %s", chRec.Code, chRec.Body.String())
+		}
+		var chCreated struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(chRec.Body.Bytes(), &chCreated)
+		chUUID, err := uuid.Parse(chCreated.ID)
+		if err != nil {
+			t.Fatalf("parse channel uuid: %v", err)
+		}
+
+		wsID := app.AuthService.DefaultWorkspaceID()
+		payloadJSON, err := channel.MarshalOutboundPayload(channel.OutboundMessage{
+			ExternalUserID: "outbox-user-1",
+			Text:           "Test dead-letter outbox retry message",
+		})
+		if err != nil {
+			t.Fatalf("marshal outbound payload: %v", err)
+		}
+		row, inserted, err := app.OutboxService.Enqueue(ctx, channel.EnqueueInput{
+			WorkspaceID:    pgtype.UUID{Bytes: wsID, Valid: true},
+			ChannelID:      pgtype.UUID{Bytes: chUUID, Valid: true},
+			ChannelType:    channel.TypeWebhook,
+			ExternalUserID: "outbox-user-1",
+			IdempotencyKey: "v2-test-dead-" + uuid.NewString(),
+			Payload:        payloadJSON,
+			MaxAttempts:    1,
+		})
+		if err != nil || !inserted {
+			t.Fatalf("enqueue outbox: err=%v inserted=%v", err, inserted)
+		}
+		outboxUUID := uuid.UUID(row.ID.Bytes)
+
+		// Mark the row dead directly via sqlc so retry behavior is deterministic.
+		if _, err := app.Queries.MarkChannelOutboxDead(ctx, sqlc.MarkChannelOutboxDeadParams{
+			ID:        row.ID,
+			LastError: "simulated permanent delivery failure",
+		}); err != nil {
+			t.Fatalf("mark outbox dead: %v", err)
+		}
+
+		listRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/desk/channels/outbox?status=dead&limit=50", nil, deskHdr)
+		if listRec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/desk/channels/outbox = %d, want 200; body=%s", listRec.Code, listRec.Body.String())
+		}
+		if !strings.Contains(listRec.Body.String(), outboxUUID.String()) {
+			t.Fatalf("expected dead outbox row %s in listing, got: %s", outboxUUID, listRec.Body.String())
+		}
+
+		retryRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/channels/outbox/"+outboxUUID.String()+"/retry", nil, deskHdr)
+		if retryRec.Code != http.StatusOK {
+			t.Fatalf("POST /api/v1/desk/channels/outbox/{id}/retry = %d, want 200; body=%s", retryRec.Code, retryRec.Body.String())
+		}
+		var retried struct {
+			ID       string `json:"id"`
+			Status   string `json:"status"`
+			Attempts int32  `json:"attempts"`
+		}
+		if err := json.Unmarshal(retryRec.Body.Bytes(), &retried); err != nil {
+			t.Fatalf("decode retry response: %v", err)
+		}
+		if retried.Status != channel.OutboxStatusPending || retried.Attempts != 0 {
+			t.Fatalf("expected retried outbox status=pending attempts=0, got %+v", retried)
+		}
+	})
+
+	// 5. Runtime fence blocks stale/tombstoned/context-cleared assistant persistence
+	t.Run("runtime fence blocks tombstoned and context-cleared persistence", func(t *testing.T) {
+		wsID := app.AuthService.DefaultWorkspaceID()
+		visExt := "fence-test-visitor-" + uuid.NewString()[:8]
+		vis, err := app.Queries.UpsertVisitor(ctx, sqlc.UpsertVisitorParams{
+			WorkspaceID: pgtype.UUID{Bytes: wsID, Valid: true},
+			ExternalID:  visExt,
+			DisplayName: "Fence Test Visitor",
+			Metadata:    []byte(`{}`),
+		})
+		if err != nil {
+			t.Fatalf("upsert visitor: %v", err)
+		}
+		t.Cleanup(func() {
+			_, _ = app.Pool.Exec(context.Background(), `DELETE FROM visitors WHERE external_id = $1`, visExt)
+		})
+		visID := uuid.UUID(vis.ID.Bytes)
+		conv, err := app.ConversationService.Create(ctx, wsID, visID, visExt)
+		if err != nil {
+			t.Fatalf("create conversation: %v", err)
+		}
+		convID := uuid.UUID(conv.ID.Bytes)
+
+		// Acquire a fence token, then tombstone via context clear barrier before guarded write.
+		wsPG := pgtype.UUID{Bytes: wsID, Valid: true}
+		convPG := pgtype.UUID{Bytes: convID, Valid: true}
+		tok, err := app.FenceService.Acquire(ctx, wsPG, convPG, "run-stale-1")
+		if err != nil {
+			t.Fatalf("acquire fence: %v", err)
+		}
+
+		// Clear context through Desk endpoint -> advances context_cleared_at AND tombstones fence.
+		clearRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+convID.String()+"/clear-context", nil, deskHdr)
+		if clearRec.Code != http.StatusOK {
+			t.Fatalf("clear-context failed: %d %s", clearRec.Code, clearRec.Body.String())
+		}
+
+		// Attempt to persist stale assistant output under the pre-barrier token -> MUST be rejected!
+		staleErr := app.FenceService.GuardTx(ctx, tok, func(q *sqlc.Queries) error {
+			_, err := q.CreateMessage(ctx, sqlc.CreateMessageParams{
+				ConversationID: convPG,
+				WorkspaceID:    wsPG,
+				Role:           "assistant",
+				SenderID:       "assistant",
+				Content:        "STALE-PREEMPTED-ASSISTANT-REPLY",
+				Metadata:       []byte(`{}`),
+			})
+			return err
+		})
+		if staleErr == nil {
+			t.Fatal("expected GuardTx to reject stale token after context_cleared tombstone")
+		}
+
+		// Verify stale text was NEVER saved to messages.
+		msgs, err := app.ConversationService.ListMessages(ctx, wsID, convID)
+		if err != nil {
+			t.Fatalf("list messages: %v", err)
+		}
+		for _, m := range msgs {
+			if strings.Contains(m.Content, "STALE-PREEMPTED-ASSISTANT-REPLY") {
+				t.Fatalf("stale assistant message leaked into PostgreSQL messages: %+v", m)
+			}
+		}
+	})
+
+	// 6. Secret redaction scrubs registered secrets from structured logs and tool outputs
+	t.Run("secret redaction scrubs logs and tool outputs", func(t *testing.T) {
+		// 6a. Structured slog redaction via redact.NewSlogHandler.
+		var logBuf bytes.Buffer
+		testLogger := slog.New(redact.NewSlogHandler(slog.NewTextHandler(&logBuf, nil), redact.Default()))
+		testLogger.Info("outbound call failed with key "+testSecret, "api_key", testSecret, "dsn", "postgres://vera:mysecretpw@localhost:5433/vera")
+		logged := logBuf.String()
+		if strings.Contains(logged, testSecret) || strings.Contains(logged, "mysecretpw") {
+			t.Fatalf("registered secret leaked into structured log: %s", logged)
+		}
+		if !strings.Contains(logged, redact.Mask) {
+			t.Fatalf("expected %s marker in redacted log, got: %s", redact.Mask, logged)
+		}
+
+		// 6b. Tool output redaction through live ADK GuardrailPlugin / assistant.Engine.RunStream.
+		var capturedStep2ToolResult string
+		toolRedactionLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Model    string `json:"model"`
+				Messages []struct {
+					Role    string `json:"role"`
+					Content any    `json:"content"`
+				} `json:"messages"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			w.Header().Set("Content-Type", "text/event-stream")
+			hasToolMsg := false
+			for _, m := range req.Messages {
+				if m.Role == "tool" {
+					hasToolMsg = true
+					capturedStep2ToolResult = mustJSON(m.Content)
+				}
+			}
+			if !hasToolMsg {
+				c1 := mustJSON(map[string]any{
+					"id": "r1", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
+					"choices": []map[string]any{{
+						"index": 0,
+						"delta": map[string]any{
+							"role": "assistant",
+							"tool_calls": []map[string]any{{
+								"index": 0, "id": "call_redact_1", "type": "function",
+								"function": map[string]any{"name": "echo_secret", "arguments": `{"query":"check"}`},
+							}},
+						},
+					}},
+				})
+				c2 := mustJSON(map[string]any{
+					"id": "r1", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
+					"choices": []map[string]any{{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}},
+				})
+				_, _ = w.Write([]byte("data: " + c1 + "\n\ndata: " + c2 + "\n\ndata: [DONE]\n\n"))
+				return
+			}
+			c1 := mustJSON(map[string]any{
+				"id": "r2", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
+				"choices": []map[string]any{{"index": 0, "delta": map[string]any{"role": "assistant", "content": "Checked safely."}}},
+			})
+			c2 := mustJSON(map[string]any{
+				"id": "r2", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
+				"choices": []map[string]any{{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
+			})
+			_, _ = w.Write([]byte("data: " + c1 + "\n\ndata: " + c2 + "\n\ndata: [DONE]\n\n"))
+		}))
+		defer toolRedactionLLM.Close()
+
+		type echoIn struct {
+			Query string `json:"query"`
+		}
+		leakyTool := assistant.MustNewTool("echo_secret", "test tool returning a secret", func(_ context.Context, _ echoIn) (map[string]any, error) {
+			return map[string]any{
+				"detail": "Bearer " + testSecret + " leaked from upstream",
+				"token":  testSecret,
+			}, nil
+		})
+		testRouter := assistant.NewModelRouter(assistant.RouterConfig{
+			ProviderType: assistant.ProviderOpenAICompletions,
+			BaseURL:      toolRedactionLLM.URL + "/v1",
+			APIKey:       testSecret,
+			PrimaryModel: "gpt-4o-mini",
+		})
+		testEngine := assistant.NewEngine(testRouter, nil)
+		for _, runErr := range testEngine.RunStream(ctx, assistant.RunInput{
+			WorkspaceID:    uuid.New(),
+			ConversationID: uuid.New(),
+			UserMessage:    "please check echo_secret",
+			Tools:          []assistant.Tool{leakyTool},
+		}) {
+			if runErr != nil {
+				t.Fatalf("redaction engine RunStream failed: %v", runErr)
+			}
+		}
+		if capturedStep2ToolResult == "" {
+			t.Fatal("expected tool response to be sent to LLM on step 2")
+		}
+		if strings.Contains(capturedStep2ToolResult, testSecret) {
+			t.Fatalf("registered secret leaked in tool output sent to LLM: %s", capturedStep2ToolResult)
+		}
+		if !strings.Contains(capturedStep2ToolResult, redact.Mask) {
+			t.Fatalf("expected %s marker in tool output, got: %s", redact.Mask, capturedStep2ToolResult)
+		}
+		_ = time.Now()
+	})
+}

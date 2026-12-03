@@ -1,0 +1,135 @@
+package handlers
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/9Ashwin/vera/internal/adkruntime"
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/channel"
+	"github.com/9Ashwin/vera/internal/config"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/modelcatalog"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// V2DeskHandler exposes Vera 2.0 Desk endpoints for curated model catalog observability
+// and durable channel outbox inspection & dead-letter replay.
+type V2DeskHandler struct {
+	cfg       config.Config
+	router    *adkruntime.ResilientRouter
+	outboxSvc *channel.OutboxService
+}
+
+// NewV2DeskHandler constructs a V2DeskHandler.
+func NewV2DeskHandler(cfg config.Config, router *adkruntime.ResilientRouter, outboxSvc *channel.OutboxService) *V2DeskHandler {
+	return &V2DeskHandler{
+		cfg:       cfg,
+		router:    router,
+		outboxSvc: outboxSvc,
+	}
+}
+
+// GetModelCatalog returns the curated model catalog, active configured model slots,
+// and live ResilientRouter circuit-breaker status.
+func (h *V2DeskHandler) GetModelCatalog(w http.ResponseWriter, _ *http.Request) {
+	summary := modelcatalog.SummaryForConfig(
+		h.cfg.LLMProvider,
+		h.cfg.LLMPrimaryModel,
+		h.cfg.LLMFastModel,
+		h.cfg.LLMFallbackModel,
+	)
+
+	var routerStatus *adkruntime.RouterStatus
+	if h.router != nil {
+		snap := h.router.SnapshotStatus()
+		routerStatus = &snap
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"active_provider": summary.ActiveProvider,
+		"slots":           summary.Slots,
+		"providers":       summary.Providers,
+		"models":          summary.Models,
+		"router_status":   routerStatus,
+	})
+}
+
+// ListChannelOutbox returns durable channel outbox deliveries for the caller's workspace
+// along with per-status counts.
+func (h *V2DeskHandler) ListChannelOutbox(w http.ResponseWriter, r *http.Request) {
+	if h.outboxSvc == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items":  []sqlc.ChannelMessageOutbox{},
+			"counts": map[string]int64{},
+		})
+		return
+	}
+
+	p, _ := auth.PrincipalFromContext(r.Context())
+	wsPG := pgtype.UUID{Bytes: p.WorkspaceID, Valid: true}
+	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	limit := int32(50)
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+			limit = int32(parsed)
+		}
+	}
+
+	items, err := h.outboxSvc.ListByWorkspace(r.Context(), wsPG, status, limit)
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("list channel outbox", err))
+		return
+	}
+	if items == nil {
+		items = []sqlc.ChannelMessageOutbox{}
+	}
+
+	counts, err := h.outboxSvc.StatsByWorkspace(r.Context(), wsPG)
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("channel outbox stats", err))
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":  items,
+		"counts": counts,
+	})
+}
+
+// RetryChannelOutbox resets a dead-lettered outbox row back to pending for immediate re-dispatch.
+func (h *V2DeskHandler) RetryChannelOutbox(w http.ResponseWriter, r *http.Request) {
+	if h.outboxSvc == nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("outbox_unavailable", "channel outbox service is unavailable"))
+		return
+	}
+
+	p, _ := auth.PrincipalFromContext(r.Context())
+	outboxID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid outbox id"))
+		return
+	}
+
+	row, err := h.outboxSvc.RetryDead(
+		r.Context(),
+		pgtype.UUID{Bytes: p.WorkspaceID, Valid: true},
+		pgtype.UUID{Bytes: outboxID, Valid: true},
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			apperror.WriteHTTP(w, apperror.NotFound("outbox_not_found", "dead-letter outbox entry not found"))
+			return
+		}
+		apperror.WriteHTTP(w, apperror.Internal("retry channel outbox", err))
+		return
+	}
+
+	writeJSON(w, http.StatusOK, row)
+}

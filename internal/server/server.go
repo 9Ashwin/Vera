@@ -24,6 +24,10 @@ type Dependencies struct {
 	EvalStudio                 *handlers.EvalStudioHandler
 	Phase4                     *handlers.Phase4Handler
 	OpsPro                     *handlers.OpsProHandler
+	V2Desk                     *handlers.V2DeskHandler
+	ADKHandler                 http.Handler
+	A2AHandler                 http.Handler
+	AgentCardHandler           http.Handler
 	AuthService                *auth.Service
 	Redis                      *redis.Client
 	PublicRateLimit            int64
@@ -44,6 +48,11 @@ func NewRouter(deps Dependencies) http.Handler {
 
 	r.Get("/healthz", deps.Health.Healthz)
 	r.Get("/readyz", deps.Health.Readyz)
+
+	// Public A2A agent discovery card (/.well-known/agent-card.json).
+	if deps.AgentCardHandler != nil {
+		r.Method(http.MethodGet, "/.well-known/agent-card.json", deps.AgentCardHandler)
+	}
 
 	// Self-contained Embed Widget SDK script for external websites.
 	if deps.Phase4 != nil {
@@ -138,6 +147,20 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Use(deps.AuthService.AuthenticateDesk)
 			r.Get("/auth/me", deps.Auth.Me)
 
+			// Auth-gated ADK-Go v2 REST API & AppInfo surface (/api/v1/adk/*).
+			if deps.ADKHandler != nil {
+				strippedADK := http.StripPrefix("/api/v1/adk", deps.ADKHandler)
+				r.Handle("/adk", strippedADK)
+				r.Handle("/adk/*", strippedADK)
+			}
+
+			// Auth-gated A2A JSON-RPC surface (/api/v1/a2a/*).
+			if deps.A2AHandler != nil {
+				strippedA2A := http.StripPrefix("/api/v1/a2a", deps.A2AHandler)
+				r.Handle("/a2a", strippedA2A)
+				r.Handle("/a2a/*", strippedA2A)
+			}
+
 			r.Route("/desk", func(r chi.Router) {
 				r.Get("/events", deps.Handoff.StreamDeskEvents)
 				r.Get("/conversations", deps.Chat.ListDeskConversations)
@@ -187,6 +210,10 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/canned-responses", deps.OpsPro.ListCannedResponses)
 					r.Get("/macros", deps.OpsPro.ListMacros)
 				}
+				if deps.V2Desk != nil {
+					r.Get("/models/catalog", deps.V2Desk.GetModelCatalog)
+					r.Get("/channels/outbox", deps.V2Desk.ListChannelOutbox)
+				}
 
 				// Operator+ routes (operator, admin, owner)
 				r.Group(func(r chi.Router) {
@@ -229,6 +256,9 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Post("/conversations/{id}/clear-context", deps.OpsPro.ClearConversationContext)
 						r.Patch("/profile/capacity", deps.OpsPro.UpdateOperatorCapacity)
 						r.Post("/acd/drain", deps.OpsPro.DrainACDQueue)
+					}
+					if deps.V2Desk != nil {
+						r.Post("/channels/outbox/{id}/retry", deps.V2Desk.RetryChannelOutbox)
 					}
 				})
 

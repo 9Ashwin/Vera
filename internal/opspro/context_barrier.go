@@ -36,6 +36,9 @@ func (s *Service) ClearConversationContext(ctx context.Context, actor auth.Princ
 	if err != nil {
 		return ContextClearResult{}, apperror.Internal("set conversation context barrier", err)
 	}
+	if s.fenceSvc != nil {
+		_ = s.fenceSvc.Tombstone(ctx, toPGUUID(actor.WorkspaceID), toPGUUID(convID))
+	}
 
 	clearedAt := row.ContextClearedAt.Time
 	if clearedAt.IsZero() {

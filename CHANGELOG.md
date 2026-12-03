@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Vera 2.0 ADK-Go v2 Native Runtime & Surfaces**:
+  - Migrated the assistant runtime, Copilot (`NewCopilotAgent`), Eval Studio Judge (`NewJudgeAgent`), multi-provider routing (`ResilientRouter` across OpenAI Completions/Responses, Anthropic, and Gemini), and guardrail plugin (`NewGuardrailPlugin`) onto `google.golang.org/adk/v2` (`v2.9.0`), removing `github.com/felinics/twilight` completely.
+  - Added PostgreSQL-backed ADK persistence (`PGSessionService`, `PGArtifactService`, `PGMemoryService`) via migration `000015_adk_runtime_and_channel_outbox` and `sqlc` queries, plus `MergedSkillSource` combining embedded and dynamic workspace SOP skills.
+  - Added auth-gated ADK REST & AppInfo endpoints (`/api/v1/adk/*`, `GET /api/v1/adk/list-apps`, `GET /api/v1/adk/apps/vera/app-info`), public A2A discovery card (`GET /.well-known/agent-card.json`) & auth-gated A2A JSON-RPC surface (`/api/v1/a2a/*`), and `vera adk` universal CLI subcommand (`console` + `web`).
+  - Unified OpenTelemetry tracing & logging onto a single global `adk/v2/telemetry` TracerProvider & LoggerProvider shared by Vera, Langfuse OTLP, and ADK REST debug processors.
+  - Added PostgreSQL runtime persistence fences (`internal/runtimefence`) guarding assistant writes against preempted, tombstoned, context-cleared, or deleted conversations.
+  - Added centralized runtime secret redaction (`internal/redact`) scrubbing configured credentials from structured `slog` logs and ADK tool outputs.
+  - Added curated model catalog (`internal/modelcatalog`, `GET /api/v1/desk/models/catalog`), unified multi-channel webhook adapters with inbound deduplication (`internal/channel` for Feishu, WeCom, WeCom KF, WeChat MP, and Generic Webhook), and durable PostgreSQL outbound outbox with dead-letter retry (`GET /api/v1/desk/channels/outbox`, `POST /api/v1/desk/channels/outbox/{id}/retry`).
 - **Preempt-Cancel Follow-Up Messages & External IM Burst Debounce**:
   - Rapid visitor follow-up messages on `/api/v1/visitor/conversations/{id}/messages` now preempt-cancel any in-flight AI run (`superseded_by_new_message`), acquire the conversation lock cleanly, and generate a single coherent reply over the full PostgreSQL message history; `VisitorChatPage` allows typing and sending follow-ups mid-stream without waiting for manual stop.
   - Wired `RunRegistry`, per-conversation lock preemption, human-handling short-circuit (`routed_to_operator`), and optional per-channel `config.debounce_ms` burst coalescing into `/api/v1/channels/{id}/webhook` (ready for Feishu Bot, WeCom, and WeChat MP burst messages).

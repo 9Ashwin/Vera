@@ -166,13 +166,14 @@ func Setup(ctx context.Context, opt Options, extra ...SetupOption) (*Provider, e
 		if err != nil {
 			return nil, fmt.Errorf("create otlp trace exporter: %w", err)
 		}
-		var proc sdktrace.SpanProcessor = sdktrace.NewBatchSpanProcessor(exp)
+		batchProc := sdktrace.NewBatchSpanProcessor(exp)
 		if target == "langfuse_otlp" {
 			// Filter noisy low-level database/cache driver spans (e.g. otelpgx pool.acquire/INSERT)
 			// so Langfuse trace trees only show semantic agent, retriever, tool, and eval spans.
-			proc = NewLangfuseSpanFilter(proc)
+			spanProcessors = append(spanProcessors, NewLangfuseSpanFilter(batchProc))
+		} else {
+			spanProcessors = append(spanProcessors, batchProc)
 		}
-		spanProcessors = append(spanProcessors, proc)
 	}
 
 	// adk-go/telemetry/setup_otel.go leaves TracerProvider == nil when no tracerProvider

@@ -13,6 +13,7 @@ import (
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/realtime"
+	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -60,9 +61,15 @@ type Service struct {
 	convSvc     *conversation.Service
 	authSvc     *auth.Service
 	broker      *realtime.Broker
+	fenceSvc    *runtimefence.Service
 	onEscalate  func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string)
 	onResolve   func(workspaceID, convID uuid.UUID)
 	onSlotFreed func(workspaceID uuid.UUID)
+}
+
+// SetFenceService wires runtime persistence fence tombstoning on handoff escalation and operator claim.
+func (s *Service) SetFenceService(svc *runtimefence.Service) {
+	s.fenceSvc = svc
 }
 
 // SetLifecycleHooks registers optional callbacks for skill-group routing on Escalate and online Auto-QA on Resolve.
@@ -120,6 +127,15 @@ func (s *Service) Escalate(ctx context.Context, in EscalateInput) (sqlc.HandoffP
 
 	if _, err := s.convSvc.UpdateStatus(ctx, in.WorkspaceID, in.ConversationID, conversation.StatusHumanHandling, nil); err != nil {
 		return sqlc.HandoffPackage{}, err
+	}
+	if s.fenceSvc != nil {
+		if _, inActiveFence := runtimefence.FromContext(ctx); !inActiveFence {
+			_ = s.fenceSvc.Tombstone(
+				ctx,
+				pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
+				pgtype.UUID{Bytes: in.ConversationID, Valid: true},
+			)
+		}
 	}
 	if s.onEscalate != nil {
 		s.onEscalate(ctx, in.WorkspaceID, in.ConversationID, in.Intent+" "+in.Reason)
@@ -235,6 +251,13 @@ func (s *Service) Claim(ctx context.Context, op auth.Principal, convID uuid.UUID
 	conv, err := s.convSvc.UpdateStatus(ctx, op.WorkspaceID, convID, conversation.StatusHumanHandling, &opID)
 	if err != nil {
 		return sqlc.Conversation{}, err
+	}
+	if s.fenceSvc != nil {
+		_ = s.fenceSvc.Tombstone(
+			ctx,
+			pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
+			pgtype.UUID{Bytes: convID, Valid: true},
+		)
 	}
 	_ = s.queries.UpdateHandoffPackageStatus(ctx, sqlc.UpdateHandoffPackageStatusParams{
 		WorkspaceID:    pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
