@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -59,10 +60,7 @@ func StartObservation(ctx context.Context, meta TraceMeta) (context.Context, tra
 		)
 	}
 
-	spanName := meta.Name
-	if spanName == "" {
-		spanName = "vera.observation"
-	}
+	spanName := cmp.Or(meta.Name, "vera.observation")
 	return otel.Tracer(tracerName).Start(ctx, spanName, trace.WithAttributes(attrs...))
 }
 
@@ -141,29 +139,57 @@ type ScoreInput struct {
 	TraceID  string  `json:"traceId"`
 	Name     string  `json:"name"`
 	Value    float64 `json:"value"`
-	DataType string  `json:"dataType,omitempty"` // NUMERIC | BOOLEAN
-	Comment  string  `json:"comment,omitempty"`
+	DataType string  `json:"dataType,omitzero"` // NUMERIC | BOOLEAN
+	Comment  string  `json:"comment,omitzero"`
 }
 
-// LangfuseEnabled reports whether Langfuse API credentials are configured.
-func (p *Provider) LangfuseEnabled() bool {
-	return p != nil && p.langfuseEnabled
+// LangfuseClient sends Dataset and Score REST API requests to Langfuse.
+type LangfuseClient struct {
+	enabled   bool
+	baseURL   string
+	publicKey string
+	secretKey string
+	client    *http.Client
+}
+
+// NewLangfuseClient creates a Langfuse REST helper client.
+// When baseURL, publicKey, or secretKey is empty, the client operates as a no-op.
+func NewLangfuseClient(baseURL, publicKey, secretKey string, httpClient ...*http.Client) *LangfuseClient {
+	normBase := normalizeBaseURL(baseURL)
+	pub := strings.TrimSpace(publicKey)
+	sec := strings.TrimSpace(secretKey)
+	hc := http.DefaultClient
+	if len(httpClient) > 0 && httpClient[0] != nil {
+		hc = httpClient[0]
+	}
+	return &LangfuseClient{
+		enabled:   normBase != "" && pub != "" && sec != "",
+		baseURL:   normBase,
+		publicKey: pub,
+		secretKey: sec,
+		client:    hc,
+	}
+}
+
+// Enabled reports whether Langfuse API credentials are configured.
+func (c *LangfuseClient) Enabled() bool {
+	return c != nil && c.enabled
 }
 
 // PostScore sends a score to Langfuse's /api/public/scores API if Langfuse credentials are configured.
-func (p *Provider) PostScore(ctx context.Context, in ScoreInput) {
-	if p == nil || !p.langfuseEnabled || in.TraceID == "" || in.Name == "" {
+func (c *LangfuseClient) PostScore(ctx context.Context, in ScoreInput) {
+	if c == nil || !c.enabled || in.TraceID == "" || in.Name == "" {
 		return
 	}
-	p.postLangfuseJSON(ctx, "/api/public/scores", in)
+	c.postJSON(ctx, "/api/public/scores", in)
 }
 
 // EnsureDataset idempotently creates or updates a Langfuse Dataset.
-func (p *Provider) EnsureDataset(ctx context.Context, name, description string, metadata map[string]any) {
-	if p == nil || !p.langfuseEnabled || name == "" {
+func (c *LangfuseClient) EnsureDataset(ctx context.Context, name, description string, metadata map[string]any) {
+	if c == nil || !c.enabled || name == "" {
 		return
 	}
-	p.postLangfuseJSON(ctx, "/api/public/v2/datasets", map[string]any{
+	c.postJSON(ctx, "/api/public/v2/datasets", map[string]any{
 		"name":        name,
 		"description": description,
 		"metadata":    metadata,
@@ -171,11 +197,11 @@ func (p *Provider) EnsureDataset(ctx context.Context, name, description string, 
 }
 
 // UpsertDatasetItem idempotently syncs a single golden evaluation case into a Langfuse Dataset.
-func (p *Provider) UpsertDatasetItem(ctx context.Context, datasetName, itemID string, input, expectedOutput any, metadata map[string]any) {
-	if p == nil || !p.langfuseEnabled || datasetName == "" || itemID == "" {
+func (c *LangfuseClient) UpsertDatasetItem(ctx context.Context, datasetName, itemID string, input, expectedOutput any, metadata map[string]any) {
+	if c == nil || !c.enabled || datasetName == "" || itemID == "" {
 		return
 	}
-	p.postLangfuseJSON(ctx, "/api/public/dataset-items", map[string]any{
+	c.postJSON(ctx, "/api/public/dataset-items", map[string]any{
 		"id":             itemID,
 		"datasetName":    datasetName,
 		"input":          input,
@@ -185,11 +211,11 @@ func (p *Provider) UpsertDatasetItem(ctx context.Context, datasetName, itemID st
 }
 
 // CreateDatasetRunItem links an executed Langfuse Trace to a Dataset Item under a named Experiment Run.
-func (p *Provider) CreateDatasetRunItem(ctx context.Context, runName, datasetItemID, traceID, runDescription string, metadata map[string]any) {
-	if p == nil || !p.langfuseEnabled || runName == "" || datasetItemID == "" || traceID == "" {
+func (c *LangfuseClient) CreateDatasetRunItem(ctx context.Context, runName, datasetItemID, traceID, runDescription string, metadata map[string]any) {
+	if c == nil || !c.enabled || runName == "" || datasetItemID == "" || traceID == "" {
 		return
 	}
-	p.postLangfuseJSON(ctx, "/api/public/dataset-run-items", map[string]any{
+	c.postJSON(ctx, "/api/public/dataset-run-items", map[string]any{
 		"runName":        runName,
 		"runDescription": runDescription,
 		"datasetItemId":  datasetItemID,
@@ -198,7 +224,7 @@ func (p *Provider) CreateDatasetRunItem(ctx context.Context, runName, datasetIte
 	})
 }
 
-func (p *Provider) postLangfuseJSON(ctx context.Context, path string, body any) {
+func (c *LangfuseClient) postJSON(ctx context.Context, path string, body any) {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return
@@ -206,20 +232,61 @@ func (p *Provider) postLangfuseJSON(ctx context.Context, path string, body any) 
 	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, p.langfuseBaseURL+path, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL+path, bytes.NewReader(payload))
 	if err != nil {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(p.langfusePublicKey+":"+p.langfuseSecretKey)))
+	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.publicKey+":"+c.secretKey)))
 
-	resp, err := http.DefaultClient.Do(req)
+	hc := c.client
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	resp, err := hc.Do(req)
 	if err == nil && resp != nil {
 		_ = resp.Body.Close()
 	}
 }
 
-// NormalizeBaseURL trims trailing slashes.
+// LangfuseEnabled reports whether Langfuse API credentials are configured.
+func (p *Provider) LangfuseEnabled() bool {
+	return p != nil && p.langfuse != nil && p.langfuse.Enabled()
+}
+
+// PostScore sends a score to Langfuse's /api/public/scores API if Langfuse credentials are configured.
+func (p *Provider) PostScore(ctx context.Context, in ScoreInput) {
+	if p == nil || p.langfuse == nil {
+		return
+	}
+	p.langfuse.PostScore(ctx, in)
+}
+
+// EnsureDataset idempotently creates or updates a Langfuse Dataset.
+func (p *Provider) EnsureDataset(ctx context.Context, name, description string, metadata map[string]any) {
+	if p == nil || p.langfuse == nil {
+		return
+	}
+	p.langfuse.EnsureDataset(ctx, name, description, metadata)
+}
+
+// UpsertDatasetItem idempotently syncs a single golden evaluation case into a Langfuse Dataset.
+func (p *Provider) UpsertDatasetItem(ctx context.Context, datasetName, itemID string, input, expectedOutput any, metadata map[string]any) {
+	if p == nil || p.langfuse == nil {
+		return
+	}
+	p.langfuse.UpsertDatasetItem(ctx, datasetName, itemID, input, expectedOutput, metadata)
+}
+
+// CreateDatasetRunItem links an executed Langfuse Trace to a Dataset Item under a named Experiment Run.
+func (p *Provider) CreateDatasetRunItem(ctx context.Context, runName, datasetItemID, traceID, runDescription string, metadata map[string]any) {
+	if p == nil || p.langfuse == nil {
+		return
+	}
+	p.langfuse.CreateDatasetRunItem(ctx, runName, datasetItemID, traceID, runDescription, metadata)
+}
+
+// normalizeBaseURL trims whitespace and trailing slashes.
 func normalizeBaseURL(u string) string {
 	return strings.TrimRight(strings.TrimSpace(u), "/")
 }
