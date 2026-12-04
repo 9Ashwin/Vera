@@ -54,6 +54,32 @@ import type {
   WorkspaceSkill,
 } from './types'
 
+async function consumeAGUISSE(res: Response, onEvent: (evt: AGUIEvent) => void): Promise<void> {
+  if (!res.body) {
+    throw new Error(`Stream failed (${res.status})`)
+  }
+  const reader = res.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue
+      try {
+        const parsed = JSON.parse(line.slice(6)) as AGUIEvent
+        onEvent(parsed)
+      } catch {
+        // ignore malformed SSE line
+      }
+    }
+  }
+}
+
 async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
   if (!res.ok) {
@@ -242,26 +268,7 @@ export const visitorApi = {
     if (!res.ok || !res.body) {
       throw new Error(`Stream failed (${res.status})`)
     }
-    const reader = res.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue
-        try {
-          const parsed = JSON.parse(line.slice(6)) as AGUIEvent
-          onEvent(parsed)
-        } catch {
-          // ignore malformed SSE line
-        }
-      }
-    }
+    await consumeAGUISSE(res, onEvent)
   },
 
   getQueueStatus: (token: string, convId: string) =>
@@ -277,8 +284,26 @@ export const visitorApi = {
     }),
 }
 
+const inFlightSSOTickets = new Map<string, Promise<OperatorLoginResponse>>()
+
 export const deskApi = {
   getAuthConfig: () => requestJSON<import('./types').PublicAuthConfig>('/api/v1/auth/config'),
+
+  exchangeSSOTicket: (ticket: string) => {
+    const trimmed = ticket.trim()
+    const existing = inFlightSSOTickets.get(trimmed)
+    if (existing) return existing
+    const p = requestJSON<OperatorLoginResponse>('/api/v1/auth/sso/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticket: trimmed }),
+    }).finally(() => {
+      // Keep brief cache against React StrictMode immediate double-mount before ticket disappears from URL
+      setTimeout(() => inFlightSSOTickets.delete(trimmed), 2000)
+    })
+    inFlightSSOTickets.set(trimmed, p)
+    return p
+  },
 
   login: (email: string, password: string) =>
     requestJSON<OperatorLoginResponse>('/api/v1/auth/login', {
@@ -898,7 +923,13 @@ export const deskApi = {
 
   updateProfile: (
     token: string,
-    payload: { name: string; avatar_url: string; status: 'online' | 'busy' | 'away' },
+    payload: {
+      name: string
+      avatar_url: string
+      status: 'online' | 'busy' | 'away'
+      wecom_userid?: string
+      feishu_open_id?: string
+    },
   ) =>
     requestJSON<OperatorProfile>('/api/v1/desk/profile', {
       method: 'PATCH',
@@ -920,6 +951,24 @@ export const deskApi = {
     requestJSON<{ skill_groups: SkillGroup[] }>('/api/v1/desk/skill-groups', {
       headers: { Authorization: `Bearer ${token}` },
     }).then((r) => r.skill_groups ?? []),
+
+  upsertSkillGroup: (
+    token: string,
+    slug: string,
+    payload: {
+      name: string
+      description: string
+      priority_weight: number
+      auto_route_keywords: string[]
+      default_wecom_userid: string
+      default_feishu_open_id: string
+    },
+  ) =>
+    requestJSON<SkillGroup>(`/api/v1/desk/skill-groups/${encodeURIComponent(slug)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
 
   assignSkillGroup: (token: string, convId: string, skillGroupSlug: string) =>
     requestJSON<{ status: string; skill_group_slug: string }>(
@@ -1202,4 +1251,132 @@ export const deskApi = {
 
   getAgentCard: () =>
     requestJSON<import('./types').A2AAgentCard>('/.well-known/agent-card.json'),
+
+  listEmbedChannels: (token: string) =>
+    requestJSON<{ channels: import('./types').EmbedChannelRecord[] }>('/api/v1/desk/embed-channels', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.channels ?? []),
+
+  createEmbedChannel: (token: string, payload: import('./types').EmbedChannelUpsertInput) =>
+    requestJSON<import('./types').EmbedChannelRecord>('/api/v1/desk/embed-channels', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  updateEmbedChannel: (token: string, channelId: string, payload: import('./types').EmbedChannelUpsertInput) =>
+    requestJSON<import('./types').EmbedChannelRecord>(
+      `/api/v1/desk/embed-channels/${encodeURIComponent(channelId)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  deleteEmbedChannel: (token: string, channelId: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/embed-channels/${encodeURIComponent(channelId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  rotateEmbedChannelToken: (token: string, channelId: string) =>
+    requestJSON<import('./types').EmbedChannelRecord>(
+      `/api/v1/desk/embed-channels/${encodeURIComponent(channelId)}/rotate-token`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+
+  issueEmbedPreviewToken: (token: string, channelId: string) =>
+    requestJSON<{ session_token: string; expires_in: number }>(
+      `/api/v1/desk/embed-channels/${encodeURIComponent(channelId)}/preview-token`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+}
+
+export const embedPublicApi = {
+  getConfig: (channelId: string, embedToken: string) =>
+    requestJSON<import('./types').EmbedChannelPublicConfig>(
+      `/api/v1/embed/${encodeURIComponent(channelId)}/config`,
+      { headers: { Authorization: `Embed ${embedToken}` } },
+    ),
+
+  createSession: (
+    channelId: string,
+    embedToken: string,
+    payload: { visitor_id?: string; display_name?: string; context?: Record<string, unknown> },
+  ) =>
+    requestJSON<import('./types').EmbedSessionCreateResponse>(
+      `/api/v1/embed/${encodeURIComponent(channelId)}/sessions`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Embed ${embedToken}`,
+        },
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  verifySession: (channelId: string, embedToken: string, convId: string, sig: string) =>
+    requestJSON<{ valid: boolean; conversation: Conversation; messages: ChatMessage[] }>(
+      `/api/v1/embed/${encodeURIComponent(channelId)}/sessions/${encodeURIComponent(convId)}/verify`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Embed ${embedToken}`,
+          'X-Embed-Session': sig,
+        },
+      },
+    ),
+
+  streamMessage: async (
+    channelId: string,
+    embedToken: string,
+    convId: string,
+    sig: string,
+    content: string,
+    onEvent: (evt: AGUIEvent) => void,
+    options?: { card?: OrderCard; context?: Record<string, unknown>; signal?: AbortSignal },
+  ): Promise<void> => {
+    const payload: Record<string, unknown> = { content }
+    if (options?.card) payload.card = options.card
+    if (options?.context && Object.keys(options.context).length > 0) payload.context = options.context
+    const res = await fetch(
+      `/api/v1/embed/${encodeURIComponent(channelId)}/sessions/${encodeURIComponent(convId)}/messages`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Embed ${embedToken}`,
+          'X-Embed-Session': sig,
+        },
+        body: JSON.stringify(payload),
+        signal: options?.signal,
+      },
+    )
+    if (!res.ok) {
+      throw new Error(`Stream failed (${res.status})`)
+    }
+    await consumeAGUISSE(res, onEvent)
+  },
+
+  requestHandoff: (channelId: string, embedToken: string, convId: string, sig: string, reason = '') =>
+    requestJSON<{ status: string; handoff_package: HandoffPackage }>(
+      `/api/v1/embed/${encodeURIComponent(channelId)}/sessions/${encodeURIComponent(convId)}/handoff`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Embed ${embedToken}`,
+          'X-Embed-Session': sig,
+        },
+        body: JSON.stringify({ reason }),
+      },
+    ),
 }

@@ -285,6 +285,7 @@ type Conversation struct {
 	SnoozedUntil       pgtype.Timestamptz `json:"snoozed_until"`
 	Tags               []string           `json:"tags"`
 	ContextClearedAt   pgtype.Timestamptz `json:"context_cleared_at"`
+	EmbedChannelID     pgtype.UUID        `json:"embed_channel_id"`
 }
 
 type ConversationQaReport struct {
@@ -314,6 +315,29 @@ type DeskMacro struct {
 	Actions     json.RawMessage    `json:"actions"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type EmbedChannel struct {
+	ID                    pgtype.UUID        `json:"id"`
+	WorkspaceID           pgtype.UUID        `json:"workspace_id"`
+	Name                  string             `json:"name"`
+	Enabled               bool               `json:"enabled"`
+	AgentProfileID        pgtype.UUID        `json:"agent_profile_id"`
+	DefaultSkillGroupSlug string             `json:"default_skill_group_slug"`
+	PublishToken          string             `json:"publish_token"`
+	AllowedOrigins        json.RawMessage    `json:"allowed_origins"`
+	WelcomeMessage        string             `json:"welcome_message"`
+	PrimaryColor          string             `json:"primary_color"`
+	PageTitle             string             `json:"page_title"`
+	WidgetPosition        string             `json:"widget_position"`
+	RateLimitPerMinute    int32              `json:"rate_limit_per_minute"`
+	RateLimitPerDay       int32              `json:"rate_limit_per_day"`
+	AllowFileUpload       bool               `json:"allow_file_upload"`
+	DefaultLocale         string             `json:"default_locale"`
+	WebhookUrl            string             `json:"webhook_url"`
+	WebhookSecret         string             `json:"webhook_secret"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
 }
 
 type EvalCase struct {
@@ -421,6 +445,20 @@ type HandoffPackage struct {
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
 }
 
+type ImChannelSession struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ChannelID      pgtype.UUID        `json:"channel_id"`
+	Platform       string             `json:"platform"`
+	ExternalUserID string             `json:"external_user_id"`
+	ChatID         string             `json:"chat_id"`
+	ThreadID       string             `json:"thread_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	IsActive       bool               `json:"is_active"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type KnowledgeChunk struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
@@ -516,6 +554,8 @@ type Operator struct {
 	MustChangePassword bool               `json:"must_change_password"`
 	MaxConcurrentChats int32              `json:"max_concurrent_chats"`
 	SkillGroups        []string           `json:"skill_groups"`
+	WecomUserid        string             `json:"wecom_userid"`
+	FeishuOpenID       string             `json:"feishu_open_id"`
 }
 
 type OperatorWorkspace struct {
@@ -535,14 +575,16 @@ type RefreshToken struct {
 }
 
 type SkillGroup struct {
-	ID                pgtype.UUID        `json:"id"`
-	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
-	Slug              string             `json:"slug"`
-	Name              string             `json:"name"`
-	Description       string             `json:"description"`
-	PriorityWeight    int32              `json:"priority_weight"`
-	AutoRouteKeywords json.RawMessage    `json:"auto_route_keywords"`
-	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	ID                  pgtype.UUID        `json:"id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	Slug                string             `json:"slug"`
+	Name                string             `json:"name"`
+	Description         string             `json:"description"`
+	PriorityWeight      int32              `json:"priority_weight"`
+	AutoRouteKeywords   json.RawMessage    `json:"auto_route_keywords"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	DefaultWecomUserid  string             `json:"default_wecom_userid"`
+	DefaultFeishuOpenID string             `json:"default_feishu_open_id"`
 }
 
 type Ticket struct {

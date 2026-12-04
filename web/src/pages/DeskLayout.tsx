@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Activity,
   BarChart3,
@@ -47,9 +47,39 @@ import { OnboardingWizard } from '@/components/OnboardingWizard'
 
 export function DeskLayout() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { locale, setLocale, toggleLocale, t } = useI18n()
   const { theme, toggleTheme } = useTheme()
   const { prefs, updatePref } = useDeskPreferences()
+
+  const embedParam = searchParams.get('embed')
+  const [deskEmbed, setDeskEmbed] = useState<boolean>(() => {
+    if (embedParam === '1') {
+      sessionStorage.setItem('vera_desk_embed', '1')
+      return true
+    }
+    if (embedParam === '0') {
+      sessionStorage.removeItem('vera_desk_embed')
+      return false
+    }
+    return sessionStorage.getItem('vera_desk_embed') === '1'
+  })
+  const ssoTicket = searchParams.get('ticket')?.trim() ?? ''
+  const [ssoPending, setSsoPending] = useState(() => Boolean(ssoTicket))
+  const [ssoError, setSsoError] = useState<string | null>(null)
+  const pinnedHostOriginRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (embedParam === '1') {
+      sessionStorage.setItem('vera_desk_embed', '1')
+      setDeskEmbed(true)
+    } else if (embedParam === '0') {
+      sessionStorage.removeItem('vera_desk_embed')
+      setDeskEmbed(false)
+    }
+  }, [embedParam])
+
   const [cmdOpen, setCmdOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -70,6 +100,8 @@ export function DeskLayout() {
   const [profileName, setProfileName] = useState('')
   const [profileAvatar, setProfileAvatar] = useState('preset:agent-luna')
   const [profileStatus, setProfileStatus] = useState<'online' | 'busy' | 'away'>('online')
+  const [profileWecomUserId, setProfileWecomUserId] = useState('')
+  const [profileFeishuOpenId, setProfileFeishuOpenId] = useState('')
   const [savingProfile, setSavingProfile] = useState(false)
   const [creatingWs, setCreatingWs] = useState(false)
   const [newWsName, setNewWsName] = useState('')
@@ -99,6 +131,8 @@ export function DeskLayout() {
           setProfileName(pf.name)
           setProfileAvatar(pf.avatar_url || 'preset:agent-luna')
           setProfileStatus(pf.status || 'online')
+          setProfileWecomUserId(pf.wecom_userid || '')
+          setProfileFeishuOpenId(pf.feishu_open_id || '')
         })
         .catch(() => {})
       deskApi
@@ -114,12 +148,87 @@ export function DeskLayout() {
   )
 
   useEffect(() => {
+    if (!ssoTicket) return
+    let active = true
+    deskApi
+      .exchangeSSOTicket(ssoTicket)
+      .then((pair) => {
+        if (!active) return
+        localStorage.setItem('vera_token', pair.access_token)
+        localStorage.setItem('vera_operator', JSON.stringify(pair.operator))
+        setToken(pair.access_token)
+        setOperator(pair.operator)
+        setSsoError(null)
+        setSsoPending(false)
+        const next = new URLSearchParams(searchParams)
+        next.delete('ticket')
+        setSearchParams(next, { replace: true })
+      })
+      .catch((err: unknown) => {
+        if (!active) return
+        setSsoError(err instanceof Error ? err.message : t('layout.ssoFailed'))
+        setSsoPending(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [ssoTicket, searchParams, setSearchParams, t])
+
+  useEffect(() => {
+    if (ssoTicket) return
     if (!token) {
       navigate('/desk/login', { replace: true })
       return
     }
     void loadWorkspaceMeta(token)
-  }, [token, navigate, loadWorkspaceMeta])
+  }, [token, ssoTicket, navigate, loadWorkspaceMeta])
+
+  // Host postMessage bridge when Desk runs embedded inside another admin portal
+  useEffect(() => {
+    if (!deskEmbed) return
+    const targetOrigin = (): string => pinnedHostOriginRef.current || window.location.origin
+    const postToHost = (event: string, payload?: unknown) => {
+      if (!window.parent || window.parent === window) return
+      try {
+        window.parent.postMessage({ source: 'vera-desk-embed', event, payload }, targetOrigin())
+      } catch {
+        // Ignore cross-origin target mismatch before host handshake
+      }
+    }
+
+    const onMsg = (ev: MessageEvent) => {
+      if (!ev.origin || ev.origin === 'null') return
+      const data = ev.data as { target?: string; action?: string; path?: string; locale?: string } | null
+      if (!data || data.target !== 'vera-desk-embed') return
+      if (!pinnedHostOriginRef.current) {
+        pinnedHostOriginRef.current = ev.origin
+      } else if (ev.origin !== pinnedHostOriginRef.current && ev.origin !== window.location.origin) {
+        return
+      }
+      if (data.action === 'navigate' && typeof data.path === 'string' && data.path.startsWith('/desk') && !data.path.startsWith('//')) {
+        navigate(data.path)
+      } else if (data.action === 'setLocale' && (data.locale === 'zh' || data.locale === 'en')) {
+        setLocale(data.locale)
+      }
+    }
+
+    window.addEventListener('message', onMsg)
+    postToHost('ready', { path: location.pathname + location.search })
+    return () => window.removeEventListener('message', onMsg)
+  }, [deskEmbed, navigate, setLocale, location.pathname, location.search])
+
+  useEffect(() => {
+    if (!deskEmbed || !window.parent || window.parent === window) return
+    const origin = pinnedHostOriginRef.current || window.location.origin
+    try {
+      window.parent.postMessage(
+        { source: 'vera-desk-embed', event: 'route_changed', payload: { path: location.pathname + location.search } },
+        origin,
+      )
+    } catch {
+      // Ignore before handshake
+    }
+  }, [deskEmbed, location.pathname, location.search])
 
   const navGroups = useMemo(
     () => [
@@ -216,6 +325,8 @@ export function DeskLayout() {
         name: profileName.trim() || profile?.name || t('layout.defaultAgentName'),
         avatar_url: profileAvatar,
         status: profileStatus,
+        wecom_userid: profileWecomUserId.trim(),
+        feishu_open_id: profileFeishuOpenId.trim(),
       })
       setProfile(updated)
       setProfileOpen(false)
@@ -477,6 +588,30 @@ export function DeskLayout() {
 
   const popoverOffsetClass = sidebarCollapsed ? 'left-[68px]' : 'left-[248px]'
 
+  if (ssoPending || ssoError) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center bg-[var(--background)] px-6 text-center text-[var(--foreground)]">
+        <img src="/icons/vera-icon.png" alt="Vera" className="mb-3 h-10 w-10 object-contain" />
+        {ssoPending ? (
+          <p className="text-sm text-[var(--muted-foreground)]">{t('layout.ssoSigningIn')}</p>
+        ) : (
+          <div className="max-w-sm space-y-3">
+            <p className="rounded-xl border border-[var(--error)]/25 bg-[var(--error-surface)] px-4 py-3 text-sm text-[var(--error-foreground)]">
+              {ssoError || t('layout.ssoFailed')}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('/desk/login', { replace: true })}
+              className="inline-flex h-9 cursor-pointer items-center justify-center rounded-lg bg-[var(--primary)] px-4 text-xs font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105"
+            >
+              {t('layout.ssoRetryLogin')}
+            </button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="flex h-screen flex-col bg-[var(--background)] text-[var(--foreground)] md:flex-row">
       <CommandPalette
@@ -490,7 +625,8 @@ export function DeskLayout() {
         footerShortcutHint={t('layout.cmdFooterShortcut')}
       />
 
-      {/* Mobile Top Header (< md) */}
+      {/* Mobile Top Header (< md) — hidden in embedded mode */}
+      {!deskEmbed && (
       <header className="flex h-[52px] shrink-0 items-center justify-between border-b border-[var(--sidebar-border)] bg-[var(--sidebar)] px-3.5 text-[var(--sidebar-foreground)] md:hidden">
         <div className="flex items-center gap-2">
           <button
@@ -537,9 +673,10 @@ export function DeskLayout() {
           </button>
         </div>
       </header>
+      )}
 
       {/* Mobile Slide-Over Sidebar Drawer (< md) */}
-      {mobileNavOpen && (
+      {!deskEmbed && mobileNavOpen && (
         <div className="fixed inset-0 z-50 flex md:hidden">
           <div
             className="vera-backdrop fixed inset-0"
@@ -630,7 +767,8 @@ export function DeskLayout() {
         </div>
       )}
 
-      {/* Desktop Collapsible Sidebar (240px <-> 60px) */}
+      {/* Desktop Collapsible Sidebar (240px <-> 60px) — hidden in embedded mode */}
+      {!deskEmbed && (
       <nav
         className={cn(
           'relative hidden shrink-0 flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] text-[var(--sidebar-foreground)] transition-[width] duration-150 ease-out md:flex',
@@ -1012,6 +1150,30 @@ export function DeskLayout() {
               </div>
             </div>
 
+            <div>
+              <label className="mb-1 block text-[12.5px] font-medium text-[var(--muted-foreground)]">
+                {t('layout.profileWecomUserId')}
+              </label>
+              <input
+                value={profileWecomUserId}
+                onChange={(e) => setProfileWecomUserId(e.target.value)}
+                placeholder={t('layout.profileWecomPlaceholder')}
+                className="h-8.5 w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 text-[13px] text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[12.5px] font-medium text-[var(--muted-foreground)]">
+                {t('layout.profileFeishuOpenId')}
+              </label>
+              <input
+                value={profileFeishuOpenId}
+                onChange={(e) => setProfileFeishuOpenId(e.target.value)}
+                placeholder={t('layout.profileFeishuPlaceholder')}
+                className="h-8.5 w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 text-[13px] text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
+              />
+            </div>
+
             <button
               type="submit"
               disabled={savingProfile}
@@ -1033,6 +1195,7 @@ export function DeskLayout() {
           </div>
         </PopoverPanel>
       </nav>
+      )}
 
       {/* Main Workspace Stage */}
       <div

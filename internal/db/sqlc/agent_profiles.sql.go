@@ -48,6 +48,43 @@ func (q *Queries) DeleteWorkspaceSkill(ctx context.Context, arg DeleteWorkspaceS
 	return result.RowsAffected(), nil
 }
 
+const getAgentProfileByID = `-- name: GetAgentProfileByID :one
+SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
+       allowed_tools, kb_categories, skill_slugs, handoff_triggers,
+       max_turns_before_handoff, is_default, enabled, created_at, updated_at
+FROM agent_profiles
+WHERE id = $1 AND workspace_id = $2
+`
+
+type GetAgentProfileByIDParams struct {
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) GetAgentProfileByID(ctx context.Context, arg GetAgentProfileByIDParams) (AgentProfile, error) {
+	row := q.db.QueryRow(ctx, getAgentProfileByID, arg.ID, arg.WorkspaceID)
+	var i AgentProfile
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Slug,
+		&i.Name,
+		&i.Description,
+		&i.SkillGroupSlug,
+		&i.SystemPrompt,
+		&i.AllowedTools,
+		&i.KbCategories,
+		&i.SkillSlugs,
+		&i.HandoffTriggers,
+		&i.MaxTurnsBeforeHandoff,
+		&i.IsDefault,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const listAgentProfiles = `-- name: ListAgentProfiles :many
 SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
        allowed_tools, kb_categories, skill_slugs, handoff_triggers,

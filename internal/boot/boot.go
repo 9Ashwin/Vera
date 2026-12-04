@@ -21,6 +21,7 @@ import (
 	internaldb "github.com/9Ashwin/vera/internal/db"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/ecommerce"
+	"github.com/9Ashwin/vera/internal/embedchannel"
 	"github.com/9Ashwin/vera/internal/evalstudio"
 	"github.com/9Ashwin/vera/internal/fallback"
 	"github.com/9Ashwin/vera/internal/handlers"
@@ -100,6 +101,7 @@ type App struct {
 	ChannelRegistry     *channel.Registry
 	DedupStore          *channel.DedupStore
 	OutboxService       *channel.OutboxService
+	IMManager           *channel.IMManager
 	stopSandboxReaper   context.CancelFunc
 	stopOutboxWorker    context.CancelFunc
 	Handler             http.Handler
@@ -161,6 +163,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	queries := sqlc.New(pool)
 	authSvc := auth.NewService(queries, cfg.JWTSecret, cfg.VisitorTokenSecret)
 	authSvc.SetBootstrapAdmin(cfg.BootstrapAdminEmail, cfg.BootstrapAdminPassword)
+	authSvc.SetSSOTicketStore(auth.NewSSOTicketStore(rdb))
 	if err := authSvc.SeedDefaultWorkspace(ctx); err != nil {
 		cleanupOnErr()
 		return nil, fmt.Errorf("seed default workspace: %w", err)
@@ -236,6 +239,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
 	opsProSvc.SetAuthService(authSvc)
 	opsProSvc.SetFenceService(fenceSvc)
+	// Wire IM employee dispatcher after channelReg initialization below.
 	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
 	_ = opsProSvc.EnsureDefaultAgentProfiles(ctx, authSvc.DefaultWorkspaceID())
 	_ = opsProSvc.EnsureDefaultCannedResponses(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
@@ -443,10 +447,12 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		return nil, fmt.Errorf("init A2A handlers: %w", err)
 	}
 
-	// Initialize channel adapter registry, inbound deduplicator, and durable outbox worker.
+	// Initialize channel adapter registry, inbound deduplicator, durable outbox worker, and IM employee dispatcher.
 	channelReg := channel.NewRegistry(nil)
 	dedupStore := channel.NewDedupStore(queries)
 	outboxSvc := channel.NewOutboxService(queries, channelReg, channel.NewQueriesChannelResolver(queries))
+	imDispatcher := opspro.NewIMDispatcher(queries, channelReg, authSvc, cfg.VisitorAppURL)
+	opsProSvc.SetIMDispatcher(imDispatcher.Dispatch)
 
 	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine, tp)
 	if err := evalStudioSvc.SeedDefaultDataset(ctx, authSvc.DefaultWorkspaceID()); err != nil {
@@ -474,7 +480,21 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoffSvc.SetLifecycleHooks(
 		func(hCtx context.Context, wsID, convID uuid.UUID, hint string) {
 			opsProSvc.AutoAssignSkillGroup(hCtx, wsID, convID, hint)
-			_, _ = opsProSvc.DrainWaitingQueue(hCtx, wsID, false)
+			assignments, _ := opsProSvc.DrainWaitingQueue(hCtx, wsID, false)
+			assigned := false
+			for _, a := range assignments {
+				if a.ConversationID == convID.String() {
+					assigned = true
+					break
+				}
+			}
+			if !assigned {
+				go func() {
+					dCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					opsProSvc.DispatchHandoffFallback(dCtx, wsID, convID, hint)
+				}()
+			}
 		},
 		func(wsID, convID uuid.UUID) {
 			qaCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -490,6 +510,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	healthHandler := handlers.NewHealthHandler(pool, rdb)
 	authHandler := handlers.NewAuthHandler(authSvc)
+	authHandler.SetSSOSecret(cfg.DeskSSOSecret)
 	authHandler.SetPolicy(handlers.AuthPolicy{
 		DemoQuickLogin:    cfg.EnableDemoQuickLogin,
 		SandboxEnabled:    cfg.SandboxEnabled,
@@ -516,6 +537,23 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	)
 	phase4Handler.ConfigureRunRegistry(runRegistry)
 	phase4Handler.ConfigureChannels(channelReg, dedupStore, outboxSvc)
+	imBridge := &imTurnBridge{
+		queries:     queries,
+		convSvc:     convSvc,
+		engine:      engine,
+		handoffSvc:  handoffSvc,
+		attachSvc:   attachSvc,
+		opsProSvc:   opsProSvc,
+		settingsSvc: settingsSvc,
+		memorySvc:   memorySvc,
+		broker:      broker,
+		runRegistry: runRegistry,
+	}
+	imManager := channel.NewIMManager(queries, channelReg, dedupStore, outboxSvc, rdb, imBridge, logger)
+	phase4Handler.ConfigureIMManager(imManager)
+	if imErr := imManager.Start(context.Background()); imErr != nil {
+		logger.Warn("im websocket manager start failed", "error", imErr)
+	}
 	phase4Handler.SetOperatorOnlineHook(func(wsID uuid.UUID) {
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -523,6 +561,16 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	opsProHandler := handlers.NewOpsProHandler(opsProSvc)
 	v2DeskHandler := handlers.NewV2DeskHandler(cfg, resilientRouter, outboxSvc)
+	embedChannelSvc := embedchannel.NewService(
+		queries,
+		embedchannel.NewSessionStore(rdb),
+		embedchannel.NewRateLimiter(rdb),
+		embedchannel.NewWebhookDispatcher(nil),
+		cfg.AppEnv,
+	)
+	embedChannelHandler := handlers.NewEmbedChannelHandler(
+		embedChannelSvc, queries, convSvc, engine, handoffSvc, opsProSvc, settingsSvc, broker, runRegistry,
+	)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:                     healthHandler,
@@ -537,6 +585,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Phase4:                     phase4Handler,
 		OpsPro:                     opsProHandler,
 		V2Desk:                     v2DeskHandler,
+		EmbedChannels:              embedChannelHandler,
 		ADKHandler:                 adkMux,
 		A2AHandler:                 a2aHandler,
 		AgentCardHandler:           agentCardHandler,
@@ -609,6 +658,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		ChannelRegistry:     channelReg,
 		DedupStore:          dedupStore,
 		OutboxService:       outboxSvc,
+		IMManager:           imManager,
 		stopSandboxReaper:   stopReaper,
 		stopOutboxWorker:    stopOutbox,
 		Handler:             router,
@@ -635,6 +685,7 @@ func registerRuntimeSecrets(cfg config.Config) {
 		cfg.LangfuseSecretKey,
 		cfg.JWTSecret,
 		cfg.VisitorTokenSecret,
+		cfg.DeskSSOSecret,
 		cfg.CommerceHMACSecret,
 		cfg.DBPassword,
 		cfg.RedisPassword,
@@ -716,6 +767,9 @@ func resolveA2ABaseURL(appAddr string) string {
 // Close releases all infrastructure connections and background workers gracefully.
 func (a *App) Close(ctx context.Context) error {
 	var firstErr error
+	if a.IMManager != nil {
+		a.IMManager.Stop()
+	}
 	if a.stopOutboxWorker != nil {
 		a.stopOutboxWorker()
 	}

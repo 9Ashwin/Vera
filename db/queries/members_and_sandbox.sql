@@ -1,7 +1,7 @@
 -- Enterprise member management, workspace invitations, token revocation, and sandbox governance.
 
 -- name: FindOperatorByEmailAnyWorkspace :one
-SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups
+SELECT id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups, wecom_userid, feishu_open_id
 FROM operators
 WHERE LOWER(email) = LOWER($1)
 ORDER BY created_at ASC
@@ -15,7 +15,7 @@ WHERE id = $1;
 -- name: CreateOperatorAccount :one
 INSERT INTO operators (workspace_id, email, name, role, password_hash, must_change_password)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups;
+RETURNING id, workspace_id, email, name, role, password_hash, is_active, created_at, updated_at, avatar_url, status, token_version, must_change_password, max_concurrent_chats, skill_groups, wecom_userid, feishu_open_id;
 
 -- name: ListWorkspaceMembers :many
 SELECT

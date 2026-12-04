@@ -32,6 +32,8 @@ type Config struct {
 
 	JWTSecret          string
 	VisitorTokenSecret string
+	DeskSSOSecret      string
+	DeskFrameAncestors string
 
 	BootstrapAdminEmail    string
 	BootstrapAdminPassword string
@@ -142,6 +144,8 @@ func Load() (Config, error) {
 		RedisDB:                    redisDB,
 		JWTSecret:                  cmp.Or(os.Getenv("JWT_SECRET"), "dev-change-me-in-production-32-bytes-min"),
 		VisitorTokenSecret:         cmp.Or(os.Getenv("VISITOR_TOKEN_SECRET"), "dev-visitor-secret-change-me-32-bytes"),
+		DeskSSOSecret:              strings.TrimSpace(os.Getenv("DESK_SSO_SECRET")),
+		DeskFrameAncestors:         cmp.Or(strings.TrimSpace(os.Getenv("DESK_FRAME_ANCESTORS")), "'self'"),
 		BootstrapAdminEmail:        cmp.Or(strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL")), "admin@vera.local"),
 		BootstrapAdminPassword:     cmp.Or(os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"), "vera-admin-123"),
 		EnableDemoQuickLogin:       envBool("ENABLE_DEMO_QUICK_LOGIN", false),

@@ -4,10 +4,29 @@ VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (workspace_id, slug) DO NOTHING;
 
 -- name: ListSkillGroups :many
-SELECT id, slug, name, description, priority_weight, auto_route_keywords
+SELECT id, slug, name, description, priority_weight, auto_route_keywords, default_wecom_userid, default_feishu_open_id
 FROM skill_groups
 WHERE workspace_id = $1
 ORDER BY priority_weight DESC, slug ASC;
+
+-- name: GetSkillGroupBySlug :one
+SELECT id, slug, name, description, priority_weight, auto_route_keywords, default_wecom_userid, default_feishu_open_id
+FROM skill_groups
+WHERE workspace_id = $1 AND slug = $2;
+
+-- name: UpsertSkillGroup :one
+INSERT INTO skill_groups (
+    workspace_id, slug, name, description, priority_weight, auto_route_keywords,
+    default_wecom_userid, default_feishu_open_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (workspace_id, slug) DO UPDATE SET
+    name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    priority_weight = EXCLUDED.priority_weight,
+    auto_route_keywords = EXCLUDED.auto_route_keywords,
+    default_wecom_userid = EXCLUDED.default_wecom_userid,
+    default_feishu_open_id = EXCLUDED.default_feishu_open_id
+RETURNING id, slug, name, description, priority_weight, auto_route_keywords, default_wecom_userid, default_feishu_open_id;
 
 -- name: GetSkillGroupName :one
 SELECT name

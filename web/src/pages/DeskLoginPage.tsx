@@ -33,11 +33,27 @@ export function DeskLoginPage() {
   const [sandboxLoading, setSandboxLoading] = useState(false)
 
   useEffect(() => {
+    if (searchParams.get('embed') === '1') {
+      sessionStorage.setItem('vera_desk_embed', '1')
+    }
+    const ssoTicket = searchParams.get('ticket')?.trim()
+    if (ssoTicket) {
+      deskApi
+        .exchangeSSOTicket(ssoTicket)
+        .then((res) => {
+          localStorage.setItem('vera_token', res.access_token)
+          localStorage.setItem('vera_operator', JSON.stringify(res.operator))
+          navigate('/desk', { replace: true })
+        })
+        .catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : t('layout.ssoFailed'))
+        })
+    }
     deskApi
       .getAuthConfig()
       .then((cfg) => setAuthCfg(cfg))
       .catch(() => {})
-  }, [])
+  }, [navigate, searchParams, t])
 
   const handleResumeSandbox = async () => {
     const savedTok = localStorage.getItem('vera_sandbox_token')

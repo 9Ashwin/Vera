@@ -3,10 +3,12 @@ package opspro
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/conversation"
@@ -25,6 +27,8 @@ type OperatorCandidate struct {
 	MaxConcurrentChats int
 	ActiveChatCount    int
 	SkillGroups        []string
+	WeComUserID        string
+	FeishuOpenID       string
 }
 
 // ACDAssignment records one conversation automatically dispatched from the waiting queue to an operator.
@@ -33,6 +37,20 @@ type ACDAssignment struct {
 	OperatorID     string `json:"operator_id"`
 	OperatorName   string `json:"operator_name"`
 	SkillGroupSlug string `json:"skill_group_slug"`
+	WeComUserID    string `json:"wecom_userid,omitzero"`
+	FeishuOpenID   string `json:"feishu_open_id,omitzero"`
+}
+
+// IMDispatchEvent carries employee IM identifiers and handoff context for external IM notifications.
+type IMDispatchEvent struct {
+	WorkspaceID    uuid.UUID
+	ConversationID uuid.UUID
+	OperatorID     uuid.UUID
+	OperatorName   string
+	WeComUserID    string
+	FeishuOpenID   string
+	SkillGroupSlug string
+	HintText       string
 }
 
 // SelectBestOperator picks the least-loaded eligible online operator matching requiredSkillGroup.
@@ -132,6 +150,19 @@ func (s *Service) UpdateOperatorCapacity(ctx context.Context, operatorID uuid.UU
 	return row, nil
 }
 
+// UpdateOperatorIMAccounts updates an operator's bound WeCom userid and Feishu open_id for IM employee dispatch.
+func (s *Service) UpdateOperatorIMAccounts(ctx context.Context, operatorID uuid.UUID, wecomUserID, feishuOpenID string) error {
+	_, err := s.q.UpdateOperatorIMAccounts(ctx, sqlc.UpdateOperatorIMAccountsParams{
+		ID:           toPGUUID(operatorID),
+		WecomUserid:  strings.TrimSpace(wecomUserID),
+		FeishuOpenID: strings.TrimSpace(feishuOpenID),
+	})
+	if err != nil {
+		return apperror.Internal("update operator IM accounts", err)
+	}
+	return nil
+}
+
 // DrainWaitingQueue assigns unassigned human_handling conversations (FIFO) to the least-loaded
 // eligible online operators. When force is false, it checks workspace_settings.auto_assign_enabled first.
 func (s *Service) DrainWaitingQueue(ctx context.Context, workspaceID uuid.UUID, force bool) ([]ACDAssignment, error) {
@@ -176,6 +207,8 @@ func (s *Service) DrainWaitingQueue(ctx context.Context, workspaceID uuid.UUID, 
 			MaxConcurrentChats: int(r.MaxConcurrentChats),
 			ActiveChatCount:    int(r.ActiveChatCount),
 			SkillGroups:        r.SkillGroups,
+			WeComUserID:        r.WecomUserid,
+			FeishuOpenID:       r.FeishuOpenID,
 		})
 	}
 
@@ -242,7 +275,63 @@ func (s *Service) DrainWaitingQueue(ctx context.Context, workspaceID uuid.UUID, 
 			OperatorID:     chosen.ID.String(),
 			OperatorName:   opName,
 			SkillGroupSlug: conv.SkillGroupSlug,
+			WeComUserID:    chosen.WeComUserID,
+			FeishuOpenID:   chosen.FeishuOpenID,
 		})
+		if s.imDispatcher != nil && (chosen.WeComUserID != "" || chosen.FeishuOpenID != "") {
+			evt := IMDispatchEvent{
+				WorkspaceID:    workspaceID,
+				ConversationID: convID,
+				OperatorID:     chosen.ID,
+				OperatorName:   opName,
+				WeComUserID:    chosen.WeComUserID,
+				FeishuOpenID:   chosen.FeishuOpenID,
+				SkillGroupSlug: conv.SkillGroupSlug,
+			}
+			go func() {
+				dCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				s.imDispatcher(dCtx, evt)
+			}()
+		}
 	}
 	return assignments, nil
+}
+
+// DispatchHandoffFallback notifies the skill group's default IM owner when a handoff remains unassigned
+// (e.g., all Desk operators are offline or auto_assign_enabled is false).
+func (s *Service) DispatchHandoffFallback(ctx context.Context, workspaceID, convID uuid.UUID, hintText string) {
+	if s.imDispatcher == nil || s.q == nil {
+		return
+	}
+	wsPG := toPGUUID(workspaceID)
+	convRow, err := s.q.GetConversationQueueRow(ctx, sqlc.GetConversationQueueRowParams{
+		ID:          toPGUUID(convID),
+		WorkspaceID: wsPG,
+	})
+	if err != nil || convRow.AssignedOperatorID.Valid {
+		return
+	}
+	sg, err := s.q.GetSkillGroupBySlug(ctx, sqlc.GetSkillGroupBySlugParams{
+		WorkspaceID: wsPG,
+		Slug:        cmp.Or(strings.TrimSpace(convRow.SkillGroupSlug), "general"),
+	})
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			return
+		}
+		return
+	}
+	if strings.TrimSpace(sg.DefaultWecomUserid) == "" && strings.TrimSpace(sg.DefaultFeishuOpenID) == "" {
+		return
+	}
+	s.imDispatcher(ctx, IMDispatchEvent{
+		WorkspaceID:    workspaceID,
+		ConversationID: convID,
+		OperatorName:   sg.Name,
+		WeComUserID:    strings.TrimSpace(sg.DefaultWecomUserid),
+		FeishuOpenID:   strings.TrimSpace(sg.DefaultFeishuOpenID),
+		SkillGroupSlug: sg.Slug,
+		HintText:       hintText,
+	})
 }

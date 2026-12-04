@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('vera:theme');
+          if (stored === 'dark') {
+            document.documentElement.classList.add('dark');
+            document.documentElement.dataset.theme = 'dark';
+          } else {
+            document.documentElement.classList.remove('dark');
+            document.documentElement.dataset.theme = 'light';
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <title>Vera · Embedded Assistant</title>
+  </head>
+  <body class="bg-[var(--background)] text-[var(--foreground)] antialiased selection:bg-[var(--primary)]/18 selection:text-[var(--foreground)]">
+    <div id="root"></div>
+    <script type="module" src="/src/embed-main.tsx"></script>
+  </body>
+</html>

@@ -44,6 +44,8 @@ SELECT
     o.is_active,
     o.max_concurrent_chats,
     o.skill_groups,
+    o.wecom_userid,
+    o.feishu_open_id,
     COUNT(c.id)::int AS active_chat_count
 FROM operator_workspaces ow
 JOIN operators o ON o.id = ow.operator_id
@@ -55,7 +57,7 @@ WHERE ow.workspace_id = $1
   AND o.is_active = TRUE
   AND o.status = 'online'
   AND ow.role IN ('owner', 'admin', 'operator')
-GROUP BY o.id, o.name, o.status, o.is_active, o.max_concurrent_chats, o.skill_groups
+GROUP BY o.id, o.name, o.status, o.is_active, o.max_concurrent_chats, o.skill_groups, o.wecom_userid, o.feishu_open_id
 ORDER BY active_chat_count ASC, o.id ASC
 `
 
@@ -66,6 +68,8 @@ type ListACDOnlineOperatorLoadsRow struct {
 	IsActive           bool        `json:"is_active"`
 	MaxConcurrentChats int32       `json:"max_concurrent_chats"`
 	SkillGroups        []string    `json:"skill_groups"`
+	WecomUserid        string      `json:"wecom_userid"`
+	FeishuOpenID       string      `json:"feishu_open_id"`
 	ActiveChatCount    int32       `json:"active_chat_count"`
 }
 
@@ -86,6 +90,8 @@ func (q *Queries) ListACDOnlineOperatorLoads(ctx context.Context, workspaceID pg
 			&i.IsActive,
 			&i.MaxConcurrentChats,
 			&i.SkillGroups,
+			&i.WecomUserid,
+			&i.FeishuOpenID,
 			&i.ActiveChatCount,
 		); err != nil {
 			return nil, err
@@ -153,7 +159,7 @@ SET max_concurrent_chats = $2,
     skill_groups = $3,
     updated_at = NOW()
 WHERE id = $1
-RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups
+RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups, wecom_userid, feishu_open_id
 `
 
 type UpdateOperatorCapacityParams struct {
@@ -172,6 +178,8 @@ type UpdateOperatorCapacityRow struct {
 	Status             string      `json:"status"`
 	MaxConcurrentChats int32       `json:"max_concurrent_chats"`
 	SkillGroups        []string    `json:"skill_groups"`
+	WecomUserid        string      `json:"wecom_userid"`
+	FeishuOpenID       string      `json:"feishu_open_id"`
 }
 
 func (q *Queries) UpdateOperatorCapacity(ctx context.Context, arg UpdateOperatorCapacityParams) (UpdateOperatorCapacityRow, error) {
@@ -187,6 +195,56 @@ func (q *Queries) UpdateOperatorCapacity(ctx context.Context, arg UpdateOperator
 		&i.Status,
 		&i.MaxConcurrentChats,
 		&i.SkillGroups,
+		&i.WecomUserid,
+		&i.FeishuOpenID,
+	)
+	return i, err
+}
+
+const updateOperatorIMAccounts = `-- name: UpdateOperatorIMAccounts :one
+UPDATE operators
+SET wecom_userid = $2,
+    feishu_open_id = $3,
+    updated_at = NOW()
+WHERE id = $1
+RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups, wecom_userid, feishu_open_id
+`
+
+type UpdateOperatorIMAccountsParams struct {
+	ID           pgtype.UUID `json:"id"`
+	WecomUserid  string      `json:"wecom_userid"`
+	FeishuOpenID string      `json:"feishu_open_id"`
+}
+
+type UpdateOperatorIMAccountsRow struct {
+	ID                 pgtype.UUID `json:"id"`
+	WorkspaceID        pgtype.UUID `json:"workspace_id"`
+	Email              string      `json:"email"`
+	Name               string      `json:"name"`
+	Role               string      `json:"role"`
+	AvatarUrl          string      `json:"avatar_url"`
+	Status             string      `json:"status"`
+	MaxConcurrentChats int32       `json:"max_concurrent_chats"`
+	SkillGroups        []string    `json:"skill_groups"`
+	WecomUserid        string      `json:"wecom_userid"`
+	FeishuOpenID       string      `json:"feishu_open_id"`
+}
+
+func (q *Queries) UpdateOperatorIMAccounts(ctx context.Context, arg UpdateOperatorIMAccountsParams) (UpdateOperatorIMAccountsRow, error) {
+	row := q.db.QueryRow(ctx, updateOperatorIMAccounts, arg.ID, arg.WecomUserid, arg.FeishuOpenID)
+	var i UpdateOperatorIMAccountsRow
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Email,
+		&i.Name,
+		&i.Role,
+		&i.AvatarUrl,
+		&i.Status,
+		&i.MaxConcurrentChats,
+		&i.SkillGroups,
+		&i.WecomUserid,
+		&i.FeishuOpenID,
 	)
 	return i, err
 }

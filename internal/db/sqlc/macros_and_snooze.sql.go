@@ -194,9 +194,26 @@ type SetConversationSnoozeParams struct {
 	SnoozedUntil pgtype.Timestamptz `json:"snoozed_until"`
 }
 
-func (q *Queries) SetConversationSnooze(ctx context.Context, arg SetConversationSnoozeParams) (Conversation, error) {
+type SetConversationSnoozeRow struct {
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	VisitorID          pgtype.UUID        `json:"visitor_id"`
+	Status             string             `json:"status"`
+	AssignedOperatorID pgtype.UUID        `json:"assigned_operator_id"`
+	VerifiedState      json.RawMessage    `json:"verified_state"`
+	SessionState       json.RawMessage    `json:"session_state"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	ChannelKind        string             `json:"channel_kind"`
+	SkillGroupSlug     string             `json:"skill_group_slug"`
+	SnoozedUntil       pgtype.Timestamptz `json:"snoozed_until"`
+	Tags               []string           `json:"tags"`
+	ContextClearedAt   pgtype.Timestamptz `json:"context_cleared_at"`
+}
+
+func (q *Queries) SetConversationSnooze(ctx context.Context, arg SetConversationSnoozeParams) (SetConversationSnoozeRow, error) {
 	row := q.db.QueryRow(ctx, setConversationSnooze, arg.ID, arg.WorkspaceID, arg.SnoozedUntil)
-	var i Conversation
+	var i SetConversationSnoozeRow
 	err := row.Scan(
 		&i.ID,
 		&i.WorkspaceID,

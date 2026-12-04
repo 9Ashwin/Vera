@@ -324,7 +324,7 @@ func (q *Queries) GetChannelByID(ctx context.Context, id pgtype.UUID) (Channel, 
 }
 
 const getOperatorProfile = `-- name: GetOperatorProfile :one
-SELECT id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups
+SELECT id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups, wecom_userid, feishu_open_id
 FROM operators
 WHERE id = $1
 `
@@ -339,6 +339,8 @@ type GetOperatorProfileRow struct {
 	Status             string      `json:"status"`
 	MaxConcurrentChats int32       `json:"max_concurrent_chats"`
 	SkillGroups        []string    `json:"skill_groups"`
+	WecomUserid        string      `json:"wecom_userid"`
+	FeishuOpenID       string      `json:"feishu_open_id"`
 }
 
 func (q *Queries) GetOperatorProfile(ctx context.Context, id pgtype.UUID) (GetOperatorProfileRow, error) {
@@ -354,6 +356,8 @@ func (q *Queries) GetOperatorProfile(ctx context.Context, id pgtype.UUID) (GetOp
 		&i.Status,
 		&i.MaxConcurrentChats,
 		&i.SkillGroups,
+		&i.WecomUserid,
+		&i.FeishuOpenID,
 	)
 	return i, err
 }
@@ -871,7 +875,7 @@ const updateOperatorProfile = `-- name: UpdateOperatorProfile :one
 UPDATE operators
 SET name = $2, avatar_url = $3, status = $4, updated_at = NOW()
 WHERE id = $1
-RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups
+RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups, wecom_userid, feishu_open_id
 `
 
 type UpdateOperatorProfileParams struct {
@@ -891,6 +895,8 @@ type UpdateOperatorProfileRow struct {
 	Status             string      `json:"status"`
 	MaxConcurrentChats int32       `json:"max_concurrent_chats"`
 	SkillGroups        []string    `json:"skill_groups"`
+	WecomUserid        string      `json:"wecom_userid"`
+	FeishuOpenID       string      `json:"feishu_open_id"`
 }
 
 func (q *Queries) UpdateOperatorProfile(ctx context.Context, arg UpdateOperatorProfileParams) (UpdateOperatorProfileRow, error) {
@@ -911,6 +917,8 @@ func (q *Queries) UpdateOperatorProfile(ctx context.Context, arg UpdateOperatorP
 		&i.Status,
 		&i.MaxConcurrentChats,
 		&i.SkillGroups,
+		&i.WecomUserid,
+		&i.FeishuOpenID,
 	)
 	return i, err
 }

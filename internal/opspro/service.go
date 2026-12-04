@@ -1,6 +1,7 @@
 package opspro
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,12 +27,25 @@ import (
 
 // SkillGroup represents an operator routing group (e.g., general, after_sales, vip).
 type SkillGroup struct {
-	ID                string   `json:"id"`
-	Slug              string   `json:"slug"`
-	Name              string   `json:"name"`
-	Description       string   `json:"description"`
-	PriorityWeight    int      `json:"priority_weight"`
-	AutoRouteKeywords []string `json:"auto_route_keywords"`
+	ID                  string   `json:"id"`
+	Slug                string   `json:"slug"`
+	Name                string   `json:"name"`
+	Description         string   `json:"description"`
+	PriorityWeight      int      `json:"priority_weight"`
+	AutoRouteKeywords   []string `json:"auto_route_keywords"`
+	DefaultWeComUserID  string   `json:"default_wecom_userid"`
+	DefaultFeishuOpenID string   `json:"default_feishu_open_id"`
+}
+
+// UpsertSkillGroupInput defines admin configuration for a dynamic skill-group routing rule.
+type UpsertSkillGroupInput struct {
+	Slug                string   `json:"slug"`
+	Name                string   `json:"name"`
+	Description         string   `json:"description"`
+	PriorityWeight      int      `json:"priority_weight"`
+	AutoRouteKeywords   []string `json:"auto_route_keywords"`
+	DefaultWeComUserID  string   `json:"default_wecom_userid"`
+	DefaultFeishuOpenID string   `json:"default_feishu_open_id"`
 }
 
 // VisitorQueueStatus reports live queue position and skill-group assignment for a Visitor conversation.
@@ -130,6 +144,7 @@ type Service struct {
 	authSvc      *auth.Service
 	broker       *realtime.Broker
 	fenceSvc     *runtimefence.Service
+	imDispatcher func(ctx context.Context, evt IMDispatchEvent)
 	httpClient   *http.Client
 }
 
@@ -141,6 +156,11 @@ func (s *Service) SetAuthService(authSvc *auth.Service) {
 // SetFenceService wires runtime persistence fence tombstoning when conversation context is cleared.
 func (s *Service) SetFenceService(svc *runtimefence.Service) {
 	s.fenceSvc = svc
+}
+
+// SetIMDispatcher attaches an optional callback invoked when handoff assignments or fallbacks notify IM employees.
+func (s *Service) SetIMDispatcher(fn func(ctx context.Context, evt IMDispatchEvent)) {
+	s.imDispatcher = fn
 }
 
 func NewService(
@@ -217,11 +237,13 @@ func (s *Service) ListSkillGroups(ctx context.Context, workspaceID uuid.UUID) ([
 	out := make([]SkillGroup, 0, len(rows))
 	for _, row := range rows {
 		g := SkillGroup{
-			ID:             fromPGUUID(row.ID),
-			Slug:           row.Slug,
-			Name:           row.Name,
-			Description:    row.Description,
-			PriorityWeight: int(row.PriorityWeight),
+			ID:                  fromPGUUID(row.ID),
+			Slug:                row.Slug,
+			Name:                row.Name,
+			Description:         row.Description,
+			PriorityWeight:      int(row.PriorityWeight),
+			DefaultWeComUserID:  row.DefaultWecomUserid,
+			DefaultFeishuOpenID: row.DefaultFeishuOpenID,
 		}
 		_ = json.Unmarshal(row.AutoRouteKeywords, &g.AutoRouteKeywords)
 		out = append(out, g)
@@ -229,27 +251,104 @@ func (s *Service) ListSkillGroups(ctx context.Context, workspaceID uuid.UUID) ([
 	return out, nil
 }
 
-// AutoAssignSkillGroup inspects conversation context & visitor tier and assigns the best matching skill group.
+// UpsertSkillGroup creates or updates a skill group's routing keywords, priority weight, and IM fallback owners.
+func (s *Service) UpsertSkillGroup(ctx context.Context, workspaceID uuid.UUID, in UpsertSkillGroupInput) (SkillGroup, error) {
+	slug := strings.ToLower(strings.TrimSpace(in.Slug))
+	if slug == "" {
+		return SkillGroup{}, apperror.BadRequest("invalid_skill_group", "技能组标识不能为空")
+	}
+	for _, ch := range slug {
+		if (ch < 'a' || ch > 'z') && (ch < '0' || ch > '9') && ch != '_' && ch != '-' {
+			return SkillGroup{}, apperror.BadRequest("invalid_skill_group", "技能组标识仅支持小写字母、数字、下划线或连字符")
+		}
+	}
+	cleanedKeywords := make([]string, 0, len(in.AutoRouteKeywords))
+	seen := make(map[string]bool, len(in.AutoRouteKeywords))
+	for _, kw := range in.AutoRouteKeywords {
+		trimmed := strings.TrimSpace(kw)
+		lower := strings.ToLower(trimmed)
+		if trimmed == "" || seen[lower] {
+			continue
+		}
+		seen[lower] = true
+		cleanedKeywords = append(cleanedKeywords, trimmed)
+	}
+	kwJSON, _ := json.Marshal(cleanedKeywords)
+	weight := max(in.PriorityWeight, 0)
+	if weight == 0 {
+		weight = 10
+	}
+	row, err := s.q.UpsertSkillGroup(ctx, sqlc.UpsertSkillGroupParams{
+		WorkspaceID:         toPGUUID(workspaceID),
+		Slug:                slug,
+		Name:                cmp.Or(strings.TrimSpace(in.Name), slug),
+		Description:         strings.TrimSpace(in.Description),
+		PriorityWeight:      int32(weight),
+		AutoRouteKeywords:   kwJSON,
+		DefaultWecomUserid:  strings.TrimSpace(in.DefaultWeComUserID),
+		DefaultFeishuOpenID: strings.TrimSpace(in.DefaultFeishuOpenID),
+	})
+	if err != nil {
+		return SkillGroup{}, apperror.Internal("upsert skill group", err)
+	}
+	g := SkillGroup{
+		ID:                  fromPGUUID(row.ID),
+		Slug:                row.Slug,
+		Name:                row.Name,
+		Description:         row.Description,
+		PriorityWeight:      int(row.PriorityWeight),
+		DefaultWeComUserID:  row.DefaultWecomUserid,
+		DefaultFeishuOpenID: row.DefaultFeishuOpenID,
+	}
+	_ = json.Unmarshal(row.AutoRouteKeywords, &g.AutoRouteKeywords)
+	return g, nil
+}
+
+// MatchSkillGroupByKeywords selects the highest-priority SkillGroup matching hintText or visitorExternalID,
+// falling back to VIP tier heuristics, built-in after-sales keywords, or "general".
+func MatchSkillGroupByKeywords(groups []SkillGroup, hintText, visitorExternalID string) string {
+	lower := strings.ToLower(hintText)
+	extLower := strings.ToLower(visitorExternalID)
+
+	for _, g := range groups {
+		if g.Slug == "general" {
+			continue
+		}
+		for _, kw := range g.AutoRouteKeywords {
+			trimmedKW := strings.ToLower(strings.TrimSpace(kw))
+			if trimmedKW == "" {
+				continue
+			}
+			if strings.Contains(lower, trimmedKW) || strings.Contains(extLower, trimmedKW) {
+				return g.Slug
+			}
+		}
+	}
+	if strings.Contains(extLower, "vip") || strings.Contains(lower, "vip") {
+		return "vip"
+	}
+	for _, kw := range []string{"退货", "退款", "破损", "理赔", "投诉", "少件", "质量", "坏了"} {
+		if strings.Contains(lower, kw) {
+			return "after_sales"
+		}
+	}
+	return "general"
+}
+
+// AutoAssignSkillGroup inspects dynamic workspace skill_group keywords (sorted by priority_weight DESC),
+// visitor tier, and conversation context to assign the best matching skill group.
 func (s *Service) AutoAssignSkillGroup(ctx context.Context, workspaceID, convID uuid.UUID, hintText string) string {
 	_ = s.EnsureDefaultSkillGroups(ctx, workspaceID)
-	slug := "general"
-	lower := strings.ToLower(hintText)
-
 	extID, _ := s.q.GetConversationVisitorExternalID(ctx, sqlc.GetConversationVisitorExternalIDParams{
 		ID:          toPGUUID(convID),
 		WorkspaceID: toPGUUID(workspaceID),
 	})
-
-	if strings.Contains(strings.ToLower(extID), "vip") || strings.Contains(lower, "vip") {
-		slug = "vip"
-	} else {
-		for _, kw := range []string{"退货", "退款", "破损", "理赔", "投诉", "少件", "质量", "坏了"} {
-			if strings.Contains(lower, kw) {
-				slug = "after_sales"
-				break
-			}
-		}
+	groups, gErr := s.ListSkillGroups(ctx, workspaceID)
+	if gErr != nil {
+		groups = nil
 	}
+	slug := MatchSkillGroupByKeywords(groups, hintText, extID)
+
 	_, _ = s.q.SetConversationSkillGroup(ctx, sqlc.SetConversationSkillGroupParams{
 		SkillGroupSlug: slug,
 		ID:             toPGUUID(convID),

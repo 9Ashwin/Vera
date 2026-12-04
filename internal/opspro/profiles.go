@@ -272,6 +272,28 @@ func (s *Service) ResolveAgentProfile(ctx context.Context, workspaceID uuid.UUID
 	return &p, nil
 }
 
+// ResolveAgentProfileByID loads a specific enabled Agent Profile by UUID within workspaceID.
+func (s *Service) ResolveAgentProfileByID(ctx context.Context, workspaceID, profileID uuid.UUID) (*AgentProfile, error) {
+	if profileID == uuid.Nil {
+		return nil, nil
+	}
+	row, err := s.q.GetAgentProfileByID(ctx, sqlc.GetAgentProfileByIDParams{
+		ID:          toPGUUID(profileID),
+		WorkspaceID: toPGUUID(workspaceID),
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if !row.Enabled {
+		return nil, nil
+	}
+	p := mapAgentProfile(row)
+	return &p, nil
+}
+
 // UpsertAgentProfile validates and saves a declarative Agent Profile.
 func (s *Service) UpsertAgentProfile(ctx context.Context, workspaceID uuid.UUID, in UpsertAgentProfileInput) (AgentProfile, error) {
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))

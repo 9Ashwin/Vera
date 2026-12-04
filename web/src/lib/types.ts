@@ -679,6 +679,8 @@ export interface OperatorProfile {
   status: 'online' | 'busy' | 'away'
   max_concurrent_chats?: number
   skill_groups?: string[]
+  wecom_userid?: string
+  feishu_open_id?: string
 }
 
 export interface PublicWidgetConfig {
@@ -696,9 +698,10 @@ export interface PublicWidgetConfig {
 export interface ChannelRecord {
   id: string
   workspace_id: string
-  kind: 'web_widget' | 'wecom' | 'feishu' | 'wechat_mp' | 'webhook'
+  kind: 'web_widget' | 'wecom' | 'wecom_kf' | 'feishu' | 'lark' | 'wechat_mp' | 'webhook'
   name: string
   status: 'active' | 'paused'
+  runtime_status?: { state: string; last_error?: string; connected_at?: string }
   config: Record<string, unknown>
   webhook_secret: string
   last_event_at?: string | null
@@ -761,6 +764,8 @@ export interface SkillGroup {
   description: string
   priority_weight: number
   auto_route_keywords: string[]
+  default_wecom_userid?: string
+  default_feishu_open_id?: string
 }
 
 export interface VisitorQueueStatus {
@@ -1066,3 +1071,72 @@ export interface A2AAgentCard {
   }
   skills?: A2AAgentSkill[]
 }
+
+export type EmbedWidgetPosition = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left'
+
+export interface EmbedChannelRecord {
+  id: string
+  workspace_id: string
+  name: string
+  enabled: boolean
+  agent_profile_id: string
+  default_skill_group_slug: string
+  publish_token: string
+  allowed_origins: string[]
+  welcome_message: string
+  primary_color: string
+  page_title: string
+  widget_position: EmbedWidgetPosition
+  rate_limit_per_minute: number
+  rate_limit_per_day: number
+  allow_file_upload: boolean
+  default_locale: '' | 'zh' | 'en'
+  webhook_url: string
+  has_webhook_secret: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface EmbedChannelUpsertInput {
+  name: string
+  enabled?: boolean
+  agent_profile_id?: string
+  default_skill_group_slug?: string
+  allowed_origins: string[]
+  welcome_message?: string
+  primary_color?: string
+  page_title?: string
+  widget_position?: EmbedWidgetPosition
+  rate_limit_per_minute?: number
+  rate_limit_per_day?: number
+  allow_file_upload?: boolean
+  default_locale?: '' | 'zh' | 'en'
+  webhook_url?: string
+  webhook_secret?: string
+}
+
+export interface EmbedChannelPublicConfig {
+  channel_id: string
+  workspace_id: string
+  name: string
+  display_title: string
+  agent_profile_id?: string
+  agent_profile_name?: string
+  default_skill_group_slug: string
+  welcome_message: string
+  quick_prompts: string[]
+  primary_color: string
+  widget_position: EmbedWidgetPosition
+  allow_file_upload: boolean
+  default_locale: '' | 'zh' | 'en'
+  bot_avatar_url?: string
+}
+
+export interface EmbedSessionCreateResponse {
+  id: string
+  conversation_id: string
+  sig: string
+  visitor_id: string
+  skill_group_slug: string
+}
+

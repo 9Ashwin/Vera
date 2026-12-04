@@ -57,7 +57,7 @@ FROM workspace_settings
 WHERE workspace_id = $1;
 
 -- name: GetOperatorProfile :one
-SELECT id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups
+SELECT id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups, wecom_userid, feishu_open_id
 FROM operators
 WHERE id = $1;
 
@@ -65,7 +65,7 @@ WHERE id = $1;
 UPDATE operators
 SET name = $2, avatar_url = $3, status = $4, updated_at = NOW()
 WHERE id = $1
-RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups;
+RETURNING id, workspace_id, email, name, role, avatar_url, status, max_concurrent_chats, skill_groups, wecom_userid, feishu_open_id;
 
 -- name: CreateChannel :one
 INSERT INTO channels (workspace_id, kind, name, status, config, webhook_secret)

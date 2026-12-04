@@ -25,6 +25,7 @@ type Dependencies struct {
 	Phase4                     *handlers.Phase4Handler
 	OpsPro                     *handlers.OpsProHandler
 	V2Desk                     *handlers.V2DeskHandler
+	EmbedChannels              *handlers.EmbedChannelHandler
 	ADKHandler                 http.Handler
 	A2AHandler                 http.Handler
 	AgentCardHandler           http.Handler
@@ -54,9 +55,10 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Method(http.MethodGet, "/.well-known/agent-card.json", deps.AgentCardHandler)
 	}
 
-	// Self-contained Embed Widget SDK script for external websites.
+	// Self-contained Embed Widget SDK scripts for external websites.
 	if deps.Phase4 != nil {
 		r.Get("/widget.js", deps.Phase4.ServeWidgetJS)
+		r.Get("/vera-widget.js", deps.Phase4.ServeWidgetJS)
 	}
 
 	publicLimit := deps.PublicRateLimit
@@ -75,6 +77,11 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/auth/refresh", deps.Auth.Refresh)
 		r.Post("/auth/logout", deps.Auth.Logout)
 		r.Get("/auth/invitations/{token}", deps.Auth.PreviewInvitation)
+		r.Post("/auth/sso/ticket", deps.Auth.IssueSSOTicket)
+		r.Group(func(r chi.Router) {
+			r.Use(auth.RateLimitPublic(deps.Redis, "sso_exchange", publicLimit, publicWindow))
+			r.Post("/auth/sso/exchange", deps.Auth.ExchangeSSOTicket)
+		})
 
 		// Dedicated strict rate-limited sandbox provisioning (hourly + daily windows per IP)
 		r.Group(func(r chi.Router) {
@@ -98,7 +105,21 @@ func NewRouter(deps Dependencies) http.Handler {
 		if deps.Phase4 != nil {
 			r.Get("/public/widget-config", deps.Phase4.GetPublicWidgetConfig)
 			r.Get("/attachments/{id}", deps.Phase4.ServeAttachment)
+			r.Get("/channels/{id}/webhook", deps.Phase4.HandleChannelWebhook)
 			r.Post("/channels/{id}/webhook", deps.Phase4.HandleChannelWebhook)
+		}
+		if deps.EmbedChannels != nil {
+			r.Get("/embed-frame-policy", deps.EmbedChannels.FramePolicy)
+			r.Route("/embed/{channelId}", func(r chi.Router) {
+				r.Use(deps.EmbedChannels.EmbedAuth)
+				r.Post("/exchange", deps.EmbedChannels.ExchangeSessionToken)
+				r.Get("/config", deps.EmbedChannels.GetConfig)
+				r.Post("/sessions", deps.EmbedChannels.CreateSession)
+				r.Post("/sessions/{convId}/verify", deps.EmbedChannels.VerifySession)
+				r.Get("/sessions/{convId}/messages", deps.EmbedChannels.ListMessages)
+				r.Post("/sessions/{convId}/messages", deps.EmbedChannels.SendMessage)
+				r.Post("/sessions/{convId}/handoff", deps.EmbedChannels.RequestHandoff)
+			})
 		}
 
 		// Visitor-authenticated routes
@@ -214,6 +235,11 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/models/catalog", deps.V2Desk.GetModelCatalog)
 					r.Get("/channels/outbox", deps.V2Desk.ListChannelOutbox)
 				}
+				if deps.EmbedChannels != nil {
+					r.Get("/embed-channels", deps.EmbedChannels.List)
+					r.Get("/embed-channels/{channelId}", deps.EmbedChannels.Get)
+					r.Post("/embed-channels/{channelId}/preview-token", deps.EmbedChannels.PreviewToken)
+				}
 
 				// Operator+ routes (operator, admin, owner)
 				r.Group(func(r chi.Router) {
@@ -302,6 +328,13 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Delete("/agent-profiles/{id}", deps.OpsPro.DeleteAgentProfile)
 						r.Post("/workspace-skills", deps.OpsPro.UpsertWorkspaceSkill)
 						r.Delete("/workspace-skills/{id}", deps.OpsPro.DeleteWorkspaceSkill)
+						r.Put("/skill-groups/{slug}", deps.OpsPro.UpsertSkillGroup)
+					}
+					if deps.EmbedChannels != nil {
+						r.Post("/embed-channels", deps.EmbedChannels.Create)
+						r.Put("/embed-channels/{channelId}", deps.EmbedChannels.Update)
+						r.Delete("/embed-channels/{channelId}", deps.EmbedChannels.Delete)
+						r.Post("/embed-channels/{channelId}/rotate-token", deps.EmbedChannels.RotateToken)
 					}
 				})
 
@@ -323,7 +356,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Key, X-Visitor-Token, X-Channel-Secret")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Key, X-Visitor-Token, X-Channel-Secret, X-Embed-Session, X-Embed-Visitor, X-SSO-Secret")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

@@ -549,3 +549,20 @@ func (h *OpsProHandler) GetConversationInsights(w http.ResponseWriter, r *http.R
 	}
 	writeJSON(w, http.StatusOK, bundle)
 }
+
+// UpsertSkillGroup creates or updates a dynamic skill-group routing rule and IM employee fallback owners.
+func (h *OpsProHandler) UpsertSkillGroup(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var in opspro.UpsertSkillGroupInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	in.Slug = chi.URLParam(r, "slug")
+	sg, err := h.svc.UpsertSkillGroup(r.Context(), p.WorkspaceID, in)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sg)
+}

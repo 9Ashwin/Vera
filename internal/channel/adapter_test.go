@@ -15,7 +15,7 @@ import (
 func TestRegistryAndConfigParsing(t *testing.T) {
 	reg := NewRegistry(nil)
 	gotTypes := reg.Types()
-	wantTypes := []string{TypeFeishu, TypeWebhook, TypeWeChatMP, TypeWeCom, TypeWeComKF}
+	wantTypes := []string{TypeFeishu, TypeLark, TypeWebhook, TypeWeChatMP, TypeWeCom, TypeWeComKF}
 	if !slices.Equal(gotTypes, wantTypes) {
 		t.Fatalf("Types() = %v, want %v", gotTypes, wantTypes)
 	}

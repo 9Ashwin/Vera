@@ -54,6 +54,7 @@ type Service struct {
 	queries            *sqlc.Queries
 	jwtSecret          []byte
 	visitorTokenSecret []byte
+	ssoStore           *SSOTicketStore
 	defaultWorkspaceID uuid.UUID
 	globalWorkspaceID  uuid.UUID
 	bootstrapEmail     string

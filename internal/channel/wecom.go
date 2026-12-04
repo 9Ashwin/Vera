@@ -4,13 +4,22 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/sha1"
 	"crypto/subtle"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +33,13 @@ const (
 	defaultWeComAPIBaseURL = "https://qyapi.weixin.qq.com"
 	defaultKFSyncMaxPages  = 20
 	defaultKFSyncPageLimit = 1000
+)
+
+var wecomSafeIDRegexp = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+var (
+	_ Adapter        = (*WeComAdapter)(nil)
+	_ FileDownloader = (*WeComAdapter)(nil)
 )
 
 // WeCom KF message origin values documented by WeCom Customer Service API.
@@ -69,10 +85,14 @@ type weComXMLPayload struct {
 	MsgType      string   `xml:"MsgType"`
 	Content      string   `xml:"Content"`
 	MsgID        string   `xml:"MsgId"`
+	MediaID      string   `xml:"MediaId"`
+	PicURL       string   `xml:"PicUrl"`
+	AgentID      string   `xml:"AgentID"`
 	Event        string   `xml:"Event"`
 	Token        string   `xml:"Token"`
 	OpenKfID     string   `xml:"OpenKfId"`
 	EchoStr      string   `xml:"EchoStr"`
+	Encrypt      string   `xml:"Encrypt"`
 }
 
 type weComJSONPayload struct {
@@ -98,25 +118,71 @@ type weComJSONPayload struct {
 	CreateTime   int64  `json:"create_time"`
 }
 
-// ParseWebhook parses WeCom / WeCom KF challenge callbacks, XML events/messages,
-// WeCom KF sync triggers, and simplified JSON fallback payloads.
-func (a *WeComAdapter) ParseWebhook(_ context.Context, cfg ChannelConfig, _ http.Header, body []byte) (ParseResult, error) {
+// ParseWebhook parses WeCom / WeCom KF challenge callbacks (including GET echostr verification),
+// encrypted/plain XML events/messages, WeCom KF sync triggers, and simplified JSON fallback payloads.
+func (a *WeComAdapter) ParseWebhook(_ context.Context, cfg ChannelConfig, headers http.Header, body []byte) (ParseResult, error) {
+	if headers != nil {
+		if echo := strings.TrimSpace(headers.Get("X-WeCom-EchoStr")); echo != "" {
+			sig := strings.TrimSpace(headers.Get("X-WeCom-Msg-Signature"))
+			ts := strings.TrimSpace(headers.Get("X-WeCom-Timestamp"))
+			nonce := strings.TrimSpace(headers.Get("X-WeCom-Nonce"))
+			if strings.TrimSpace(cfg.Token) != "" && sig != "" {
+				if err := verifyWeComSignature(cfg.Token, ts, nonce, echo, sig); err != nil {
+					return ParseResult{}, err
+				}
+			}
+			reply := echo
+			if strings.TrimSpace(cfg.EncodingAESKey) != "" && (sig != "" || len(echo) > 32) {
+				if decrypted, dErr := decryptWeComCiphertext(cfg.EncodingAESKey, cfg.CorpID, echo); dErr == nil {
+					reply = string(decrypted)
+				} else if sig != "" {
+					return ParseResult{}, fmt.Errorf("%w: decrypt echostr: %w", ErrInvalidPayload, dErr)
+				}
+			}
+			return ParseResult{
+				ChallengeResponse:    []byte(reply),
+				ChallengeContentType: "text/plain; charset=utf-8",
+			}, nil
+		}
+	}
+
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 {
 		return ParseResult{}, fmt.Errorf("%w: empty body", ErrInvalidPayload)
 	}
 
 	if trimmed[0] == '<' {
-		return a.parseXMLWebhook(cfg, trimmed)
+		return a.parseXMLWebhook(cfg, headers, trimmed, false)
 	}
 	return a.parseJSONWebhook(cfg, trimmed)
 }
 
-func (a *WeComAdapter) parseXMLWebhook(cfg ChannelConfig, body []byte) (ParseResult, error) {
+func (a *WeComAdapter) parseXMLWebhook(cfg ChannelConfig, headers http.Header, body []byte, decrypted bool) (ParseResult, error) {
 	var payload weComXMLPayload
 	if err := xml.Unmarshal(body, &payload); err != nil {
 		return ParseResult{}, fmt.Errorf("%w: parse xml: %w", ErrInvalidPayload, err)
 	}
+	if !decrypted && strings.TrimSpace(payload.Encrypt) != "" {
+		enc := strings.TrimSpace(payload.Encrypt)
+		if headers != nil && strings.TrimSpace(cfg.Token) != "" {
+			if sig := strings.TrimSpace(headers.Get("X-WeCom-Msg-Signature")); sig != "" {
+				ts := strings.TrimSpace(headers.Get("X-WeCom-Timestamp"))
+				nonce := strings.TrimSpace(headers.Get("X-WeCom-Nonce"))
+				if err := verifyWeComSignature(cfg.Token, ts, nonce, enc, sig); err != nil {
+					return ParseResult{}, err
+				}
+			}
+		}
+		if strings.TrimSpace(cfg.EncodingAESKey) == "" {
+			return ParseResult{}, fmt.Errorf("%w: encrypted wecom xml requires encoding_aes_key", ErrInvalidPayload)
+		}
+		plainXML, err := decryptWeComCiphertext(cfg.EncodingAESKey, cfg.CorpID, enc)
+		if err != nil {
+			return ParseResult{}, fmt.Errorf("%w: decrypt wecom xml: %w", ErrInvalidPayload, err)
+		}
+		return a.parseXMLWebhook(cfg, headers, plainXML, true)
+	}
+
 	if echo := strings.TrimSpace(payload.EchoStr); echo != "" {
 		return ParseResult{
 			ChallengeResponse:    []byte(echo),
@@ -138,20 +204,39 @@ func (a *WeComAdapter) parseXMLWebhook(cfg ChannelConfig, body []byte) (ParseRes
 	}
 
 	text := strings.TrimSpace(payload.Content)
-	if text == "" {
+	fileKey := strings.TrimSpace(payload.MediaID)
+	var extra map[string]string
+	switch msgType {
+	case "image":
+		if text == "" && (fileKey != "" || strings.TrimSpace(payload.PicURL) != "") {
+			text = "[图片]"
+		}
+		if picURL := strings.TrimSpace(payload.PicURL); picURL != "" {
+			extra = map[string]string{"file_url": picURL}
+		}
+	case "file":
+		if text == "" && fileKey != "" {
+			text = "[文件]"
+		}
+	}
+	if text == "" && fileKey == "" {
 		return ParseResult{}, ErrEmptyMessage
 	}
 	receivedAt := time.Now().UTC()
 	if payload.CreateTime > 0 {
 		receivedAt = time.Unix(payload.CreateTime, 0).UTC()
 	}
+	msgID := strings.TrimSpace(payload.MsgID)
 	return ParseResult{
 		Messages: []InboundMessage{{
 			ChannelType:     a.channelType,
-			ExternalEventID: strings.TrimSpace(payload.MsgID),
+			ExternalEventID: msgID,
 			ExternalUserID:  strings.TrimSpace(payload.FromUserName),
 			Text:            text,
 			MsgType:         cmp.Or(msgType, "text"),
+			MessageID:       msgID,
+			FileKey:         fileKey,
+			Extra:           extra,
 			RawPayload:      cloneRawPayload(body),
 			ReceivedAt:      receivedAt,
 		}},
@@ -326,25 +411,190 @@ func fetchWeComAccessToken(ctx context.Context, sender httpSender, baseURL strin
 	return strings.TrimSpace(resp.AccessToken), nil
 }
 
-func resolveWeComAgentID(cfg ChannelConfig) int64 {
-	if cfg.Extra != nil {
-		switch v := cfg.Extra["agent_id"].(type) {
-		case float64:
-			return int64(v)
-		case int:
-			return int64(v)
-		case int64:
-			return v
-		case string:
-			if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
-				return n
+// TransferKFServicer transitions a WeCom KF session to a designated internal servicer (service_state = 3).
+func (a *WeComAdapter) TransferKFServicer(ctx context.Context, cfg ChannelConfig, openKfID, externalUserID, servicerUserID string) error {
+	effectiveOpenKfID := cmp.Or(strings.TrimSpace(openKfID), strings.TrimSpace(cfg.OpenKfID))
+	extUser := strings.TrimSpace(externalUserID)
+	servicer := strings.TrimSpace(servicerUserID)
+	if effectiveOpenKfID == "" || extUser == "" || servicer == "" {
+		return NewNonRetryableError("invalid_kf_transfer_params", 0, errors.New("open_kfid, external_userid, and servicer_userid are required"))
+	}
+	baseURL := strings.TrimRight(cmp.Or(strings.TrimSpace(cfg.APIBaseURL), defaultWeComAPIBaseURL), "/")
+	token, err := fetchWeComAccessToken(ctx, a.http, baseURL, cfg)
+	if err != nil {
+		return err
+	}
+	endpoint := fmt.Sprintf("%s/cgi-bin/kf/service_state/trans?access_token=%s", baseURL, url.QueryEscape(token))
+	body, err := a.http.postJSON(ctx, endpoint, nil, map[string]any{
+		"open_kfid":       effectiveOpenKfID,
+		"external_userid": extUser,
+		"service_state":   3,
+		"servicer_userid": servicer,
+	}, "wecom kf service_state trans")
+	if err != nil {
+		return err
+	}
+	return checkWeChatErrCode(body, "wecom kf service_state trans")
+}
+
+// DownloadFile fetches an inbound WeCom image or file from either an encrypted URL or cgi-bin/media/get.
+func (a *WeComAdapter) DownloadFile(ctx context.Context, cfg ChannelConfig, msg InboundMessage) ([]byte, string, string, error) {
+	if msg.Extra != nil {
+		if fileURL := strings.TrimSpace(msg.Extra["file_url"]); fileURL != "" {
+			raw, ct, cd, err := a.http.getRaw(ctx, fileURL, nil, maxDownloadFileBytes, "wecom download media url")
+			if err != nil {
+				return nil, "", "", err
 			}
+			if aesKey := strings.TrimSpace(msg.Extra["aes_key"]); aesKey != "" {
+				decrypted, dErr := decryptWeComMediaAES(raw, aesKey)
+				if dErr != nil {
+					return nil, "", "", fmt.Errorf("wecom decrypt media: %w", dErr)
+				}
+				raw = decrypted
+			}
+			name := cmp.Or(extractDispositionFilename(cd), strings.TrimSpace(msg.FileName), "wecom-attachment")
+			return raw, filepath.Base(name), ct, nil
+		}
+	}
+
+	mediaID := strings.TrimSpace(msg.FileKey)
+	if !wecomSafeIDRegexp.MatchString(mediaID) {
+		return nil, "", "", NewNonRetryableError("invalid_media_id", http.StatusBadRequest, errors.New("invalid wecom media_id"))
+	}
+	baseURL := strings.TrimRight(cmp.Or(strings.TrimSpace(cfg.APIBaseURL), defaultWeComAPIBaseURL), "/")
+	token, err := fetchWeComAccessToken(ctx, a.http, baseURL, cfg)
+	if err != nil {
+		return nil, "", "", err
+	}
+	endpoint := fmt.Sprintf("%s/cgi-bin/media/get?access_token=%s&media_id=%s",
+		baseURL, url.QueryEscape(token), url.QueryEscape(mediaID))
+	raw, ct, cd, err := a.http.getRaw(ctx, endpoint, nil, maxDownloadFileBytes, "wecom media get")
+	if err != nil {
+		return nil, "", "", err
+	}
+	if strings.Contains(strings.ToLower(ct), "application/json") {
+		if err := checkWeChatErrCode(raw, "wecom media get"); err != nil {
+			return nil, "", "", err
+		}
+	}
+	name := cmp.Or(extractDispositionFilename(cd), strings.TrimSpace(msg.FileName), mediaID)
+	return raw, filepath.Base(name), ct, nil
+}
+
+func resolveWeComAgentID(cfg ChannelConfig) int64 {
+	if cfg.AgentID != 0 {
+		return cfg.AgentID
+	}
+	if cfg.Extra != nil {
+		if n := parseInt64Any(cfg.Extra["agent_id"]); n != 0 {
+			return n
 		}
 	}
 	if n, err := strconv.ParseInt(strings.TrimSpace(cfg.AppID), 10, 64); err == nil {
 		return n
 	}
 	return 0
+}
+
+func verifyWeComSignature(token, timestamp, nonce, encryptOrEcho, expectedSig string) error {
+	expectedSig = strings.ToLower(strings.TrimSpace(expectedSig))
+	if expectedSig == "" {
+		return ErrInvalidVerificationToken
+	}
+	parts := []string{
+		strings.TrimSpace(token),
+		strings.TrimSpace(timestamp),
+		strings.TrimSpace(nonce),
+		strings.TrimSpace(encryptOrEcho),
+	}
+	slices.Sort(parts)
+	sum := sha1.Sum([]byte(strings.Join(parts, "")))
+	gotSig := hex.EncodeToString(sum[:])
+	if subtle.ConstantTimeCompare([]byte(gotSig), []byte(expectedSig)) != 1 {
+		return ErrInvalidVerificationToken
+	}
+	return nil
+}
+
+func decodeWeComAESKey(rawKey string) ([]byte, error) {
+	trimmed := strings.TrimSpace(rawKey)
+	if trimmed == "" {
+		return nil, errors.New("empty aes key")
+	}
+	if key, err := base64.StdEncoding.DecodeString(trimmed); err == nil && len(key) == 32 {
+		return key, nil
+	}
+	padded := strings.TrimRight(trimmed, "=") + "="
+	if key, err := base64.StdEncoding.DecodeString(padded); err == nil && len(key) == 32 {
+		return key, nil
+	}
+	if key, err := hex.DecodeString(trimmed); err == nil && len(key) == 32 {
+		return key, nil
+	}
+	return nil, errors.New("wecom aes key must decode to 32 bytes")
+}
+
+func decryptWeComCiphertext(encodingAESKey, expectedCorpID, encryptedBase64 string) ([]byte, error) {
+	aesKey, err := decodeWeComAESKey(encodingAESKey)
+	if err != nil {
+		return nil, err
+	}
+	cipherRaw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encryptedBase64))
+	if err != nil {
+		return nil, fmt.Errorf("base64 decode ciphertext: %w", err)
+	}
+	if len(cipherRaw) < aes.BlockSize || len(cipherRaw)%aes.BlockSize != 0 {
+		return nil, errors.New("invalid ciphertext block length")
+	}
+	block, err := aes.NewCipher(aesKey)
+	if err != nil {
+		return nil, err
+	}
+	iv := aesKey[:aes.BlockSize]
+	plain := make([]byte, len(cipherRaw))
+	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, cipherRaw)
+
+	unpadded, err := pkcs7Unpad(plain, 32)
+	if err != nil {
+		unpadded, err = pkcs7Unpad(plain, aes.BlockSize)
+		if err != nil {
+			return nil, fmt.Errorf("unpad ciphertext: %w", err)
+		}
+	}
+	if len(unpadded) < 20 {
+		return nil, errors.New("decrypted wecom payload too short")
+	}
+	msgLen := binary.BigEndian.Uint32(unpadded[16:20])
+	if uint64(20)+uint64(msgLen) > uint64(len(unpadded)) {
+		return nil, errors.New("invalid decrypted wecom message length")
+	}
+	msgBytes := unpadded[20 : 20+msgLen]
+	corpID := strings.TrimSpace(string(unpadded[20+msgLen:]))
+	if exp := strings.TrimSpace(expectedCorpID); exp != "" && corpID != "" && corpID != exp {
+		return nil, ErrInvalidVerificationToken
+	}
+	return msgBytes, nil
+}
+
+func decryptWeComMediaAES(cipherRaw []byte, aesKeyStr string) ([]byte, error) {
+	aesKey, err := decodeWeComAESKey(aesKeyStr)
+	if err != nil {
+		return nil, err
+	}
+	if len(cipherRaw) < aes.BlockSize || len(cipherRaw)%aes.BlockSize != 0 {
+		return nil, errors.New("invalid encrypted media length")
+	}
+	block, err := aes.NewCipher(aesKey)
+	if err != nil {
+		return nil, err
+	}
+	iv := aesKey[:aes.BlockSize]
+	plain := make([]byte, len(cipherRaw))
+	cipher.NewCBCDecrypter(block, iv).CryptBlocks(plain, cipherRaw)
+	if unpadded, uErr := pkcs7Unpad(plain, 32); uErr == nil {
+		return unpadded, nil
+	}
+	return pkcs7Unpad(plain, aes.BlockSize)
 }
 
 func checkWeChatErrCode(body []byte, action string) error {

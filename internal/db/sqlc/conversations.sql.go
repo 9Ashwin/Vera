@@ -15,7 +15,7 @@ import (
 const createConversation = `-- name: CreateConversation :one
 INSERT INTO conversations (workspace_id, visitor_id, status, verified_state, session_state)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id
 `
 
 type CreateConversationParams struct {
@@ -50,6 +50,7 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 		&i.SnoozedUntil,
 		&i.Tags,
 		&i.ContextClearedAt,
+		&i.EmbedChannelID,
 	)
 	return i, err
 }
@@ -93,7 +94,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 }
 
 const getConversationByID = `-- name: GetConversationByID :one
-SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at
+SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id
 FROM conversations
 WHERE id = $1 AND workspace_id = $2
 `
@@ -121,12 +122,13 @@ func (q *Queries) GetConversationByID(ctx context.Context, arg GetConversationBy
 		&i.SnoozedUntil,
 		&i.Tags,
 		&i.ContextClearedAt,
+		&i.EmbedChannelID,
 	)
 	return i, err
 }
 
 const listConversationsByVisitor = `-- name: ListConversationsByVisitor :many
-SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at
+SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id
 FROM conversations
 WHERE workspace_id = $1 AND visitor_id = $2
 ORDER BY updated_at DESC
@@ -163,6 +165,7 @@ func (q *Queries) ListConversationsByVisitor(ctx context.Context, arg ListConver
 			&i.SnoozedUntil,
 			&i.Tags,
 			&i.ContextClearedAt,
+			&i.EmbedChannelID,
 		); err != nil {
 			return nil, err
 		}
@@ -320,7 +323,7 @@ SET status = $3,
     assigned_operator_id = $4,
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id
 `
 
 type UpdateConversationStatusParams struct {
@@ -353,6 +356,7 @@ func (q *Queries) UpdateConversationStatus(ctx context.Context, arg UpdateConver
 		&i.SnoozedUntil,
 		&i.Tags,
 		&i.ContextClearedAt,
+		&i.EmbedChannelID,
 	)
 	return i, err
 }

@@ -641,3 +641,267 @@ func TestV2MainChatUnifiedSkillToolsetAndToolSearch(t *testing.T) {
 		t.Fatalf("expected workspace API tool %q to be gated behind search_tools rather than declared up front, got %v", toolName, tools)
 	}
 }
+
+func TestEmbedChannelsDeskSSOAndIMRoutingIntegration(t *testing.T) {
+	ctx := t.Context()
+	fakeLLM, _ := newFakeOpenAIServer(t, false)
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	requireInfra(t, cfg)
+	cfg.LLMBaseURL = fakeLLM.URL + "/v1"
+	cfg.LLMAPIKey = "test-sso-embed-key"
+	cfg.LLMPrimaryModel = "gpt-4o-mini"
+	cfg.LLMFastModel = "gpt-4o-mini"
+	cfg.DeskSSOSecret = "sso-e2e-secret-999"
+
+	app, err := boot.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("boot.New: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+
+	adminToken := loginPhase2Admin(t, app.Handler)
+	deskHdr := map[string]string{"Authorization": "Bearer " + adminToken}
+	suffix := uuid.NewString()[:6]
+
+	// 1. Desk Host SSO ticket -> single-use exchange -> replay rejected.
+	t.Run("desk SSO ticket and replay prevention", func(t *testing.T) {
+		ssoEmail := "sso-admin-" + suffix + "@vera.local"
+		t.Cleanup(func() {
+			_, _ = app.Pool.Exec(context.Background(), `DELETE FROM operators WHERE email = $1`, ssoEmail)
+		})
+		tickRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/auth/sso/ticket", map[string]any{
+			"workspace":      "default",
+			"email":          ssoEmail,
+			"name":           "SSO Admin " + suffix,
+			"role":           "admin",
+			"auto_provision": true,
+		}, map[string]string{"X-SSO-Secret": cfg.DeskSSOSecret})
+		if tickRec.Code != http.StatusOK {
+			t.Fatalf("POST /api/v1/auth/sso/ticket = %d %s", tickRec.Code, tickRec.Body.String())
+		}
+		var tickResp struct {
+			Ticket string `json:"ticket"`
+		}
+		_ = json.Unmarshal(tickRec.Body.Bytes(), &tickResp)
+		if tickResp.Ticket == "" {
+			t.Fatalf("empty SSO ticket returned: %s", tickRec.Body.String())
+		}
+
+		exchRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/auth/sso/exchange", map[string]any{
+			"ticket": tickResp.Ticket,
+		}, nil)
+		if exchRec.Code != http.StatusOK {
+			t.Fatalf("POST /api/v1/auth/sso/exchange = %d %s", exchRec.Code, exchRec.Body.String())
+		}
+		var pair struct {
+			AccessToken string `json:"access_token"`
+		}
+		_ = json.Unmarshal(exchRec.Body.Bytes(), &pair)
+		if pair.AccessToken == "" {
+			t.Fatalf("expected non-empty access_token after SSO exchange")
+		}
+
+		replayRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/auth/sso/exchange", map[string]any{
+			"ticket": tickResp.Ticket,
+		}, nil)
+		if replayRec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 on SSO ticket replay, got %d %s", replayRec.Code, replayRec.Body.String())
+		}
+	})
+
+	// 2. Embed Channel full lifecycle + dual token + HMAC session + rotation revocation + CSP frame policy.
+	t.Run("embed channel lifecycle and token rotation", func(t *testing.T) {
+		chRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/embed-channels", map[string]any{
+			"name":                     "E2E Mall Embed " + suffix,
+			"allowed_origins":          []string{"https://shop.example.com"},
+			"default_skill_group_slug": "general",
+			"rate_limit_per_minute":    60,
+			"rate_limit_per_day":       5000,
+			"welcome_message":          "欢迎咨询商城客服",
+		}, deskHdr)
+		if chRec.Code != http.StatusCreated {
+			t.Fatalf("POST /api/v1/desk/embed-channels = %d %s", chRec.Code, chRec.Body.String())
+		}
+		var chDTO struct {
+			ID           string `json:"id"`
+			PublishToken string `json:"publish_token"`
+		}
+		_ = json.Unmarshal(chRec.Body.Bytes(), &chDTO)
+		if chDTO.ID == "" || !strings.HasPrefix(chDTO.PublishToken, "vera_em_") {
+			t.Fatalf("unexpected created embed channel: %s", chRec.Body.String())
+		}
+		t.Cleanup(func() {
+			if id, err := uuid.Parse(chDTO.ID); err == nil {
+				_, _ = app.Pool.Exec(context.Background(), `DELETE FROM embed_channels WHERE id = $1`, pgtype.UUID{Bytes: id, Valid: true})
+			}
+		})
+
+		// Check /api/v1/embed-frame-policy returns 204 + CSP frame-ancestors for Nginx auth_request.
+		fpRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/embed-frame-policy?channel_id="+chDTO.ID, nil, nil)
+		if fpRec.Code != http.StatusNoContent && fpRec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/embed-frame-policy = %d %s", fpRec.Code, fpRec.Body.String())
+		}
+		csp := fpRec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "https://shop.example.com") {
+			t.Fatalf("expected CSP frame-ancestors to contain allowed origin, got %q", csp)
+		}
+
+		// Exchange publish token for short-lived vera_ems_ token.
+		exRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/embed/"+chDTO.ID+"/exchange", map[string]any{}, map[string]string{
+			"Authorization": "Embed " + chDTO.PublishToken,
+			"Origin":        "https://shop.example.com",
+		})
+		if exRec.Code != http.StatusOK {
+			t.Fatalf("POST /api/v1/embed/{id}/exchange = %d %s", exRec.Code, exRec.Body.String())
+		}
+		var exResp struct {
+			SessionToken string `json:"session_token"`
+		}
+		_ = json.Unmarshal(exRec.Body.Bytes(), &exResp)
+		if !strings.HasPrefix(exResp.SessionToken, "vera_ems_") {
+			t.Fatalf("expected vera_ems_ token, got %q", exResp.SessionToken)
+		}
+
+		embedHdr := map[string]string{
+			"Authorization": "Embed " + exResp.SessionToken,
+			"Origin":        "https://shop.example.com",
+		}
+		cfgRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/embed/"+chDTO.ID+"/config", nil, embedHdr)
+		if cfgRec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/embed/{id}/config = %d %s", cfgRec.Code, cfgRec.Body.String())
+		}
+
+		sessRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/embed/"+chDTO.ID+"/sessions", map[string]any{
+			"visitor_id": "embed-buyer-" + suffix,
+		}, embedHdr)
+		if sessRec.Code != http.StatusCreated {
+			t.Fatalf("POST /api/v1/embed/{id}/sessions = %d %s", sessRec.Code, sessRec.Body.String())
+		}
+		var sessResp struct {
+			ID  string `json:"id"`
+			Sig string `json:"sig"`
+		}
+		_ = json.Unmarshal(sessRec.Body.Bytes(), &sessResp)
+		if sessResp.ID == "" || sessResp.Sig == "" {
+			t.Fatalf("missing session id/sig: %s", sessRec.Body.String())
+		}
+		t.Cleanup(func() {
+			_, _ = app.Pool.Exec(context.Background(), `DELETE FROM visitors WHERE external_id = $1`, "embed-buyer-"+suffix)
+		})
+
+		msgHdr := map[string]string{
+			"Authorization":   "Embed " + exResp.SessionToken,
+			"Origin":          "https://shop.example.com",
+			"X-Embed-Session": sessResp.Sig,
+		}
+		msgRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ID+"/messages", map[string]any{
+			"content": "请问什么时候能发货？",
+		}, msgHdr)
+		if msgRec.Code != http.StatusOK || !strings.Contains(msgRec.Header().Get("Content-Type"), "text/event-stream") {
+			t.Fatalf("POST embed message = %d (%s) %s", msgRec.Code, msgRec.Header().Get("Content-Type"), msgRec.Body.String())
+		}
+
+		listRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ID+"/messages", nil, msgHdr)
+		if listRec.Code != http.StatusOK {
+			t.Fatalf("GET embed messages = %d %s", listRec.Code, listRec.Body.String())
+		}
+
+		// Rotate token invalidates old X-Embed-Session HMAC signature immediately.
+		rotRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/embed-channels/"+chDTO.ID+"/rotate-token", map[string]any{}, deskHdr)
+		if rotRec.Code != http.StatusOK {
+			t.Fatalf("POST rotate-token = %d %s", rotRec.Code, rotRec.Body.String())
+		}
+		revokedRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ID+"/messages", nil, msgHdr)
+		if revokedRec.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 after rotate-token revoked X-Embed-Session, got %d", revokedRec.Code)
+		}
+	})
+
+	// 3. Skill-group keyword upsert + auto routing + operator IM accounts + channels runtime status.
+	t.Run("skill group routing, operator IM profile, and channel runtime_status", func(t *testing.T) {
+		sgSlug := "billing_" + suffix
+		wsID := app.AuthService.DefaultWorkspaceID()
+		t.Cleanup(func() {
+			_, _ = app.Pool.Exec(context.Background(), `DELETE FROM skill_groups WHERE workspace_id = $1 AND slug = $2`,
+				pgtype.UUID{Bytes: wsID, Valid: true}, sgSlug)
+		})
+
+		upRec := doJSON(t, app.Handler, http.MethodPut, "/api/v1/desk/skill-groups/"+sgSlug, map[string]any{
+			"name":                   "财务发票组",
+			"priority_weight":        95,
+			"auto_route_keywords":    []string{"增值税发票", "发票抬头"},
+			"default_wecom_userid":   "wc_finance_lead",
+			"default_feishu_open_id": "ou_finance_lead",
+		}, deskHdr)
+		if upRec.Code != http.StatusOK {
+			t.Fatalf("PUT /api/v1/desk/skill-groups/%s = %d %s", sgSlug, upRec.Code, upRec.Body.String())
+		}
+
+		visExt := "sg-route-buyer-" + suffix
+		vRow, vErr := app.Queries.UpsertVisitor(ctx, sqlc.UpsertVisitorParams{
+			WorkspaceID: pgtype.UUID{Bytes: wsID, Valid: true},
+			ExternalID:  visExt,
+			DisplayName: "财务咨询买家",
+			Metadata:    []byte(`{}`),
+		})
+		if vErr != nil {
+			t.Fatalf("UpsertVisitor: %v", vErr)
+		}
+		t.Cleanup(func() {
+			_, _ = app.Pool.Exec(context.Background(), `DELETE FROM visitors WHERE external_id = $1`, visExt)
+		})
+		conv, cErr := app.ConversationService.Create(ctx, wsID, uuid.UUID(vRow.ID.Bytes), visExt)
+		if cErr != nil {
+			t.Fatalf("ConversationService.Create: %v", cErr)
+		}
+		assignedSlug := app.OpsProService.AutoAssignSkillGroup(ctx, wsID, uuid.UUID(conv.ID.Bytes), "请问哪里补开增值税发票？")
+		if assignedSlug != sgSlug {
+			t.Fatalf("AutoAssignSkillGroup = %q, want %q", assignedSlug, sgSlug)
+		}
+
+		// Operator profile wecom_userid & feishu_open_id persistence.
+		profRec := doJSON(t, app.Handler, http.MethodPatch, "/api/v1/desk/profile", map[string]any{
+			"status":         "online",
+			"wecom_userid":   "wc_op_" + suffix,
+			"feishu_open_id": "ou_op_" + suffix,
+		}, deskHdr)
+		if profRec.Code != http.StatusOK {
+			t.Fatalf("PATCH /api/v1/desk/profile = %d %s", profRec.Code, profRec.Body.String())
+		}
+		var profResp struct {
+			WecomUserID  string `json:"wecom_userid"`
+			FeishuOpenID string `json:"feishu_open_id"`
+		}
+		_ = json.Unmarshal(profRec.Body.Bytes(), &profResp)
+		if profResp.WecomUserID != "wc_op_"+suffix || profResp.FeishuOpenID != "ou_op_"+suffix {
+			t.Fatalf("unexpected operator IM profile fields: %s", profRec.Body.String())
+		}
+
+		// Channel create + ListChannels runtime_status check.
+		chRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/channels", map[string]any{
+			"kind": "wecom",
+			"name": "企微测试渠道 " + suffix,
+		}, deskHdr)
+		if chRec.Code != http.StatusCreated {
+			t.Fatalf("POST /api/v1/desk/channels = %d %s", chRec.Code, chRec.Body.String())
+		}
+		var chCreated struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(chRec.Body.Bytes(), &chCreated)
+		t.Cleanup(func() {
+			if id, err := uuid.Parse(chCreated.ID); err == nil {
+				_, _ = app.Pool.Exec(context.Background(), `DELETE FROM channels WHERE id = $1`, pgtype.UUID{Bytes: id, Valid: true})
+			}
+		})
+
+		listChRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/desk/channels", nil, deskHdr)
+		if listChRec.Code != http.StatusOK || !strings.Contains(listChRec.Body.String(), `"runtime_status"`) {
+			t.Fatalf("GET /api/v1/desk/channels missing runtime_status: %d %s", listChRec.Code, listChRec.Body.String())
+		}
+	})
+}

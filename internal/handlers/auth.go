@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,6 +32,7 @@ type AuthHandler struct {
 	svc           *auth.Service
 	sandboxSeeder func(ctx context.Context, wsID uuid.UUID, locale string) error
 	policy        AuthPolicy
+	ssoSecret     string
 }
 
 func NewAuthHandler(svc *auth.Service) *AuthHandler {
@@ -47,6 +50,11 @@ func NewAuthHandler(svc *auth.Service) *AuthHandler {
 // SetPolicy configures login quick-demo visibility and sandbox anti-abuse limits.
 func (h *AuthHandler) SetPolicy(p AuthPolicy) {
 	h.policy = p
+}
+
+// SetSSOSecret configures the optional shared secret accepted on X-SSO-Secret for host Desk SSO ticket issuance.
+func (h *AuthHandler) SetSSOSecret(secret string) {
+	h.ssoSecret = strings.TrimSpace(secret)
 }
 
 // SetSandboxSeeder registers the callback that populates an isolated sandbox workspace with fresh showcase data.
@@ -468,4 +476,99 @@ func (h *AuthHandler) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, pair)
+}
+
+// IssueSSOTicket mints a 60s single-use Desk login ticket for trusted host portals.
+// Authorized via X-SSO-Secret (global), X-API-Key (with *, admin, or sso:issue scope),
+// or an Admin/Owner operator Bearer JWT.
+func (h *AuthHandler) IssueSSOTicket(w http.ResponseWriter, r *http.Request) {
+	var scopedWS uuid.UUID
+	authorized := false
+
+	if providedSecret := strings.TrimSpace(r.Header.Get("X-SSO-Secret")); providedSecret != "" && h.ssoSecret != "" {
+		if subtle.ConstantTimeCompare([]byte(providedSecret), []byte(h.ssoSecret)) == 1 {
+			authorized = true
+		}
+	}
+	if !authorized {
+		if apiKey := strings.TrimSpace(r.Header.Get("X-API-Key")); apiKey != "" {
+			p, err := h.svc.AuthenticateAPIKey(r.Context(), apiKey)
+			if err != nil {
+				apperror.WriteHTTP(w, err)
+				return
+			}
+			if !slices.Contains(p.Scopes, "*") && !slices.Contains(p.Scopes, "admin") && !slices.Contains(p.Scopes, "sso:issue") {
+				apperror.WriteHTTP(w, apperror.Forbidden("insufficient_scope", "api key lacks sso:issue, admin, or * scope"))
+				return
+			}
+			scopedWS = p.WorkspaceID
+			authorized = true
+		}
+	}
+	if !authorized {
+		if rawBearer, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer "); ok && strings.TrimSpace(rawBearer) != "" {
+			p, err := h.svc.AuthenticateOperatorBearer(r.Context(), strings.TrimSpace(rawBearer))
+			if err != nil {
+				apperror.WriteHTTP(w, err)
+				return
+			}
+			if !p.Role.HasAtLeast(auth.RoleAdmin) {
+				apperror.WriteHTTP(w, apperror.Forbidden("insufficient_role", "admin role required to issue sso tickets"))
+				return
+			}
+			scopedWS = p.WorkspaceID
+			authorized = true
+		}
+	}
+	if !authorized {
+		apperror.WriteHTTP(w, apperror.Unauthorized("unauthorized_sso_issuer", "valid X-SSO-Secret, scoped X-API-Key, or admin Bearer token is required"))
+		return
+	}
+
+	var req struct {
+		Workspace     string `json:"workspace"`
+		WorkspaceSlug string `json:"workspace_slug"`
+		Email         string `json:"email"`
+		Name          string `json:"name"`
+		Role          string `json:"role"`
+		TargetPath    string `json:"target_path"`
+		AutoProvision bool   `json:"auto_provision"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+
+	wsSlug := cmp.Or(strings.TrimSpace(req.Workspace), strings.TrimSpace(req.WorkspaceSlug))
+	res, err := h.svc.IssueSSOTicket(r.Context(), auth.SSOTicketInput{
+		WorkspaceSlug: wsSlug,
+		WorkspaceID:   scopedWS,
+		Email:         req.Email,
+		Name:          req.Name,
+		Role:          auth.Role(strings.TrimSpace(req.Role)),
+		TargetPath:    req.TargetPath,
+		AutoProvision: req.AutoProvision,
+	})
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// ExchangeSSOTicket exchanges a 60s single-use SSO ticket for a standard Desk JWT TokenPair.
+func (h *AuthHandler) ExchangeSSOTicket(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	pair, err := h.svc.ExchangeSSOTicket(r.Context(), req.Ticket)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pair)
 }

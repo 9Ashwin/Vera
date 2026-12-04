@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { I18nProvider, useI18n } from '@/i18n'
 import { ThemeProvider } from '@/lib/theme'
 import { VisitorChatPage } from '@/pages/VisitorChatPage'
+import { EmbedChannelPage } from '@/pages/EmbedChannelPage'
 import { DeskLoginPage } from '@/pages/DeskLoginPage'
 import { DeskInvitePage } from '@/pages/DeskInvitePage'
 import { DeskLayout } from '@/pages/DeskLayout'
@@ -37,6 +38,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<VisitorChatPage />} />
         <Route path="/chat" element={<VisitorChatPage />} />
+        <Route path="/embed/:channelId" element={<EmbedChannelPage />} />
         <Route path="/embed" element={<VisitorChatPage embedMode />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
@@ -60,6 +62,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<Navigate to="/chat" replace />} />
         <Route path="/chat" element={<VisitorChatPage />} />
+        <Route path="/embed/:channelId" element={<EmbedChannelPage />} />
         <Route path="/embed" element={<VisitorChatPage embedMode />} />
         <Route path="/desk/login" element={<DeskLoginPage />} />
         <Route path="/desk/invite" element={<DeskInvitePage />} />

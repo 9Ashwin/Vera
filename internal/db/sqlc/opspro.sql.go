@@ -324,6 +324,44 @@ func (q *Queries) GetQASummaryStats(ctx context.Context, workspaceID pgtype.UUID
 	return i, err
 }
 
+const getSkillGroupBySlug = `-- name: GetSkillGroupBySlug :one
+SELECT id, slug, name, description, priority_weight, auto_route_keywords, default_wecom_userid, default_feishu_open_id
+FROM skill_groups
+WHERE workspace_id = $1 AND slug = $2
+`
+
+type GetSkillGroupBySlugParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Slug        string      `json:"slug"`
+}
+
+type GetSkillGroupBySlugRow struct {
+	ID                  pgtype.UUID     `json:"id"`
+	Slug                string          `json:"slug"`
+	Name                string          `json:"name"`
+	Description         string          `json:"description"`
+	PriorityWeight      int32           `json:"priority_weight"`
+	AutoRouteKeywords   json.RawMessage `json:"auto_route_keywords"`
+	DefaultWecomUserid  string          `json:"default_wecom_userid"`
+	DefaultFeishuOpenID string          `json:"default_feishu_open_id"`
+}
+
+func (q *Queries) GetSkillGroupBySlug(ctx context.Context, arg GetSkillGroupBySlugParams) (GetSkillGroupBySlugRow, error) {
+	row := q.db.QueryRow(ctx, getSkillGroupBySlug, arg.WorkspaceID, arg.Slug)
+	var i GetSkillGroupBySlugRow
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Description,
+		&i.PriorityWeight,
+		&i.AutoRouteKeywords,
+		&i.DefaultWecomUserid,
+		&i.DefaultFeishuOpenID,
+	)
+	return i, err
+}
+
 const getSkillGroupName = `-- name: GetSkillGroupName :one
 SELECT name
 FROM skill_groups
@@ -577,19 +615,21 @@ func (q *Queries) ListQAReports(ctx context.Context, arg ListQAReportsParams) ([
 }
 
 const listSkillGroups = `-- name: ListSkillGroups :many
-SELECT id, slug, name, description, priority_weight, auto_route_keywords
+SELECT id, slug, name, description, priority_weight, auto_route_keywords, default_wecom_userid, default_feishu_open_id
 FROM skill_groups
 WHERE workspace_id = $1
 ORDER BY priority_weight DESC, slug ASC
 `
 
 type ListSkillGroupsRow struct {
-	ID                pgtype.UUID     `json:"id"`
-	Slug              string          `json:"slug"`
-	Name              string          `json:"name"`
-	Description       string          `json:"description"`
-	PriorityWeight    int32           `json:"priority_weight"`
-	AutoRouteKeywords json.RawMessage `json:"auto_route_keywords"`
+	ID                  pgtype.UUID     `json:"id"`
+	Slug                string          `json:"slug"`
+	Name                string          `json:"name"`
+	Description         string          `json:"description"`
+	PriorityWeight      int32           `json:"priority_weight"`
+	AutoRouteKeywords   json.RawMessage `json:"auto_route_keywords"`
+	DefaultWecomUserid  string          `json:"default_wecom_userid"`
+	DefaultFeishuOpenID string          `json:"default_feishu_open_id"`
 }
 
 func (q *Queries) ListSkillGroups(ctx context.Context, workspaceID pgtype.UUID) ([]ListSkillGroupsRow, error) {
@@ -608,6 +648,8 @@ func (q *Queries) ListSkillGroups(ctx context.Context, workspaceID pgtype.UUID) 
 			&i.Description,
 			&i.PriorityWeight,
 			&i.AutoRouteKeywords,
+			&i.DefaultWecomUserid,
+			&i.DefaultFeishuOpenID,
 		); err != nil {
 			return nil, err
 		}
@@ -904,5 +946,67 @@ func (q *Queries) UpsertQAReport(ctx context.Context, arg UpsertQAReportParams) 
 	)
 	var i UpsertQAReportRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
+const upsertSkillGroup = `-- name: UpsertSkillGroup :one
+INSERT INTO skill_groups (
+    workspace_id, slug, name, description, priority_weight, auto_route_keywords,
+    default_wecom_userid, default_feishu_open_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (workspace_id, slug) DO UPDATE SET
+    name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    priority_weight = EXCLUDED.priority_weight,
+    auto_route_keywords = EXCLUDED.auto_route_keywords,
+    default_wecom_userid = EXCLUDED.default_wecom_userid,
+    default_feishu_open_id = EXCLUDED.default_feishu_open_id
+RETURNING id, slug, name, description, priority_weight, auto_route_keywords, default_wecom_userid, default_feishu_open_id
+`
+
+type UpsertSkillGroupParams struct {
+	WorkspaceID         pgtype.UUID     `json:"workspace_id"`
+	Slug                string          `json:"slug"`
+	Name                string          `json:"name"`
+	Description         string          `json:"description"`
+	PriorityWeight      int32           `json:"priority_weight"`
+	AutoRouteKeywords   json.RawMessage `json:"auto_route_keywords"`
+	DefaultWecomUserid  string          `json:"default_wecom_userid"`
+	DefaultFeishuOpenID string          `json:"default_feishu_open_id"`
+}
+
+type UpsertSkillGroupRow struct {
+	ID                  pgtype.UUID     `json:"id"`
+	Slug                string          `json:"slug"`
+	Name                string          `json:"name"`
+	Description         string          `json:"description"`
+	PriorityWeight      int32           `json:"priority_weight"`
+	AutoRouteKeywords   json.RawMessage `json:"auto_route_keywords"`
+	DefaultWecomUserid  string          `json:"default_wecom_userid"`
+	DefaultFeishuOpenID string          `json:"default_feishu_open_id"`
+}
+
+func (q *Queries) UpsertSkillGroup(ctx context.Context, arg UpsertSkillGroupParams) (UpsertSkillGroupRow, error) {
+	row := q.db.QueryRow(ctx, upsertSkillGroup,
+		arg.WorkspaceID,
+		arg.Slug,
+		arg.Name,
+		arg.Description,
+		arg.PriorityWeight,
+		arg.AutoRouteKeywords,
+		arg.DefaultWecomUserid,
+		arg.DefaultFeishuOpenID,
+	)
+	var i UpsertSkillGroupRow
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.Description,
+		&i.PriorityWeight,
+		&i.AutoRouteKeywords,
+		&i.DefaultWecomUserid,
+		&i.DefaultFeishuOpenID,
+	)
 	return i, err
 }

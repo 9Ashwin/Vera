@@ -55,7 +55,16 @@ import { StructuredCard } from '@/components/StructuredCard'
 import { UserAvatar } from '@/components/Avatar'
 import { cn, formatTime } from '@/components/ui'
 
-const T3_PRIMARY_HEX = '#4355E8'
+const VERA_PRIMARY_HEX = '#4355E8'
+
+function getInitialParentOrigin(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return document.referrer ? new URL(document.referrer).origin : window.location.origin
+  } catch {
+    return window.location.origin
+  }
+}
 
 export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) {
   const { locale, setLocale, t } = useI18n()
@@ -63,6 +72,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const [viewMode, setViewMode] = useState<'chat' | 'storefront'>('chat')
   const [widgetOpen, setWidgetOpen] = useState(true)
   const embedIframeRef = useRef<HTMLIFrameElement>(null)
+  const parentOriginRef = useRef<string | null>(getInitialParentOrigin())
 
   const [buyers, setBuyers] = useState<DemoBuyer[]>([])
   const [selectedBuyerExt, setSelectedBuyerExt] = useState('')
@@ -489,7 +499,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
                 )
                 if (embedMode) {
-                  window.parent?.postMessage({ source: 'vera-embed', event: 'handoff', payload: evt.value }, '*')
+                  const targetOrigin = parentOriginRef.current || window.location.origin
+                  window.parent?.postMessage({ source: 'vera-embed', event: 'handoff', payload: evt.value }, targetOrigin)
                 }
               } else if (evt.name === 'ROUTED_TO_OPERATOR') {
                 setNotice(t('visitor.routedToOperatorNotice'))
@@ -549,9 +560,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       )
       setNotice(null)
       if (embedMode) {
+        const targetOrigin = parentOriginRef.current || window.location.origin
         window.parent?.postMessage(
           { source: 'vera-embed', event: 'handoff', payload: { conversation_id: activeConv.id } },
-          '*',
+          targetOrigin,
         )
       }
       await loadConversation(token, activeConv.id)
@@ -563,16 +575,24 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   // Listen for Embed SDK postMessage commands from parent host page
   useEffect(() => {
     if (!embedMode) return
+    const targetOrigin = parentOriginRef.current || window.location.origin
+    window.parent?.postMessage({ source: 'vera-embed', event: 'ready', payload: {} }, targetOrigin)
     const onMsg = (ev: MessageEvent) => {
+      if (!ev.origin || ev.origin === 'null') return
+      if (parentOriginRef.current && ev.origin !== parentOriginRef.current && ev.origin !== window.location.origin) return
       const data = ev.data as {
+        source?: string
         target?: string
         action?: string
+        type?: string
         payload?:
           | OrderCard
-          | { event_type?: string; title?: string; page_url?: string; metadata?: Record<string, unknown> }
+          | { event_type?: string; title?: string; page_url?: string; metadata?: Record<string, unknown>; locale?: string; query?: string }
       }
-      if (!data || data.target !== 'vera-embed') return
-      if (data.action === 'sendProductCard' && data.payload && 'order_id' in data.payload) {
+      if (!data || (data.target !== 'vera-embed' && data.source !== 'vera-host')) return
+      if (!parentOriginRef.current) parentOriginRef.current = ev.origin
+      const act = data.action || data.type || ''
+      if ((act === 'sendProductCard' || act === 'send_product_card') && data.payload && 'order_id' in data.payload) {
         void handleSend(
           t('visitor.productCardPrompt', {
             itemName: data.payload.item_name,
@@ -581,9 +601,13 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           }),
           data.payload,
         )
-      } else if (data.action === 'requestHuman') {
+      } else if (act === 'requestHuman' || act === 'request_human') {
         void handleDirectHandoff()
-      } else if (data.action === 'trackEvent' && data.payload && token) {
+      } else if (act === 'open_with_query' && data.payload && 'query' in data.payload && typeof data.payload.query === 'string') {
+        void handleSend(data.payload.query)
+      } else if (act === 'set_locale' && data.payload && 'locale' in data.payload && typeof data.payload.locale === 'string') {
+        setLocale(data.payload.locale.toLowerCase().startsWith('en') ? 'en' : 'zh')
+      } else if ((act === 'trackEvent' || act === 'track_event') && data.payload && token) {
         const evt = data.payload as {
           event_type?: string
           title?: string
@@ -595,7 +619,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
-  }, [embedMode, handleDirectHandoff, handleSend, t, token])
+  }, [embedMode, handleDirectHandoff, handleSend, setLocale, t, token])
 
   const openOrderPicker = async (tab = 'all') => {
     if (!token) return
@@ -625,9 +649,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     setCsatOpen(false)
     setNotice(t('visitor.csatThanksNotice'))
     if (embedMode) {
+      const targetOrigin = parentOriginRef.current || window.location.origin
       window.parent?.postMessage(
         { source: 'vera-embed', event: 'satisfaction', payload: { score: csatScore, comment: commentText } },
-        '*',
+        targetOrigin,
       )
     }
   }
@@ -662,7 +687,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   }
 
   const brandName = widgetCfg?.brand_name || t('visitor.defaultBrandName')
-  const brandAccent = widgetCfg?.primary_color || T3_PRIMARY_HEX
+  const brandAccent = widgetCfg?.primary_color || VERA_PRIMARY_HEX
   const visibleApprovals = approvals.slice(-3)
 
   const statusText = useMemo(() => {
@@ -2041,7 +2066,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                                 status: prod.status,
                               },
                             },
-                            '*',
+                            window.location.origin,
                           )
                         }, 150)
                       }}

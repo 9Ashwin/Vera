@@ -28,6 +28,7 @@ import { deskApi } from '@/lib/api'
 import { AgentProfilesPanel } from '@/components/AgentProfilesPanel'
 import { TeamMembersPanel } from '@/components/TeamMembersPanel'
 import { SecurityAuditPanel } from '@/components/SecurityAuditPanel'
+import { EmbedChannelsPanel } from '@/components/EmbedChannelsPanel'
 import { useI18n } from '@/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
 import {
@@ -49,6 +50,7 @@ import type {
   MCPServerConfig,
   OperatorLoginResponse,
   Principal,
+  SkillGroup,
   WorkspaceSettings,
 } from '@/lib/types'
 
@@ -83,8 +85,12 @@ export function DeskSettingsPage() {
         return t('settings.chWebWidget')
       case 'wecom':
         return t('settings.chWecom')
+      case 'wecom_kf':
+        return t('settings.chWecomKf')
       case 'feishu':
         return t('settings.chFeishu')
+      case 'lark':
+        return t('settings.chLark')
       case 'wechat_mp':
         return t('settings.chWechatMp')
       default:
@@ -94,7 +100,9 @@ export function DeskSettingsPage() {
 
   const channelKindOptions: Array<{ value: ChannelRecord['kind']; label: string }> = [
     { value: 'wecom', label: t('settings.chWecom') },
+    { value: 'wecom_kf', label: t('settings.chWecomKf') },
     { value: 'feishu', label: t('settings.chFeishu') },
+    { value: 'lark', label: t('settings.chLark') },
     { value: 'wechat_mp', label: t('settings.chWechatMp') },
     { value: 'webhook', label: t('settings.chWebhook') },
   ]
@@ -144,6 +152,29 @@ export function DeskSettingsPage() {
   const [newChName, setNewChName] = useState('')
   const [simResult, setSimResult] = useState<{ channelId: string; reply: string } | null>(null)
   const [simulatingId, setSimulatingId] = useState<string | null>(null)
+  const [editingChannelId, setEditingChannelId] = useState<string | null>(null)
+  const [chCfgDraft, setChCfgDraft] = useState<Record<string, string>>({})
+  const [savingChId, setSavingChId] = useState<string | null>(null)
+
+  // Skill Group Routing & IM Dispatch
+  const [skillGroups, setSkillGroups] = useState<SkillGroup[]>([])
+  const [editingSgSlug, setEditingSgSlug] = useState<string | null>(null)
+  const [sgDraft, setSgDraft] = useState<{
+    name: string
+    description: string
+    priority_weight: number
+    keywords: string
+    default_wecom_userid: string
+    default_feishu_open_id: string
+  }>({
+    name: '',
+    description: '',
+    priority_weight: 10,
+    keywords: '',
+    default_wecom_userid: '',
+    default_feishu_open_id: '',
+  })
+  const [savingSg, setSavingSg] = useState(false)
 
   // New External Tool Form
   const [newToolName, setNewToolName] = useState('')
@@ -156,11 +187,12 @@ export function DeskSettingsPage() {
 
   const refreshAll = useCallback(async () => {
     if (!token) return
-    const [setRes, chList, autoList, tgList] = await Promise.all([
+    const [setRes, chList, autoList, tgList, sgList] = await Promise.all([
       deskApi.getSettings(token),
       deskApi.listChannels(token),
       deskApi.listAutomations(token),
       deskApi.listAPIToolGroups(token).catch(() => [] as APIToolGroup[]),
+      deskApi.listSkillGroups(token).catch(() => [] as SkillGroup[]),
     ])
     setSettings(setRes.settings)
     setWorkspaceSlug(setRes.workspace_slug || 'default')
@@ -168,6 +200,7 @@ export function DeskSettingsPage() {
     setChannels(chList)
     setAutomations(autoList)
     setApiToolGroups(tgList)
+    setSkillGroups(sgList)
   }, [token])
 
   useEffect(() => {
@@ -238,6 +271,136 @@ export function DeskSettingsPage() {
     setNewChName('')
     setNotice(t('settings.chAddedNotice'))
     await refreshAll()
+  }
+
+  const openChannelEditor = (ch: ChannelRecord) => {
+    if (editingChannelId === ch.id) {
+      setEditingChannelId(null)
+      return
+    }
+    const raw = (ch.config ?? {}) as Record<string, unknown>
+    const str = (k: string) => (raw[k] !== undefined && raw[k] !== null ? String(raw[k]) : '')
+    setChCfgDraft({
+      mode: str('mode') || (ch.kind === 'feishu' || ch.kind === 'lark' ? 'websocket' : 'webhook'),
+      output_mode: str('output_mode') || 'stream',
+      session_mode: str('session_mode') || 'user',
+      app_id: str('app_id'),
+      app_secret: str('app_secret'),
+      encrypt_key: str('encrypt_key'),
+      verification_token: str('verification_token'),
+      corp_id: str('corp_id'),
+      agent_id: str('agent_id'),
+      open_kf_id: str('open_kf_id'),
+      bot_id: str('bot_id'),
+      bot_secret: str('bot_secret'),
+      bot_name: str('bot_name'),
+      token: str('token'),
+      encoding_aes_key: str('encoding_aes_key'),
+    })
+    setEditingChannelId(ch.id)
+  }
+
+  const handleSaveChannelConfig = async (ch: ChannelRecord) => {
+    if (!token || savingChId) return
+    setSavingChId(ch.id)
+    try {
+      const merged: Record<string, unknown> = { ...(ch.config ?? {}) }
+      const keys = [
+        'mode',
+        'output_mode',
+        'session_mode',
+        'app_id',
+        'app_secret',
+        'encrypt_key',
+        'verification_token',
+        'corp_id',
+        'agent_id',
+        'open_kf_id',
+        'bot_id',
+        'bot_secret',
+        'bot_name',
+        'token',
+        'encoding_aes_key',
+      ]
+      for (const k of keys) {
+        const val = (chCfgDraft[k] ?? '').trim()
+        if (val) {
+          merged[k] = val
+        } else {
+          delete merged[k]
+        }
+      }
+      await deskApi.updateChannel(token, ch.id, {
+        name: ch.name,
+        status: ch.status,
+        config: merged,
+      })
+      setEditingChannelId(null)
+      setNotice(t('settings.chConfigSaved'))
+      await refreshAll()
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : t('settings.chSimFailed'))
+    } finally {
+      setSavingChId(null)
+    }
+  }
+
+  const openSkillGroupEditor = (sg: SkillGroup) => {
+    if (editingSgSlug === sg.slug) {
+      setEditingSgSlug(null)
+      return
+    }
+    setSgDraft({
+      name: sg.name,
+      description: sg.description,
+      priority_weight: sg.priority_weight,
+      keywords: (sg.auto_route_keywords ?? []).join(', '),
+      default_wecom_userid: sg.default_wecom_userid ?? '',
+      default_feishu_open_id: sg.default_feishu_open_id ?? '',
+    })
+    setEditingSgSlug(sg.slug)
+  }
+
+  const handleSaveSkillGroup = async (slug: string) => {
+    if (!token || savingSg) return
+    setSavingSg(true)
+    try {
+      const kws = sgDraft.keywords
+        .split(/[,，\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+      await deskApi.upsertSkillGroup(token, slug, {
+        name: sgDraft.name.trim() || slug,
+        description: sgDraft.description.trim(),
+        priority_weight: Number(sgDraft.priority_weight) || 10,
+        auto_route_keywords: kws,
+        default_wecom_userid: sgDraft.default_wecom_userid.trim(),
+        default_feishu_open_id: sgDraft.default_feishu_open_id.trim(),
+      })
+      setEditingSgSlug(null)
+      setNotice(t('settings.sgSavedNotice'))
+      await refreshAll()
+    } finally {
+      setSavingSg(false)
+    }
+  }
+
+  const channelRuntimeBadge = (ch: ChannelRecord) => {
+    const state = ch.runtime_status?.state ?? (ch.status === 'active' ? 'webhook' : 'stopped')
+    switch (state) {
+      case 'connected':
+        return { label: t('settings.chStatusConnected'), dot: 'bg-emerald-500' }
+      case 'connecting':
+        return { label: t('settings.chStatusConnecting'), dot: 'bg-amber-500' }
+      case 'standby':
+        return { label: t('settings.chStatusStandby'), dot: 'bg-sky-500' }
+      case 'error':
+        return { label: t('settings.chStatusError'), dot: 'bg-rose-500' }
+      case 'stopped':
+        return { label: t('settings.chStatusStopped'), dot: 'bg-slate-400' }
+      default:
+        return { label: t('settings.chStatusWebhook'), dot: 'bg-emerald-500' }
+    }
   }
 
   const handleSimulateInbound = async (ch: ChannelRecord) => {
@@ -1033,6 +1196,21 @@ export function DeskSettingsPage() {
                 </div>
               </section>
 
+              {/* Multi-Channel Production Embed Channels (Dual Token & Origin Allowlist) */}
+              <EmbedChannelsPanel
+                token={token}
+                isAdmin={isAdmin}
+                onToast={(msg, tone) => {
+                  if (tone === 'error') {
+                    setErrorMsg(msg)
+                    setNotice(null)
+                  } else {
+                    setNotice(msg)
+                    setErrorMsg(null)
+                  }
+                }}
+              />
+
               {/* Multi-Channel Adapter Manager */}
               <section className="py-6">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-3">
@@ -1085,70 +1263,356 @@ export function DeskSettingsPage() {
                 )}
 
                 <div className="mt-4 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
-                  {channels.map((ch) => (
-                    <div key={ch.id} className="p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-md bg-[var(--primary)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--primary)]">
-                            {channelLabel(ch.kind)}
-                          </span>
-                          <span className="text-xs font-semibold text-[var(--foreground)]">{ch.name}</span>
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
+                  {channels.map((ch) => {
+                    const badge = channelRuntimeBadge(ch)
+                    const isIMPlatform =
+                      ch.kind === 'feishu' ||
+                      ch.kind === 'lark' ||
+                      ch.kind === 'wecom' ||
+                      ch.kind === 'wecom_kf'
+                    const isEditing = editingChannelId === ch.id
+                    return (
+                      <div key={ch.id} className="p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-md bg-[var(--primary)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--primary)]">
+                              {channelLabel(ch.kind)}
+                            </span>
+                            <span className="text-xs font-semibold text-[var(--foreground)]">{ch.name}</span>
                             <span
-                              className={cn(
-                                'h-1.5 w-1.5 rounded-full',
-                                ch.status === 'active' ? 'bg-emerald-500' : 'bg-slate-400',
-                              )}
-                            />
-                            {ch.status === 'active' ? t('common.running') : t('common.paused')}
-                          </span>
+                              title={ch.runtime_status?.last_error || ''}
+                              className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)]"
+                            >
+                              <span className={cn('h-1.5 w-1.5 rounded-full', badge.dot)} />
+                              {badge.label}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {isAdmin && isIMPlatform && (
+                              <button
+                                type="button"
+                                onClick={() => openChannelEditor(ch)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--accent)]"
+                              >
+                                <Sliders className="h-3 w-3" />
+                                {t('settings.chConfigure')}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={simulatingId === ch.id}
+                              onClick={() => void handleSimulateInbound(ch)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--primary)] transition-colors hover:bg-[#DBEAFE]"
+                            >
+                              <Send className="h-3 w-3" />
+                              {simulatingId === ch.id ? t('settings.chSimulating') : t('settings.chSimulate')}
+                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deskApi.deleteChannel(token, ch.id)
+                                  await refreshAll()
+                                }}
+                                className="cursor-pointer rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={simulatingId === ch.id}
-                            onClick={() => void handleSimulateInbound(ch)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--primary)] transition-colors hover:bg-[#DBEAFE]"
-                          >
-                            <Send className="h-3 w-3" />
-                            {simulatingId === ch.id ? t('settings.chSimulating') : t('settings.chSimulate')}
-                          </button>
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
+                          <span className="font-mono">
+                            {t('settings.chWebhookUrl', {
+                              url: `${apiOrigin}/api/v1/channels/${ch.id}/webhook`,
+                            })}
+                          </span>
+                          {ch.last_event_at && (
+                            <span>
+                              {t('settings.chLastEvent', { time: formatTime(ch.last_event_at) })}
+                            </span>
+                          )}
+                          {ch.runtime_status?.last_error && (
+                            <span className="text-[var(--error-foreground)]">{ch.runtime_status.last_error}</span>
+                          )}
+                        </div>
+                        {isEditing && (
+                          <div className="mt-3 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/60 p-3">
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                              {ch.kind !== 'wecom_kf' && (
+                                <label className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                                  {t('settings.chModeLabel')}
+                                  <select
+                                    value={chCfgDraft.mode ?? 'webhook'}
+                                    onChange={(e) => setChCfgDraft((p) => ({ ...p, mode: e.target.value }))}
+                                    className="mt-1 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)]"
+                                  >
+                                    <option value="websocket">{t('settings.chModeWebsocket')}</option>
+                                    <option value="webhook">{t('settings.chModeWebhook')}</option>
+                                  </select>
+                                </label>
+                              )}
+                              <label className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                                {t('settings.chOutputModeLabel')}
+                                <select
+                                  value={chCfgDraft.output_mode ?? 'stream'}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, output_mode: e.target.value }))}
+                                  className="mt-1 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)]"
+                                >
+                                  <option value="stream">{t('settings.chOutputStream')}</option>
+                                  <option value="full">{t('settings.chOutputFull')}</option>
+                                </select>
+                              </label>
+                              <label className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                                {t('settings.chSessionModeLabel')}
+                                <select
+                                  value={chCfgDraft.session_mode ?? 'user'}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, session_mode: e.target.value }))}
+                                  className="mt-1 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)]"
+                                >
+                                  <option value="user">{t('settings.chSessionUser')}</option>
+                                  <option value="thread">{t('settings.chSessionThread')}</option>
+                                </select>
+                              </label>
+                            </div>
+
+                            {(ch.kind === 'feishu' || ch.kind === 'lark') && (
+                              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                <input
+                                  value={chCfgDraft.app_id ?? ''}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, app_id: e.target.value }))}
+                                  placeholder={t('settings.chAppId')}
+                                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                />
+                                <input
+                                  type="password"
+                                  value={chCfgDraft.app_secret ?? ''}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, app_secret: e.target.value }))}
+                                  placeholder={t('settings.chAppSecret')}
+                                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                />
+                                <input
+                                  type="password"
+                                  value={chCfgDraft.encrypt_key ?? ''}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, encrypt_key: e.target.value }))}
+                                  placeholder={t('settings.chEncryptKey')}
+                                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                />
+                                <input
+                                  value={chCfgDraft.verification_token ?? ''}
+                                  onChange={(e) =>
+                                    setChCfgDraft((p) => ({ ...p, verification_token: e.target.value }))
+                                  }
+                                  placeholder={t('settings.chVerifyToken')}
+                                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                />
+                              </div>
+                            )}
+
+                            {(ch.kind === 'wecom' || ch.kind === 'wecom_kf') && (
+                              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                                <input
+                                  value={chCfgDraft.corp_id ?? ''}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, corp_id: e.target.value }))}
+                                  placeholder={t('settings.chCorpId')}
+                                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                />
+                                <input
+                                  type="password"
+                                  value={chCfgDraft.app_secret ?? ''}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, app_secret: e.target.value }))}
+                                  placeholder={t('settings.chAppSecret')}
+                                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                />
+                                {ch.kind === 'wecom' ? (
+                                  <>
+                                    <input
+                                      value={chCfgDraft.agent_id ?? ''}
+                                      onChange={(e) => setChCfgDraft((p) => ({ ...p, agent_id: e.target.value }))}
+                                      placeholder={t('settings.chAgentId')}
+                                      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                    />
+                                    <input
+                                      value={chCfgDraft.bot_id ?? ''}
+                                      onChange={(e) => setChCfgDraft((p) => ({ ...p, bot_id: e.target.value }))}
+                                      placeholder={t('settings.chBotId')}
+                                      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                    />
+                                    <input
+                                      type="password"
+                                      value={chCfgDraft.bot_secret ?? ''}
+                                      onChange={(e) => setChCfgDraft((p) => ({ ...p, bot_secret: e.target.value }))}
+                                      placeholder={t('settings.chBotSecret')}
+                                      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                    />
+                                    <input
+                                      value={chCfgDraft.bot_name ?? ''}
+                                      onChange={(e) => setChCfgDraft((p) => ({ ...p, bot_name: e.target.value }))}
+                                      placeholder={t('settings.chBotName')}
+                                      className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                    />
+                                  </>
+                                ) : (
+                                  <input
+                                    value={chCfgDraft.open_kf_id ?? ''}
+                                    onChange={(e) => setChCfgDraft((p) => ({ ...p, open_kf_id: e.target.value }))}
+                                    placeholder={t('settings.chOpenKfId')}
+                                    className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                  />
+                                )}
+                                <input
+                                  value={chCfgDraft.token ?? ''}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, token: e.target.value }))}
+                                  placeholder={t('settings.chToken')}
+                                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                />
+                                <input
+                                  type="password"
+                                  value={chCfgDraft.encoding_aes_key ?? ''}
+                                  onChange={(e) => setChCfgDraft((p) => ({ ...p, encoding_aes_key: e.target.value }))}
+                                  placeholder={t('settings.chEncodingAesKey')}
+                                  className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                                />
+                              </div>
+                            )}
+
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingChannelId(null)}
+                                className="cursor-pointer rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted-foreground)] hover:bg-[var(--card)]"
+                              >
+                                {t('common.cancel')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingChId === ch.id}
+                                onClick={() => void handleSaveChannelConfig(ch)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
+                              >
+                                <Save className="h-3 w-3" />
+                                {t('settings.chSaveConfig')}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        {simResult?.channelId === ch.id && (
+                          <div className="mt-2 rounded-lg bg-[var(--secondary)] p-2.5 text-xs text-[var(--muted-foreground)]">
+                            <span className="font-medium text-[var(--primary)]">
+                              {t('settings.chSimReplyLabel')}
+                            </span>
+                            {simResult.reply}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+
+              {/* Skill-Group Routing & WeCom/Feishu Auto-Dispatch */}
+              <section className="py-6">
+                <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('settings.sgTitle')}</h2>
+                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('settings.sgDesc')}</p>
+
+                <div className="mt-4 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+                  {skillGroups.map((sg) => {
+                    const isEditing = editingSgSlug === sg.slug
+                    return (
+                      <div key={sg.slug} className="p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-md bg-[var(--secondary)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--foreground)]">
+                              {sg.slug}
+                            </span>
+                            <span className="text-xs font-semibold text-[var(--foreground)]">{sg.name}</span>
+                            <span className="text-[11px] text-[var(--muted-foreground)]">
+                              {t('settings.sgPriority')}: {sg.priority_weight}
+                            </span>
+                          </div>
                           {isAdmin && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                await deskApi.deleteChannel(token, ch.id)
-                                await refreshAll()
-                              }}
-                              className="cursor-pointer rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                              onClick={() => openSkillGroupEditor(sg)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)] hover:bg-[var(--accent)]"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Sliders className="h-3 w-3" />
+                              {t('settings.sgEditBtn')}
                             </button>
                           )}
                         </div>
-                      </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
-                        <span className="font-mono">
-                          {t('settings.chWebhookUrl', {
-                            url: `${apiOrigin}/api/v1/channels/${ch.id}/webhook`,
-                          })}
-                        </span>
-                        {ch.last_event_at && (
-                          <span>
-                            {t('settings.chLastEvent', { time: formatTime(ch.last_event_at) })}
-                          </span>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
+                          {(sg.auto_route_keywords ?? []).length > 0 && (
+                            <span>{(sg.auto_route_keywords ?? []).join(', ')}</span>
+                          )}
+                          {sg.default_wecom_userid && <span>WeCom: {sg.default_wecom_userid}</span>}
+                          {sg.default_feishu_open_id && <span>Feishu: {sg.default_feishu_open_id}</span>}
+                        </div>
+                        {isEditing && (
+                          <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/60 p-3">
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                              <input
+                                value={sgDraft.name}
+                                onChange={(e) => setSgDraft((p) => ({ ...p, name: e.target.value }))}
+                                className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                              />
+                              <input
+                                type="number"
+                                value={sgDraft.priority_weight}
+                                onChange={(e) =>
+                                  setSgDraft((p) => ({ ...p, priority_weight: Number(e.target.value) || 0 }))
+                                }
+                                placeholder={t('settings.sgPriority')}
+                                className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                              />
+                              <input
+                                value={sgDraft.keywords}
+                                onChange={(e) => setSgDraft((p) => ({ ...p, keywords: e.target.value }))}
+                                placeholder={t('settings.sgKeywordsPlaceholder')}
+                                className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                              <input
+                                value={sgDraft.default_wecom_userid}
+                                onChange={(e) =>
+                                  setSgDraft((p) => ({ ...p, default_wecom_userid: e.target.value }))
+                                }
+                                placeholder={t('settings.sgDefaultWecom')}
+                                className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                              />
+                              <input
+                                value={sgDraft.default_feishu_open_id}
+                                onChange={(e) =>
+                                  setSgDraft((p) => ({ ...p, default_feishu_open_id: e.target.value }))
+                                }
+                                placeholder={t('settings.sgDefaultFeishu')}
+                                className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                              />
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingSgSlug(null)}
+                                className="cursor-pointer rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs text-[var(--muted-foreground)] hover:bg-[var(--card)]"
+                              >
+                                {t('common.cancel')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingSg}
+                                onClick={() => void handleSaveSkillGroup(sg.slug)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
+                              >
+                                <Save className="h-3 w-3" />
+                                {t('settings.sgSaveBtn')}
+                              </button>
+                            </div>
+                          </div>
                         )}
                       </div>
-                      {simResult?.channelId === ch.id && (
-                        <div className="mt-2 rounded-lg bg-[var(--secondary)] p-2.5 text-xs text-[var(--muted-foreground)]">
-                          <span className="font-medium text-[var(--primary)]">
-                            {t('settings.chSimReplyLabel')}
-                          </span>
-                          {simResult.reply}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               </section>
             </>

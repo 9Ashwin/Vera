@@ -311,6 +311,7 @@ func TestLayerBoundaries(t *testing.T) {
 			dirs: []string{
 				"internal/redact",
 				"internal/modelcatalog",
+				"internal/embedpolicy",
 			},
 			forbidden: []string{
 				"internal/boot",
@@ -327,6 +328,7 @@ func TestLayerBoundaries(t *testing.T) {
 			dirs: []string{
 				"internal/adkruntime",
 				"internal/channel",
+				"internal/embedchannel",
 				"internal/runtimefence",
 				"internal/telemetry",
 			},
@@ -384,6 +386,7 @@ func TestNoDirectSQLInV2ServicePackages(t *testing.T) {
 		"internal/adkruntime",
 		"internal/runtimefence",
 		"internal/channel",
+		"internal/embedchannel",
 	}
 	forbiddenMethods := []string{"Exec", "Query", "QueryRow", "SendBatch"}
 

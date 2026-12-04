@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -47,6 +49,7 @@ type Phase4Handler struct {
 	channelRegistry  *channel.Registry
 	dedupStore       *channel.DedupStore
 	outboxSvc        *channel.OutboxService
+	imManager        *channel.IMManager
 	visitorAppURL    string
 	onOperatorOnline func(workspaceID uuid.UUID)
 }
@@ -56,6 +59,11 @@ func (h *Phase4Handler) ConfigureChannels(reg *channel.Registry, dedup *channel.
 	h.channelRegistry = reg
 	h.dedupStore = dedup
 	h.outboxSvc = outbox
+}
+
+// ConfigureIMManager wires the live WebSocket supervisor manager so Desk channel views display status and hot-reload on config changes.
+func (h *Phase4Handler) ConfigureIMManager(m *channel.IMManager) {
+	h.imManager = m
 }
 
 // SetOperatorOnlineHook registers an ACD queue-drain callback invoked when an operator becomes online.
@@ -183,80 +191,235 @@ func (h *Phase4Handler) GetPublicWidgetConfig(w http.ResponseWriter, r *http.Req
 }
 
 // ServeWidgetJS outputs a self-contained floating customer-support widget + window.Vera JS SDK.
+// Supports both legacy workspace query mode (/widget.js?workspace=...) and strict-origin
+// Embed Channel mode (/vera-widget.js with data-channel + data-token-endpoint / Vera.init).
 func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
-	slug := cmp.Or(strings.TrimSpace(r.URL.Query().Get("workspace")), "default")
+	chParam := strings.TrimSpace(r.URL.Query().Get("channel"))
+	rawWS := strings.TrimSpace(r.URL.Query().Get("workspace"))
+	slug := cmp.Or(rawWS, "default")
 	cfg, resolvedSlug, _ := h.settingsSvc.GetByWorkspaceSlug(r.Context(), slug)
 	color := cmp.Or(cfg.PrimaryColor, "#4355E8")
 	title := cmp.Or(cfg.BrandName, "Vera 智能客服")
-	posSide := "right: 24px;"
+	pos := "bottom-right"
 	if cfg.WidgetPosition == "bottom-left" {
-		posSide = "left: 24px;"
+		pos = "bottom-left"
 	}
-	embedURL := fmt.Sprintf("%s/embed?workspace=%s", h.visitorAppURL, resolvedSlug)
+	baseURL := strings.TrimRight(h.visitorAppURL, "/")
+	embedURL := fmt.Sprintf("%s/embed?workspace=%s", baseURL, url.QueryEscape(resolvedSlug))
+	defaultsJSON, _ := json.Marshal(map[string]any{
+		"channel":      chParam,
+		"workspace":    resolvedSlug,
+		"baseUrl":      baseURL,
+		"embedUrl":     embedURL,
+		"position":     pos,
+		"primaryColor": color,
+		"title":        title,
+	})
+	if rawWS == "" && strings.Contains(r.URL.Path, "vera-widget.js") {
+		defaultsJSON = []byte("null")
+	}
 
-	script := fmt.Sprintf(`(function(){
-  if (window.Vera && window.Vera.__mounted) return;
-  var iframe = null, open = false, listeners = {};
-  var root = document.createElement('div');
-  root.id = 'vera-widget-root';
-  root.style.cssText = 'position:fixed;bottom:24px;%sz-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
+	script := fmt.Sprintf(`window.__VERA_WIDGET_DEFAULTS__ = %s;
+(function (global) {
+  'use strict';
+  var HOST_SOURCE = 'vera-host';
+  var EMBED_SOURCE = 'vera-embed';
+  var POSITIONS = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
+  var currentScriptEl = document.currentScript || null;
+  var instance = null;
+  var listeners = {};
 
-  var panel = document.createElement('div');
-  panel.style.cssText = 'display:none;width:392px;height:620px;max-width:calc(100vw - 32px);max-height:calc(100vh - 104px);margin-bottom:14px;border-radius:20px;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,0.22);border:1px solid rgba(226,232,240,0.9);background:#fff;';
-  iframe = document.createElement('iframe');
-  iframe.src = %q;
-  iframe.title = %q;
-  iframe.style.cssText = 'width:100%%;height:100%%;border:0;';
-  panel.appendChild(iframe);
-
-  var btn = document.createElement('button');
-  btn.type = 'button';
-  btn.setAttribute('aria-label', %q);
-  btn.style.cssText = 'width:56px;height:56px;border-radius:999px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:%s;box-shadow:0 10px 28px rgba(13,110,110,0.35);transition:transform .16s ease;';
-  btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
-
-  function toggle(next) {
-    open = typeof next === 'boolean' ? next : !open;
-    panel.style.display = open ? 'block' : 'none';
+  function normalizePosition(p) { return POSITIONS.indexOf(p) >= 0 ? p : 'bottom-right'; }
+  function posCSS(p, kind) {
+    var horiz = p.indexOf('left') >= 0 ? 'left:24px' : 'right:24px';
+    var top = p.indexOf('top') >= 0;
+    return horiz + ';' + (kind === 'launcher' ? (top ? 'top:24px' : 'bottom:24px') : (top ? 'top:92px' : 'bottom:92px'));
   }
-  btn.onclick = function(){ toggle(); };
-  root.appendChild(panel);
-  root.appendChild(btn);
-  document.body.appendChild(root);
+  function emit(ev, payload) {
+    (listeners[ev] || []).slice().forEach(function (fn) { try { fn(payload); } catch (_) {} });
+  }
+  function createWidget(opts) {
+    if (instance) instance.destroy();
+    var channelId = String(opts.channel || opts.channelId || '').trim();
+    var workspace = String(opts.workspace || '').trim();
+    var staticToken = String(opts.token || '').trim();
+    var tokenEndpoint = String(opts.tokenEndpoint || opts.token_endpoint || '').trim();
+    if (!channelId && !workspace) return null;
+    if (channelId && !staticToken && !tokenEndpoint) return null;
 
-  window.addEventListener('message', function(ev){
-    if (!ev.data || ev.data.source !== 'vera-embed') return;
-    var cbs = listeners[ev.data.event] || [];
-    cbs.forEach(function(fn){ try { fn(ev.data.payload); } catch(_){} });
-  });
-
-  window.Vera = {
-    __mounted: true,
-    open: function(){ toggle(true); },
-    close: function(){ toggle(false); },
-    sendProductCard: function(card){
-      toggle(true);
-      if (iframe && iframe.contentWindow) {
-        iframe.contentWindow.postMessage({ target: 'vera-embed', action: 'sendProductCard', payload: card }, '*');
-      }
-    },
-    requestHuman: function(){
-      toggle(true);
-      if (iframe && iframe.contentWindow) {
-        iframe.contentWindow.postMessage({ target: 'vera-embed', action: 'requestHuman' }, '*');
-      }
-    },
-    trackEvent: function(evt){
-      if (iframe && iframe.contentWindow) {
-        iframe.contentWindow.postMessage({ target: 'vera-embed', action: 'trackEvent', payload: evt || {} }, '*');
-      }
-    },
-    on: function(event, cb){
-      listeners[event] = listeners[event] || [];
-      listeners[event].push(cb);
+    var baseUrl = String(opts.baseUrl || opts.base || '').replace(/\/$/, '');
+    if (!baseUrl && opts.scriptEl && opts.scriptEl.src) {
+      baseUrl = opts.scriptEl.src.replace(/\/(vera-)?widget\.js.*$/, '');
     }
+    if (!baseUrl) baseUrl = global.location ? global.location.origin : '';
+
+    var embedUrl = channelId
+      ? baseUrl + '/embed/' + encodeURIComponent(channelId)
+      : (opts.embedUrl || (baseUrl + '/embed?workspace=' + encodeURIComponent(workspace || 'default')));
+    var embedOrigin = baseUrl;
+    try { embedOrigin = new URL(embedUrl, global.location ? global.location.href : undefined).origin; } catch (_) {}
+
+    var pos = normalizePosition(opts.position);
+    var color = String(opts.primaryColor || opts.primary_color || '#4355E8');
+    var title = String(opts.title || 'Vera Support');
+    var width = Number(opts.width) > 0 ? Number(opts.width) : 400;
+    var height = Number(opts.height) > 0 ? Number(opts.height) : 620;
+    var currentToken = staticToken || '', tokenInFlight = null, refreshTimer = null;
+    var destroyed = false, open = false, ready = false, queue = [], hostCtx = null;
+
+    function scheduleRefresh(sec) {
+      if (!tokenEndpoint || destroyed) return;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      var ttl = Number(sec) > 0 ? Number(sec) : 1800;
+      refreshTimer = setTimeout(function () {
+        loadToken(true).then(function (tok) { if (tok && !destroyed) provideToken(); }).catch(function () {});
+      }, Math.max(Math.floor(ttl * 0.8), 30) * 1000);
+    }
+    function loadToken(force) {
+      if (staticToken) return Promise.resolve(staticToken);
+      if (!tokenEndpoint) return Promise.resolve('');
+      if (currentToken && !force) return Promise.resolve(currentToken);
+      if (tokenInFlight) return tokenInFlight;
+      tokenInFlight = fetch(tokenEndpoint, { method: 'GET', credentials: 'include', headers: { Accept: 'application/json' } })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (d) {
+          var inner = (d && d.data) || d || {};
+          var tok = inner.token || inner.session_token || '';
+          if (!tok) throw new Error('missing token');
+          currentToken = tok;
+          scheduleRefresh(inner.expiresIn || inner.expires_in || 0);
+          return tok;
+        })
+        .finally(function () { tokenInFlight = null; });
+      return tokenInFlight;
+    }
+
+    var root = document.createElement('div');
+    root.id = 'vera-widget-root';
+    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
+    var panel = document.createElement('div');
+    panel.style.cssText = 'position:fixed;pointer-events:auto;display:none;width:' + width + 'px;height:' + height + 'px;max-width:calc(100vw - 32px);max-height:calc(100vh - 108px);border-radius:20px;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,0.22);border:1px solid rgba(226,232,240,0.9);background:#fff;' + posCSS(pos, 'panel');
+    var iframe = document.createElement('iframe');
+    iframe.src = embedUrl;
+    iframe.title = title;
+    iframe.style.cssText = 'width:100%%;height:100%%;border:0;';
+    iframe.setAttribute('allow', 'clipboard-write');
+    var hostOrigin = '';
+    try { hostOrigin = global.location ? global.location.origin : ''; } catch (_) {}
+    var cross = Boolean(hostOrigin && embedOrigin && hostOrigin !== embedOrigin);
+    var sb = String(opts.sandbox || '').trim();
+    if (sb === 'true' || sb === '1' || (!sb && cross)) sb = 'allow-scripts allow-forms allow-popups allow-modals allow-same-origin';
+    if (sb && sb !== 'false' && sb !== '0') iframe.setAttribute('sandbox', sb);
+    panel.appendChild(iframe);
+
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.setAttribute('aria-label', title);
+    btn.style.cssText = 'position:fixed;pointer-events:auto;width:56px;height:56px;border-radius:999px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:' + color + ';box-shadow:0 10px 28px rgba(15,23,42,0.24);transition:transform .16s ease;' + posCSS(pos, 'launcher');
+    btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+    root.appendChild(panel);
+    root.appendChild(btn);
+    if (document.body) document.body.appendChild(root);
+    else document.addEventListener('DOMContentLoaded', function () { if (!destroyed && document.body) document.body.appendChild(root); }, { once: true });
+
+    function postStrict(msg) {
+      if (!iframe.contentWindow || !embedOrigin || embedOrigin === 'null') return;
+      iframe.contentWindow.postMessage(msg, embedOrigin);
+    }
+    function provideToken() {
+      if (!channelId) return;
+      loadToken(false).then(function (tok) {
+        if (tok && !destroyed) postStrict({ source: HOST_SOURCE, type: 'provide_token', token: tok, channel_id: channelId });
+      }).catch(function () {});
+    }
+    function sendOrQueue(msg) {
+      if (!ready || !iframe.contentWindow) { queue.push(msg); return; }
+      postStrict(msg);
+    }
+    function toggle(next) {
+      open = typeof next === 'boolean' ? next : !open;
+      panel.style.display = open ? 'block' : 'none';
+      emit(open ? 'open' : 'close', { open: open });
+    }
+    btn.onclick = function () { toggle(); };
+    function onMsg(ev) {
+      if (ev.source !== iframe.contentWindow) return;
+      if (!ev.origin || ev.origin === 'null' || ev.origin !== embedOrigin) return;
+      if (!ev.data || ev.data.source !== EMBED_SOURCE) return;
+      var t = ev.data.event || ev.data.type || '';
+      if (t === 'bootstrap_request') { provideToken(); if (hostCtx) postStrict({ source: HOST_SOURCE, type: 'set_context', payload: hostCtx }); return; }
+      if (t === 'ready') {
+        ready = true;
+        if (hostCtx) postStrict({ source: HOST_SOURCE, type: 'set_context', payload: hostCtx });
+        while (queue.length > 0) postStrict(queue.shift());
+        emit('ready', ev.data.payload || {});
+        return;
+      }
+      if (t) emit(t, ev.data.payload);
+    }
+    global.addEventListener('message', onMsg);
+    var api = {
+      open: function () { toggle(true); },
+      close: function () { toggle(false); },
+      toggle: function () { toggle(); },
+      destroy: function () {
+        if (destroyed) return; destroyed = true;
+        if (refreshTimer) clearTimeout(refreshTimer);
+        global.removeEventListener('message', onMsg);
+        if (root.parentNode) root.parentNode.removeChild(root);
+        if (instance === api) instance = null;
+      },
+      setContext: function (c) { if (c && typeof c === 'object') { hostCtx = c; sendOrQueue({ source: HOST_SOURCE, type: 'set_context', payload: c }); } },
+      openWithQuery: function (q) { var s = String(q || '').trim(); if (s) { toggle(true); sendOrQueue({ source: HOST_SOURCE, type: 'open_with_query', payload: { query: s } }); } },
+      setLocale: function (l) { var s = String(l || '').trim(); if (s) sendOrQueue({ source: HOST_SOURCE, type: 'set_locale', payload: { locale: s } }); },
+      sendProductCard: function (card) { toggle(true); sendOrQueue({ source: HOST_SOURCE, target: EMBED_SOURCE, action: 'sendProductCard', type: 'send_product_card', payload: card }); },
+      requestHuman: function () { toggle(true); sendOrQueue({ source: HOST_SOURCE, target: EMBED_SOURCE, action: 'requestHuman', type: 'request_human' }); },
+      trackEvent: function (e) { sendOrQueue({ source: HOST_SOURCE, target: EMBED_SOURCE, action: 'trackEvent', type: 'track_event', payload: e || {} }); }
+    };
+    instance = api;
+    return api;
+  }
+
+  global.Vera = {
+    __mounted: true,
+    init: function (o) { return createWidget(o || {}); },
+    open: function () { if (instance) instance.open(); },
+    close: function () { if (instance) instance.close(); },
+    toggle: function () { if (instance) instance.toggle(); },
+    destroy: function () { if (instance) instance.destroy(); },
+    setContext: function (c) { if (instance) instance.setContext(c); },
+    openWithQuery: function (q) { if (instance) instance.openWithQuery(q); },
+    setLocale: function (l) { if (instance) instance.setLocale(l); },
+    sendProductCard: function (c) { if (instance) instance.sendProductCard(c); },
+    requestHuman: function () { if (instance) instance.requestHuman(); },
+    trackEvent: function (e) { if (instance) instance.trackEvent(e); },
+    on: function (ev, cb) { if (typeof cb === 'function') { listeners[ev] = listeners[ev] || []; listeners[ev].push(cb); } },
+    off: function (ev, cb) { if (listeners[ev]) listeners[ev] = listeners[ev].filter(function (f) { return f !== cb; }); }
   };
-})();`, posSide, embedURL, title, title, color)
+
+  var d = global.__VERA_WIDGET_DEFAULTS__;
+  var el = currentScriptEl;
+  var attrCh = el && el.getAttribute('data-channel');
+  var attrTok = el && el.getAttribute('data-token');
+  var attrEp = el && el.getAttribute('data-token-endpoint');
+  if (attrCh && (attrTok || attrEp)) {
+    createWidget({
+      channel: attrCh,
+      token: attrTok,
+      tokenEndpoint: attrEp,
+      baseUrl: el.getAttribute('data-base-url') || '',
+      position: el.getAttribute('data-position') || 'bottom-right',
+      primaryColor: el.getAttribute('data-primary-color') || '#4355E8',
+      title: el.getAttribute('data-title') || 'Vera Support',
+      width: el.getAttribute('data-width') || 400,
+      height: el.getAttribute('data-height') || 620,
+      sandbox: el.getAttribute('data-sandbox') || '',
+      scriptEl: el
+    });
+  } else if (d && d.workspace) {
+    createWidget(Object.assign({}, d, { scriptEl: el }));
+  }
+})(window);`, string(defaultsJSON))
 
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
@@ -347,6 +510,11 @@ func (h *Phase4Handler) TestToolServer(w http.ResponseWriter, r *http.Request) {
 
 // --- 4. Multi-Channel Adapters & Inbound Webhook ---
 
+type channelWithRuntimeStatus struct {
+	sqlc.Channel
+	RuntimeStatus *channel.IMChannelRuntimeStatus `json:"runtime_status,omitzero"`
+}
+
 func (h *Phase4Handler) ListChannels(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	rows, err := h.settingsSvc.ListChannels(r.Context(), p.WorkspaceID)
@@ -354,7 +522,19 @@ func (h *Phase4Handler) ListChannels(w http.ResponseWriter, r *http.Request) {
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"channels": rows})
+	if h.imManager == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"channels": rows})
+		return
+	}
+	out := make([]channelWithRuntimeStatus, 0, len(rows))
+	for _, row := range rows {
+		st := h.imManager.Status(uuid.UUID(row.ID.Bytes))
+		out = append(out, channelWithRuntimeStatus{
+			Channel:       row,
+			RuntimeStatus: &st,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": out})
 }
 
 func (h *Phase4Handler) CreateChannel(w http.ResponseWriter, r *http.Request) {
@@ -372,6 +552,9 @@ func (h *Phase4Handler) CreateChannel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
+	}
+	if h.imManager != nil {
+		h.imManager.ReloadChannel(context.Background(), row)
 	}
 	writeJSON(w, http.StatusCreated, row)
 }
@@ -397,6 +580,9 @@ func (h *Phase4Handler) UpdateChannel(w http.ResponseWriter, r *http.Request) {
 		apperror.WriteHTTP(w, err)
 		return
 	}
+	if h.imManager != nil {
+		h.imManager.ReloadChannel(context.Background(), row)
+	}
 	writeJSON(w, http.StatusOK, row)
 }
 
@@ -410,6 +596,9 @@ func (h *Phase4Handler) DeleteChannel(w http.ResponseWriter, r *http.Request) {
 	if err := h.settingsSvc.DeleteChannel(r.Context(), p, id); err != nil {
 		apperror.WriteHTTP(w, err)
 		return
+	}
+	if h.imManager != nil {
+		h.imManager.StopChannel(id)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
@@ -433,14 +622,17 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
-	if err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("read_body_failed", "读取消息体失败"))
-		return
+	var rawBody []byte
+	if r.Method != http.MethodGet {
+		rawBody, err = io.ReadAll(io.LimitReader(r.Body, 2<<20))
+		if err != nil {
+			apperror.WriteHTTP(w, apperror.BadRequest("read_body_failed", "读取消息体失败"))
+			return
+		}
 	}
 
-	// Verify X-Channel-Secret header or JSON "secret" when configured on the channel.
-	if ch.WebhookSecret != "" {
+	// Verify X-Channel-Secret header or JSON "secret" when configured on the channel (skip for GET callback URL verification).
+	if r.Method != http.MethodGet && ch.WebhookSecret != "" {
 		providedSecret := strings.TrimSpace(r.Header.Get("X-Channel-Secret"))
 		if providedSecret == "" {
 			var secretEnvelope struct {
@@ -471,7 +663,22 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		adapter, _ = reg.Get(channel.TypeWebhook)
 	}
 
-	parseRes, parseErr := adapter.ParseWebhook(r.Context(), chCfg, r.Header, rawBody)
+	headers := r.Header.Clone()
+	q := r.URL.Query()
+	if v := strings.TrimSpace(q.Get("msg_signature")); v != "" {
+		headers.Set("X-WeCom-Msg-Signature", v)
+	}
+	if v := strings.TrimSpace(q.Get("timestamp")); v != "" {
+		headers.Set("X-WeCom-Timestamp", v)
+	}
+	if v := strings.TrimSpace(q.Get("nonce")); v != "" {
+		headers.Set("X-WeCom-Nonce", v)
+	}
+	if v := strings.TrimSpace(q.Get("echostr")); v != "" {
+		headers.Set("X-WeCom-EchoStr", v)
+	}
+
+	parseRes, parseErr := adapter.ParseWebhook(r.Context(), chCfg, headers, rawBody)
 	if parseErr != nil {
 		switch {
 		case errors.Is(parseErr, channel.ErrInvalidVerificationToken):
@@ -562,6 +769,7 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		ID:          pgtype.UUID{Bytes: convID, Valid: true},
 		ChannelKind: ch.Kind,
 	})
+	h.ensureWebhookIMSessionBinding(r.Context(), ch, chCfg, extID, inMsg, convID)
 	h.settingsSvc.TouchChannelEvent(r.Context(), chID)
 
 	msgMeta := map[string]any{
@@ -755,12 +963,56 @@ func channelDebounceMs(rawConfig []byte) int {
 	return min(int(v), 5000)
 }
 
+func (h *Phase4Handler) ensureWebhookIMSessionBinding(ctx context.Context, ch sqlc.Channel, cfg channel.ChannelConfig, extUserID string, inMsg channel.InboundMessage, convID uuid.UUID) {
+	if h.queries == nil {
+		return
+	}
+	var chatID, threadID string
+	if cfg.SessionMode == "thread" {
+		chatID = strings.TrimSpace(inMsg.ChatID)
+		threadID = cmp.Or(strings.TrimSpace(inMsg.ThreadID), strings.TrimSpace(inMsg.RootID), strings.TrimSpace(inMsg.MessageID))
+	}
+	sess, err := h.queries.GetActiveIMChannelSession(ctx, sqlc.GetActiveIMChannelSessionParams{
+		ChannelID:      ch.ID,
+		ExternalUserID: extUserID,
+		ChatID:         chatID,
+		ThreadID:       threadID,
+	})
+	if err == nil {
+		if uuid.UUID(sess.ConversationID.Bytes) == convID {
+			_ = h.queries.TouchIMChannelSession(ctx, sess.ID)
+			return
+		}
+		_, _ = h.queries.DeactivateIMChannelSession(ctx, sqlc.DeactivateIMChannelSessionParams{
+			ChannelID:      ch.ID,
+			ExternalUserID: extUserID,
+			ChatID:         chatID,
+			ThreadID:       threadID,
+		})
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return
+	}
+	_, _ = h.queries.CreateIMChannelSession(ctx, sqlc.CreateIMChannelSessionParams{
+		WorkspaceID:    ch.WorkspaceID,
+		ChannelID:      ch.ID,
+		Platform:       ch.Kind,
+		ExternalUserID: extUserID,
+		ChatID:         chatID,
+		ThreadID:       threadID,
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+	})
+}
+
 func channelKindLabel(k string) string {
 	switch k {
 	case "wecom":
 		return "企业微信"
+	case "wecom_kf":
+		return "微信客服"
 	case "feishu":
 		return "飞书"
+	case "lark":
+		return "Lark"
 	case "wechat_mp":
 		return "微信公众号"
 	case "web_widget":
@@ -978,15 +1230,19 @@ func (h *Phase4Handler) GetOperatorProfile(w http.ResponseWriter, r *http.Reques
 		"status":               cmp.Or(row.Status, "online"),
 		"max_concurrent_chats": row.MaxConcurrentChats,
 		"skill_groups":         row.SkillGroups,
+		"wecom_userid":         row.WecomUserid,
+		"feishu_open_id":       row.FeishuOpenID,
 	})
 }
 
 func (h *Phase4Handler) UpdateOperatorProfile(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	var req struct {
-		Name      string `json:"name"`
-		AvatarURL string `json:"avatar_url"`
-		Status    string `json:"status"`
+		Name         string  `json:"name"`
+		AvatarURL    string  `json:"avatar_url"`
+		Status       string  `json:"status"`
+		WecomUserID  *string `json:"wecom_userid"`
+		FeishuOpenID *string `json:"feishu_open_id"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
@@ -1008,6 +1264,24 @@ func (h *Phase4Handler) UpdateOperatorProfile(w http.ResponseWriter, r *http.Req
 		apperror.WriteHTTP(w, apperror.Internal("update operator profile", err))
 		return
 	}
+	wecomUserID := row.WecomUserid
+	feishuOpenID := row.FeishuOpenID
+	if req.WecomUserID != nil || req.FeishuOpenID != nil {
+		if req.WecomUserID != nil {
+			wecomUserID = strings.TrimSpace(*req.WecomUserID)
+		}
+		if req.FeishuOpenID != nil {
+			feishuOpenID = strings.TrimSpace(*req.FeishuOpenID)
+		}
+		if imRow, imErr := h.queries.UpdateOperatorIMAccounts(r.Context(), sqlc.UpdateOperatorIMAccountsParams{
+			ID:           pgtype.UUID{Bytes: p.SubjectID, Valid: true},
+			WecomUserid:  wecomUserID,
+			FeishuOpenID: feishuOpenID,
+		}); imErr == nil {
+			wecomUserID = imRow.WecomUserid
+			feishuOpenID = imRow.FeishuOpenID
+		}
+	}
 	if status == "online" && h.onOperatorOnline != nil {
 		go h.onOperatorOnline(p.WorkspaceID)
 	}
@@ -1020,6 +1294,8 @@ func (h *Phase4Handler) UpdateOperatorProfile(w http.ResponseWriter, r *http.Req
 		"status":               cmp.Or(row.Status, "online"),
 		"max_concurrent_chats": row.MaxConcurrentChats,
 		"skill_groups":         row.SkillGroups,
+		"wecom_userid":         wecomUserID,
+		"feishu_open_id":       feishuOpenID,
 	})
 }
 
