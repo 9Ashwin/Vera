@@ -30,7 +30,7 @@ export function TableHead({
   return (
     <thead
       className={cn(
-        'border-b border-[var(--vera-border-hairline)] bg-[#F6F7F9] text-[13px] text-[#4A5A60]',
+        'border-b border-[var(--vera-border-hairline)] bg-[#F8FAFC] text-[13px] text-[#475569]',
         className,
       )}
     >
@@ -62,7 +62,7 @@ export function TableRow({
     <tr
       onClick={onClick}
       className={cn(
-        'transition-colors duration-150 ease-out hover:bg-[#F6F7F9]/80',
+        'transition-colors duration-150 ease-out hover:bg-[#F8FAFC]',
         onClick && 'cursor-pointer',
         className,
       )}
@@ -89,5 +89,5 @@ export function TableCell({
   children?: ReactNode
   className?: string
 }) {
-  return <td className={cn('px-4 py-3 text-[#101B1E]', className)}>{children}</td>
+  return <td className={cn('px-4 py-3 text-[#0F172A]', className)}>{children}</td>
 }

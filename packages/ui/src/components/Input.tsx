@@ -9,7 +9,7 @@ import {
 import { cn } from '../cn'
 
 const BASE_CONTROL =
-  'w-full rounded-[var(--vera-control-radius)] border border-[var(--vera-border-control)] bg-white text-[13px] text-[#101B1E] placeholder:text-[#64767E] transition-[border-color,box-shadow,background-color] duration-150 ease-out focus:border-[#0D6E6E] focus:outline-none focus:ring-2 focus:ring-[#0D6E6E]/15 disabled:cursor-not-allowed disabled:bg-[#EEF1F4] disabled:text-[#64767E]'
+  'w-full rounded-[var(--vera-control-radius)] border border-[var(--vera-border-control)] bg-white text-[13px] text-[#0F172A] placeholder:text-[#64748B] transition-[border-color,box-shadow,background-color] duration-150 ease-out focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 disabled:cursor-not-allowed disabled:bg-[#F1F5F9] disabled:text-[#64748B]'
 
 export const Input = forwardRef<
   HTMLInputElement,
@@ -22,7 +22,7 @@ export const Input = forwardRef<
       className={cn(
         BASE_CONTROL,
         'h-9 px-3',
-        error && 'border-[#C82838] focus:border-[#C82838] focus:ring-[#C82838]/15',
+        error && 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/15',
         className,
       )}
     />
@@ -47,7 +47,7 @@ export function SearchInput({
   return (
     <div className={cn('relative flex items-center', className)}>
       {icon && (
-        <span className="pointer-events-none absolute left-3 text-[#64767E]">{icon}</span>
+        <span className="pointer-events-none absolute left-3 text-[#64748B]">{icon}</span>
       )}
       <input
         type="search"
@@ -68,7 +68,7 @@ export function SearchInput({
             onClear?.()
           }}
           aria-label="Clear"
-          className="absolute right-2 cursor-pointer rounded p-0.5 text-[12px] text-[#64767E] transition-colors duration-150 hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+          className="absolute right-2 cursor-pointer rounded p-0.5 text-[12px] text-[#64748B] transition-colors duration-150 hover:bg-[#F1F5F9] hover:text-[#0F172A]"
         >
           ×
         </button>
@@ -88,7 +88,7 @@ export const Textarea = forwardRef<
       className={cn(
         BASE_CONTROL,
         'min-h-[76px] px-3 py-2 leading-relaxed',
-        error && 'border-[#C82838] focus:border-[#C82838] focus:ring-[#C82838]/15',
+        error && 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/15',
         className,
       )}
     />
@@ -106,7 +106,7 @@ export const NativeSelect = forwardRef<
       className={cn(
         BASE_CONTROL,
         'h-9 px-3 pr-7',
-        error && 'border-[#C82838] focus:border-[#C82838] focus:ring-[#C82838]/15',
+        error && 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/15',
         className,
       )}
     />
@@ -139,21 +139,21 @@ export function TagsInput({
   return (
     <div
       className={cn(
-        'flex min-h-9 flex-wrap items-center gap-1.5 rounded-[var(--vera-control-radius)] border border-[var(--vera-border-control)] bg-white px-2.5 py-1 transition-[border-color,box-shadow] duration-150 focus-within:border-[#0D6E6E] focus-within:ring-2 focus-within:ring-[#0D6E6E]/15',
+        'flex min-h-9 flex-wrap items-center gap-1.5 rounded-[var(--vera-control-radius)] border border-[var(--vera-border-control)] bg-white px-2.5 py-1 transition-[border-color,box-shadow] duration-150 focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-[#2563EB]/15',
         className,
       )}
     >
       {value.map((tag) => (
         <span
           key={tag}
-          className="inline-flex items-center gap-1 rounded-md bg-[#EEF1F4] px-2 py-0.5 text-[12px] font-medium text-[#101B1E]"
+          className="inline-flex items-center gap-1 rounded-md bg-[#F1F5F9] px-2 py-0.5 text-[12px] font-medium text-[#0F172A]"
         >
           <span>{tag}</span>
           <button
             type="button"
             onClick={() => onChange(value.filter((v) => v !== tag))}
             aria-label={`Remove ${tag}`}
-            className="cursor-pointer text-[#64767E] transition-colors duration-150 hover:text-[#101B1E]"
+            className="cursor-pointer text-[#64748B] transition-colors duration-150 hover:text-[#0F172A]"
           >
             ×
           </button>
@@ -172,7 +172,7 @@ export function TagsInput({
         }}
         onBlur={commitTag}
         placeholder={value.length === 0 ? placeholder : ''}
-        className="min-w-[80px] flex-1 bg-transparent text-[13px] text-[#101B1E] placeholder:text-[#64767E] focus:outline-none"
+        className="min-w-[80px] flex-1 bg-transparent text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:outline-none"
       />
     </div>
   )

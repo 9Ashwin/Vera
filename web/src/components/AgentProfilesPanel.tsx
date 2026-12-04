@@ -132,19 +132,19 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
   }
 
   const categoryBadge = (cat: string) => {
-    if (cat === 'read_only') return { label: t('agents.toolReadOnly'), cls: 'bg-emerald-50 text-[#0F7B55]' }
-    if (cat === 'approval_guarded') return { label: t('agents.toolApproval'), cls: 'bg-amber-50 text-[#B45309]' }
-    return { label: t('agents.toolHandoff'), cls: 'bg-[#E6F3F2] text-[#0D6E6E]' }
+    if (cat === 'read_only') return { label: t('agents.toolReadOnly'), cls: 'bg-emerald-50 text-emerald-700' }
+    if (cat === 'approval_guarded') return { label: t('agents.toolApproval'), cls: 'bg-amber-50 text-amber-700' }
+    return { label: t('agents.toolHandoff'), cls: 'bg-[#EFF6FF] text-[#1D4ED8]' }
   }
 
   return (
     <section className="space-y-5 py-6">
       {/* Explicit Zero-Sandbox Architecture Boundary Banner */}
-      <div className="flex items-start gap-3 rounded-xl border border-[#B9DEDC] bg-[#E6F3F2]/55 px-4 py-3 text-xs">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#0D6E6E]" />
+      <div className="flex items-start gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF]/60 px-4 py-3 text-xs">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
         <div>
-          <div className="font-semibold text-[#101B1E]">{t('agents.boundaryTitle')}</div>
-          <p className="mt-0.5 leading-relaxed text-[#4A5A60]">{t('agents.boundaryDesc')}</p>
+          <div className="font-semibold text-[#0F172A]">{t('agents.boundaryTitle')}</div>
+          <p className="mt-0.5 leading-relaxed text-[#475569]">{t('agents.boundaryDesc')}</p>
         </div>
       </div>
 
@@ -154,7 +154,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
           <button
             type="button"
             onClick={openNew}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('agents.newProfile')}
@@ -332,7 +332,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
               <button
                 type="submit"
                 disabled={saving || !slug.trim() || !name.trim()}
-                className="rounded-lg bg-[#0D6E6E] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-40"
+                className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E293B] disabled:opacity-40"
               >
                 {saving ? t('settings.saving') : t('agents.saveProfile')}
               </button>
@@ -342,18 +342,18 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
       )}
 
       {/* Profile List */}
-      <div className="divide-y divide-[rgba(16,27,30,0.09)] rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white">
+      <div className="divide-y divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-white">
         {profiles.map((p) => (
           <div key={p.id} className="flex items-start justify-between gap-4 p-4">
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Bot className="h-4 w-4 text-[#0D6E6E]" />
-                <span className="text-sm font-semibold text-[#101B1E]">{p.name}</span>
-                <span className="rounded bg-[#EEF1F4] px-1.5 py-0.5 font-mono text-[11px] text-[#4A5A60]">
+                <Bot className="h-4 w-4 text-[#2563EB]" />
+                <span className="text-sm font-semibold text-[#0F172A]">{p.name}</span>
+                <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[11px] text-[#475569]">
                   {p.slug}
                 </span>
                 {p.skill_group_slug && (
-                  <span className="rounded bg-[#E6F3F2] px-1.5 py-0.5 text-[11px] font-medium text-[#0D6E6E]">
+                  <span className="rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[11px] font-medium text-[#1D4ED8]">
                     {p.skill_group_slug}
                   </span>
                 )}

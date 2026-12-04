@@ -243,25 +243,25 @@ export function AssistantWorkLog({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="group inline-flex items-center gap-1.5 rounded-full border border-[rgba(16,27,30,0.12)] bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-medium text-[#4A5A60] transition-colors hover:border-[#B9DEDC] hover:bg-[#E6F3F2] hover:text-[#0D6E6E]"
+        className="group inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#475569] transition-colors hover:border-[#BFDBFE] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
       >
-        <Sparkles className="h-3 w-3 text-[#0D6E6E]" />
+        <Sparkles className="h-3 w-3 text-[#2563EB]" />
         <span>{summaryLabel}</span>
         {typeof latencyMs === 'number' && latencyMs > 0 && (
-          <span className="font-normal text-[#64767E] tabular-nums">
+          <span className="font-normal text-[#64748B] tabular-nums">
             · {(latencyMs / 1000).toFixed(1)}s
           </span>
         )}
         <ChevronRight
           className={cn(
-            'h-3 w-3 text-[#64767E] transition-transform duration-150',
+            'h-3 w-3 text-[#64748B] transition-transform duration-150',
             open && 'rotate-90',
           )}
         />
       </button>
 
       {open && (
-        <div className="mt-2 ml-2 space-y-2 border-l border-[rgba(16,27,30,0.12)] pl-3.5 text-[11px]">
+        <div className="mt-2 ml-2 space-y-2 border-l border-slate-200 pl-3.5 text-[11px]">
           {steps.map((s, idx) => {
             const key = (s.name || s.tool || '').trim()
             const label = getToolStepLabel(s, locale)
@@ -271,9 +271,9 @@ export function AssistantWorkLog({
               <div key={s.call_id || idx} className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 items-start gap-2">
                   {s.status === 'running' ? (
-                    <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[#0D6E6E]" />
+                    <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[#2563EB]" />
                   ) : (
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0F7B55]" />
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
                   )}
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 font-medium text-zinc-700">
@@ -387,7 +387,7 @@ export function MessageMetaBar({
               type="button"
               onClick={() => onSelectCitation?.(c)}
               title={locale === 'en' ? 'Click to view cited policy excerpt' : '点击查看引用政策原文'}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-[#EEF1F4] px-2 py-0.5 text-[11px] font-medium text-[#4A5A60] transition-colors hover:bg-[#E6F3F2] hover:text-[#0D6E6E]"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-medium text-[#475569] transition-colors hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
             >
               <BookOpen className="h-2.5 w-2.5 text-zinc-400" />
               <span>{c.title}</span>

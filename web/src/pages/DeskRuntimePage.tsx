@@ -13,7 +13,6 @@ import type {
   RouterTierStatus,
 } from '@/lib/types'
 import {
-  Badge,
   Button,
   CopyButton,
   EmptyState,
@@ -21,6 +20,7 @@ import {
   PageHeader,
   SearchInput,
   SegmentedControl,
+  StatusDot,
   Table,
   TableBody,
   TableCell,
@@ -346,7 +346,7 @@ export function DeskRuntimePage() {
   const cliCommand = 'vera adk web api webui'
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#F6F7F9]">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
       <PageHeader
         title={t('runtime.title')}
         tabs={
@@ -360,7 +360,7 @@ export function DeskRuntimePage() {
                 label: t('runtime.tabOutbox'),
                 badge:
                   (outboxCounts.dead ?? 0) > 0 ? (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C82838] px-1.5 text-[12px] font-semibold text-white tabular-nums">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-50 px-1.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200/80 tabular-nums">
                       {outboxCounts.dead}
                     </span>
                   ) : undefined,
@@ -391,7 +391,7 @@ export function DeskRuntimePage() {
               {catalogError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-[#C82838]/25 bg-[#C82838]/[0.07] px-4 py-3 text-[13px] text-[#C82838]"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700"
                 >
                   {catalogError}
                 </div>
@@ -399,11 +399,11 @@ export function DeskRuntimePage() {
 
               <section className="space-y-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
                     {t('runtime.models.tiersHeading')}
                   </h2>
                   {catalog?.active_provider && (
-                    <span className="text-[13px] text-[#4A5A60]">
+                    <span className="text-[13px] text-[#475569]">
                       {t('runtime.models.activeProviderLabel', {
                         provider: formatProviderName(catalog.active_provider),
                       })}
@@ -411,7 +411,7 @@ export function DeskRuntimePage() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <div className="grid grid-cols-1 divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/80 bg-white lg:grid-cols-3 lg:divide-x lg:divide-y-0">
                   {(catalog?.slots ?? []).map((slot) => {
                     const tierStatus: RouterTierStatus | null | undefined =
                       slot.role === 'primary'
@@ -434,28 +434,32 @@ export function DeskRuntimePage() {
                     return (
                       <div
                         key={slot.role}
-                        className="flex flex-col justify-between rounded-xl border border-[var(--vera-border-hairline)] bg-white p-5"
+                        className="flex flex-col justify-between bg-white p-5"
                       >
                         <div>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13px] font-medium text-[#4A5A60]">
+                            <span className="text-[13px] font-medium text-[#64748B]">
                               {renderRoleTitle(slot.role)}
                             </span>
-                            <Badge tone={breaker.tone}>{breaker.label}</Badge>
+                            <StatusDot
+                              tone={breaker.tone}
+                              label={breaker.label}
+                              className="text-[12.5px] font-medium text-[#475569]"
+                            />
                           </div>
 
                           <div className="mt-3">
-                            <div className="truncate text-[15px] font-semibold text-[#101B1E]">
+                            <div className="truncate text-[15px] font-semibold text-[#0F172A]">
                               {slot.spec?.display_name ||
                                 slot.model_id ||
                                 t('runtime.models.unconfigured')}
                             </div>
-                            <div className="mt-0.5 flex items-center gap-2 text-[13px] text-[#64767E]">
+                            <div className="mt-0.5 flex items-center gap-2 text-[13px] text-[#64748B]">
                               <span className="truncate">
                                 {slot.model_id || t('common.none')}
                               </span>
                               {isActiveRoute && (
-                                <span className="shrink-0 font-medium text-[#0D6E6E]">
+                                <span className="shrink-0 font-medium text-[#2563EB]">
                                   · {t('runtime.models.activeRouteLabel')}
                                 </span>
                               )}
@@ -463,10 +467,10 @@ export function DeskRuntimePage() {
                           </div>
                         </div>
 
-                        <dl className="mt-4 divide-y divide-[var(--vera-border-hairline)] border-t border-[var(--vera-border-hairline)] text-[13px]">
+                        <dl className="mt-4 divide-y divide-slate-100 border-t border-slate-100 text-[13px]">
                           <div className="flex items-center justify-between py-2">
-                            <dt className="text-[#4A5A60]">{t('runtime.models.fieldProvider')}</dt>
-                            <dd className="font-medium text-[#101B1E]">
+                            <dt className="text-[#64748B]">{t('runtime.models.fieldProvider')}</dt>
+                            <dd className="font-medium text-[#0F172A]">
                               {slot.spec?.provider
                                 ? formatProviderName(slot.spec.provider)
                                 : configured
@@ -475,8 +479,8 @@ export function DeskRuntimePage() {
                             </dd>
                           </div>
                           <div className="flex items-center justify-between py-2">
-                            <dt className="text-[#4A5A60]">{t('runtime.models.fieldContext')}</dt>
-                            <dd className="font-medium text-[#101B1E] tabular-nums">
+                            <dt className="text-[#64748B]">{t('runtime.models.fieldContext')}</dt>
+                            <dd className="font-medium text-[#0F172A] tabular-nums">
                               {slot.spec
                                 ? `${formatTokenCount(slot.spec.context_window)} / ${formatTokenCount(slot.spec.max_output_tokens)}`
                                 : configured
@@ -485,13 +489,13 @@ export function DeskRuntimePage() {
                             </dd>
                           </div>
                           <div className="flex items-center justify-between py-2">
-                            <dt className="text-[#4A5A60]">{t('runtime.models.fieldFailures')}</dt>
+                            <dt className="text-[#64748B]">{t('runtime.models.fieldFailures')}</dt>
                             <dd
                               className={cn(
                                 'font-medium tabular-nums',
                                 (tierStatus?.consecutive_failures ?? 0) > 0
-                                  ? 'text-[#C82838]'
-                                  : 'text-[#101B1E]',
+                                  ? 'text-rose-600'
+                                  : 'text-[#0F172A]',
                               )}
                             >
                               {tierStatus?.consecutive_failures ?? 0}
@@ -499,8 +503,8 @@ export function DeskRuntimePage() {
                           </div>
                           {tierStatus?.last_error && (
                             <div className="py-2">
-                              <dt className="text-[#4A5A60]">{t('runtime.models.fieldLastError')}</dt>
-                              <dd className="mt-0.5 truncate text-[#C82838]" title={tierStatus.last_error}>
+                              <dt className="text-[#64748B]">{t('runtime.models.fieldLastError')}</dt>
+                              <dd className="mt-0.5 truncate text-rose-600" title={tierStatus.last_error}>
                                 {tierStatus.last_error}
                               </dd>
                             </div>
@@ -514,10 +518,10 @@ export function DeskRuntimePage() {
 
               <section className="space-y-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
                     {t('runtime.models.catalogHeading')}
                   </h2>
-                  <span className="text-[13px] text-[#4A5A60] tabular-nums">
+                  <span className="text-[13px] text-[#64748B] tabular-nums">
                     {t('runtime.models.catalogCount', { count: filteredModels.length })}
                   </span>
                 </div>
@@ -540,7 +544,7 @@ export function DeskRuntimePage() {
                 </div>
 
                 {filteredModels.length === 0 ? (
-                  <div className="rounded-xl border border-[var(--vera-border-hairline)] bg-white">
+                  <div className="rounded-xl border border-slate-200/80 bg-white">
                     <EmptyState message={t('runtime.models.emptyFiltered')} />
                   </div>
                 ) : (
@@ -563,22 +567,22 @@ export function DeskRuntimePage() {
                       {filteredModels.map((spec) => (
                         <TableRow key={`${spec.provider}:${spec.model_id}`}>
                           <TableCell>
-                            <div className="font-medium text-[#101B1E]">{spec.display_name}</div>
-                            <div className="text-[12px] text-[#64767E]">{spec.model_id}</div>
+                            <div className="font-medium text-[#0F172A]">{spec.display_name}</div>
+                            <div className="text-[12px] text-[#64748B]">{spec.model_id}</div>
                           </TableCell>
-                          <TableCell className="text-[#4A5A60]">
+                          <TableCell className="text-[#475569]">
                             {formatProviderName(spec.provider)}
                           </TableCell>
-                          <TableCell className="text-right font-medium tabular-nums">
+                          <TableCell className="text-right font-medium text-[#0F172A] tabular-nums">
                             {formatTokenCount(spec.context_window)}
                           </TableCell>
-                          <TableCell className="text-right text-[#4A5A60] tabular-nums">
+                          <TableCell className="text-right text-[#475569] tabular-nums">
                             {formatTokenCount(spec.max_output_tokens)}
                           </TableCell>
-                          <TableCell className="text-[#4A5A60]">
+                          <TableCell className="text-[#475569]">
                             {formatCapabilities(spec)}
                           </TableCell>
-                          <TableCell className="text-[#4A5A60]">
+                          <TableCell className="text-[#475569]">
                             {formatCostTier(spec.cost_tier)}
                           </TableCell>
                         </TableRow>
@@ -596,51 +600,51 @@ export function DeskRuntimePage() {
               {outboxError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-[#C82838]/25 bg-[#C82838]/[0.07] px-4 py-3 text-[13px] text-[#C82838]"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700"
                 >
                   {outboxError}
                 </div>
               )}
 
               <section className="space-y-4">
-                <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+                <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
                   {t('runtime.outbox.heading')}
                 </h2>
 
                 {/* Hairline Status Summary Strip */}
-                <div className="grid grid-cols-2 divide-y divide-[var(--vera-border-hairline)] overflow-hidden rounded-xl border border-[var(--vera-border-hairline)] bg-white sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                <div className="grid grid-cols-2 divide-y divide-slate-200/80 overflow-hidden rounded-xl border border-slate-200/80 bg-white sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                   {[
                     {
                       key: 'pending',
                       label: t('runtime.outbox.statPending'),
                       count: outboxCounts.pending ?? 0,
-                      dot: 'bg-[#B45309]',
+                      dot: 'bg-amber-500',
                     },
                     {
                       key: 'processing',
                       label: t('runtime.outbox.statProcessing'),
                       count: outboxCounts.processing ?? 0,
-                      dot: 'bg-[#1D5FA7]',
+                      dot: 'bg-[#2563EB]',
                     },
                     {
                       key: 'sent',
                       label: t('runtime.outbox.statSent'),
                       count: outboxCounts.sent ?? 0,
-                      dot: 'bg-[#0F7B55]',
+                      dot: 'bg-emerald-500',
                     },
                     {
                       key: 'dead',
                       label: t('runtime.outbox.statDead'),
                       count: outboxCounts.dead ?? 0,
-                      dot: 'bg-[#C82838]',
+                      dot: 'bg-rose-500',
                     },
                   ].map((stat) => (
                     <div key={stat.key} className="px-5 py-4">
-                      <div className="flex items-center gap-2 text-[13px] font-medium text-[#4A5A60]">
-                        <span className={cn('h-2 w-2 rounded-full', stat.dot)} />
+                      <div className="flex items-center gap-2 text-[13px] font-medium text-[#475569]">
+                        <span className={cn('h-1.5 w-1.5 rounded-full', stat.dot)} />
                         <span>{stat.label}</span>
                       </div>
-                      <div className="mt-1.5 text-[24px] font-semibold tracking-[-0.02em] text-[#101B1E] tabular-nums">
+                      <div className="mt-1.5 text-[24px] font-semibold tracking-[-0.02em] text-[#0F172A] tabular-nums">
                         {stat.count}
                       </div>
                     </div>
@@ -662,15 +666,15 @@ export function DeskRuntimePage() {
                 </div>
 
                 {outboxItems.length === 0 ? (
-                  <div className="rounded-xl border border-[var(--vera-border-hairline)] bg-white">
+                  <div className="rounded-xl border border-slate-200/80 bg-white">
                     <EmptyState
-                      icon={<Send className="h-7 w-7 text-[#64767E]" />}
+                      icon={<Send className="h-7 w-7 text-[#64748B]" />}
                       title={t('runtime.outbox.emptyTitle')}
                       message={t('runtime.outbox.emptyDesc')}
                       action={
                         <Link
                           to="/desk/settings?tab=channels"
-                          className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--vera-border-control)] bg-white px-3.5 text-[13px] font-medium text-[#101B1E] transition-colors duration-150 hover:bg-[#EEF1F4]/70"
+                          className="inline-flex h-9 items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 text-[13px] font-medium text-[#0F172A] shadow-2xs transition-colors duration-150 hover:bg-[#F8FAFC]"
                         >
                           {t('runtime.outbox.configureChannels')}
                         </Link>
@@ -700,34 +704,34 @@ export function DeskRuntimePage() {
                         const ts = row.sent_at || row.next_attempt_at || row.created_at
                         return (
                           <TableRow key={row.id}>
-                            <TableCell className="font-medium text-[#101B1E]">
+                            <TableCell className="font-medium text-[#0F172A]">
                               {row.channel_type}
                             </TableCell>
                             <TableCell>
-                              <div className="max-w-[180px] truncate text-[#101B1E]">
+                              <div className="max-w-[180px] truncate text-[#0F172A]">
                                 {row.external_user_id}
                               </div>
                               <div
-                                className="max-w-[180px] truncate text-[12px] text-[#64767E]"
+                                className="max-w-[180px] truncate text-[12px] text-[#64748B]"
                                 title={row.idempotency_key}
                               >
                                 {row.idempotency_key}
                               </div>
                             </TableCell>
                             <TableCell>
-                              <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                              <StatusDot tone={statusMeta.tone} label={statusMeta.label} />
                             </TableCell>
-                            <TableCell className="text-right tabular-nums text-[#4A5A60]">
+                            <TableCell className="text-right text-[#475569] tabular-nums">
                               {row.attempts} / {row.max_attempts}
                             </TableCell>
-                            <TableCell className="whitespace-nowrap text-[#4A5A60] tabular-nums">
+                            <TableCell className="whitespace-nowrap text-[#475569] tabular-nums">
                               {ts ? formatTime(ts) : '-'}
                             </TableCell>
                             <TableCell>
                               <div
                                 className={cn(
                                   'max-w-[260px] truncate',
-                                  row.last_error ? 'text-[#C82838]' : 'text-[#64767E]',
+                                  row.last_error ? 'text-rose-600' : 'text-[#64748B]',
                                 )}
                                 title={row.last_error || undefined}
                               >
@@ -749,7 +753,7 @@ export function DeskRuntimePage() {
                                     : t('common.retry')}
                                 </Button>
                               ) : (
-                                <span className="text-[#64767E]">-</span>
+                                <span className="text-[#64748B]">-</span>
                               )}
                             </TableCell>
                           </TableRow>
@@ -768,7 +772,7 @@ export function DeskRuntimePage() {
               {adkError && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-[#C82838]/25 bg-[#C82838]/[0.07] px-4 py-3 text-[13px] text-[#C82838]"
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-rose-700"
                 >
                   {adkError}
                 </div>
@@ -776,37 +780,37 @@ export function DeskRuntimePage() {
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
                 {/* ADK Registry Sheet */}
-                <section className="rounded-xl border border-[var(--vera-border-hairline)] bg-white p-5">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+                <section className="rounded-xl border border-slate-200/80 bg-white p-5">
+                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
                     {t('runtime.adk.registryHeading')}
                   </h2>
 
-                  <dl className="mt-4 divide-y divide-[var(--vera-border-hairline)] text-[13px]">
+                  <dl className="mt-4 divide-y divide-slate-100 text-[13px]">
                     <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldRegisteredApps')}</dt>
-                      <dd className="font-medium text-[#101B1E]">
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldRegisteredApps')}</dt>
+                      <dd className="font-medium text-[#0F172A]">
                         {adkApps.length > 0 ? adkApps.join(', ') : '-'}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldAppName')}</dt>
-                      <dd className="font-medium text-[#101B1E]">{adkAppInfo?.name || '-'}</dd>
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldAppName')}</dt>
+                      <dd className="font-medium text-[#0F172A]">{adkAppInfo?.name || '-'}</dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldRootAgent')}</dt>
-                      <dd className="font-medium text-[#0D6E6E]">
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldRootAgent')}</dt>
+                      <dd className="font-medium text-[#2563EB]">
                         {adkAppInfo?.rootAgentName || '-'}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldLanguage')}</dt>
-                      <dd className="font-medium text-[#101B1E]">
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldLanguage')}</dt>
+                      <dd className="font-medium text-[#0F172A]">
                         {adkAppInfo?.language || '-'}
                       </dd>
                     </div>
                     <div className="py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldDescription')}</dt>
-                      <dd className="mt-1 leading-relaxed text-[#101B1E]">
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldDescription')}</dt>
+                      <dd className="mt-1 leading-relaxed text-[#0F172A]">
                         {adkAppInfo?.description || '-'}
                       </dd>
                     </div>
@@ -814,9 +818,9 @@ export function DeskRuntimePage() {
                 </section>
 
                 {/* A2A Discovery Card Sheet */}
-                <section className="rounded-xl border border-[var(--vera-border-hairline)] bg-white p-5">
+                <section className="rounded-xl border border-slate-200/80 bg-white p-5">
                   <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+                    <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
                       {t('runtime.adk.a2aHeading')}
                     </h2>
                     <CopyButton
@@ -828,39 +832,39 @@ export function DeskRuntimePage() {
                     />
                   </div>
 
-                  <dl className="mt-4 divide-y divide-[var(--vera-border-hairline)] text-[13px]">
+                  <dl className="mt-4 divide-y divide-slate-100 text-[13px]">
                     <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldCardName')}</dt>
-                      <dd className="font-medium text-[#101B1E]">{agentCard?.name || '-'}</dd>
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldCardName')}</dt>
+                      <dd className="font-medium text-[#0F172A]">{agentCard?.name || '-'}</dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldVersion')}</dt>
-                      <dd className="font-medium text-[#101B1E] tabular-nums">
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldVersion')}</dt>
+                      <dd className="font-medium text-[#0F172A] tabular-nums">
                         {agentCard?.version || '-'}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldStreaming')}</dt>
-                      <dd className="font-medium text-[#101B1E]">
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldStreaming')}</dt>
+                      <dd className="font-medium text-[#0F172A]">
                         {agentCard?.capabilities?.streaming ? t('common.yes') : t('common.no')}
                       </dd>
                     </div>
                     <div className="py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldInterfaces')}</dt>
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldInterfaces')}</dt>
                       <dd className="mt-2 space-y-2">
                         {a2aEndpoints.length === 0 ? (
-                          <span className="text-[#64767E]">-</span>
+                          <span className="text-[#64748B]">-</span>
                         ) : (
                           a2aEndpoints.map((ep) => (
                             <div
                               key={`${ep.url}:${ep.version ?? ''}`}
-                              className="flex items-center justify-between gap-2 rounded-lg bg-[#F6F7F9] px-3 py-2"
+                              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-[#F8FAFC] px-3 py-2"
                             >
                               <div className="min-w-0">
-                                <div className="truncate font-mono text-[12px] text-[#101B1E]">
+                                <div className="truncate font-mono text-[12px] text-[#0F172A]">
                                   {ep.url}
                                 </div>
-                                <div className="text-[12px] text-[#64767E]">
+                                <div className="text-[12px] text-[#64748B]">
                                   {ep.binding}
                                   {ep.version ? ` · v${ep.version}` : ''}
                                 </div>
@@ -878,17 +882,17 @@ export function DeskRuntimePage() {
                       </dd>
                     </div>
                     <div className="py-2.5">
-                      <dt className="text-[#4A5A60]">{t('runtime.adk.fieldSkills')}</dt>
+                      <dt className="text-[#64748B]">{t('runtime.adk.fieldSkills')}</dt>
                       <dd className="mt-2">
                         {(agentCard?.skills?.length ?? 0) === 0 ? (
-                          <span className="text-[#64767E]">{t('runtime.adk.noSkills')}</span>
+                          <span className="text-[#64748B]">{t('runtime.adk.noSkills')}</span>
                         ) : (
-                          <div className="divide-y divide-[var(--vera-border-hairline)]">
+                          <div className="divide-y divide-slate-100">
                             {(agentCard?.skills ?? []).map((sk) => (
                               <div key={sk.id || sk.name} className="py-2 first:pt-0 last:pb-0">
-                                <div className="font-medium text-[#101B1E]">{sk.name}</div>
+                                <div className="font-medium text-[#0F172A]">{sk.name}</div>
                                 {sk.description && (
-                                  <div className="mt-0.5 text-[13px] text-[#4A5A60]">
+                                  <div className="mt-0.5 text-[13px] text-[#475569]">
                                     {sk.description}
                                   </div>
                                 )}
@@ -905,16 +909,16 @@ export function DeskRuntimePage() {
               {/* Declared ADK Tools Table */}
               <section className="space-y-4">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
                     {t('runtime.adk.toolsHeading')}
                   </h2>
-                  <span className="text-[13px] text-[#4A5A60] tabular-nums">
+                  <span className="text-[13px] text-[#64748B] tabular-nums">
                     {t('runtime.adk.toolsCount', { count: declaredTools.length })}
                   </span>
                 </div>
 
                 {declaredTools.length === 0 ? (
-                  <div className="rounded-xl border border-[var(--vera-border-hairline)] bg-white">
+                  <div className="rounded-xl border border-slate-200/80 bg-white">
                     <EmptyState message={t('runtime.adk.noTools')} />
                   </div>
                 ) : (
@@ -932,14 +936,14 @@ export function DeskRuntimePage() {
                     <TableBody>
                       {declaredTools.map((row) => (
                         <TableRow key={`${row.agentName}:${row.toolName}`}>
-                          <TableCell className="text-[#4A5A60]">{row.agentName}</TableCell>
-                          <TableCell className="font-mono text-[12.5px] font-medium text-[#0D6E6E]">
+                          <TableCell className="text-[#475569]">{row.agentName}</TableCell>
+                          <TableCell className="font-mono text-[12.5px] font-medium text-[#2563EB]">
                             {row.toolName}
                           </TableCell>
-                          <TableCell className="max-w-[520px] leading-relaxed text-[#4A5A60]">
+                          <TableCell className="max-w-[520px] leading-relaxed text-[#475569]">
                             {row.description}
                           </TableCell>
-                          <TableCell className="text-right tabular-nums text-[#101B1E]">
+                          <TableCell className="text-right text-[#0F172A] tabular-nums">
                             {row.paramCount}
                           </TableCell>
                         </TableRow>
@@ -950,15 +954,15 @@ export function DeskRuntimePage() {
               </section>
 
               {/* Local ADK CLI Reference Strip */}
-              <section className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--vera-border-hairline)] bg-white p-5 sm:flex-row sm:items-center">
+              <section className="flex flex-col justify-between gap-4 rounded-xl border border-slate-200/80 bg-white p-5 sm:flex-row sm:items-center">
                 <div className="min-w-0">
-                  <h2 className="text-[15px] font-semibold text-[#101B1E]">
+                  <h2 className="text-[15px] font-semibold text-[#0F172A]">
                     {t('runtime.adk.cliHeading')}
                   </h2>
-                  <p className="mt-1 text-[13px] text-[#4A5A60]">{t('runtime.adk.cliDesc')}</p>
+                  <p className="mt-1 text-[13px] text-[#475569]">{t('runtime.adk.cliDesc')}</p>
                 </div>
-                <div className="flex shrink-0 items-center gap-2 rounded-lg bg-[#0F1E22] px-3.5 py-2 text-[#F4F7F8]">
-                  <Terminal className="h-4 w-4 text-[#5CC4C4]" />
+                <div className="flex shrink-0 items-center gap-2 rounded-lg border border-slate-200/90 bg-[#F8FAFC] px-3.5 py-2 text-[#0F172A]">
+                  <Terminal className="h-4 w-4 text-[#2563EB]" />
                   <code className="font-mono text-[13px]">{cliCommand}</code>
                   <CopyButton
                     value={cliCommand}
@@ -966,7 +970,7 @@ export function DeskRuntimePage() {
                     copiedLabel={t('common.copied')}
                     variant="ghost"
                     size="xs"
-                    className="ml-1 text-[#9BB0B6] hover:bg-white/10 hover:text-[#F4F7F8]"
+                    className="ml-1 text-[#475569] hover:bg-slate-200/60 hover:text-[#0F172A]"
                   />
                 </div>
               </section>

@@ -25,13 +25,13 @@ export function FloatingToast({
         role="status"
         className={cn(
           'vera-glass-popover pointer-events-auto flex items-center gap-2.5 rounded-full px-4 py-2 text-[13px] font-medium',
-          tone === 'error' ? 'border-[#C82838]/30 text-[#C82838]' : 'text-[#101B1E]',
+          tone === 'error' ? 'border-rose-200 text-rose-700' : 'text-[#0F172A]',
         )}
       >
         <span
           className={cn(
             'h-2 w-2 shrink-0 rounded-full',
-            tone === 'error' ? 'bg-[#C82838]' : 'bg-[#0F7B55]',
+            tone === 'error' ? 'bg-rose-500' : 'bg-emerald-500',
           )}
         />
         <span>{message}</span>

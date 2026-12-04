@@ -436,25 +436,25 @@ export function DeskWorkbenchPage() {
       {/* Col 1: Calm Conversation Queue */}
       <section
         className={cn(
-          'min-h-0 w-full shrink-0 flex-col overflow-hidden border-r border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] lg:flex lg:w-[276px]',
+          'min-h-0 w-full shrink-0 flex-col overflow-hidden border-r border-slate-200/80 bg-[#F8F9FB] lg:flex lg:w-[272px]',
           mobilePane === 'list' ? 'flex' : 'hidden',
         )}
       >
         <div className="px-3.5 pt-4 pb-2.5">
           <div className="flex items-center justify-between">
-            <h2 className="text-[14px] font-semibold tracking-tight text-[#101B1E]">{t('wb.title')}</h2>
-            <span className="text-[12px] text-[#64767E] tabular-nums">{visibleConversations.length}</span>
+            <h2 className="text-[14px] font-semibold tracking-tight text-[#0F172A]">{t('wb.title')}</h2>
+            <span className="text-[12px] text-[#64748B] tabular-nums">{visibleConversations.length}</span>
           </div>
           <div className="relative mt-2.5">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#64767E]" />
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#64748B]" />
             <input
               value={queueSearch}
               onChange={(e) => setQueueSearch(e.target.value)}
               placeholder={t('wb.searchPlaceholder')}
-              className="w-full rounded-lg border border-[rgba(16,27,30,0.16)] bg-white py-1.5 pl-8 pr-2.5 text-[13px] text-[#101B1E] placeholder:text-[#64767E] focus:border-[#0D6E6E] focus:outline-none"
+              className="w-full rounded-lg border border-slate-200/90 bg-white py-1.5 pl-8 pr-2.5 text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
             />
           </div>
-          <div className="mt-2.5 flex items-center gap-0.5 rounded-lg bg-[#EEF1F4] p-0.5">
+          <div className="mt-2.5 flex items-center gap-0.5 rounded-lg bg-[#F1F5F9] p-0.5">
             {[
               { id: '', label: t('wb.filterAll') },
               { id: 'human_handling', label: t('wb.filterHuman') },
@@ -466,10 +466,10 @@ export function DeskWorkbenchPage() {
                 type="button"
                 onClick={() => setFilter(tab.id)}
                 className={cn(
-                  'flex-1 rounded-md py-1 text-[12px] font-medium transition-colors',
+                  'flex-1 cursor-pointer rounded-md py-1 text-[12px] font-medium transition-colors',
                   filter === tab.id
-                    ? 'bg-white text-[#101B1E] shadow-2xs'
-                    : 'text-[#4A5A60] hover:text-[#101B1E]',
+                    ? 'bg-white text-[#0F172A] shadow-2xs ring-1 ring-slate-200/70'
+                    : 'text-[#475569] hover:text-[#0F172A]',
                 )}
               >
                 {tab.label}
@@ -478,9 +478,9 @@ export function DeskWorkbenchPage() {
           </div>
         </div>
 
-        <div className="flex-1 space-y-1 overflow-y-auto px-2.5 pb-3">
+        <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3">
           {visibleConversations.length === 0 && (
-            <div className="py-12 text-center text-[13px] text-[#64767E]">{t('wb.emptyQueue')}</div>
+            <div className="py-12 text-center text-[13px] text-[#64748B]">{t('wb.emptyQueue')}</div>
           )}
           {visibleConversations.map((c) => {
             const st = conversationStatusMeta(c.status, c.assigned_operator_id, locale)
@@ -496,10 +496,10 @@ export function DeskWorkbenchPage() {
                   setMobilePane('detail')
                 }}
                 className={cn(
-                  'w-full rounded-xl px-3 py-2.5 text-left transition-colors',
+                  'w-full cursor-pointer rounded-xl px-3 py-2.5 text-left transition-colors',
                   selected
-                    ? 'border border-[#B9DEDC] bg-[#E6F3F2]'
-                    : 'hover:bg-white',
+                    ? 'border-l-2 border-l-[#2563EB] bg-white shadow-2xs ring-1 ring-slate-200/80'
+                    : 'hover:bg-white/75',
                 )}
               >
                 <div className="flex items-center gap-2.5">
@@ -511,27 +511,27 @@ export function DeskWorkbenchPage() {
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className={cn(
-                          'truncate text-[13px] font-medium',
-                          selected ? 'text-[#0D6E6E]' : 'text-[#101B1E]',
+                          'truncate text-[13px]',
+                          selected ? 'font-semibold text-[#0F172A]' : 'font-medium text-[#0F172A]',
                         )}
                       >
                         {c.visitor_display_name || c.visitor_external_id || c.id.slice(0, 8)}
                       </span>
-                      <span className="shrink-0 text-[11px] text-[#64767E] tabular-nums">
+                      <span className="shrink-0 text-[11px] text-[#64748B] tabular-nums">
                         {formatTime(c.updated_at)}
                       </span>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#4A5A60]">
+                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#475569]">
                       <span className="inline-flex items-center gap-1.5">
                         <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
                         <span>{st.label}</span>
                       </span>
-                      <span className="text-[rgba(16,27,30,0.2)]">·</span>
-                      <span className="text-[#64767E]">{channelBadgeLabel(c.channel_kind, locale)}</span>
+                      <span className="text-slate-300">·</span>
+                      <span className="text-[#64748B]">{channelBadgeLabel(c.channel_kind, locale)}</span>
                       {c.snoozed_until && (
                         <>
-                          <span className="text-[rgba(16,27,30,0.2)]">·</span>
-                          <span className="inline-flex items-center gap-0.5 text-[#B45309]">
+                          <span className="text-slate-300">·</span>
+                          <span className="inline-flex items-center gap-0.5 text-amber-600">
                             <Clock className="h-3 w-3" />
                             {t('wb.snoozedBadge')}
                           </span>
@@ -555,12 +555,12 @@ export function DeskWorkbenchPage() {
       >
         {activeConv ? (
           <>
-            <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] bg-white px-3 py-2 sm:px-5">
+            <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 py-2 sm:px-5">
               <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setMobilePane('list')}
-                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[rgba(16,27,30,0.16)] px-2 text-[12px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] lg:hidden"
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 text-[12px] font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] lg:hidden"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>{t('wb.backToQueue')}</span>
@@ -568,7 +568,7 @@ export function DeskWorkbenchPage() {
                 <UserAvatar name={activeVisitorName} size="sm" />
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-sm font-semibold leading-tight text-[#101B1E]">
+                    <span className="truncate text-sm font-semibold leading-tight text-[#0F172A]">
                       {activeVisitorName}
                     </span>
                   </div>
@@ -757,19 +757,19 @@ export function DeskWorkbenchPage() {
                   type="button"
                   disabled={assistLoading}
                   onClick={() => void handleGenerateAssist()}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#4A5A60] transition-colors hover:bg-[#E6F3F2] hover:text-[#0D6E6E] disabled:opacity-50"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#475569] transition-colors hover:bg-[#EFF6FF] hover:text-[#2563EB] disabled:opacity-50"
                 >
                   {assistLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E6E]" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5 text-[#0D6E6E]" />
+                    <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
                   )}
                   {t('wb.aiAssist')}
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenTicketModal}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                 >
                   <ClipboardList className="h-3.5 w-3.5" />
                   {t('wb.toTicket')}
@@ -779,7 +779,7 @@ export function DeskWorkbenchPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('return')}
-                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     {t('wb.returnAI')}
@@ -790,7 +790,7 @@ export function DeskWorkbenchPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('claim')}
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0D6E6E] px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757]"
+                    className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0F172A] px-2.5 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
                   >
                     <Headphones className="h-3.5 w-3.5" />
                     {isWaitingForHuman ? t('wb.claimNow') : t('wb.claim')}
@@ -801,7 +801,7 @@ export function DeskWorkbenchPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('resolve')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757]"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     {t('wb.resolve')}
@@ -1218,10 +1218,10 @@ export function DeskWorkbenchPage() {
                         onClick={() => void handleReply()}
                         title={visibility === 'internal' ? t('wb.internalNote') : t('wb.publicReply')}
                         className={cn(
-                          'flex h-8 w-8 items-center justify-center rounded-full text-white transition-colors disabled:opacity-30',
+                          'flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-white transition-colors disabled:opacity-30',
                           visibility === 'internal'
-                            ? 'bg-[#B45309] hover:bg-amber-700'
-                            : 'bg-[#0D6E6E] hover:bg-[#095757]',
+                            ? 'bg-amber-600 hover:bg-amber-700'
+                            : 'bg-[#0F172A] hover:bg-[#1E293B]',
                         )}
                       >
                         <ArrowUp className="h-4 w-4" />
@@ -1233,7 +1233,7 @@ export function DeskWorkbenchPage() {
             </div>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-[#64767E]">
+          <div className="flex flex-1 items-center justify-center text-sm text-[#64748B]">
             {t('wb.selectPrompt')}
           </div>
         )}
@@ -1246,8 +1246,8 @@ export function DeskWorkbenchPage() {
             className="vera-backdrop fixed inset-0 z-30 xl:hidden"
             onClick={() => setInspectorOpen(false)}
           />
-          <aside className="fixed inset-y-0 right-0 z-40 flex w-[min(320px,90vw)] shrink-0 min-h-0 flex-col overflow-hidden border-l border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] shadow-2xl xl:static xl:z-auto xl:w-[312px] xl:shadow-none">
-            <div className="flex h-14 shrink-0 items-end justify-between border-b border-[rgba(16,27,30,0.09)] px-5">
+          <aside className="fixed inset-y-0 right-0 z-40 flex w-[min(320px,90vw)] shrink-0 min-h-0 flex-col overflow-hidden border-l border-slate-200/80 bg-[#F8F9FB] shadow-2xl xl:static xl:z-auto xl:w-[312px] xl:shadow-none">
+            <div className="flex h-14 shrink-0 items-end justify-between border-b border-slate-200/80 bg-white px-5">
               <div className="flex items-end gap-5">
                 {[
                   { id: 'crm' as const, label: t('wb.tabCustomer') },
@@ -1259,10 +1259,10 @@ export function DeskWorkbenchPage() {
                     type="button"
                     onClick={() => setRightTab(tabItem.id)}
                     className={cn(
-                      'border-b-2 pb-3 text-[13px] font-medium transition-colors',
+                      'cursor-pointer border-b-2 pb-3 text-[13px] font-medium transition-colors',
                       rightTab === tabItem.id
-                        ? 'border-[#0D6E6E] text-[#0D6E6E]'
-                        : 'border-transparent text-[#64767E] hover:text-[#101B1E]',
+                        ? 'border-[#2563EB] text-[#0F172A]'
+                        : 'border-transparent text-[#64748B] hover:text-[#0F172A]',
                     )}
                   >
                     {tabItem.label}
@@ -1272,7 +1272,7 @@ export function DeskWorkbenchPage() {
               <button
                 type="button"
                 onClick={() => setInspectorOpen(false)}
-                className="mb-2.5 rounded-lg p-1 text-[#64767E] transition-colors hover:bg-white hover:text-[#101B1E] xl:hidden"
+                className="mb-2.5 rounded-lg p-1 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] xl:hidden"
                 aria-label={t('common.close')}
               >
                 <X className="h-4 w-4" />
@@ -1394,14 +1394,15 @@ export function DeskWorkbenchPage() {
             {rightTab === 'crm' && (
               <div>
                 {crm ? (
-                  <div className="divide-y divide-zinc-200/70">
+                  <div className="divide-y divide-slate-200/70">
                     {/* Customer Summary — flat hairline section */}
                     <div className="pb-4">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-zinc-900">
+                        <span className="text-sm font-semibold text-[#0F172A]">
                           {crm.visitor.display_name || crm.visitor.external_id}
                         </span>
-                        <span className="rounded-full bg-amber-100/80 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                           {crm.visitor.tier.includes('VIP')
                             ? t('wb.crmTierVip')
                             : crm.visitor.tier === '普通会员'
@@ -1409,17 +1410,14 @@ export function DeskWorkbenchPage() {
                               : crm.visitor.tier}
                         </span>
                       </div>
-                      <div className="mt-1 text-[11px] text-zinc-500">
+                      <div className="mt-1 text-[11.5px] text-[#64748B]">
                         {crm.visitor.external_id} ·{' '}
                         {t('wb.crmHistoryCount', { count: crm.visitor.conversation_count })}
                       </div>
                       {crm.visitor.tags.length > 0 && (
-                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        <div className="mt-2 flex flex-wrap gap-x-2.5 gap-y-1 text-[11.5px] text-[#475569]">
                           {crm.visitor.tags.map((tag) => (
-                            <span
-                              key={tag}
-                              className="rounded-md bg-zinc-200/60 px-2 py-0.5 text-[10px] text-zinc-600"
-                            >
+                            <span key={tag}>
                               {tag === '线上访客'
                                 ? t('wb.crmTagOnline')
                                 : tag === '高价值订单'
@@ -1437,26 +1435,36 @@ export function DeskWorkbenchPage() {
                         {insights?.insight && (
                           <div className="space-y-2">
                             <div className="flex items-center justify-between">
-                              <h4 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
-                                <Activity className="h-3.5 w-3.5 text-zinc-400" />
+                              <h4 className="flex items-center gap-1.5 text-xs font-medium text-[#0F172A]">
+                                <Activity className="h-3.5 w-3.5 text-[#64748B]" />
                                 {t('wb.insightsTitle')}
                               </h4>
                               <span
                                 className={cn(
-                                  'rounded-full px-2 py-0.5 text-[10px] font-medium tabular-nums',
+                                  'inline-flex items-center gap-1 text-[11px] font-medium tabular-nums',
                                   insights.insight.emotion_score <= 2
-                                    ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/80'
+                                    ? 'text-rose-700'
                                     : insights.insight.emotion_score >= 4
-                                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80'
-                                      : 'bg-zinc-100 text-zinc-700',
+                                      ? 'text-emerald-700'
+                                      : 'text-[#475569]',
                                 )}
                               >
+                                <span
+                                  className={cn(
+                                    'h-1.5 w-1.5 rounded-full',
+                                    insights.insight.emotion_score <= 2
+                                      ? 'bg-rose-500'
+                                      : insights.insight.emotion_score >= 4
+                                        ? 'bg-emerald-500'
+                                        : 'bg-slate-400',
+                                  )}
+                                />
                                 {t('wb.insightEmotion')} {insights.insight.emotion_score}/5
                               </span>
                             </div>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] text-zinc-400">{t('wb.insightIntent')}</span>
-                              <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700">
+                            <div className="flex items-center gap-2 text-[11.5px]">
+                              <span className="text-[#64748B]">{t('wb.insightIntent')}</span>
+                              <span className="font-medium text-[#0F172A]">
                                 {insights.insight.intent === 'complaint'
                                   ? t('wb.intentComplaint')
                                   : insights.insight.intent === 'refund'
@@ -1470,33 +1478,30 @@ export function DeskWorkbenchPage() {
                                           : t('wb.intentInquiry')}
                               </span>
                             </div>
-                            <p className="rounded-lg bg-white px-2.5 py-2 text-[11px] leading-relaxed text-zinc-600 ring-1 ring-zinc-200/60">
+                            <p className="border-l-2 border-slate-200 pl-2.5 text-[12px] leading-relaxed text-[#475569]">
                               {insights.insight.summary}
                             </p>
                           </div>
                         )}
 
                         <div className="space-y-1.5">
-                          <h4 className="text-[11px] font-medium text-zinc-600">
+                          <h4 className="text-[11.5px] font-medium text-[#475569]">
                             {t('wb.activitiesTitle')} ({insights?.activities?.length ?? 0})
                           </h4>
                           {(insights?.activities?.length ?? 0) === 0 ? (
-                            <p className="text-[11px] text-zinc-400">{t('wb.activitiesEmpty')}</p>
+                            <p className="text-[11.5px] text-[#64748B]">{t('wb.activitiesEmpty')}</p>
                           ) : (
-                            <div className="space-y-1.5">
+                            <div className="divide-y divide-slate-200/60">
                               {(insights?.activities ?? []).slice(0, 6).map((act) => (
-                                <div
-                                  key={act.id}
-                                  className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] ring-1 ring-zinc-200/60"
-                                >
+                                <div key={act.id} className="py-1.5 text-[11.5px]">
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="truncate font-medium text-zinc-700">{act.title}</span>
-                                    <span className="shrink-0 text-[10px] text-zinc-400 tabular-nums">
+                                    <span className="truncate font-medium text-[#0F172A]">{act.title}</span>
+                                    <span className="shrink-0 text-[10.5px] text-[#64748B] tabular-nums">
                                       {formatTime(act.created_at)}
                                     </span>
                                   </div>
                                   {act.page_url && (
-                                    <div className="truncate text-[10px] text-zinc-400">{act.page_url}</div>
+                                    <div className="truncate text-[10.5px] text-[#64748B]">{act.page_url}</div>
                                   )}
                                 </div>
                               ))}
@@ -1509,34 +1514,34 @@ export function DeskWorkbenchPage() {
                     {/* Cross-session Visitor Long-Term Memory (progressive disclosure form) */}
                     <div className="py-4">
                       <div className="flex items-center justify-between">
-                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
-                          <Brain className="h-3.5 w-3.5 text-zinc-400" />
+                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-[#0F172A]">
+                          <Brain className="h-3.5 w-3.5 text-[#64748B]" />
                           {t('wb.memories')} ({memories.length})
                         </h4>
                         <button
                           type="button"
                           onClick={() => setAddingMemory((v) => !v)}
-                          className="inline-flex items-center gap-0.5 text-[11px] font-medium text-zinc-500 hover:text-zinc-900"
+                          className="inline-flex cursor-pointer items-center gap-0.5 text-[11.5px] font-medium text-[#2563EB] hover:text-[#1D4ED8]"
                         >
                           <Plus className="h-3 w-3" />
                           {addingMemory ? t('wb.collapse') : t('wb.add')}
                         </button>
                       </div>
 
-                      <div className="mt-2.5 space-y-1.5">
+                      <div className="mt-2 divide-y divide-slate-200/60">
                         {memories.length === 0 ? (
-                          <p className="text-[11px] text-zinc-400">{t('wb.crmNoMemories')}</p>
+                          <p className="text-[11.5px] text-[#64748B]">{t('wb.crmNoMemories')}</p>
                         ) : (
                           memories.map((mem) => (
                             <div
                               key={mem.id}
-                              className="group flex items-start justify-between gap-2 rounded-lg bg-white px-2.5 py-2 text-xs ring-1 ring-zinc-200/60"
+                              className="group flex items-start justify-between gap-2 py-2 text-xs first:pt-1 last:pb-0"
                             >
                               <div className="min-w-0 leading-relaxed">
-                                <span className="mr-1.5 text-[10px] font-medium text-zinc-400">
+                                <span className="mr-1.5 text-[11px] font-medium text-[#64748B]">
                                   [{memoryCategoryLabel(mem.category, locale)}]
                                 </span>
-                                <span className="text-[11px] text-zinc-700">{mem.content}</span>
+                                <span className="text-[12px] text-[#0F172A]">{mem.content}</span>
                               </div>
                               <button
                                 type="button"
@@ -1544,7 +1549,7 @@ export function DeskWorkbenchPage() {
                                   await deskApi.deleteVisitorMemory(token, mem.id)
                                   if (activeId) await refreshDetail(activeId)
                                 }}
-                                className="shrink-0 text-zinc-300 opacity-0 transition group-hover:opacity-100 hover:text-rose-600"
+                                className="shrink-0 text-slate-300 opacity-0 transition group-hover:opacity-100 hover:text-rose-600"
                                 title={t('wb.crmDeleteMemory')}
                               >
                                 <Trash2 className="h-3 w-3" />
@@ -1569,7 +1574,7 @@ export function DeskWorkbenchPage() {
                           <select
                             value={newMemCat}
                             onChange={(e) => setNewMemCat(e.target.value as VisitorMemory['category'])}
-                            className="rounded-lg border border-zinc-200 bg-white px-1.5 py-1 text-[11px]"
+                            className="rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-[#0F172A]"
                           >
                             <option value="preference">{memoryCategoryLabel('preference', locale)}</option>
                             <option value="invoice">{memoryCategoryLabel('invoice', locale)}</option>
@@ -1580,12 +1585,12 @@ export function DeskWorkbenchPage() {
                             value={newMemText}
                             onChange={(e) => setNewMemText(e.target.value)}
                             placeholder={t('wb.crmAddMemoryPlaceholder')}
-                            className="min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] focus:border-zinc-400 focus:outline-none"
+                            className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                           />
                           <button
                             type="submit"
                             disabled={!newMemText.trim()}
-                            className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-40"
+                            className="rounded-lg bg-[#0F172A] px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-40"
                           >
                             {t('common.save')}
                           </button>
@@ -1596,15 +1601,15 @@ export function DeskWorkbenchPage() {
                     {/* Customer Orders (Top 2 + expand) */}
                     <div className="py-4">
                       <div className="mb-2.5 flex items-center justify-between">
-                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
-                          <Package className="h-3.5 w-3.5 text-zinc-400" />
+                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-[#0F172A]">
+                          <Package className="h-3.5 w-3.5 text-[#64748B]" />
                           {t('wb.recentOrders')} ({crm.orders?.length ?? 0})
                         </h4>
                         {(crm.orders?.length ?? 0) > 2 && (
                           <button
                             type="button"
                             onClick={() => setShowAllOrders((v) => !v)}
-                            className="text-[11px] text-zinc-500 hover:text-zinc-900"
+                            className="cursor-pointer text-[11.5px] font-medium text-[#2563EB] hover:text-[#1D4ED8]"
                           >
                             {showAllOrders ? t('wb.collapse') : t('wb.crmExpandAll')}
                           </button>
@@ -1614,33 +1619,33 @@ export function DeskWorkbenchPage() {
                         {visibleOrders.length ? (
                           visibleOrders.map((ord) => <OrderCard key={ord.order_id} order={ord} compact />)
                         ) : (
-                          <p className="text-[11px] text-zinc-400">{t('wb.crmNoOrders')}</p>
+                          <p className="text-[11.5px] text-[#64748B]">{t('wb.crmNoOrders')}</p>
                         )}
                       </div>
                     </div>
 
                     {/* Linked Tickets (Top 2 by default) */}
                     <div className="pt-4">
-                      <div className="mb-2.5 flex items-center justify-between">
-                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-zinc-800">
-                          <ClipboardList className="h-3.5 w-3.5 text-zinc-400" />
+                      <div className="mb-2 flex items-center justify-between">
+                        <h4 className="flex items-center gap-1.5 text-xs font-medium text-[#0F172A]">
+                          <ClipboardList className="h-3.5 w-3.5 text-[#64748B]" />
                           {t('wb.linkedTickets')} ({crm.tickets?.length ?? 0})
                         </h4>
-                        <Link to="/desk/tickets" className="text-[11px] text-zinc-500 hover:text-zinc-900">
+                        <Link to="/desk/tickets" className="text-[11.5px] font-medium text-[#2563EB] hover:text-[#1D4ED8]">
                           {t('wb.ticketCenter')}
                         </Link>
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="divide-y divide-slate-200/60">
                         {visibleTickets.length ? (
                           <>
                             {visibleTickets.map((tk) => (
                               <Link
                                 key={tk.id}
                                 to="/desk/tickets"
-                                className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-2 text-xs ring-1 ring-zinc-200/60 transition hover:ring-zinc-300"
+                                className="flex items-center justify-between gap-2 py-2 text-xs transition-colors hover:text-[#2563EB]"
                               >
-                                <span className="truncate text-zinc-700">{tk.title}</span>
-                                <span className="shrink-0 text-[10px] text-zinc-400">
+                                <span className="truncate text-[#0F172A]">{tk.title}</span>
+                                <span className="shrink-0 text-[11px] text-[#64748B]">
                                   {ticketStatusLabel(tk.status, locale)}
                                 </span>
                               </Link>
@@ -1649,7 +1654,7 @@ export function DeskWorkbenchPage() {
                               <button
                                 type="button"
                                 onClick={() => setShowAllTickets((v) => !v)}
-                                className="w-full py-1 text-center text-[11px] text-zinc-500 hover:text-zinc-900"
+                                className="w-full pt-2 text-center text-[11.5px] font-medium text-[#475569] hover:text-[#0F172A]"
                               >
                                 {showAllTickets
                                   ? t('wb.crmCollapseTickets')
@@ -1658,13 +1663,13 @@ export function DeskWorkbenchPage() {
                             )}
                           </>
                         ) : (
-                          <p className="text-[11px] text-zinc-400">{t('wb.crmNoTickets')}</p>
+                          <p className="text-[11.5px] text-[#64748B]">{t('wb.crmNoTickets')}</p>
                         )}
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <p className="py-10 text-center text-xs text-zinc-400">{t('wb.crmSelectPrompt')}</p>
+                  <p className="py-10 text-center text-xs text-[#64748B]">{t('wb.crmSelectPrompt')}</p>
                 )}
               </div>
             )}
@@ -1893,17 +1898,17 @@ function conversationStatusMeta(
   switch (status) {
     case 'human_handling':
       return assignedOperatorId
-        ? { label: locale === 'en' ? 'Human Handling' : '人工接待中', dot: 'bg-[#1D5FA7]' }
-        : { label: locale === 'en' ? 'Awaiting Agent' : '待人工接入', dot: 'bg-[#B45309]' }
+        ? { label: locale === 'en' ? 'Human Handling' : '人工接待中', dot: 'bg-[#2563EB]' }
+        : { label: locale === 'en' ? 'Awaiting Agent' : '待人工接入', dot: 'bg-amber-500' }
     case 'awaiting_approval':
-      return { label: locale === 'en' ? 'Pending Approval' : '待审批', dot: 'bg-[#B45309]' }
+      return { label: locale === 'en' ? 'Pending Approval' : '待审批', dot: 'bg-amber-500' }
     case 'awaiting_confirmation':
-      return { label: locale === 'en' ? 'Awaiting Buyer' : '待客户确认', dot: 'bg-[#0D6E6E]' }
+      return { label: locale === 'en' ? 'Awaiting Buyer' : '待客户确认', dot: 'bg-[#2563EB]' }
     case 'resolved':
-      return { label: locale === 'en' ? 'Resolved' : '已解决', dot: 'bg-[#0F7B55]' }
+      return { label: locale === 'en' ? 'Resolved' : '已解决', dot: 'bg-emerald-500' }
     case 'ai_handling':
     default:
-      return { label: locale === 'en' ? 'AI Handling' : 'AI 接待中', dot: 'bg-[#0F7B55]' }
+      return { label: locale === 'en' ? 'AI Handling' : 'AI 接待中', dot: 'bg-emerald-500' }
   }
 }
 

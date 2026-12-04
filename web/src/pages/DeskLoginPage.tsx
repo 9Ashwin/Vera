@@ -99,16 +99,11 @@ export function DeskLoginPage() {
     }
   }
 
-  const renderLangToggle = (tone: 'dark' | 'light') => (
+  const renderLangToggle = () => (
     <div
       role="radiogroup"
       aria-label={t('login.langAria')}
-      className={cn(
-        'inline-flex items-center rounded-lg p-0.5',
-        tone === 'dark'
-          ? 'border border-white/10 bg-white/[0.06]'
-          : 'border border-[var(--vera-border-hairline)] bg-[#EEF1F4]',
-      )}
+      className="inline-flex items-center rounded-lg border border-slate-200/90 bg-white/80 p-0.5 shadow-2xs"
     >
       {(
         [
@@ -125,14 +120,10 @@ export function DeskLoginPage() {
             aria-checked={active}
             onClick={() => setLocale(opt.id)}
             className={cn(
-              'cursor-pointer rounded-md px-2.5 py-1 text-[13px] font-medium transition-[background-color,color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D6E6E]/50',
-              tone === 'dark'
-                ? active
-                  ? 'bg-[#1A343B] text-[#F4F7F8]'
-                  : 'text-[#9BB0B6] hover:text-[#F4F7F8]'
-                : active
-                  ? 'bg-white text-[#101B1E] shadow-2xs'
-                  : 'text-[#4A5A60] hover:text-[#101B1E]',
+              'cursor-pointer rounded-md px-2.5 py-1 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
+              active
+                ? 'bg-[#0F172A] text-white shadow-2xs'
+                : 'text-[#475569] hover:text-[#0F172A]',
             )}
           >
             {opt.label}
@@ -143,46 +134,46 @@ export function DeskLoginPage() {
   )
 
   return (
-    <div className="grid min-h-screen bg-[#F6F7F9] text-[#101B1E] lg:grid-cols-[1.08fr_1fr]">
-      {/* Left Architectural Marine-Slate Editorial Brand Panel */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-[#0F1E22] px-12 py-10 text-[#F4F7F8] lg:flex xl:px-16">
-        {/* Custom subtle architectural line-grid motif */}
+    <div className="grid min-h-screen bg-white text-[#0F172A] lg:grid-cols-[1.08fr_1fr]">
+      {/* Left Swiss Gallery Light Editorial Brand Panel */}
+      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-slate-200/80 bg-gradient-to-br from-[#F8FAFC] via-[#F1F5F9] to-[#EFF6FF] px-12 py-10 text-[#0F172A] lg:flex xl:px-16">
+        {/* Ultra-subtle cobalt-slate architectural grid motif */}
         <svg
           aria-hidden="true"
           viewBox="0 0 800 900"
           fill="none"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.16]"
+          className="pointer-events-none absolute inset-0 h-full w-full"
           preserveAspectRatio="xMidYMid slice"
         >
           <defs>
             <pattern id="vera-arch-grid" width="64" height="64" patternUnits="userSpaceOnUse">
-              <path d="M 64 0 L 0 0 0 64" stroke="#B9DEDC" strokeWidth="0.75" strokeOpacity="0.45" />
+              <path d="M 64 0 L 0 0 0 64" stroke="#94A3B8" strokeWidth="0.7" strokeOpacity="0.18" />
             </pattern>
-            <radialGradient id="vera-arch-glow" cx="24%" cy="30%" r="65%">
-              <stop offset="0%" stopColor="#0D6E6E" stopOpacity="0.65" />
-              <stop offset="100%" stopColor="#0F1E22" stopOpacity="0" />
+            <radialGradient id="vera-arch-glow" cx="22%" cy="28%" r="65%">
+              <stop offset="0%" stopColor="#2563EB" stopOpacity="0.09" />
+              <stop offset="100%" stopColor="#F8FAFC" stopOpacity="0" />
             </radialGradient>
           </defs>
           <rect width="800" height="900" fill="url(#vera-arch-grid)" />
           <rect width="800" height="900" fill="url(#vera-arch-glow)" />
-          <circle cx="640" cy="720" r="240" stroke="#B9DEDC" strokeWidth="1" strokeOpacity="0.4" />
-          <circle cx="640" cy="720" r="152" stroke="#B9DEDC" strokeWidth="0.75" strokeOpacity="0.3" />
-          <line x1="0" y1="640" x2="800" y2="380" stroke="#B9DEDC" strokeWidth="0.8" strokeOpacity="0.32" />
+          <circle cx="640" cy="720" r="240" stroke="#2563EB" strokeWidth="1" strokeOpacity="0.12" />
+          <circle cx="640" cy="720" r="152" stroke="#2563EB" strokeWidth="0.75" strokeOpacity="0.09" />
+          <line x1="0" y1="640" x2="800" y2="380" stroke="#2563EB" strokeWidth="0.75" strokeOpacity="0.1" />
         </svg>
 
         <div className="relative z-10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img src="/icons/vera-mascot.svg" alt="Vera" className="h-9 w-9" />
-            <span className="text-[19px] font-bold tracking-[-0.02em] text-[#F4F7F8]">Vera</span>
+            <span className="text-[19px] font-bold tracking-[-0.02em] text-[#0F172A]">Vera</span>
           </div>
-          {renderLangToggle('dark')}
+          {renderLangToggle()}
         </div>
 
         <div className="relative z-10 my-auto max-w-[34rem] py-12">
-          <h1 className="text-[clamp(2.25rem,3.4vw,3.15rem)] font-semibold leading-[1.1] tracking-[-0.03em] text-[#F4F7F8]">
+          <h1 className="text-[clamp(2.25rem,3.4vw,3.15rem)] font-semibold leading-[1.1] tracking-[-0.03em] text-[#0F172A]">
             {t('login.brandHeadline')}
           </h1>
-          <p className="mt-5 max-w-[44ch] text-[15px] leading-relaxed text-[#9BB0B6]">
+          <p className="mt-5 max-w-[44ch] text-[15px] leading-relaxed text-[#475569]">
             {t('login.brandSupporting')}
           </p>
         </div>
@@ -190,30 +181,30 @@ export function DeskLoginPage() {
         <div className="relative z-10 h-4" />
       </aside>
 
-      {/* Right Mineral Porcelain Sign-In Canvas */}
-      <main className="flex min-h-screen flex-col bg-[#F6F7F9]">
+      {/* Right Gallery White Sign-In Canvas */}
+      <main className="flex min-h-screen flex-col bg-white">
         <div className="flex items-center justify-between px-5 pt-5 lg:hidden">
           <div className="flex items-center gap-2.5">
             <img src="/icons/vera-mascot.svg" alt="Vera" className="h-8 w-8" />
-            <span className="text-[17px] font-bold tracking-[-0.02em] text-[#101B1E]">Vera</span>
+            <span className="text-[17px] font-bold tracking-[-0.02em] text-[#0F172A]">Vera</span>
           </div>
-          {renderLangToggle('light')}
+          {renderLangToggle()}
         </div>
 
         <div className="flex flex-1 items-center justify-center px-5 py-10 sm:px-8">
-          <div className="w-full max-w-[400px] rounded-2xl border border-[var(--vera-border-hairline)] bg-white p-7 shadow-[0_1px_2px_rgba(16,27,30,0.04),0_12px_28px_-12px_rgba(16,27,30,0.09)] sm:p-8">
+          <div className="w-full max-w-[400px] rounded-2xl border border-slate-200/80 bg-white p-7 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_28px_-12px_rgba(15,23,42,0.08)] sm:p-8">
             <div>
-              <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+              <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
                 {t('login.title')}
               </h2>
-              <p className="mt-1 text-[13.5px] text-[#4A5A60]">{t('login.subtitle')}</p>
+              <p className="mt-1 text-[13.5px] text-[#475569]">{t('login.subtitle')}</p>
             </div>
 
             <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
               <div>
                 <label
                   htmlFor="vera-login-email"
-                  className="mb-1.5 block text-[13px] font-medium text-[#101B1E]"
+                  className="mb-1.5 block text-[13px] font-medium text-[#0F172A]"
                 >
                   {t('login.email')}
                 </label>
@@ -225,14 +216,14 @@ export function DeskLoginPage() {
                   placeholder={t('login.emailPlaceholder')}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#101B1E] placeholder:text-[#64767E] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#0D6E6E] focus:outline-none focus:ring-2 focus:ring-[#0D6E6E]/15"
+                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#0F172A] placeholder:text-[#64748B] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="vera-login-password"
-                  className="mb-1.5 block text-[13px] font-medium text-[#101B1E]"
+                  className="mb-1.5 block text-[13px] font-medium text-[#0F172A]"
                 >
                   {t('login.password')}
                 </label>
@@ -244,14 +235,14 @@ export function DeskLoginPage() {
                   placeholder={t('login.passwordPlaceholder')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#101B1E] placeholder:text-[#64767E] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#0D6E6E] focus:outline-none focus:ring-2 focus:ring-[#0D6E6E]/15"
+                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#0F172A] placeholder:text-[#64748B] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
                 />
               </div>
 
               {error && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-[#C82838]/25 bg-[#C82838]/[0.07] px-3.5 py-2.5 text-[13px] text-[#C82838]"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[13px] text-rose-700"
                 >
                   {error}
                 </div>
@@ -260,7 +251,7 @@ export function DeskLoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#0D6E6E] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#095757] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D6E6E]/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#0F172A] px-4 text-sm font-medium text-white shadow-2xs transition-colors duration-150 ease-out hover:bg-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Lock className="h-4 w-4" />
                 {loading ? t('login.submitting') : t('login.submit')}
@@ -274,7 +265,7 @@ export function DeskLoginPage() {
                     type="button"
                     disabled={sandboxLoading}
                     onClick={() => void handleResumeSandbox()}
-                    className="mb-2.5 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#B9DEDC] bg-[#E6F3F2] px-3.5 text-[13px] font-medium text-[#095757] transition-colors duration-150 ease-out hover:bg-[#D7ECEA] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mb-2.5 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 text-[13px] font-medium text-[#1D4ED8] transition-colors duration-150 ease-out hover:bg-[#DBEAFE] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <ArrowRight className="h-3.5 w-3.5" />
                     {t('login.resumeSandbox', { slug: existingSandboxSlug })}
@@ -285,7 +276,7 @@ export function DeskLoginPage() {
                   <div className="mb-3">
                     <label
                       htmlFor="vera-sandbox-code"
-                      className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-[#4A5A60]"
+                      className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-[#475569]"
                     >
                       <KeyRound className="h-3.5 w-3.5" />
                       {t('login.sandboxCodeLabel')}
@@ -296,7 +287,7 @@ export function DeskLoginPage() {
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value)}
                       placeholder={t('login.sandboxCodePlaceholder')}
-                      className="h-9 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-[13px] text-[#101B1E] placeholder:text-[#64767E] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#0D6E6E] focus:outline-none focus:ring-2 focus:ring-[#0D6E6E]/15"
+                      className="h-9 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-[13px] text-[#0F172A] placeholder:text-[#64748B] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
                     />
                   </div>
                 )}
@@ -305,12 +296,12 @@ export function DeskLoginPage() {
                   type="button"
                   disabled={sandboxLoading}
                   onClick={() => void handleLaunchSandbox()}
-                  className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--vera-border-control)] bg-[#F6F7F9] px-3.5 text-[13px] font-medium text-[#101B1E] transition-colors duration-150 ease-out hover:bg-[#EEF1F4] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--vera-border-control)] bg-[#F8FAFC] px-3.5 text-[13px] font-medium text-[#0F172A] transition-colors duration-150 ease-out hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Compass className="h-4 w-4 text-[#0D6E6E]" />
+                  <Compass className="h-4 w-4 text-[#2563EB]" />
                   {sandboxLoading ? t('login.launchingSandbox') : t('login.launchSandbox')}
                 </button>
-                <p className="mt-2 text-center text-[13px] text-[#64767E] tabular-nums">
+                <p className="mt-2 text-center text-[13px] text-[#64748B] tabular-nums">
                   {t('login.sandboxHintQuota', {
                     hours: authCfg.sandbox_ttl_hours,
                     turns: authCfg.sandbox_max_ai_turns,
@@ -321,7 +312,7 @@ export function DeskLoginPage() {
 
             {authCfg.demo_quick_login && (
               <div className="mt-5 border-t border-[var(--vera-border-hairline)] pt-4">
-                <div className="mb-2 text-[13px] font-medium text-[#4A5A60]">
+                <div className="mb-2 text-[13px] font-medium text-[#475569]">
                   {t('login.demoRoles')}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -331,7 +322,7 @@ export function DeskLoginPage() {
                       setEmail('admin@vera.local')
                       setPassword('vera-admin-123')
                     }}
-                    className="h-9 cursor-pointer rounded-lg border border-[var(--vera-border-control)] bg-white text-[13px] font-medium text-[#101B1E] transition-colors duration-150 ease-out hover:bg-[#EEF1F4]/70"
+                    className="h-9 cursor-pointer rounded-lg border border-[var(--vera-border-control)] bg-white text-[13px] font-medium text-[#0F172A] transition-colors duration-150 ease-out hover:bg-[#F8FAFC]"
                   >
                     {t('layout.roleOwner')}
                   </button>
@@ -341,7 +332,7 @@ export function DeskLoginPage() {
                       setEmail('operator@vera.local')
                       setPassword('vera-admin-123')
                     }}
-                    className="h-9 cursor-pointer rounded-lg border border-[var(--vera-border-control)] bg-white text-[13px] font-medium text-[#101B1E] transition-colors duration-150 ease-out hover:bg-[#EEF1F4]/70"
+                    className="h-9 cursor-pointer rounded-lg border border-[var(--vera-border-control)] bg-white text-[13px] font-medium text-[#0F172A] transition-colors duration-150 ease-out hover:bg-[#F8FAFC]"
                   >
                     {t('layout.roleOperator')}
                   </button>
@@ -353,7 +344,7 @@ export function DeskLoginPage() {
               <div className="mt-5 text-center">
                 <Link
                   to="/chat"
-                  className="text-[13px] font-medium text-[#0D6E6E] underline-offset-4 transition-colors duration-150 ease-out hover:text-[#095757] hover:underline"
+                  className="text-[13px] font-medium text-[#2563EB] underline-offset-4 transition-colors duration-150 ease-out hover:text-[#1D4ED8] hover:underline"
                 >
                   {t('login.goVisitor')}
                 </Link>

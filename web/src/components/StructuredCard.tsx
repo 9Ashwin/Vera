@@ -73,10 +73,10 @@ function LogisticsCardView({
                   className={cn(
                     'mt-1 h-2 w-2 shrink-0 rounded-full',
                     cp.state === 'warning'
-                      ? 'bg-[#B45309] ring-2 ring-amber-100'
+                      ? 'bg-amber-500 ring-2 ring-amber-100'
                       : cp.state === 'current'
-                        ? 'bg-[#0D6E6E] ring-2 ring-[#E6F3F2]'
-                        : 'bg-[#0F7B55]',
+                        ? 'bg-[#2563EB] ring-2 ring-[#EFF6FF]'
+                        : 'bg-emerald-500',
                   )}
                 />
                 {!isLast && <span className="mt-1 h-full w-px bg-zinc-200" />}
@@ -111,8 +111,8 @@ function LogisticsCardView({
                 className={cn(
                   'rounded-lg px-2.5 py-1 text-[11px] font-medium transition',
                   act.variant === 'primary'
-                    ? 'bg-[#0D6E6E] text-white hover:bg-[#095757]'
-                    : 'border border-[rgba(16,27,30,0.16)] bg-white text-[#101B1E] hover:bg-[#F6F7F9]',
+                    ? 'bg-[#0F172A] text-white hover:bg-[#1E293B]'
+                    : 'border border-slate-200 bg-white text-[#0F172A] hover:bg-[#F8FAFC]',
                 )}
               >
                 {act.label}
@@ -137,8 +137,8 @@ function AfterSalesOptionsView({
   return (
     <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white text-left shadow-2xs">
       <div className="border-b border-zinc-100 bg-zinc-50/70 px-3 py-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#101B1E]">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#0D6E6E]" />
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
+          <ShieldCheck className="h-3.5 w-3.5 text-[#2563EB]" />
           <span>{card.title}</span>
         </div>
         {card.subtitle && <p className="mt-0.5 text-[11px] text-zinc-500">{card.subtitle}</p>}

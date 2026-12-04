@@ -340,10 +340,10 @@ export function DeskKnowledgePage() {
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'relative shrink-0 py-4 text-[13px] font-medium transition-colors',
+                  'relative shrink-0 cursor-pointer py-4 text-[13px] font-medium transition-colors',
                   tab === item.id
-                    ? 'text-[#0D6E6E] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#0D6E6E]'
-                    : 'text-[#64767E] hover:text-[#101B1E]',
+                    ? 'text-[#0F172A] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#2563EB]'
+                    : 'text-[#64748B] hover:text-[#0F172A]',
                 )}
               >
                 {item.label}
@@ -365,7 +365,7 @@ export function DeskKnowledgePage() {
               type="button"
               disabled={uploading}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] disabled:opacity-50"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] disabled:opacity-50"
             >
               <Upload className="h-3.5 w-3.5" />
               {uploading ? t('knowledge.importing') : t('knowledge.importDoc')}
@@ -376,7 +376,7 @@ export function DeskKnowledgePage() {
                 setErrorMsg(null)
                 setUrlModalOpen(true)
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
             >
               <Globe className="h-3.5 w-3.5" />
               {t('knowledge.importUrl')}
@@ -384,7 +384,7 @@ export function DeskKnowledgePage() {
             <button
               type="button"
               onClick={startCreate}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3 py-1.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
             >
               <FilePlus2 className="h-3.5 w-3.5" />
               {t('knowledge.newDoc')}
@@ -398,8 +398,8 @@ export function DeskKnowledgePage() {
           className={cn(
             'flex items-center justify-between border-b px-6 py-2 text-[13px]',
             errorMsg
-              ? 'border-rose-200 bg-rose-50 text-[#C82838]'
-              : 'border-[#B9DEDC] bg-[#E6F3F2] text-[#0F1E22]',
+              ? 'border-rose-200 bg-rose-50 text-rose-700'
+              : 'border-[#BFDBFE] bg-[#EFF6FF] text-[#0F172A]',
           )}
         >
           <span>{errorMsg || notice}</span>
@@ -409,7 +409,7 @@ export function DeskKnowledgePage() {
               setNotice(null)
               setErrorMsg(null)
             }}
-            className="text-[#4A5A60] hover:text-[#101B1E]"
+            className="text-[#475569] hover:text-[#0F172A]"
           >
             {t('common.close')}
           </button>
@@ -419,7 +419,7 @@ export function DeskKnowledgePage() {
       {/* TAB 1: Documents Library */}
       {tab === 'docs' && (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
-          <aside className="flex max-h-56 w-full shrink-0 min-h-0 flex-col border-b border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] md:max-h-none md:w-[284px] md:border-r md:border-b-0">
+          <aside className="flex max-h-56 w-full shrink-0 min-h-0 flex-col border-b border-slate-200/80 bg-[#F8F9FB] md:max-h-none md:w-[284px] md:border-r md:border-b-0">
             <div className="space-y-2 px-3.5 pt-3.5 pb-2.5">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-400" />
@@ -463,21 +463,21 @@ export function DeskKnowledgePage() {
                         setViewSubTab('article')
                       }}
                       className={cn(
-                        'w-full rounded-xl px-3 py-2.5 text-left transition-colors',
+                        'w-full cursor-pointer rounded-xl px-3 py-2.5 text-left transition-colors',
                         selected
-                          ? 'border border-[#B9DEDC] bg-[#E6F3F2]'
-                          : 'hover:bg-white',
+                          ? 'border-l-2 border-l-[#2563EB] bg-white shadow-2xs ring-1 ring-slate-200/80'
+                          : 'hover:bg-white/75',
                       )}
                     >
                       <div
                         className={cn(
-                          'line-clamp-1 text-[13px] font-medium',
-                          selected ? 'text-[#0D6E6E]' : 'text-[#101B1E]',
+                          'line-clamp-1 text-[13px]',
+                          selected ? 'font-semibold text-[#0F172A]' : 'font-medium text-[#0F172A]',
                         )}
                       >
                         {d.title}
                       </div>
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-400">
+                      <div className="mt-1 flex items-center justify-between text-[11px] text-[#64748B]">
                         <span>{d.category || t('knowledge.catGeneral')}</span>
                         <span className="tabular-nums">{d.content.length} chars</span>
                       </div>
@@ -492,9 +492,9 @@ export function DeskKnowledgePage() {
           <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
             {editorMode === 'create' || editorMode === 'edit' ? (
               <form onSubmit={(e) => void handleSave(e)} className="flex min-h-0 flex-1 flex-col">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-white px-5 py-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#101B1E]">
-                    <Pencil className="h-3.5 w-3.5 text-[#0D6E6E]" />
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-5 py-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
+                    <Pencil className="h-3.5 w-3.5 text-[#2563EB]" />
                     {editorMode === 'create' ? t('knowledge.newDoc') : `${t('knowledge.edit')}: ${activeDoc?.title ?? ''}`}
                   </div>
                   <div className="flex items-center gap-2">
@@ -502,10 +502,10 @@ export function DeskKnowledgePage() {
                       type="button"
                       onClick={() => setSplitPreview((v) => !v)}
                       className={cn(
-                        'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
+                        'inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
                         splitPreview
-                          ? 'border-[#B9DEDC] bg-[#E6F3F2] text-[#0D6E6E]'
-                          : 'border-[rgba(16,27,30,0.16)] bg-white text-[#4A5A60] hover:bg-[#F6F7F9]',
+                          ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]'
+                          : 'border-slate-200 bg-white text-[#475569] hover:bg-[#F8FAFC]',
                       )}
                     >
                       <Eye className="h-3.5 w-3.5" />
@@ -514,14 +514,14 @@ export function DeskKnowledgePage() {
                     <button
                       type="button"
                       onClick={() => setEditorMode('view')}
-                      className="rounded-lg border border-[rgba(16,27,30,0.16)] bg-white px-3 py-1 text-xs font-medium text-[#4A5A60] transition-colors hover:bg-[#F6F7F9]"
+                      className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-[#475569] transition-colors hover:bg-[#F8FAFC]"
                     >
                       {t('knowledge.cancel')}
                     </button>
                     <button
                       type="submit"
                       disabled={saving || !editTitle.trim() || !editContent.trim()}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-40"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-1 text-xs font-medium text-white transition-colors hover:bg-[#1E293B] disabled:opacity-40"
                     >
                       <Save className="h-3.5 w-3.5" />
                       {saving ? t('knowledge.saving') : t('knowledge.saveDoc')}
@@ -529,26 +529,26 @@ export function DeskKnowledgePage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-12 gap-3 border-b border-[rgba(16,27,30,0.09)] bg-white px-5 py-3">
+                <div className="grid grid-cols-12 gap-3 border-b border-slate-200/80 bg-white px-5 py-3">
                   <div className="col-span-6">
-                    <label className="mb-1 block text-[11px] font-medium text-[#64767E]">
+                    <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
                       {t('knowledge.titleLabel')}
                     </label>
                     <input
                       required
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
-                      className="w-full rounded-xl border border-[rgba(16,27,30,0.16)] bg-[#F6F7F9] px-3 py-1.5 text-sm text-[#101B1E] focus:border-[#0D6E6E] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-sm text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
                     />
                   </div>
                   <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-[#64767E]">
+                    <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
                       {t('knowledge.categoryLabel')}
                     </label>
                     <select
                       value={editCategory}
                       onChange={(e) => setEditCategory(e.target.value)}
-                      className="w-full rounded-xl border border-[rgba(16,27,30,0.16)] bg-[#F6F7F9] px-3 py-1.5 text-xs text-[#101B1E] focus:border-[#0D6E6E] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
                     >
                       {categoryOptions
                         .filter((c) => c.id !== '__all__')
@@ -560,7 +560,7 @@ export function DeskKnowledgePage() {
                     </select>
                   </div>
                   <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-[#64767E]">
+                    <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
                       {t('knowledge.slugLabel')}
                     </label>
                     <input
@@ -568,38 +568,38 @@ export function DeskKnowledgePage() {
                       readOnly={editorMode === 'edit'}
                       onChange={(e) => setEditSlug(e.target.value)}
                       className={cn(
-                        'w-full rounded-xl border border-[rgba(16,27,30,0.16)] px-3 py-1.5 font-mono text-xs focus:border-[#0D6E6E] focus:outline-none',
-                        editorMode === 'edit' ? 'bg-[#EEF1F4] text-[#64767E]' : 'bg-[#F6F7F9] text-[#101B1E] focus:bg-white',
+                        'w-full rounded-xl border border-slate-200 px-3 py-1.5 font-mono text-xs focus:border-[#2563EB] focus:outline-none',
+                        editorMode === 'edit' ? 'bg-[#F1F5F9] text-[#64748B]' : 'bg-[#F8FAFC] text-[#0F172A] focus:bg-white',
                       )}
                     />
                   </div>
                   <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-[#64767E]">
+                    <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
                       {t('knowledge.docKindLabel')}
                     </label>
                     <select
                       value={editDocKind}
                       onChange={(e) => setEditDocKind(e.target.value === 'faq' ? 'faq' : 'document')}
-                      className="w-full rounded-xl border border-[rgba(16,27,30,0.16)] bg-[#F6F7F9] px-3 py-1.5 text-xs text-[#101B1E] focus:border-[#0D6E6E] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
                     >
                       <option value="document">{t('knowledge.kindDocument')}</option>
                       <option value="faq">{t('knowledge.kindFaq')}</option>
                     </select>
                   </div>
                   <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-[#64767E]">
+                    <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
                       {t('knowledge.expiresAtLabel')}
                     </label>
                     <input
                       type="date"
                       value={editExpiresAt}
                       onChange={(e) => setEditExpiresAt(e.target.value)}
-                      className="w-full rounded-xl border border-[rgba(16,27,30,0.16)] bg-[#F6F7F9] px-3 py-1.5 text-xs text-[#101B1E] focus:border-[#0D6E6E] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
                     />
                   </div>
                   {editDocKind === 'faq' && (
                     <div className="col-span-6">
-                      <label className="mb-1 block text-[11px] font-medium text-[#64767E]">
+                      <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
                         {t('knowledge.similarQuestionsLabel')}
                       </label>
                       <textarea
@@ -607,7 +607,7 @@ export function DeskKnowledgePage() {
                         value={editSimilarQuestions}
                         onChange={(e) => setEditSimilarQuestions(e.target.value)}
                         placeholder={t('knowledge.similarQuestionsPlaceholder')}
-                        className="w-full resize-none rounded-xl border border-[rgba(16,27,30,0.16)] bg-[#F6F7F9] px-3 py-1.5 text-xs text-[#101B1E] focus:border-[#0D6E6E] focus:bg-white focus:outline-none"
+                        className="w-full resize-none rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
                       />
                     </div>
                   )}
@@ -856,18 +856,18 @@ export function DeskKnowledgePage() {
               </div>
               <form onSubmit={(e) => void handleSearch(e)} className="flex gap-2">
                 <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-[#64767E]" />
+                  <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-[#64748B]" />
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={t('knowledge.searchInputPlaceholder')}
-                    className="w-full rounded-xl border border-[rgba(16,27,30,0.16)] bg-[#F6F7F9] py-2 pl-10 pr-3 text-sm text-[#101B1E] focus:border-[#0D6E6E] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] py-2 pl-10 pr-3 text-sm text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={searching}
-                  className="rounded-xl bg-[#0D6E6E] px-5 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-50"
+                  className="cursor-pointer rounded-xl bg-[#0F172A] px-5 py-2 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B] disabled:opacity-50"
                 >
                   {searching ? t('knowledge.searching') : t('knowledge.searchBtn')}
                 </button>
@@ -887,7 +887,7 @@ export function DeskKnowledgePage() {
                         setSearching(false)
                       }
                     }}
-                    className="rounded-lg bg-[#EEF1F4] px-3 py-1 text-[12px] font-medium text-[#4A5A60] transition-colors hover:bg-[#E6F3F2] hover:text-[#0D6E6E]"
+                    className="cursor-pointer rounded-lg bg-[#F1F5F9] px-3 py-1 text-[12px] font-medium text-[#475569] transition-colors hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
                   >
                     {sample}
                   </button>
@@ -896,25 +896,25 @@ export function DeskKnowledgePage() {
             </div>
 
             {hits.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[rgba(16,27,30,0.18)] bg-white py-12 text-center text-[13px] text-[#64767E]">
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-white py-12 text-center text-[13px] text-[#64748B]">
                 {t('knowledge.searchEmpty')}
               </div>
             ) : (
               <div className="space-y-3">
                 {hits.map((h, idx) => (
-                  <div key={h.chunk_id} className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-5">
+                  <div key={h.chunk_id} className="rounded-2xl border border-slate-200/80 bg-white p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#E6F3F2] font-mono text-[11px] font-semibold text-[#0D6E6E] tabular-nums">
+                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#EFF6FF] font-mono text-[11px] font-semibold text-[#1D4ED8] tabular-nums">
                           {idx + 1}
                         </span>
-                        <span className="text-sm font-semibold text-[#101B1E]">{h.title}</span>
-                        <span className="rounded-md bg-[#EEF1F4] px-2 py-0.5 text-[11px] text-[#4A5A60]">
+                        <span className="text-sm font-semibold text-[#0F172A]">{h.title}</span>
+                        <span className="rounded-md bg-[#F1F5F9] px-2 py-0.5 text-[11px] text-[#475569]">
                           {matchTypeLabel(h.match_type)}
                         </span>
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className="rounded-md bg-[#E6F3F2] px-2.5 py-0.5 text-xs font-medium text-[#0D6E6E] tabular-nums">
+                        <span className="rounded-md bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-medium text-[#1D4ED8] tabular-nums">
                           {t('wb.citationRelevance', { score: h.score.toFixed(2) })}
                         </span>
                         <button
@@ -925,7 +925,7 @@ export function DeskKnowledgePage() {
                             setViewSubTab('article')
                             setTab('docs')
                           }}
-                          className="text-xs font-medium text-[#0D6E6E] hover:underline"
+                          className="cursor-pointer text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] hover:underline"
                         >
                           {t('knowledge.subTabArticle')} →
                         </button>

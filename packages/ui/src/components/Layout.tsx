@@ -20,7 +20,7 @@ export function PageHeader({
       )}
     >
       <div className="flex min-w-0 items-center justify-between gap-3 py-3 md:justify-start md:gap-6 md:py-0">
-        <h1 className="shrink-0 text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+        <h1 className="shrink-0 text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
           {title}
         </h1>
         {tabs && <div className="hidden min-w-0 md:block">{tabs}</div>}
@@ -76,9 +76,9 @@ export function SettingsRow({
     >
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="text-[14px] font-medium text-[#101B1E]">{title}</div>
+          <div className="text-[14px] font-medium text-[#0F172A]">{title}</div>
           {description && (
-            <div className="mt-0.5 text-[13px] leading-relaxed text-[#4A5A60]">{description}</div>
+            <div className="mt-0.5 text-[13px] leading-relaxed text-[#475569]">{description}</div>
           )}
         </div>
         {control && <div className="shrink-0">{control}</div>}
@@ -105,8 +105,8 @@ export function SectionBlock({
     <section className={cn('py-6 first:pt-0', className)}>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">{title}</h2>
-          {description && <p className="mt-1 text-[13px] text-[#4A5A60]">{description}</p>}
+          <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">{title}</h2>
+          {description && <p className="mt-1 text-[13px] text-[#475569]">{description}</p>}
         </div>
         {action}
       </div>

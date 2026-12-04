@@ -25,8 +25,8 @@ export function MarkdownBody({ content, inverted = false }: { content: string; i
         '[&_td]:border [&_td]:border-zinc-200/80 [&_td]:px-2.5 [&_td]:py-1.5',
         inverted
           ? '[&_code]:rounded [&_code]:bg-white/15 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs'
-          : '[&_code]:rounded [&_code]:bg-[#E6F3F2] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_code]:text-[#0D6E6E]',
-        '[&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-[#0F1E22] [&_pre]:p-3.5 [&_pre]:text-[#F4F7F8] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-[#F4F7F8]',
+          : '[&_code]:rounded [&_code]:bg-[#EFF6FF] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_code]:text-[#1D4ED8]',
+        '[&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-[#0F172A] [&_pre]:p-3.5 [&_pre]:text-slate-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-slate-100',
       )}
     >
       <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
@@ -58,30 +58,30 @@ export function ExecutionTraceBlock({
   return (
     <details
       open={defaultOpen}
-      className="group mb-2.5 rounded-xl border border-[rgba(16,27,30,0.09)] bg-white px-3 py-2 text-xs text-[#4A5A60] transition-colors"
+      className="group mb-2.5 rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-xs text-[#475569] transition-colors"
     >
-      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-[#101B1E] select-none hover:text-[#0D6E6E]">
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-[#0F172A] select-none hover:text-[#2563EB]">
         {runningStep ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E6E]" />
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
         ) : (
-          <Sparkles className="h-3.5 w-3.5 text-[#0D6E6E]" />
+          <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
         )}
         <span className="truncate">{title}</span>
-        <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-[#64767E] transition-transform group-open:rotate-90" />
+        <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform group-open:rotate-90" />
       </summary>
-      <div className="mt-2.5 ml-1.5 space-y-2 border-l border-[rgba(16,27,30,0.12)] pl-3.5">
+      <div className="mt-2.5 ml-1.5 space-y-2 border-l border-slate-200 pl-3.5">
         {steps.length > 0 && (
           <div className="space-y-1.5">
             {steps.map((step, idx) => (
               <div
                 key={`${step.call_id ?? idx}-${idx}`}
-                className="flex items-start justify-between gap-2 rounded-lg border border-[rgba(16,27,30,0.08)] bg-[#F6F7F9] px-2.5 py-1.5 text-[11px]"
+                className="flex items-start justify-between gap-2 rounded-lg border border-slate-200/70 bg-[#F8FAFC] px-2.5 py-1.5 text-[11px]"
               >
                 <div className="flex min-w-0 items-start gap-1.5">
                   {step.status === 'running' ? (
-                    <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-[#0D6E6E]" />
+                    <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-[#2563EB]" />
                   ) : (
-                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-[#0F7B55]" />
+                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
                   )}
                   <div className="min-w-0">
                     <div className="font-medium text-zinc-800">
@@ -132,7 +132,7 @@ export function CitationPills({
           key={`${c.chunk_id}-${idx}`}
           type="button"
           onClick={() => onSelect(c)}
-          className="inline-flex items-center gap-1 rounded-lg border border-[rgba(16,27,30,0.09)] bg-white px-2.5 py-1 text-[12px] font-medium text-[#4A5A60] transition-colors hover:border-[#B9DEDC] hover:bg-[#E6F3F2] hover:text-[#0D6E6E]"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1 text-[12px] font-medium text-[#475569] transition-colors hover:border-[#BFDBFE] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
         >
           <FileText className="h-3 w-3 opacity-70" />
           <span className="max-w-[180px] truncate">{c.title}</span>

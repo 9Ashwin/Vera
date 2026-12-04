@@ -388,10 +388,10 @@ export function DeskLayout() {
   }
 
   const renderSidebarLinks = (onItemClick?: () => void) => (
-    <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+    <div className="flex-1 space-y-5 overflow-y-auto px-3 py-3.5">
       {navGroups.map((group) => (
         <div key={group.id}>
-          <div className="mb-1.5 px-2.5 text-[13px] font-medium text-[#9BB0B6]">
+          <div className="mb-1.5 px-2.5 text-[12px] font-medium text-[#64748B]">
             {group.label}
           </div>
           <div className="space-y-0.5">
@@ -406,10 +406,10 @@ export function DeskLayout() {
                   onClick={onItemClick}
                   className={({ isActive }) =>
                     cn(
-                      'group relative flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2EA6A6]/60',
+                      'group relative flex items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] transition-[background-color,color,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
                       isActive
-                        ? 'bg-[#1A343B] text-[#F4F7F8]'
-                        : 'text-[#9BB0B6] hover:bg-white/[0.08] hover:text-[#F4F7F8]',
+                        ? 'bg-white font-semibold text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-200/80'
+                        : 'font-medium text-[#475569] hover:bg-slate-900/[0.04] hover:text-[#0F172A]',
                     )
                   }
                 >
@@ -420,14 +420,14 @@ export function DeskLayout() {
                           className={cn(
                             'h-4 w-4 shrink-0 transition-colors duration-150',
                             isActive
-                              ? 'text-[#5CC4C4]'
-                              : 'text-[#9BB0B6] group-hover:text-[#F4F7F8]',
+                              ? 'text-[#2563EB]'
+                              : 'text-[#64748B] group-hover:text-[#0F172A]',
                           )}
                         />
                         <span className="truncate">{item.label}</span>
                       </span>
                       {item.badge ? (
-                        <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[#C82838] px-1.5 text-[12px] font-semibold text-white tabular-nums">
+                        <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose-50 px-1.5 text-[11px] font-semibold text-rose-700 ring-1 ring-rose-200/80 tabular-nums">
                           {item.badge > 99 ? '99+' : item.badge}
                         </span>
                       ) : null}
@@ -443,7 +443,7 @@ export function DeskLayout() {
   )
 
   return (
-    <div className="flex h-screen flex-col bg-[#F6F7F9] text-[#101B1E] md:flex-row">
+    <div className="flex h-screen flex-col bg-white text-[#0F172A] md:flex-row">
       <CommandPalette
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
@@ -456,19 +456,19 @@ export function DeskLayout() {
       />
 
       {/* Mobile Top Header (< md) */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.09] bg-[#0F1E22] px-4 text-[#F4F7F8] md:hidden">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200/80 bg-[#F8F9FB] px-4 text-[#0F172A] md:hidden">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
             aria-label={t('layout.openNavMenu')}
-            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[#F4F7F8] transition-colors duration-150 hover:bg-white/[0.08]"
+            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-[#475569] transition-colors duration-150 hover:bg-slate-900/[0.04] hover:text-[#0F172A]"
           >
             <Menu className="h-5 w-5" />
           </button>
           <Link to="/desk" className="flex items-center gap-2">
             <img src="/icons/vera-mascot.svg" alt="Vera" className="h-7 w-7" />
-            <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F4F7F8]">Vera</span>
+            <span className="text-[17px] font-bold tracking-[-0.02em] text-[#0F172A]">Vera</span>
           </Link>
         </div>
 
@@ -476,9 +476,9 @@ export function DeskLayout() {
           <button
             type="button"
             onClick={() => toggleLocale()}
-            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 text-[13px] font-medium text-[#F4F7F8] transition-colors duration-150 hover:bg-white/[0.12]"
+            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-slate-200/90 bg-white px-2.5 text-[13px] font-medium text-[#475569] shadow-2xs transition-colors duration-150 hover:bg-slate-50 hover:text-[#0F172A]"
           >
-            <Globe className="h-3.5 w-3.5 text-[#9BB0B6]" />
+            <Globe className="h-3.5 w-3.5 text-[#64748B]" />
             <span>{t('layout.switchLangShort')}</span>
           </button>
           <button
@@ -486,7 +486,7 @@ export function DeskLayout() {
             onClick={() => setVisitorPreviewOpen((v) => !v)}
             title={t('layout.visitorPreviewBtn')}
             aria-label={t('layout.visitorPreviewBtn')}
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/[0.06] text-[#F4F7F8] transition-colors duration-150 hover:bg-white/[0.12]"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200/90 bg-white text-[#475569] shadow-2xs transition-colors duration-150 hover:bg-slate-50 hover:text-[#0F172A]"
           >
             <MessageCircle className="h-4 w-4" />
           </button>
@@ -500,15 +500,15 @@ export function DeskLayout() {
             className="vera-backdrop fixed inset-0"
             onClick={() => setMobileNavOpen(false)}
           />
-          <aside className="vera-drawer-left relative z-10 flex h-full w-[268px] max-w-[84vw] flex-col bg-[#0F1E22] text-[#F4F7F8] shadow-2xl">
-            <div className="flex h-14 items-center justify-between border-b border-white/[0.09] px-4">
+          <aside className="vera-drawer-left relative z-10 flex h-full w-[268px] max-w-[84vw] flex-col border-r border-slate-200/80 bg-[#F8F9FB] text-[#0F172A] shadow-2xl">
+            <div className="flex h-14 items-center justify-between border-b border-slate-200/80 px-4">
               <Link
                 to="/desk"
                 onClick={() => setMobileNavOpen(false)}
                 className="flex items-center gap-2.5"
               >
                 <img src="/icons/vera-mascot.svg" alt="Vera" className="h-8 w-8" />
-                <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F4F7F8]">
+                <span className="text-[17px] font-bold tracking-[-0.02em] text-[#0F172A]">
                   Vera
                 </span>
               </Link>
@@ -516,15 +516,15 @@ export function DeskLayout() {
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
                 aria-label={t('layout.closeNavMenu')}
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[#9BB0B6] transition-colors duration-150 hover:bg-white/[0.08] hover:text-[#F4F7F8]"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[#64748B] transition-colors duration-150 hover:bg-slate-900/[0.04] hover:text-[#0F172A]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {workspaces.length > 0 && (
-              <div className="border-b border-white/[0.09] px-3 py-3">
-                <div className="mb-1.5 px-2 text-[13px] font-medium text-[#9BB0B6]">
+              <div className="border-b border-slate-200/80 px-3 py-3">
+                <div className="mb-1.5 px-2 text-[12px] font-medium text-[#64748B]">
                   {t('nav.switchStore')}
                 </div>
                 <div className="space-y-0.5">
@@ -538,12 +538,12 @@ export function DeskLayout() {
                         className={cn(
                           'flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors duration-150',
                           active
-                            ? 'bg-[#1A343B] font-medium text-[#F4F7F8]'
-                            : 'text-[#9BB0B6] hover:bg-white/[0.08] hover:text-[#F4F7F8]',
+                            ? 'bg-white font-semibold text-[#0F172A] shadow-2xs ring-1 ring-slate-200/80'
+                            : 'text-[#475569] hover:bg-slate-900/[0.04] hover:text-[#0F172A]',
                         )}
                       >
                         <span className="truncate">{w.name}</span>
-                        {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#5CC4C4]" />}
+                        {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />}
                       </button>
                     )
                   })}
@@ -553,7 +553,7 @@ export function DeskLayout() {
 
             {renderSidebarLinks(() => setMobileNavOpen(false))}
 
-            <div className="border-t border-white/[0.09] p-3">
+            <div className="border-t border-slate-200/80 p-3">
               <div className="flex items-center justify-between gap-2 px-2 py-1.5">
                 <div className="flex min-w-0 items-center gap-2.5">
                   <UserAvatar
@@ -563,10 +563,10 @@ export function DeskLayout() {
                     size="sm"
                   />
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-[#F4F7F8]">
+                    <div className="truncate text-[13px] font-medium text-[#0F172A]">
                       {profile?.name ?? operator?.name ?? t('layout.defaultAgentName')}
                     </div>
-                    <div className="truncate text-[13px] text-[#9BB0B6]">
+                    <div className="truncate text-[12px] text-[#64748B]">
                       {renderRoleLabel(operator?.role)}
                     </div>
                   </div>
@@ -575,7 +575,7 @@ export function DeskLayout() {
                   type="button"
                   onClick={handleLogout}
                   title={t('nav.logout')}
-                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#9BB0B6] transition-colors duration-150 hover:bg-white/[0.08] hover:text-[#F4F7F8]"
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#64748B] transition-colors duration-150 hover:bg-rose-50 hover:text-rose-600"
                 >
                   <LogOut className="h-4 w-4" />
                 </button>
@@ -585,17 +585,17 @@ export function DeskLayout() {
         </div>
       )}
 
-      {/* Desktop Architectural Marine-Slate Sidebar (228px) */}
-      <nav className="relative hidden w-[228px] shrink-0 flex-col border-r border-white/[0.08] bg-[#0F1E22] text-[#F4F7F8] md:flex">
+      {/* Desktop Cool Alabaster Sidebar (220px) */}
+      <nav className="relative hidden w-[220px] shrink-0 flex-col border-r border-slate-200/80 bg-[#F8F9FB] text-[#0F172A] md:flex">
         {/* Brand Masthead */}
         <div className="flex h-14 shrink-0 items-center justify-between px-4">
           <Link
             to="/desk"
             title="Vera"
-            className="flex items-center gap-2.5 transition-opacity duration-150 hover:opacity-90"
+            className="flex items-center gap-2.5 transition-opacity duration-150 hover:opacity-85"
           >
-            <img src="/icons/vera-mascot.svg" alt="Vera" className="h-8 w-8" />
-            <span className="text-[17px] font-bold tracking-[-0.02em] text-[#F4F7F8]">Vera</span>
+            <img src="/icons/vera-mascot.svg" alt="Vera" className="h-7 w-7" />
+            <span className="text-[17px] font-bold tracking-[-0.02em] text-[#0F172A]">Vera</span>
           </Link>
         </div>
 
@@ -608,15 +608,15 @@ export function DeskLayout() {
               setProfileOpen(false)
             }}
             title={t('layout.currentStoreTitle', { name: currentWsLabel })}
-            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-white/[0.09] bg-white/[0.04] px-2.5 py-2 text-left transition-colors duration-150 ease-out hover:bg-white/[0.08]"
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-2.5 py-2 text-left shadow-2xs transition-colors duration-150 ease-out hover:border-slate-300 hover:bg-slate-50/70"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <Building2 className="h-4 w-4 shrink-0 text-[#5CC4C4]" />
-              <span className="truncate text-[13px] font-medium text-[#F4F7F8]">
+              <Building2 className="h-4 w-4 shrink-0 text-[#2563EB]" />
+              <span className="truncate text-[13px] font-medium text-[#0F172A]">
                 {currentWsLabel}
               </span>
             </span>
-            <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-[#9BB0B6]" />
+            <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
           </button>
         </div>
 
@@ -624,20 +624,20 @@ export function DeskLayout() {
         <PopoverPanel
           open={wsPopoverOpen}
           onClose={() => setWsPopoverOpen(false)}
-          className="absolute top-14 left-[236px] w-72 text-[#101B1E]"
+          className="absolute top-14 left-[228px] w-72 text-[#0F172A]"
         >
           <div className="flex items-center justify-between border-b border-[var(--vera-border-hairline)] pb-2.5">
-            <span className="text-[13px] font-semibold text-[#101B1E]">{t('nav.switchStore')}</span>
+            <span className="text-[13px] font-semibold text-[#0F172A]">{t('nav.switchStore')}</span>
             <button
               type="button"
               onClick={() => setWsPopoverOpen(false)}
-              className="cursor-pointer rounded-md p-1 text-[#64767E] transition-colors duration-150 hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+              className="cursor-pointer rounded-md p-1 text-[#64748B] transition-colors duration-150 hover:bg-[#F1F5F9] hover:text-[#0F172A]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
           {wsNotice && (
-            <p className="mt-2 rounded-lg bg-[#C82838]/[0.08] px-2.5 py-1.5 text-[13px] text-[#C82838]">
+            <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[13px] text-rose-700">
               {wsNotice}
             </p>
           )}
@@ -652,15 +652,15 @@ export function DeskLayout() {
                   className={cn(
                     'flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-[13px] transition-colors duration-150',
                     active
-                      ? 'bg-[#E6F3F2] font-semibold text-[#095757]'
-                      : 'text-[#101B1E] hover:bg-[#F6F7F9]',
+                      ? 'bg-[#EFF6FF] font-semibold text-[#1D4ED8]'
+                      : 'text-[#0F172A] hover:bg-[#F8FAFC]',
                   )}
                 >
                   <div className="min-w-0">
                     <div className="truncate">{w.name}</div>
-                    <div className="text-[12px] text-[#64767E]">{renderRoleLabel(w.role)}</div>
+                    <div className="text-[12px] text-[#64748B]">{renderRoleLabel(w.role)}</div>
                   </div>
-                  {active && <Check className="h-4 w-4 shrink-0 text-[#0D6E6E]" />}
+                  {active && <Check className="h-4 w-4 shrink-0 text-[#2563EB]" />}
                 </button>
               )
             })}
@@ -671,7 +671,7 @@ export function DeskLayout() {
               onSubmit={(e) => void handleCreateWorkspace(e)}
               className="mt-3 border-t border-[var(--vera-border-hairline)] pt-3"
             >
-              <div className="mb-1.5 text-[13px] font-medium text-[#4A5A60]">
+              <div className="mb-1.5 text-[13px] font-medium text-[#475569]">
                 {t('layout.createStoreTitle')}
               </div>
               <div className="flex gap-1.5">
@@ -679,12 +679,12 @@ export function DeskLayout() {
                   value={newWsName}
                   onChange={(e) => setNewWsName(e.target.value)}
                   placeholder={t('layout.createStorePlaceholder')}
-                  className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--vera-border-control)] bg-white px-2.5 text-[13px] text-[#101B1E] placeholder:text-[#64767E] focus:border-[#0D6E6E] focus:outline-none"
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--vera-border-control)] bg-white px-2.5 text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
                 />
                 <button
                   type="submit"
                   disabled={creatingWs || !newWsName.trim()}
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#0D6E6E] px-2.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[#095757] disabled:opacity-40"
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[#1E293B] disabled:opacity-40"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   {t('common.create')}
@@ -698,18 +698,18 @@ export function DeskLayout() {
         {renderSidebarLinks()}
 
         {/* Bottom Utility Zone: Quick Search, Language + Visitor Preview, Operator Profile */}
-        <div className="shrink-0 space-y-1.5 border-t border-white/[0.09] p-3">
+        <div className="shrink-0 space-y-1.5 border-t border-slate-200/80 p-3">
           <button
             type="button"
             onClick={() => setCmdOpen(true)}
             title={t('layout.cmdButtonTitle')}
-            className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-[#9BB0B6] transition-colors duration-150 ease-out hover:bg-white/[0.08] hover:text-[#F4F7F8]"
+            className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-[#475569] transition-colors duration-150 ease-out hover:bg-slate-900/[0.04] hover:text-[#0F172A]"
           >
             <span className="flex items-center gap-2">
-              <Search className="h-4 w-4" />
+              <Search className="h-4 w-4 text-[#64748B]" />
               <span>{t('layout.quickSearchBtn')}</span>
             </span>
-            <kbd className="rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 font-sans text-[12px] text-[#9BB0B6]">
+            <kbd className="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-[11px] font-medium text-[#64748B] shadow-2xs">
               ⌘K
             </kbd>
           </button>
@@ -720,10 +720,10 @@ export function DeskLayout() {
               onClick={() => setVisitorPreviewOpen((v) => !v)}
               title={t('nav.switchToVisitor')}
               className={cn(
-                'flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[13px] font-medium transition-colors duration-150 ease-out',
+                'flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[13px] font-medium shadow-2xs transition-colors duration-150 ease-out',
                 visitorPreviewOpen
-                  ? 'border-[#5CC4C4]/40 bg-[#1A343B] text-[#F4F7F8]'
-                  : 'border-white/[0.09] bg-white/[0.04] text-[#9BB0B6] hover:bg-white/[0.08] hover:text-[#F4F7F8]',
+                  ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]'
+                  : 'border-slate-200/90 bg-white text-[#475569] hover:border-slate-300 hover:text-[#0F172A]',
               )}
             >
               <MessageCircle className="h-3.5 w-3.5 shrink-0" />
@@ -734,9 +734,9 @@ export function DeskLayout() {
               type="button"
               onClick={() => toggleLocale()}
               title={t('layout.cmdSwitchLang')}
-              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.09] bg-white/[0.04] px-2 py-1.5 text-[13px] font-medium text-[#9BB0B6] transition-colors duration-150 ease-out hover:bg-white/[0.08] hover:text-[#F4F7F8]"
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-slate-200/90 bg-white px-2 py-1.5 text-[13px] font-medium text-[#475569] shadow-2xs transition-colors duration-150 ease-out hover:border-slate-300 hover:text-[#0F172A]"
             >
-              <Globe className="h-3.5 w-3.5 shrink-0" />
+              <Globe className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
               <span>{t('layout.switchLangShort')}</span>
             </button>
           </div>
@@ -750,7 +750,7 @@ export function DeskLayout() {
             title={t('layout.profileTriggerTitle', {
               name: profile?.name ?? operator?.name ?? t('layout.defaultAgentName'),
             })}
-            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors duration-150 ease-out hover:bg-white/[0.08]"
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors duration-150 ease-out hover:bg-slate-900/[0.04]"
           >
             <UserAvatar
               src={profile?.avatar_url || 'preset:agent-luna'}
@@ -759,10 +759,10 @@ export function DeskLayout() {
               size="sm"
             />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium text-[#F4F7F8]">
+              <div className="truncate text-[13px] font-medium text-[#0F172A]">
                 {profile?.name ?? operator?.name ?? t('layout.defaultAgentName')}
               </div>
-              <div className="truncate text-[13px] text-[#9BB0B6]">
+              <div className="truncate text-[12px] text-[#64748B]">
                 {renderRoleLabel(operator?.role)}
               </div>
             </div>
@@ -773,22 +773,22 @@ export function DeskLayout() {
         <PopoverPanel
           open={profileOpen}
           onClose={() => setProfileOpen(false)}
-          className="absolute bottom-4 left-[236px] w-80 p-4 text-[#101B1E]"
+          className="absolute bottom-4 left-[228px] w-80 p-4 text-[#0F172A]"
         >
           <div className="flex items-center justify-between border-b border-[var(--vera-border-hairline)] pb-3">
             <div className="flex items-center gap-2.5">
               <UserAvatar src={profileAvatar} name={profileName} status={profileStatus} size="lg" />
               <div className="min-w-0">
-                <div className="truncate text-[13px] font-semibold text-[#101B1E]">
+                <div className="truncate text-[13px] font-semibold text-[#0F172A]">
                   {profile?.name ?? operator?.name}
                 </div>
-                <div className="truncate text-[13px] text-[#64767E]">{operator?.email}</div>
+                <div className="truncate text-[12px] text-[#64748B]">{operator?.email}</div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setProfileOpen(false)}
-              className="cursor-pointer rounded-md p-1 text-[#64767E] transition-colors duration-150 hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+              className="cursor-pointer rounded-md p-1 text-[#64748B] transition-colors duration-150 hover:bg-[#F1F5F9] hover:text-[#0F172A]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -796,25 +796,25 @@ export function DeskLayout() {
 
           <form onSubmit={(e) => void handleSaveProfile(e)} className="mt-3 space-y-3">
             <div>
-              <label className="mb-1 block text-[13px] font-medium text-[#4A5A60]">
+              <label className="mb-1 block text-[13px] font-medium text-[#475569]">
                 {t('layout.profileNickname')}
               </label>
               <input
                 value={profileName}
                 onChange={(e) => setProfileName(e.target.value)}
-                className="h-9 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-[13px] text-[#101B1E] focus:border-[#0D6E6E] focus:outline-none"
+                className="h-9 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-[13px] font-medium text-[#4A5A60]">
+              <label className="mb-1 block text-[13px] font-medium text-[#475569]">
                 {t('layout.profileStatus')}
               </label>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { id: 'online' as const, label: t('layout.statusOnline'), dot: 'bg-[#0F7B55]' },
-                  { id: 'busy' as const, label: t('layout.statusBusy'), dot: 'bg-[#B45309]' },
-                  { id: 'away' as const, label: t('layout.statusAway'), dot: 'bg-[#64767E]' },
+                  { id: 'online' as const, label: t('layout.statusOnline'), dot: 'bg-emerald-500' },
+                  { id: 'busy' as const, label: t('layout.statusBusy'), dot: 'bg-amber-500' },
+                  { id: 'away' as const, label: t('layout.statusAway'), dot: 'bg-slate-400' },
                 ].map((st) => (
                   <button
                     key={st.id}
@@ -823,11 +823,11 @@ export function DeskLayout() {
                     className={cn(
                       'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border py-1.5 text-[13px] font-medium transition-colors duration-150',
                       profileStatus === st.id
-                        ? 'border-[#0D6E6E] bg-[#E6F3F2] text-[#095757]'
-                        : 'border-[var(--vera-border-control)] bg-white text-[#4A5A60] hover:bg-[#F6F7F9]',
+                        ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]'
+                        : 'border-[var(--vera-border-control)] bg-white text-[#475569] hover:bg-[#F8FAFC]',
                     )}
                   >
-                    <span className={cn('h-2 w-2 rounded-full', st.dot)} />
+                    <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
                     {st.label}
                   </button>
                 ))}
@@ -836,7 +836,7 @@ export function DeskLayout() {
 
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[13px] font-medium text-[#4A5A60]">
+                <span className="text-[13px] font-medium text-[#475569]">
                   {t('layout.profileAvatar')}
                 </span>
                 <input
@@ -849,7 +849,7 @@ export function DeskLayout() {
                 <button
                   type="button"
                   onClick={() => avatarInputRef.current?.click()}
-                  className="inline-flex cursor-pointer items-center gap-1 text-[13px] font-medium text-[#0D6E6E] hover:text-[#095757] hover:underline"
+                  className="inline-flex cursor-pointer items-center gap-1 text-[13px] font-medium text-[#2563EB] hover:text-[#1D4ED8] hover:underline"
                 >
                   <Camera className="h-3.5 w-3.5" />
                   {t('layout.uploadAvatar')}
@@ -864,7 +864,7 @@ export function DeskLayout() {
                     className={cn(
                       'cursor-pointer rounded-full p-0.5 transition-opacity duration-150',
                       profileAvatar === p.id
-                        ? 'ring-2 ring-[#0D6E6E]'
+                        ? 'ring-2 ring-[#2563EB]'
                         : 'opacity-80 hover:opacity-100',
                     )}
                     title={p.label}
@@ -878,7 +878,7 @@ export function DeskLayout() {
             <button
               type="submit"
               disabled={savingProfile}
-              className="h-9 w-full cursor-pointer rounded-lg bg-[#0D6E6E] text-[13px] font-medium text-white shadow-2xs transition-colors duration-150 hover:bg-[#095757] disabled:opacity-40"
+              className="h-9 w-full cursor-pointer rounded-lg bg-[#0F172A] text-[13px] font-medium text-white shadow-2xs transition-colors duration-150 hover:bg-[#1E293B] disabled:opacity-40"
             >
               {savingProfile ? t('common.saving') : t('layout.saveProfile')}
             </button>
@@ -888,7 +888,7 @@ export function DeskLayout() {
             <button
               type="button"
               onClick={handleLogout}
-              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 text-[13px] font-medium text-[#4A5A60] transition-colors duration-150 hover:bg-[#C82838]/[0.08] hover:text-[#C82838]"
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg py-2 text-[13px] font-medium text-[#475569] transition-colors duration-150 hover:bg-rose-50 hover:text-rose-600"
             >
               <LogOut className="h-4 w-4" />
               {t('nav.logout')}
@@ -900,17 +900,17 @@ export function DeskLayout() {
       {/* Main Workspace Stage */}
       <div
         key={operator?.workspace_id ?? 'ws'}
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#F6F7F9]"
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white"
       >
         {operator?.must_change_password && (
-          <div className="flex items-center justify-between gap-3 border-b border-[#B45309]/25 bg-[#B45309]/[0.08] px-5 py-2.5 text-[13px] text-[#B45309]">
+          <div className="flex items-center justify-between gap-3 border-b border-amber-200/80 bg-amber-50/80 px-5 py-2.5 text-[13px] text-amber-800">
             <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 shrink-0" />
+              <KeyRound className="h-4 w-4 shrink-0 text-amber-600" />
               <span>{t('layout.mustChangePasswordBanner')}</span>
             </div>
             <Link
               to="/desk/settings?tab=security"
-              className="shrink-0 rounded-lg bg-[#B45309] px-3 py-1 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[#92400E]"
+              className="shrink-0 rounded-lg bg-[#0F172A] px-3 py-1 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[#1E293B]"
             >
               {t('layout.mustChangePasswordCta')}
             </Link>
@@ -933,14 +933,14 @@ export function DeskLayout() {
         {/* Slide-Over Visitor Chat Preview Drawer */}
         {visitorPreviewOpen && (
           <div className="vera-drawer-right fixed inset-y-0 right-0 z-40 flex w-[410px] max-w-[94vw] flex-col border-l border-[var(--vera-border-hairline)] bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[var(--vera-border-hairline)] bg-[#F6F7F9] px-4 py-3">
+            <div className="flex items-center justify-between border-b border-[var(--vera-border-hairline)] bg-[#F8F9FB] px-4 py-3">
               <div className="flex items-center gap-2.5">
-                <MessageCircle className="h-4 w-4 text-[#0D6E6E]" />
+                <MessageCircle className="h-4 w-4 text-[#2563EB]" />
                 <div>
-                  <div className="text-[13px] font-semibold text-[#101B1E]">
+                  <div className="text-[13px] font-semibold text-[#0F172A]">
                     {t('layout.visitorPreviewTitle')}
                   </div>
-                  <div className="text-[13px] text-[#64767E]">{currentWsLabel}</div>
+                  <div className="text-[12px] text-[#64748B]">{currentWsLabel}</div>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -949,7 +949,7 @@ export function DeskLayout() {
                   target="_blank"
                   rel="noreferrer"
                   title={t('layout.visitorOpenNewTab')}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--vera-border-control)] bg-white px-2.5 py-1 text-[13px] font-medium text-[#4A5A60] transition-colors duration-150 hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--vera-border-control)] bg-white px-2.5 py-1 text-[13px] font-medium text-[#475569] transition-colors duration-150 hover:bg-[#F8FAFC] hover:text-[#0F172A]"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span>{t('layout.visitorOpenNewTab')}</span>
@@ -958,7 +958,7 @@ export function DeskLayout() {
                   type="button"
                   onClick={() => setVisitorPreviewOpen(false)}
                   aria-label={t('common.close')}
-                  className="cursor-pointer rounded-lg p-1.5 text-[#64767E] transition-colors duration-150 hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                  className="cursor-pointer rounded-lg p-1.5 text-[#64748B] transition-colors duration-150 hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                 >
                   <X className="h-4 w-4" />
                 </button>

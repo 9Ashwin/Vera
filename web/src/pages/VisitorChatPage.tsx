@@ -51,7 +51,7 @@ import { StructuredCard } from '@/components/StructuredCard'
 import { UserAvatar } from '@/components/Avatar'
 import { cn, formatTime } from '@/components/ui'
 
-const PETROL_TEAL = '#0D6E6E'
+const PRECISION_COBALT = '#2563EB'
 
 export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) {
   const { locale, setLocale, t } = useI18n()
@@ -197,17 +197,19 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       return nextMsgs
     })
     setApprovals(apps)
-    const opMsg = [...nextMsgs]
-      .reverse()
-      .find(
-        (m) =>
-          (m.role === 'operator' || (m.role === 'system' && m.metadata?.event === 'operator_claimed')) &&
-          typeof m.metadata?.operator_name === 'string' &&
-          m.metadata.operator_name.trim() !== '',
-      )
-    if (opMsg && typeof opMsg.metadata?.operator_name === 'string') {
-      setLiveOperatorName(opMsg.metadata.operator_name)
-    } else if (detail.conversation.status !== 'human_handling') {
+    if (detail.conversation.status === 'human_handling') {
+      const opMsg = [...nextMsgs]
+        .reverse()
+        .find(
+          (m) =>
+            (m.role === 'operator' || (m.role === 'system' && m.metadata?.event === 'operator_claimed')) &&
+            typeof m.metadata?.operator_name === 'string' &&
+            m.metadata.operator_name.trim() !== '',
+        )
+      if (opMsg && typeof opMsg.metadata?.operator_name === 'string') {
+        setLiveOperatorName(opMsg.metadata.operator_name)
+      }
+    } else {
       setLiveOperatorName('')
     }
     if (detail.conversation.status === 'human_handling' && !detail.conversation.assigned_operator_id) {
@@ -652,7 +654,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   }
 
   const brandName = widgetCfg?.brand_name || t('visitor.defaultBrandName')
-  const brandAccent = widgetCfg?.primary_color || PETROL_TEAL
+  const brandAccent = widgetCfg?.primary_color || PRECISION_COBALT
   const visibleApprovals = approvals.slice(-3)
 
   const statusText = useMemo(() => {
@@ -675,14 +677,14 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
 
   const statusDotClass =
     activeConv?.status === 'human_handling' && !activeConv.assigned_operator_id
-      ? 'bg-[#B45309]'
+      ? 'bg-amber-500'
       : activeConv?.status === 'awaiting_approval'
-        ? 'bg-[#B45309]'
+        ? 'bg-amber-500'
         : activeConv?.status === 'resolved'
-          ? 'bg-[#64767E]'
+          ? 'bg-slate-400'
           : activeConv?.status === 'human_handling'
-            ? 'bg-[#1D5FA7]'
-            : 'bg-[#0F7B55]'
+            ? 'bg-[#2563EB]'
+            : 'bg-emerald-500'
 
   const starterPrompts = (() => {
     if (locale === 'en') {
@@ -704,12 +706,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
 
   // Shared Conversation Stage (used in both full-canvas standalone Chat mode and /embed iframe mode)
   const conversationStage = (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white text-[#101B1E]">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white text-[#0F172A]">
       {/* Conversation Status Header */}
       <header
         className={cn(
-          'flex shrink-0 items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] px-4 sm:px-6',
-          embedMode ? 'h-14 bg-[#0F1E22] text-white' : 'h-14 bg-white text-[#101B1E]',
+          'flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 px-4 sm:px-6',
+          embedMode ? 'bg-[#F8F9FB] text-[#0F172A]' : 'bg-white text-[#0F172A]',
         )}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -718,7 +720,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               type="button"
               onClick={() => setHistoryOpen(true)}
               aria-label={t('visitor.openMenuAria')}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[rgba(16,27,30,0.16)] text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] lg:hidden"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200/90 text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] lg:hidden"
             >
               <History className="h-4 w-4" />
             </button>
@@ -730,20 +732,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             status="online"
           />
           <div className="min-w-0">
-            <div
-              className={cn(
-                'truncate text-[14px] font-semibold leading-tight',
-                embedMode ? 'text-white' : 'text-[#101B1E]',
-              )}
-            >
-              {embedMode ? brandName : liveOperatorName || brandName}
+            <div className="truncate text-[14px] font-semibold leading-tight text-[#0F172A]">
+              {!embedMode && activeConv?.status === 'human_handling' && liveOperatorName
+                ? liveOperatorName
+                : brandName}
             </div>
-            <div
-              className={cn(
-                'mt-0.5 flex items-center gap-1.5 text-[12px]',
-                embedMode ? 'text-[#9BB0B6]' : 'text-[#64767E]',
-              )}
-            >
+            <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-[#64748B]">
               <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', statusDotClass)} />
               <span className="truncate">{statusText}</span>
             </div>
@@ -754,12 +748,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           <button
             type="button"
             onClick={() => void openOrderPicker('all')}
-            className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors',
-              embedMode
-                ? 'text-[#F4F7F8] hover:bg-white/10'
-                : 'text-[#4A5A60] hover:bg-[#EEF1F4] hover:text-[#101B1E]',
-            )}
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
             title={t('visitor.sendOrder')}
           >
             <Package className="h-3.5 w-3.5" />
@@ -770,12 +759,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             <button
               type="button"
               onClick={() => void handleDirectHandoff()}
-              className={cn(
-                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors',
-                embedMode
-                  ? 'bg-white/12 text-white hover:bg-white/20'
-                  : 'border border-[rgba(16,27,30,0.16)] bg-white text-[#101B1E] hover:bg-[#EEF1F4]',
-              )}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#0F172A] shadow-2xs transition-colors hover:border-slate-300 hover:bg-[#F8FAFC]"
               title={t('visitor.requestHumanTitle')}
             >
               <Headphones className="h-3.5 w-3.5" />
@@ -787,12 +771,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             type="button"
             disabled={clearingContext || !activeConv}
             onClick={() => void handleClearContext()}
-            className={cn(
-              'inline-flex items-center gap-1 rounded-lg p-2 text-[13px] font-medium transition-colors disabled:opacity-40',
-              embedMode
-                ? 'text-[#9BB0B6] hover:bg-white/10 hover:text-white'
-                : 'text-[#64767E] hover:bg-[#EEF1F4] hover:text-[#101B1E]',
-            )}
+            className="inline-flex items-center gap-1 rounded-lg p-2 text-[13px] font-medium text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] disabled:opacity-40"
             title={t('visitor.clearContext')}
             aria-label={t('visitor.clearContext')}
           >
@@ -802,12 +781,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           <button
             type="button"
             onClick={() => setCsatOpen(true)}
-            className={cn(
-              'inline-flex items-center gap-1 rounded-lg p-2 text-[13px] font-medium transition-colors',
-              embedMode
-                ? 'text-[#9BB0B6] hover:bg-white/10 hover:text-white'
-                : 'text-[#64767E] hover:bg-[#EEF1F4] hover:text-[#101B1E]',
-            )}
+            className="inline-flex items-center gap-1 rounded-lg p-2 text-[13px] font-medium text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
             title={t('visitor.rateBtnTitle')}
             aria-label={t('visitor.rateBtnTitle')}
           >
@@ -818,7 +792,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="inline-flex items-center rounded-lg p-2 text-[#9BB0B6] transition-colors hover:bg-white/10 hover:text-white"
+              className="inline-flex items-center rounded-lg p-2 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
               title={t('visitor.historyBtnTitle')}
               aria-label={t('visitor.historyBtnTitle')}
             >
@@ -834,15 +808,15 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           className={cn(
             'flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-[13px] sm:px-6',
             activeConv.assigned_operator_id
-              ? 'border-[#B9DEDC] bg-[#E6F3F2] text-[#0F1E22]'
+              ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#0F172A]'
               : 'border-amber-200 bg-amber-50 text-amber-950',
           )}
         >
           <div className="flex min-w-0 items-center gap-2">
             {activeConv.assigned_operator_id ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0F7B55]" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#2563EB]" />
             ) : (
-              <Clock className="h-4 w-4 shrink-0 text-[#B45309]" />
+              <Clock className="h-4 w-4 shrink-0 text-amber-600" />
             )}
             <span className="truncate">
               {activeConv.assigned_operator_id
@@ -874,9 +848,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
 
       {/* Resolved Banner */}
       {activeConv?.status === 'resolved' && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] px-4 py-2 text-[13px] text-[#4A5A60] sm:px-6">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-[#F8FAFC] px-4 py-2 text-[13px] text-[#475569] sm:px-6">
           <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0F7B55]" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
             {t('visitor.resolvedBanner')}
           </span>
           <div className="flex shrink-0 items-center gap-3">
@@ -884,7 +858,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               <button
                 type="button"
                 onClick={() => setCsatOpen(true)}
-                className="font-medium text-[#0D6E6E] transition-colors hover:text-[#095757] hover:underline"
+                className="font-medium text-[#2563EB] transition-colors hover:text-[#1D4ED8] hover:underline"
               >
                 {t('visitor.rateSessionLink')}
               </button>
@@ -892,7 +866,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             <button
               type="button"
               onClick={() => void handleNewConversation()}
-              className="rounded-lg bg-[#0D6E6E] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-[#095757]"
+              className="rounded-lg bg-[#0F172A] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-[#1E293B]"
             >
               {t('visitor.newChat')}
             </button>
@@ -902,12 +876,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
 
       {/* Ephemeral Notice Strip */}
       {notice && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#B9DEDC] bg-[#E6F3F2] px-4 py-2 text-[13px] text-[#0F1E22] sm:px-6">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2 text-[13px] text-[#0F172A] sm:px-6">
           <span className="truncate">{notice}</span>
           <button
             type="button"
             onClick={() => setNotice(null)}
-            className="shrink-0 rounded p-0.5 text-[#4A5A60] transition-colors hover:text-[#101B1E]"
+            className="shrink-0 rounded p-0.5 text-[#475569] transition-colors hover:text-[#0F172A]"
             aria-label={t('common.close')}
           >
             <X className="h-4 w-4" />
@@ -926,27 +900,27 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           <div className="space-y-5">
             {/* Clean Welcome Section (direct H2, 1-line subtitle, hairline-divided starter rows) */}
             <section className="pb-2">
-              <h2 className="text-[18px] font-semibold tracking-tight text-[#101B1E]">
+              <h2 className="text-[18px] font-semibold tracking-tight text-[#0F172A]">
                 {visitor?.name
                   ? t('visitor.welcomeNamed', { name: visitor.name })
                   : t('visitor.welcomeGuest')}
               </h2>
-              <p className="mt-1 max-w-[65ch] text-[14px] leading-relaxed text-[#4A5A60]">
+              <p className="mt-1 max-w-[65ch] text-[14px] leading-relaxed text-[#475569]">
                 {widgetCfg?.welcome_message ||
                   (locale === 'zh' && proactive?.greeting) ||
                   t('visitor.welcomeSubtitle')}
               </p>
 
-              <div className="mt-4 border-y border-[rgba(16,27,30,0.09)]">
+              <div className="mt-4 border-y border-slate-200/80">
                 {starterPrompts.map((item) => (
                   <button
                     key={item.label}
                     type="button"
                     onClick={() => void handleSend(item.prompt)}
-                    className="starter-row flex w-full items-center justify-between gap-3 px-2 py-3 text-left text-[14px] text-[#101B1E] hover:bg-[#F6F7F9] hover:text-[#0D6E6E]"
+                    className="starter-row flex w-full items-center justify-between gap-3 px-2 py-3 text-left text-[14px] text-[#0F172A] hover:bg-[#F8FAFC] hover:text-[#2563EB]"
                   >
                     <span className="min-w-0 truncate">{item.label}</span>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-[#0D6E6E]">
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-[#2563EB]">
                       {t('visitor.askPromptCta')}
                       <ArrowRight className="h-3.5 w-3.5" />
                     </span>
@@ -963,14 +937,14 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 if (m.metadata?.event === 'context_cleared') {
                   return (
                     <div key={m.id} className="flex items-center gap-3 py-2">
-                      <div className="h-px flex-1 bg-[rgba(16,27,30,0.12)]" />
-                      <span className="text-[12px] text-[#64767E]">{t('wb.contextClearedDivider')}</span>
-                      <div className="h-px flex-1 bg-[rgba(16,27,30,0.12)]" />
+                      <div className="h-px flex-1 bg-slate-200" />
+                      <span className="text-[12px] text-[#64748B]">{t('wb.contextClearedDivider')}</span>
+                      <div className="h-px flex-1 bg-slate-200" />
                     </div>
                   )
                 }
                 return (
-                  <div key={m.id} className="py-1 text-center text-[12px] text-[#64767E]">
+                  <div key={m.id} className="py-1 text-center text-[12px] text-[#64748B]">
                     {m.content}
                   </div>
                 )
@@ -988,8 +962,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   key={m.id}
                   className={cn('flex flex-col', isVisitor ? 'items-end' : 'items-start')}
                 >
-                  <div className="mb-1 flex items-center gap-2 px-1 text-[12px] text-[#64767E]">
-                    <span className="font-medium text-[#4A5A60]">
+                  <div className="mb-1 flex items-center gap-2 px-1 text-[12px] text-[#64748B]">
+                    <span className="font-medium text-[#475569]">
                       {isVisitor
                         ? t('visitor.senderYou')
                         : m.role === 'operator'
@@ -1007,8 +981,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                       isVisitor
                         ? 'rounded-tr-sm text-white'
                         : m.role === 'operator'
-                          ? 'rounded-tl-sm border border-[#B9DEDC] bg-[#E6F3F2]/55 text-[#101B1E]'
-                          : 'rounded-tl-sm border border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] text-[#101B1E]',
+                          ? 'rounded-tl-sm border border-[#BFDBFE] bg-[#EFF6FF]/65 text-[#0F172A]'
+                          : 'rounded-tl-sm border border-slate-200/80 bg-[#F8FAFC] text-[#0F172A]',
                     )}
                     style={isVisitor ? { backgroundColor: brandAccent } : undefined}
                   >
@@ -1069,16 +1043,16 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                     )}
 
                     {!isVisitor && !m.id.startsWith('temp-') && (
-                      <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-[rgba(16,27,30,0.08)] pt-2 text-[#64767E]">
+                      <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-slate-200/70 pt-2 text-[#64748B]">
                         <button
                           type="button"
                           onClick={() => void handleCopy(m.id, m.content)}
-                          className="rounded-md p-1.5 transition-colors hover:bg-white hover:text-[#101B1E]"
+                          className="rounded-md p-1.5 transition-colors hover:bg-white hover:text-[#0F172A]"
                           title={t('visitor.copyReplyTitle')}
                           aria-label={t('visitor.copyReplyTitle')}
                         >
                           {copiedId === m.id ? (
-                            <Check className="h-3.5 w-3.5 text-[#0F7B55]" />
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
                           ) : (
                             <Copy className="h-3.5 w-3.5" />
                           )}
@@ -1088,7 +1062,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                           onClick={() => void handleThumb(m.id, 'up')}
                           className={cn(
                             'rounded-md p-1.5 transition-colors hover:bg-white',
-                            feedbackMap[m.id] === 'up' && 'text-[#0D6E6E]',
+                            feedbackMap[m.id] === 'up' && 'text-[#2563EB]',
                           )}
                           title={t('visitor.helpfulTitle')}
                           aria-label={t('visitor.helpfulTitle')}
@@ -1100,7 +1074,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                           onClick={() => void handleThumb(m.id, 'down')}
                           className={cn(
                             'rounded-md p-1.5 transition-colors hover:bg-white',
-                            feedbackMap[m.id] === 'down' && 'text-[#C82838]',
+                            feedbackMap[m.id] === 'down' && 'text-rose-600',
                           )}
                           title={t('visitor.notHelpfulTitle')}
                           aria-label={t('visitor.notHelpfulTitle')}
@@ -1117,10 +1091,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             {/* Live Streaming Assistant Message */}
             {sending && (
               <div className="flex flex-col items-start">
-                <div className="mb-1 px-1 text-[12px] text-[#64767E]">
+                <div className="mb-1 px-1 text-[12px] text-[#64748B]">
                   {t('visitor.replyingStatus')}
                 </div>
-                <div className="w-full max-w-[65ch] rounded-2xl rounded-tl-sm border border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] px-4 py-3 text-[14px]">
+                <div className="w-full max-w-[65ch] rounded-2xl rounded-tl-sm border border-slate-200/80 bg-[#F8FAFC] px-4 py-3 text-[14px]">
                   {(streamingReasoning || liveSteps.length > 0) && (
                     <ExecutionTraceBlock
                       reasoning={streamingReasoning}
@@ -1131,8 +1105,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   {streamingText ? (
                     <MarkdownBody content={streamingText} />
                   ) : (
-                    <span className="inline-flex items-center gap-2 text-[13px] text-[#4A5A60]">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#0D6E6E]" />
+                    <span className="inline-flex items-center gap-2 text-[13px] text-[#475569]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB]" />
                       {t('visitor.checkingStatus')}
                     </span>
                   )}
@@ -1164,14 +1138,14 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   className={cn(
                     'max-w-[65ch] rounded-xl border p-4 text-[13px] transition-colors',
                     isPending
-                      ? 'border-[#B9DEDC] bg-[#E6F3F2]/60'
+                      ? 'border-slate-200/90 border-l-[3px] border-l-[#2563EB] bg-white shadow-xs'
                       : isApproved
-                        ? 'border-emerald-200 bg-emerald-50/70'
-                        : 'border-[rgba(16,27,30,0.12)] bg-[#F6F7F9]',
+                        ? 'border-emerald-200/80 bg-emerald-50/50'
+                        : 'border-slate-200/80 bg-[#F8FAFC]',
                   )}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#101B1E]">
+                    <span className="font-semibold text-[#0F172A]">
                       {isPending
                         ? app.kind === 'confirmation'
                           ? t('visitor.approvalConfirmTitle')
@@ -1184,20 +1158,20 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                       className={cn(
                         'inline-flex items-center gap-1.5 text-[12px] font-medium',
                         isPending
-                          ? 'text-[#0D6E6E]'
+                          ? 'text-[#2563EB]'
                           : isApproved
-                            ? 'text-[#0F7B55]'
-                            : 'text-[#C82838]',
+                            ? 'text-emerald-700'
+                            : 'text-rose-600',
                       )}
                     >
                       <span
                         className={cn(
                           'h-1.5 w-1.5 rounded-full',
                           isPending
-                            ? 'bg-[#0D6E6E]'
+                            ? 'bg-[#2563EB]'
                             : isApproved
-                              ? 'bg-[#0F7B55]'
-                              : 'bg-[#C82838]',
+                              ? 'bg-emerald-500'
+                              : 'bg-rose-500',
                         )}
                       />
                       {isPending
@@ -1209,18 +1183,18 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                           : t('visitor.approvalRejected')}
                     </span>
                   </div>
-                  <p className="mt-1.5 leading-relaxed text-[#4A5A60]">{app.summary}</p>
+                  <p className="mt-1.5 leading-relaxed text-[#475569]">{app.summary}</p>
                   {!isPending && app.decision_note && (
-                    <p className="mt-1.5 text-[12px] text-[#64767E]">
+                    <p className="mt-1.5 text-[12px] text-[#64748B]">
                       {t('visitor.approvalNote', { note: app.decision_note })}
                     </p>
                   )}
                   {isPending && app.kind === 'confirmation' && (
-                    <div className="mt-3 flex gap-2">
+                    <div className="mt-3.5 flex gap-2.5">
                       <button
                         type="button"
                         onClick={() => void handleConfirmApproval(app.id, true)}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0D6E6E] py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] py-2 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
                       >
                         <CheckCircle2 className="h-4 w-4" />
                         {t('visitor.approvalConfirm')}
@@ -1228,9 +1202,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                       <button
                         type="button"
                         onClick={() => void handleConfirmApproval(app.id, false)}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[rgba(16,27,30,0.16)] bg-white py-2 text-[13px] font-medium text-[#101B1E] transition-colors hover:bg-[#EEF1F4]"
+                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white py-2 text-[13px] font-medium text-[#0F172A] shadow-2xs transition-colors hover:bg-[#F8FAFC]"
                       >
-                        <XCircle className="h-4 w-4" />
+                        <XCircle className="h-4 w-4 text-[#64748B]" />
                         {t('visitor.approvalCancel')}
                       </button>
                     </div>
@@ -1243,7 +1217,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       </div>
 
       {/* Sticky Elevated Composer */}
-      <div className="shrink-0 border-t border-[rgba(16,27,30,0.09)] bg-white pt-3 pb-4">
+      <div className="shrink-0 border-t border-slate-200/80 bg-white pt-3 pb-4">
         <div className={cn('mx-auto w-full', embedMode ? 'px-3' : 'max-w-[780px] px-4 sm:px-8')}>
           {pendingImages.length > 0 && (
             <div className="mb-2.5 flex gap-2 overflow-x-auto pb-1">
@@ -1252,12 +1226,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   <img
                     src={img.url}
                     alt={img.filename}
-                    className="h-14 w-14 rounded-lg border border-[rgba(16,27,30,0.12)] object-cover"
+                    className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
                   />
                   <button
                     type="button"
                     onClick={() => setPendingImages((prev) => prev.filter((x) => x.id !== img.id))}
-                    className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#0F1E22] text-white"
+                    className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#0F172A] text-white"
                     aria-label={t('common.delete')}
                   >
                     <X className="h-3 w-3" />
@@ -1280,7 +1254,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               e.preventDefault()
               void handleSend()
             }}
-            className="composer-shell rounded-2xl border border-[rgba(16,27,30,0.16)] bg-white px-3.5 pt-2.5 pb-2 transition-colors focus-within:border-[#0D6E6E]"
+            className="composer-shell rounded-2xl border border-slate-200/90 bg-white px-3.5 pt-2.5 pb-2 transition-colors focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-[#2563EB]/12"
           >
             <textarea
               rows={embedMode ? 1 : 2}
@@ -1293,25 +1267,25 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 }
               }}
               placeholder={t('visitor.inputPlaceholder')}
-              className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[#101B1E] placeholder:text-[#64767E] focus:outline-none"
+              className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[#0F172A] placeholder:text-[#64748B] focus:outline-none"
             />
-            <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-[rgba(16,27,30,0.06)] pt-2">
+            <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => imgInputRef.current?.click()}
                   disabled={uploadingImg}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#0D6E6E] disabled:opacity-50"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] disabled:opacity-50"
                 >
-                  <Camera className="h-4 w-4 text-[#0D6E6E]" />
+                  <Camera className="h-4 w-4 text-[#2563EB]" />
                   <span>{uploadingImg ? t('visitor.analyzingPhoto') : t('visitor.sendPhoto')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => void openOrderPicker('all')}
-                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#0D6E6E]"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                 >
-                  <Package className="h-4 w-4 text-[#0D6E6E]" />
+                  <Package className="h-4 w-4 text-[#2563EB]" />
                   <span>{t('visitor.sendOrder')}</span>
                 </button>
               </div>
@@ -1320,7 +1294,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 <button
                   type="button"
                   onClick={() => void handleStopGenerating()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#C82838] px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-[#A61F2D]"
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-rose-700"
                   title={t('visitor.stopGenerating')}
                   aria-label={t('visitor.stopGenerating')}
                 >
@@ -1331,8 +1305,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 <button
                   type="submit"
                   disabled={!input.trim() && pendingImages.length === 0}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-35"
-                  style={{ backgroundColor: brandAccent }}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-[#0F172A] px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-[#1E293B] disabled:opacity-35"
                   title={t('visitor.sendTitle')}
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -1355,17 +1328,17 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[15px] font-semibold text-[#101B1E]">{t('visitor.selectOrderTitle')}</h3>
+              <h3 className="text-[15px] font-semibold text-[#0F172A]">{t('visitor.selectOrderTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setOrderPickerOpen(false)}
-                className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                className="rounded-lg p-1 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                 aria-label={t('common.close')}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg bg-[#EEF1F4] p-1">
+            <div className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg bg-[#F1F5F9] p-1">
               {orderTabs.map((tabItem) => (
                 <button
                   key={tabItem.id}
@@ -1374,8 +1347,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   className={cn(
                     'rounded-md px-3 py-1 text-[13px] font-medium transition-colors',
                     orderTab === tabItem.id
-                      ? 'bg-white text-[#101B1E] shadow-2xs'
-                      : 'text-[#4A5A60] hover:text-[#101B1E]',
+                      ? 'bg-white text-[#0F172A] shadow-2xs'
+                      : 'text-[#475569] hover:text-[#0F172A]',
                   )}
                 >
                   {tabItem.label}
@@ -1392,14 +1365,14 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                       setOrderPickerOpen(false)
                       void handleSend(t('visitor.orderAskPrompt', { orderId: o.order_id }), o)
                     }}
-                    className="w-full rounded-lg bg-[#0D6E6E] py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+                    className="w-full rounded-lg bg-[#0F172A] py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#1E293B]"
                   >
                     {t('visitor.sendOrderCta')}
                   </button>
                 </div>
               ))}
               {orderList.length === 0 && (
-                <p className="py-8 text-center text-[13px] text-[#64767E]">
+                <p className="py-8 text-center text-[13px] text-[#64748B]">
                   {t('visitor.noOrdersInCategory')}
                 </p>
               )}
@@ -1419,18 +1392,18 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[15px] font-semibold text-[#101B1E]">{t('visitor.rateTitle')}</h3>
+              <h3 className="text-[15px] font-semibold text-[#0F172A]">{t('visitor.rateTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setCsatOpen(false)}
-                className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                className="rounded-lg p-1 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                 aria-label={t('common.close')}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             {csatSubmitted ? (
-              <p className="py-6 text-center text-[13px] font-medium text-[#0F7B55]">
+              <p className="py-6 text-center text-[13px] font-medium text-emerald-600">
                 {t('visitor.rateThanks')}
               </p>
             ) : (
@@ -1468,8 +1441,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                         className={cn(
                           'rounded-lg border px-2.5 py-1 text-[13px] transition-colors',
                           active
-                            ? 'border-[#0D6E6E] bg-[#E6F3F2] font-medium text-[#0D6E6E]'
-                            : 'border-[rgba(16,27,30,0.16)] bg-white text-[#4A5A60] hover:bg-[#F6F7F9]',
+                            ? 'border-[#BFDBFE] bg-[#EFF6FF] font-medium text-[#1D4ED8]'
+                            : 'border-slate-200 bg-white text-[#475569] hover:bg-[#F8FAFC]',
                         )}
                       >
                         {tag}
@@ -1482,12 +1455,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   onChange={(e) => setCsatComment(e.target.value)}
                   rows={2}
                   placeholder={t('visitor.ratePlaceholder')}
-                  className="mt-4 w-full rounded-xl border border-[rgba(16,27,30,0.16)] p-3 text-[13px] text-[#101B1E] placeholder:text-[#64767E] focus:border-[#0D6E6E] focus:outline-none"
+                  className="mt-4 w-full rounded-xl border border-slate-200 p-3 text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
                 />
                 <button
                   type="button"
                   onClick={() => void handleSubmitCSAT()}
-                  className="mt-4 w-full rounded-xl bg-[#0D6E6E] py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+                  className="mt-4 w-full rounded-xl bg-[#0F172A] py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#1E293B]"
                 >
                   {t('visitor.rateSubmit')}
                 </button>
@@ -1504,15 +1477,15 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           onClick={() => setHistoryOpen(false)}
         >
           <div
-            className="vera-drawer-left flex h-full w-[min(320px,86vw)] flex-col bg-[#F6F7F9] shadow-2xl"
+            className="vera-drawer-left flex h-full w-[min(320px,86vw)] flex-col bg-[#F8F9FB] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex h-14 items-center justify-between border-b border-[rgba(16,27,30,0.09)] bg-white px-4">
-              <span className="text-[14px] font-semibold text-[#101B1E]">{t('visitor.historyTitle')}</span>
+            <div className="flex h-14 items-center justify-between border-b border-slate-200/80 bg-white px-4">
+              <span className="text-[14px] font-semibold text-[#0F172A]">{t('visitor.historyTitle')}</span>
               <button
                 type="button"
                 onClick={() => setHistoryOpen(false)}
-                className="rounded-lg p-1.5 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                className="rounded-lg p-1.5 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                 aria-label={t('visitor.closeMenuAria')}
               >
                 <X className="h-4 w-4" />
@@ -1523,7 +1496,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               <button
                 type="button"
                 onClick={() => void handleNewConversation()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D6E6E] px-3.5 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3.5 py-2.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
               >
                 <MessageSquarePlus className="h-4 w-4" />
                 {t('visitor.newChat')}
@@ -1542,14 +1515,17 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                       void loadConversation(token, c.id)
                     }}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors',
+                      'flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors',
                       isActive
-                        ? 'border border-[#B9DEDC] bg-[#E6F3F2] font-semibold text-[#0D6E6E]'
-                        : 'text-[#4A5A60] hover:bg-white hover:text-[#101B1E]',
+                        ? 'bg-white font-semibold text-[#0F172A] shadow-2xs ring-1 ring-slate-200/80'
+                        : 'text-[#475569] hover:bg-white/70 hover:text-[#0F172A]',
                     )}
                   >
-                    <span className="truncate">{t('visitor.historySession', { id: c.id.slice(0, 8) })}</span>
-                    <span className="shrink-0 text-[12px] text-[#64767E] tabular-nums">
+                    <span className="flex min-w-0 items-center gap-2">
+                      {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2563EB]" />}
+                      <span className="truncate">{t('visitor.historySession', { id: c.id.slice(0, 8) })}</span>
+                    </span>
+                    <span className="shrink-0 text-[12px] text-[#64748B] tabular-nums">
                       {formatTime(c.updated_at)}
                     </span>
                   </button>
@@ -1558,10 +1534,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             </div>
 
             {!embedMode && (
-              <div className="space-y-3 border-t border-[rgba(16,27,30,0.09)] bg-white p-4">
+              <div className="space-y-3 border-t border-slate-200/80 bg-white p-4">
                 {buyers.length > 0 && (
                   <div>
-                    <label className="mb-1 block text-[12px] font-medium text-[#64767E]">
+                    <label className="mb-1 block text-[12px] font-medium text-[#64748B]">
                       {t('visitor.demoBuyer')}
                     </label>
                     <select
@@ -1574,7 +1550,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                           void switchBuyer(found.external_id, found.display_name)
                         }
                       }}
-                      className="w-full rounded-lg border border-[rgba(16,27,30,0.16)] bg-white px-2.5 py-2 text-[13px] text-[#101B1E] focus:border-[#0D6E6E] focus:outline-none"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[13px] text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
                     >
                       {buyers.map((b) => (
                         <option key={b.external_id} value={b.external_id}>
@@ -1586,7 +1562,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 )}
                 <a
                   href={getDeskPortalUrl(locale, workspaceSlug)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F1E22] px-3 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#1A343B]"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#1E293B]"
                 >
                   <Headphones className="h-3.5 w-3.5" />
                   {t('nav.switchToDesk')}
@@ -1609,21 +1585,21 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-[15px] font-semibold text-[#101B1E]">{activeCitation.title}</h3>
-                <div className="mt-0.5 text-[12px] text-[#64767E] tabular-nums">
+                <h3 className="text-[15px] font-semibold text-[#0F172A]">{activeCitation.title}</h3>
+                <div className="mt-0.5 text-[12px] text-[#64748B] tabular-nums">
                   {t('visitor.citationRelevance', { score: activeCitation.score.toFixed(2) })}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveCitation(null)}
-                className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                className="rounded-lg p-1 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                 aria-label={t('common.close')}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 max-h-72 overflow-y-auto rounded-xl bg-[#F6F7F9] p-4 text-[13px]">
+            <div className="mt-3 max-h-72 overflow-y-auto rounded-xl bg-[#F8FAFC] p-4 text-[13px]">
               <MarkdownBody content={activeCitation.excerpt || t('visitor.citationNoExcerpt')} />
             </div>
           </div>
@@ -1641,11 +1617,11 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[15px] font-semibold text-[#101B1E]">{t('visitor.feedbackTitle')}</h3>
+              <h3 className="text-[15px] font-semibold text-[#0F172A]">{t('visitor.feedbackTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setDownModalMsgId(null)}
-                className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                className="rounded-lg p-1 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                 aria-label={t('common.close')}
               >
                 <X className="h-4 w-4" />
@@ -1660,8 +1636,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   className={cn(
                     'rounded-lg border px-2.5 py-1 text-[13px] transition-colors',
                     downReason === reason
-                      ? 'border-[#C82838] bg-rose-50 font-medium text-[#C82838]'
-                      : 'border-[rgba(16,27,30,0.16)] bg-white text-[#4A5A60] hover:bg-[#F6F7F9]',
+                      ? 'border-rose-300 bg-rose-50 font-medium text-rose-700'
+                      : 'border-slate-200 bg-white text-[#475569] hover:bg-[#F8FAFC]',
                   )}
                 >
                   {reason}
@@ -1673,12 +1649,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               onChange={(e) => setDownReason(e.target.value)}
               rows={2}
               placeholder={t('visitor.feedbackPlaceholder')}
-              className="mt-3 w-full rounded-xl border border-[rgba(16,27,30,0.16)] p-3 text-[13px] text-[#101B1E] placeholder:text-[#64767E] focus:border-[#0D6E6E] focus:outline-none"
+              className="mt-3 w-full rounded-xl border border-slate-200 p-3 text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
             />
             <button
               type="button"
               onClick={() => void submitDownFeedback()}
-              className="mt-3 w-full rounded-xl bg-[#0F1E22] py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#1A343B]"
+              className="mt-3 w-full rounded-xl bg-[#0F172A] py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#1E293B]"
             >
               {t('visitor.feedbackSubmit')}
             </button>
@@ -1708,9 +1684,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   }
 
   return (
-    <div className="flex min-h-dvh w-full flex-col overflow-x-clip bg-[#F6F7F9] text-[#101B1E]">
+    <div className="flex min-h-dvh w-full flex-col overflow-x-clip bg-white text-[#0F172A]">
       {/* Standalone Top Navigation Bar */}
-      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-white px-3 sm:px-5">
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-3 sm:px-5">
         {/* Left: Mobile Drawer Trigger + Brand Wordmark */}
         <div className="flex min-w-0 items-center gap-2.5">
           {viewMode === 'chat' && (
@@ -1718,13 +1694,13 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               type="button"
               onClick={() => setHistoryOpen(true)}
               aria-label={t('visitor.openMenuAria')}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[rgba(16,27,30,0.16)] text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] md:hidden"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200/90 text-[#475569] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] md:hidden"
             >
               <Menu className="h-4 w-4" />
             </button>
           )}
           <img src="/icons/vera-mascot.svg" alt="Vera" className="h-7 w-7 shrink-0" />
-          <span className="hidden truncate text-[17px] font-bold tracking-[-0.02em] text-[#101B1E] sm:inline">
+          <span className="hidden truncate text-[17px] font-bold tracking-[-0.02em] text-[#0F172A] sm:inline">
             {brandName}
           </span>
         </div>
@@ -1733,7 +1709,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         <div
           role="tablist"
           aria-label={t('visitor.demoSubtitle')}
-          className="inline-flex shrink-0 items-center rounded-lg bg-[#EEF1F4] p-0.5"
+          className="inline-flex shrink-0 items-center rounded-lg bg-[#F1F5F9] p-0.5"
         >
           <button
             type="button"
@@ -1741,10 +1717,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             aria-selected={viewMode === 'chat'}
             onClick={() => setViewMode('chat')}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors sm:px-3',
+              'inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors sm:px-3',
               viewMode === 'chat'
-                ? 'bg-white text-[#101B1E] shadow-2xs'
-                : 'text-[#4A5A60] hover:text-[#101B1E]',
+                ? 'bg-white text-[#0F172A] shadow-2xs ring-1 ring-slate-200/70'
+                : 'text-[#475569] hover:text-[#0F172A]',
             )}
           >
             <MessageSquare className="h-3.5 w-3.5" />
@@ -1756,10 +1732,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             aria-selected={viewMode === 'storefront'}
             onClick={() => setViewMode('storefront')}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors sm:px-3',
+              'inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors sm:px-3',
               viewMode === 'storefront'
-                ? 'bg-white text-[#101B1E] shadow-2xs'
-                : 'text-[#4A5A60] hover:text-[#101B1E]',
+                ? 'bg-white text-[#0F172A] shadow-2xs ring-1 ring-slate-200/70'
+                : 'text-[#475569] hover:text-[#0F172A]',
             )}
           >
             <Store className="h-3.5 w-3.5" />
@@ -1770,7 +1746,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
 
         {/* Right: Store Switcher + Native Buyer Select + Operator Desk Link */}
         <div className="flex shrink-0 items-center gap-2">
-          <div className="inline-flex items-center rounded-lg bg-[#EEF1F4] p-0.5">
+          <div className="inline-flex items-center rounded-lg bg-[#F1F5F9] p-0.5">
             {[
               { slug: 'default', label: t('visitor.storeCn'), short: 'CN', nextLocale: 'zh' as const },
               {
@@ -1788,10 +1764,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   setLocale(st.nextLocale)
                 }}
                 className={cn(
-                  'rounded-md px-2 py-1 text-[13px] font-medium transition-colors sm:px-2.5',
+                  'cursor-pointer rounded-md px-2 py-1 text-[13px] font-medium transition-colors sm:px-2.5',
                   workspaceSlug === st.slug
-                    ? 'bg-white text-[#101B1E] shadow-2xs'
-                    : 'text-[#4A5A60] hover:text-[#101B1E]',
+                    ? 'bg-white text-[#0F172A] shadow-2xs ring-1 ring-slate-200/70'
+                    : 'text-[#475569] hover:text-[#0F172A]',
                 )}
               >
                 <span className="hidden md:inline">{st.label}</span>
@@ -1808,7 +1784,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                 const found = buyers.find((b) => b.external_id === e.target.value)
                 if (found) void switchBuyer(found.external_id, found.display_name)
               }}
-              className="hidden h-8 max-w-[160px] rounded-lg border border-[rgba(16,27,30,0.16)] bg-white px-2.5 text-[13px] font-medium text-[#101B1E] transition-colors focus:border-[#0D6E6E] focus:outline-none md:block"
+              className="hidden h-8 max-w-[160px] rounded-lg border border-slate-200/90 bg-white px-2.5 text-[13px] font-medium text-[#0F172A] transition-colors focus:border-[#2563EB] focus:outline-none md:block"
             >
               {buyers.map((b) => (
                 <option key={b.external_id} value={b.external_id}>
@@ -1820,7 +1796,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
 
           <a
             href={getDeskPortalUrl(locale, workspaceSlug)}
-            className="hidden h-8 items-center gap-1.5 rounded-lg bg-[#0F1E22] px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#1A343B] md:inline-flex"
+            className="hidden h-8 items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B] md:inline-flex"
           >
             <Headphones className="h-3.5 w-3.5" />
             <span>{t('nav.switchToDesk')}</span>
@@ -1832,23 +1808,23 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       {viewMode === 'chat' ? (
         <main className="flex h-[calc(100dvh-56px)] min-h-0 w-full overflow-hidden">
           {/* Desktop Left Rail */}
-          <aside className="hidden w-[284px] shrink-0 flex-col border-r border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] lg:flex">
+          <aside className="hidden w-[272px] shrink-0 flex-col border-r border-slate-200/80 bg-[#F8F9FB] lg:flex">
             <div className="p-3.5">
               <button
                 type="button"
                 onClick={() => void handleNewConversation()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D6E6E] px-3.5 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#0F172A] px-3.5 py-2.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
               >
                 <MessageSquarePlus className="h-4 w-4" />
                 {t('visitor.newChat')}
               </button>
             </div>
 
-            <div className="px-4 pb-2 text-[13px] font-medium text-[#64767E]">
+            <div className="px-4 pb-2 text-[12px] font-medium text-[#64748B]">
               {t('visitor.recentConversations')}
             </div>
 
-            <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
+            <div className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
               {conversations.map((c) => {
                 const isActive = activeConv?.id === c.id
                 return (
@@ -1857,14 +1833,17 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                     type="button"
                     onClick={() => void loadConversation(token, c.id)}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors',
+                      'flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors',
                       isActive
-                        ? 'border border-[#B9DEDC] bg-[#E6F3F2] font-semibold text-[#0D6E6E]'
-                        : 'text-[#4A5A60] hover:bg-white hover:text-[#101B1E]',
+                        ? 'bg-white font-semibold text-[#0F172A] shadow-2xs ring-1 ring-slate-200/80'
+                        : 'text-[#475569] hover:bg-slate-900/[0.04] hover:text-[#0F172A]',
                     )}
                   >
-                    <span className="truncate">{t('visitor.historySession', { id: c.id.slice(0, 8) })}</span>
-                    <span className="shrink-0 text-[12px] text-[#64767E] tabular-nums">
+                    <span className="flex min-w-0 items-center gap-2">
+                      {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#2563EB]" />}
+                      <span className="truncate">{t('visitor.historySession', { id: c.id.slice(0, 8) })}</span>
+                    </span>
+                    <span className="shrink-0 text-[12px] text-[#64748B] tabular-nums">
                       {formatTime(c.updated_at)}
                     </span>
                   </button>
@@ -1872,29 +1851,29 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               })}
             </div>
 
-            <div className="space-y-2.5 border-t border-[rgba(16,27,30,0.09)] p-3.5">
+            <div className="space-y-2.5 border-t border-slate-200/80 p-3.5">
               <button
                 type="button"
                 onClick={() => void openOrderPicker('all')}
-                className="flex w-full items-center justify-between rounded-xl border border-[rgba(16,27,30,0.12)] bg-white px-3 py-2.5 text-[13px] font-medium text-[#101B1E] transition-colors hover:border-[#0D6E6E] hover:text-[#0D6E6E]"
+                className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-slate-200/90 bg-white px-3 py-2.5 text-[13px] font-medium text-[#0F172A] shadow-2xs transition-colors hover:border-[#2563EB]/40 hover:text-[#2563EB]"
               >
                 <span className="inline-flex items-center gap-2">
-                  <Package className="h-4 w-4 text-[#0D6E6E]" />
+                  <Package className="h-4 w-4 text-[#2563EB]" />
                   {t('visitor.myOrders')}
                 </span>
-                <ArrowRight className="h-3.5 w-3.5 text-[#64767E]" />
+                <ArrowRight className="h-3.5 w-3.5 text-[#64748B]" />
               </button>
 
-              <div className="px-1 text-[12px] text-[#64767E]">
+              <div className="px-1 text-[12px] text-[#64748B]">
                 <div className="flex items-center justify-between gap-2">
                   <span>{t('visitor.activeStore')}</span>
-                  <span className="truncate font-medium text-[#101B1E]">
+                  <span className="truncate font-medium text-[#0F172A]">
                     {workspaceSlug === 'global-flagship' ? t('visitor.storeGlobal') : t('visitor.storeCn')}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2">
                   <span>{t('visitor.demoBuyer')}</span>
-                  <span className="truncate font-medium text-[#101B1E]">
+                  <span className="truncate font-medium text-[#0F172A]">
                     {selectedBuyer?.display_name || visitor?.name || t('visitor.defaultBuyerName')}
                   </span>
                 </div>
@@ -1906,15 +1885,15 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           {conversationStage}
         </main>
       ) : (
-        /* Editorial Storefront Widget Preview */
-        <main className="relative flex-1 overflow-y-auto bg-[#F6F7F9]">
-          {/* Full-Width Deep Marine Slate Banner (starts directly with H1) */}
-          <section className="w-full bg-[#0F1E22] px-4 py-10 text-white sm:px-8 sm:py-14">
+        /* Swiss Gallery Editorial Storefront Widget Preview */
+        <main className="relative flex-1 overflow-y-auto bg-[#F8FAFC]">
+          {/* Airy Swiss Gallery Light Editorial Masthead (starts directly with H1) */}
+          <section className="w-full border-b border-slate-200/80 bg-gradient-to-br from-[#F8FAFC] via-white to-[#EFF6FF] px-4 py-10 text-[#0F172A] sm:px-8 sm:py-14">
             <div className="mx-auto max-w-5xl">
-              <h1 className="text-[28px] leading-tight font-bold tracking-[-0.03em] text-white sm:text-[38px]">
+              <h1 className="text-[28px] leading-tight font-bold tracking-[-0.03em] text-[#0F172A] sm:text-[38px]">
                 {t('visitor.storefrontTitle')}
               </h1>
-              <p className="mt-2.5 max-w-[60ch] text-[14px] leading-relaxed text-[#9BB0B6] sm:text-[15px]">
+              <p className="mt-2.5 max-w-[60ch] text-[14px] leading-relaxed text-[#475569] sm:text-[15px]">
                 {t('visitor.storefrontSubtitle')}
               </p>
             </div>
@@ -1926,25 +1905,25 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               {storefrontProducts.map((prod) => (
                 <article
                   key={prod.order_id}
-                  className="flex flex-col justify-between rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-6"
+                  className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs"
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-3 text-[13px] text-[#64767E]">
+                    <div className="flex items-center justify-between gap-3 text-[13px] text-[#64748B]">
                       <span className="truncate">{prod.meta}</span>
-                      <span className="shrink-0 font-medium text-[#4A5A60] tabular-nums">
+                      <span className="shrink-0 font-medium text-[#475569] tabular-nums">
                         {prod.order_id}
                       </span>
                     </div>
-                    <h2 className="mt-2.5 text-[18px] font-semibold tracking-tight text-[#101B1E]">
+                    <h2 className="mt-2.5 text-[18px] font-semibold tracking-tight text-[#0F172A]">
                       {prod.item_name}
                     </h2>
-                    <p className="mt-2 max-w-[55ch] text-[14px] leading-relaxed text-[#4A5A60]">
+                    <p className="mt-2 max-w-[55ch] text-[14px] leading-relaxed text-[#475569]">
                       {prod.desc}
                     </p>
                   </div>
 
-                  <div className="mt-6 flex items-center justify-between border-t border-[rgba(16,27,30,0.09)] pt-4">
-                    <span className="text-[20px] font-semibold text-[#101B1E] tabular-nums">
+                  <div className="mt-6 flex items-center justify-between border-t border-slate-100 pt-4">
+                    <span className="text-[20px] font-semibold text-[#0F172A] tabular-nums">
                       ¥{prod.amount_cny.toLocaleString()}
                     </span>
                     <button
@@ -1967,7 +1946,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                           )
                         }, 150)
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D6E6E] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0F172A] px-4 py-2 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
                     >
                       {t('visitor.storefrontAskCta')}
                       <ArrowRight className="h-3.5 w-3.5" />
@@ -1981,7 +1960,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           {/* Floating Embedded Widget Preview */}
           <div className="fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3 sm:right-6 sm:bottom-6">
             {widgetOpen && (
-              <div className="h-[min(580px,calc(100dvh-7.5rem))] w-[min(388px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[rgba(16,27,30,0.12)] bg-white shadow-2xl">
+              <div className="h-[min(580px,calc(100dvh-7.5rem))] w-[min(388px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_20px_50px_-12px_rgba(15,23,42,0.18)]">
                 <iframe
                   ref={embedIframeRef}
                   src={`/embed?workspace=${encodeURIComponent(workspaceSlug)}&lang=${encodeURIComponent(locale)}`}
@@ -1993,7 +1972,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             <button
               type="button"
               onClick={() => setWidgetOpen((v) => !v)}
-              className="flex h-14 w-14 items-center justify-center rounded-full text-white shadow-xl transition-transform duration-150 hover:scale-105"
+              className="flex h-14 w-14 cursor-pointer items-center justify-center rounded-full text-white shadow-lg transition-transform duration-150 hover:scale-105"
               style={{ backgroundColor: brandAccent }}
               title={widgetOpen ? t('visitor.widgetCloseTitle') : t('visitor.widgetOpenTitle')}
               aria-label={widgetOpen ? t('visitor.widgetCloseTitle') : t('visitor.widgetOpenTitle')}

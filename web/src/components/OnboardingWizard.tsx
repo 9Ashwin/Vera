@@ -143,30 +143,30 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
       {/* Animated Spotlight Cutout Ring around Target Nav Element */}
       {rect && (
         <div
-          className="pointer-events-none fixed rounded-2xl ring-2 ring-[#0D6E6E] transition-[top,left,width,height] duration-200 ease-out"
+          className="pointer-events-none fixed rounded-2xl ring-2 ring-[#2563EB] transition-[top,left,width,height] duration-200 ease-out"
           style={{
             top: rect.top,
             left: rect.left,
             width: rect.width,
             height: rect.height,
-            boxShadow: '0 0 0 9999px rgba(15, 30, 34, 0.44)',
+            boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.36)',
           }}
         />
       )}
 
       {/* Floating Tour Popover anchored next to spotlighted element */}
       <div
-        className="fixed w-[420px] max-w-[calc(100vw-110px)] overflow-hidden rounded-2xl border border-[rgba(16,27,30,0.12)] bg-white shadow-2xl transition-[top,left,opacity] duration-200 ease-out"
+        className="fixed w-[420px] max-w-[calc(100vw-110px)] overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl transition-[top,left,opacity] duration-200 ease-out"
         style={{ top: cardTop, left: cardLeft }}
       >
-        <div className="flex items-center justify-between border-b border-[rgba(16,27,30,0.09)] px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0F1E22] text-white">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0F172A] text-white">
               <Compass className="h-3.5 w-3.5" />
             </div>
             <div>
-              <h2 className="text-[13px] font-semibold text-[#101B1E]">{t('onboarding.title')}</h2>
-              <p className="text-[11px] text-[#64767E]">
+              <h2 className="text-[13px] font-semibold text-[#0F172A]">{t('onboarding.title')}</h2>
+              <p className="text-[11px] text-[#64748B]">
                 {t('onboarding.stepCounter', { current: step + 1, total: steps.length })}
               </p>
             </div>
@@ -174,26 +174,26 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
           <button
             type="button"
             onClick={dismiss}
-            className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+            className="rounded-lg p-1 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
             aria-label={t('onboarding.skip')}
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex gap-1 border-b border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] px-5 py-2">
+        <div className="flex gap-1 border-b border-slate-200/80 bg-[#F8FAFC] px-5 py-2">
           {steps.map((s, idx) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setStep(idx)}
               className={cn(
-                'flex-1 rounded-full py-1 text-[11px] font-medium transition-colors',
+                'flex-1 cursor-pointer rounded-full py-1 text-[11px] font-medium transition-colors',
                 idx === step
-                  ? 'bg-[#0D6E6E] text-white'
+                  ? 'bg-[#0F172A] text-white'
                   : idx < step
-                    ? 'bg-[#E6F3F2] text-[#0D6E6E] hover:bg-[#d5ecea]'
-                    : 'bg-[#EEF1F4] text-[#64767E] hover:text-[#101B1E]',
+                    ? 'bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]'
+                    : 'bg-[#F1F5F9] text-[#64748B] hover:text-[#0F172A]',
               )}
             >
               {idx + 1}. {s.title}
@@ -203,19 +203,19 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
 
         <div className="px-5 py-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#B9DEDC] bg-[#E6F3F2] text-[#0D6E6E]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] text-[#2563EB]">
               <Icon className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold tracking-tight text-[#101B1E]">{current.title}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#4A5A60]">{current.desc}</p>
+              <h3 className="text-sm font-semibold tracking-tight text-[#0F172A]">{current.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-[#475569]">{current.desc}</p>
             </div>
           </div>
 
-          <ul className="mt-3.5 space-y-2 rounded-xl border border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] p-3.5">
+          <ul className="mt-3.5 space-y-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
             {current.highlights.map((item) => (
-              <li key={item} className="flex items-start gap-2 text-xs text-[#101B1E]">
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#0D6E6E]" />
+              <li key={item} className="flex items-start gap-2 text-xs text-[#0F172A]">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
                 <span>{item}</span>
               </li>
             ))}
@@ -228,7 +228,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
                 dismiss()
                 navigate(current.route)
               }}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#0D6E6E] underline-offset-4 hover:underline"
+              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[#2563EB] underline-offset-4 hover:text-[#1D4ED8] hover:underline"
             >
               {current.ctaLabel}
               <ArrowRight className="h-3.5 w-3.5" />
@@ -238,7 +238,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
                 href={visitorPortalUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs text-[#4A5A60] underline-offset-4 hover:text-[#101B1E] hover:underline"
+                className="text-xs text-[#475569] underline-offset-4 hover:text-[#0F172A] hover:underline"
               >
                 {t('onboarding.openVisitor')}
               </a>
@@ -246,11 +246,11 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] px-5 py-3">
+        <div className="flex items-center justify-between border-t border-slate-200/80 bg-[#F8FAFC] px-5 py-3">
           <button
             type="button"
             onClick={dismiss}
-            className="text-xs text-[#64767E] transition-colors hover:text-[#101B1E]"
+            className="text-xs text-[#64748B] transition-colors hover:text-[#0F172A]"
           >
             {t('onboarding.skip')}
           </button>
@@ -259,7 +259,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
               <button
                 type="button"
                 onClick={() => setStep((s) => s - 1)}
-                className="rounded-lg border border-[rgba(16,27,30,0.16)] bg-white px-3 py-1.5 text-xs font-medium text-[#101B1E] transition-colors hover:bg-[#EEF1F4]"
+                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9]"
               >
                 {t('onboarding.prev')}
               </button>
@@ -268,7 +268,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
               <button
                 type="button"
                 onClick={() => setStep((s) => s + 1)}
-                className="rounded-lg bg-[#0D6E6E] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757]"
+                className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E293B]"
               >
                 {t('onboarding.next')}
               </button>
@@ -279,7 +279,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
                   dismiss()
                   navigate('/desk')
                 }}
-                className="rounded-lg bg-[#0D6E6E] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757]"
+                className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E293B]"
               >
                 {t('onboarding.finish')}
               </button>
