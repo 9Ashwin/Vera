@@ -33,6 +33,7 @@ var SupportedToolCatalog = []ToolDescriptor{
 	{Name: "query_order", Category: "read_only", Description: "Look up verified order details for the current buyer"},
 	{Name: "query_shipping", Category: "read_only", Description: "Look up carrier tracking status and timeline"},
 	{Name: "present_after_sales_options", Category: "read_only", Description: "Render an interactive after-sales resolution options card for a verified order"},
+	{Name: "search_visitor_memory", Category: "read_only", Description: "Search long-term cross-session facts and preferences for the current verified visitor"},
 	{Name: "create_refund", Category: "approval_guarded", Description: "Submit a refund request via two-tier approval & idempotent ledger"},
 	{Name: "create_return", Category: "approval_guarded", Description: "Submit a return (RMA) request with return warehouse instructions"},
 	{Name: "escalate_to_human", Category: "handoff", Description: "Hand off conversation with structured context to a human agent"},
@@ -53,6 +54,7 @@ type AgentProfile struct {
 	MaxTurnsBeforeHandoff int       `json:"max_turns_before_handoff"`
 	IsDefault             bool      `json:"is_default"`
 	Enabled               bool      `json:"enabled"`
+	MemoryEnabled         bool      `json:"memory_enabled"`
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
@@ -70,6 +72,7 @@ type UpsertAgentProfileInput struct {
 	MaxTurnsBeforeHandoff int      `json:"max_turns_before_handoff"`
 	IsDefault             bool     `json:"is_default"`
 	Enabled               *bool    `json:"enabled,omitempty"`
+	MemoryEnabled         *bool    `json:"memory_enabled,omitempty"`
 }
 
 // WorkspaceSkill is a workspace-editable SOP playbook stored in PostgreSQL.
@@ -104,6 +107,7 @@ func mapAgentProfile(row sqlc.AgentProfile) AgentProfile {
 		MaxTurnsBeforeHandoff: int(row.MaxTurnsBeforeHandoff),
 		IsDefault:             row.IsDefault,
 		Enabled:               row.Enabled,
+		MemoryEnabled:         row.MemoryEnabled,
 		UpdatedAt:             row.UpdatedAt.Time,
 	}
 	_ = json.Unmarshal(row.AllowedTools, &p.AllowedTools)
@@ -164,7 +168,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			Description:           cat.DefaultConcierge.Description,
 			SkillGroupSlug:        "general",
 			SystemPrompt:          cat.DefaultConcierge.Prompt,
-			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "create_refund", "create_return", "escalate_to_human"},
+			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "search_visitor_memory", "create_refund", "create_return", "escalate_to_human"},
 			KBCategories:          []string{},
 			SkillSlugs:            []string{"return-refund", "shipping-issue", "invoice"},
 			HandoffTriggers:       generalTriggers,
@@ -177,7 +181,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			Description:           cat.PreSalesAdvisor.Description,
 			SkillGroupSlug:        "pre_sales",
 			SystemPrompt:          cat.PreSalesAdvisor.Prompt,
-			AllowedTools:          []string{"query_order", "escalate_to_human"},
+			AllowedTools:          []string{"query_order", "search_visitor_memory", "escalate_to_human"},
 			KBCategories:          []string{},
 			SkillSlugs:            []string{},
 			HandoffTriggers:       preSalesTriggers,
@@ -190,7 +194,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			Description:           cat.AfterSales.Description,
 			SkillGroupSlug:        "after_sales",
 			SystemPrompt:          cat.AfterSales.Prompt,
-			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "create_refund", "create_return", "escalate_to_human"},
+			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "search_visitor_memory", "create_refund", "create_return", "escalate_to_human"},
 			KBCategories:          []string{"Returns & Refunds", "Claims & Replacements"},
 			SkillSlugs:            []string{"return-refund", "shipping-issue"},
 			HandoffTriggers:       afterTriggers,
@@ -203,7 +207,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			Description:           cat.VIPConcierge.Description,
 			SkillGroupSlug:        "vip",
 			SystemPrompt:          cat.VIPConcierge.Prompt,
-			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "create_refund", "create_return", "escalate_to_human"},
+			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "search_visitor_memory", "create_refund", "create_return", "escalate_to_human"},
 			KBCategories:          []string{},
 			SkillSlugs:            []string{"return-refund", "shipping-issue", "invoice"},
 			HandoffTriggers:       vipTriggers,
@@ -231,6 +235,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			MaxTurnsBeforeHandoff: int32(p.MaxTurnsBeforeHandoff),
 			IsDefault:             p.IsDefault,
 			Enabled:               true,
+			MemoryEnabled:         true,
 		}); err != nil {
 			return apperror.Internal("seed agent profiles", err)
 		}
@@ -311,6 +316,10 @@ func (s *Service) UpsertAgentProfile(ctx context.Context, workspaceID uuid.UUID,
 	if in.Enabled != nil {
 		enabled = *in.Enabled
 	}
+	memoryEnabled := true
+	if in.MemoryEnabled != nil {
+		memoryEnabled = *in.MemoryEnabled
+	}
 
 	// Enforce explicit safe tool allowlist (reject unknown or unsafe tools).
 	validTools := make(map[string]bool, len(SupportedToolCatalog))
@@ -354,6 +363,7 @@ func (s *Service) UpsertAgentProfile(ctx context.Context, workspaceID uuid.UUID,
 		MaxTurnsBeforeHandoff: int32(in.MaxTurnsBeforeHandoff),
 		IsDefault:             in.IsDefault,
 		Enabled:               enabled,
+		MemoryEnabled:         memoryEnabled,
 	})
 	if err != nil {
 		return AgentProfile{}, apperror.Internal("upsert agent profile", err)

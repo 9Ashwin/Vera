@@ -44,7 +44,7 @@ make release       # Package cross-platform release tarballs + SHA256SUMS.txt
 - **SQL, `sqlc` & Immutable Migrations**:
   - Define every application query in `db/queries/*.sql` (or `examples/sample-commerce/db/queries/*.sql`) and run `make sqlc`. Never write raw `SELECT`/`INSERT`/`UPDATE`/`DELETE` strings in Go service packages (only extension operators that `sqlc` cannot parse, such as ParadeDB `|||` / `pdb.score`, may be exempted with `// sqlc:ignore <reason>`).
   - Append new columns at the end of `SELECT`/`RETURNING` lists in exact table column order so `sqlc` reuses table structs cleanly.
-  - **Never modify already-released migrations** (`000001_`..`000015_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
+  - **Never modify already-released migrations** (`000001_`..`000017_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
 - **Transactional Safety, Runtime Fence, Secret Redaction & Zero Code/Shell Sandbox (Non-Negotiable)**:
   - Customer-facing support agents run strictly on declarative **Agent Profiles** (`agent_profiles`) with an explicit safe tool allowlist (`read_only` + `approval_guarded` + `handoff`), whitelisted structured UI cards (`order`, `logistics_timeline`, `after_sales_options`), and editable **Workspace SOP Playbooks** (`workspace_skills`). **Never add arbitrary shell/code execution sandboxes to the support core** (enforced mechanically by `internal/arch`).
   - All monetary/state write tools (`create_refund`, `create_return`) MUST pass through buyer ownership verification, PostgreSQL double-key `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry), and two-tier write gates (`<= ¥500` Visitor Confirmation vs. `> ¥500` Operator Approval).

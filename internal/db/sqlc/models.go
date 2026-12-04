@@ -102,6 +102,7 @@ type AgentProfile struct {
 	Enabled               bool               `json:"enabled"`
 	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	MemoryEnabled         bool               `json:"memory_enabled"`
 }
 
 type AgentRun struct {
@@ -286,6 +287,16 @@ type Conversation struct {
 	Tags               []string           `json:"tags"`
 	ContextClearedAt   pgtype.Timestamptz `json:"context_cleared_at"`
 	EmbedChannelID     pgtype.UUID        `json:"embed_channel_id"`
+}
+
+type ConversationCompactionCheckpoint struct {
+	ConversationID      pgtype.UUID        `json:"conversation_id"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	CoveredUntil        pgtype.Timestamptz `json:"covered_until"`
+	CoveredMessageCount int32              `json:"covered_message_count"`
+	Summary             string             `json:"summary"`
+	Degraded            bool               `json:"degraded"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }
 
 type ConversationQaReport struct {
@@ -668,18 +679,57 @@ type VisitorInsight struct {
 }
 
 type VisitorMemory struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	VisitorID    pgtype.UUID        `json:"visitor_id"`
+	Category     string             `json:"category"`
+	Content      string             `json:"content"`
+	Source       string             `json:"source"`
+	Confidence   float64            `json:"confidence"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	MemoryKey    string             `json:"memory_key"`
+	Tier         string             `json:"tier"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	Status       string             `json:"status"`
+	SupersededBy pgtype.UUID        `json:"superseded_by"`
+	Embedding    pgvector.Vector    `json:"embedding"`
+	Generation   int32              `json:"generation"`
+}
+
+type VisitorMemoryExtractionJob struct {
+	ConversationID         pgtype.UUID        `json:"conversation_id"`
+	WorkspaceID            pgtype.UUID        `json:"workspace_id"`
+	VisitorID              pgtype.UUID        `json:"visitor_id"`
+	Generation             int32              `json:"generation"`
+	LastProcessedMessageAt pgtype.Timestamptz `json:"last_processed_message_at"`
+	LastMessageAt          pgtype.Timestamptz `json:"last_message_at"`
+	RunAfter               pgtype.Timestamptz `json:"run_after"`
+	Status                 string             `json:"status"`
+	Attempts               int32              `json:"attempts"`
+	LastError              string             `json:"last_error"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+}
+
+type VisitorMemoryState struct {
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	VisitorID       pgtype.UUID        `json:"visitor_id"`
+	Enabled         bool               `json:"enabled"`
+	Generation      int32              `json:"generation"`
+	LastExtractedAt pgtype.Timestamptz `json:"last_extracted_at"`
+	ClearedAt       pgtype.Timestamptz `json:"cleared_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+}
+
+type VisitorMemorySuppression struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
 	VisitorID   pgtype.UUID        `json:"visitor_id"`
-	Category    string             `json:"category"`
-	Content     string             `json:"content"`
-	Source      string             `json:"source"`
-	Confidence  float64            `json:"confidence"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	ContentHash string             `json:"content_hash"`
 	MemoryKey   string             `json:"memory_key"`
-	Tier        string             `json:"tier"`
+	Reason      string             `json:"reason"`
 	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
 type Workspace struct {
@@ -707,28 +757,32 @@ type WorkspaceInvitation struct {
 }
 
 type WorkspaceSetting struct {
-	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
-	BrandName           string             `json:"brand_name"`
-	PrimaryColor        string             `json:"primary_color"`
-	WelcomeMessage      string             `json:"welcome_message"`
-	QuickPrompts        json.RawMessage    `json:"quick_prompts"`
-	RefundAutoLimitCny  int32              `json:"refund_auto_limit_cny"`
-	SystemPrompt        string             `json:"system_prompt"`
-	PrimaryModel        string             `json:"primary_model"`
-	VisionModel         string             `json:"vision_model"`
-	EmbeddingModel      string             `json:"embedding_model"`
-	LlmBaseUrl          string             `json:"llm_base_url"`
-	LlmApiKey           string             `json:"llm_api_key"`
-	WidgetEnabled       bool               `json:"widget_enabled"`
-	WidgetPosition      string             `json:"widget_position"`
-	McpServers          json.RawMessage    `json:"mcp_servers"`
-	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
-	BotAvatarUrl        string             `json:"bot_avatar_url"`
-	WorkingHoursEnabled bool               `json:"working_hours_enabled"`
-	WorkingTimezone     string             `json:"working_timezone"`
-	WorkingHours        json.RawMessage    `json:"working_hours"`
-	OffHoursMessage     string             `json:"off_hours_message"`
-	AutoAssignEnabled   bool               `json:"auto_assign_enabled"`
+	WorkspaceID               pgtype.UUID        `json:"workspace_id"`
+	BrandName                 string             `json:"brand_name"`
+	PrimaryColor              string             `json:"primary_color"`
+	WelcomeMessage            string             `json:"welcome_message"`
+	QuickPrompts              json.RawMessage    `json:"quick_prompts"`
+	RefundAutoLimitCny        int32              `json:"refund_auto_limit_cny"`
+	SystemPrompt              string             `json:"system_prompt"`
+	PrimaryModel              string             `json:"primary_model"`
+	VisionModel               string             `json:"vision_model"`
+	EmbeddingModel            string             `json:"embedding_model"`
+	LlmBaseUrl                string             `json:"llm_base_url"`
+	LlmApiKey                 string             `json:"llm_api_key"`
+	WidgetEnabled             bool               `json:"widget_enabled"`
+	WidgetPosition            string             `json:"widget_position"`
+	McpServers                json.RawMessage    `json:"mcp_servers"`
+	UpdatedAt                 pgtype.Timestamptz `json:"updated_at"`
+	BotAvatarUrl              string             `json:"bot_avatar_url"`
+	WorkingHoursEnabled       bool               `json:"working_hours_enabled"`
+	WorkingTimezone           string             `json:"working_timezone"`
+	WorkingHours              json.RawMessage    `json:"working_hours"`
+	OffHoursMessage           string             `json:"off_hours_message"`
+	AutoAssignEnabled         bool               `json:"auto_assign_enabled"`
+	MemoryMode                string             `json:"memory_mode"`
+	MemoryExtractDelaySeconds int32              `json:"memory_extract_delay_seconds"`
+	MemoryVectorRecall        bool               `json:"memory_vector_recall"`
+	MemoryInstructions        string             `json:"memory_instructions"`
 }
 
 type WorkspaceSkill struct {

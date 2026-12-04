@@ -51,7 +51,7 @@ func (q *Queries) DeleteWorkspaceSkill(ctx context.Context, arg DeleteWorkspaceS
 const getAgentProfileByID = `-- name: GetAgentProfileByID :one
 SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
        allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-       max_turns_before_handoff, is_default, enabled, created_at, updated_at
+       max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled
 FROM agent_profiles
 WHERE id = $1 AND workspace_id = $2
 `
@@ -81,6 +81,7 @@ func (q *Queries) GetAgentProfileByID(ctx context.Context, arg GetAgentProfileBy
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemoryEnabled,
 	)
 	return i, err
 }
@@ -88,7 +89,7 @@ func (q *Queries) GetAgentProfileByID(ctx context.Context, arg GetAgentProfileBy
 const listAgentProfiles = `-- name: ListAgentProfiles :many
 SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
        allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-       max_turns_before_handoff, is_default, enabled, created_at, updated_at
+       max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled
 FROM agent_profiles
 WHERE workspace_id = $1
 ORDER BY is_default DESC, slug ASC
@@ -120,6 +121,7 @@ func (q *Queries) ListAgentProfiles(ctx context.Context, workspaceID pgtype.UUID
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MemoryEnabled,
 		); err != nil {
 			return nil, err
 		}
@@ -172,7 +174,7 @@ func (q *Queries) ListWorkspaceSkills(ctx context.Context, workspaceID pgtype.UU
 const resolveAgentProfileBySkillGroup = `-- name: ResolveAgentProfileBySkillGroup :one
 SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
        allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-       max_turns_before_handoff, is_default, enabled, created_at, updated_at
+       max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled
 FROM agent_profiles
 WHERE workspace_id = $1 AND enabled = TRUE
   AND (skill_group_slug = $2 OR is_default = TRUE)
@@ -205,6 +207,7 @@ func (q *Queries) ResolveAgentProfileBySkillGroup(ctx context.Context, arg Resol
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemoryEnabled,
 	)
 	return i, err
 }
@@ -213,8 +216,8 @@ const seedAgentProfile = `-- name: SeedAgentProfile :exec
 INSERT INTO agent_profiles (
     workspace_id, slug, name, description, skill_group_slug, system_prompt,
     allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-    max_turns_before_handoff, is_default, enabled
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+    max_turns_before_handoff, is_default, enabled, memory_enabled
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 ON CONFLICT (workspace_id, slug) DO NOTHING
 `
 
@@ -232,6 +235,7 @@ type SeedAgentProfileParams struct {
 	MaxTurnsBeforeHandoff int32           `json:"max_turns_before_handoff"`
 	IsDefault             bool            `json:"is_default"`
 	Enabled               bool            `json:"enabled"`
+	MemoryEnabled         bool            `json:"memory_enabled"`
 }
 
 func (q *Queries) SeedAgentProfile(ctx context.Context, arg SeedAgentProfileParams) error {
@@ -249,6 +253,7 @@ func (q *Queries) SeedAgentProfile(ctx context.Context, arg SeedAgentProfilePara
 		arg.MaxTurnsBeforeHandoff,
 		arg.IsDefault,
 		arg.Enabled,
+		arg.MemoryEnabled,
 	)
 	return err
 }
@@ -286,8 +291,8 @@ const upsertAgentProfile = `-- name: UpsertAgentProfile :one
 INSERT INTO agent_profiles (
     workspace_id, slug, name, description, skill_group_slug, system_prompt,
     allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-    max_turns_before_handoff, is_default, enabled, updated_at
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now())
+    max_turns_before_handoff, is_default, enabled, updated_at, memory_enabled
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now(),$14)
 ON CONFLICT (workspace_id, slug) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
@@ -300,10 +305,11 @@ ON CONFLICT (workspace_id, slug) DO UPDATE SET
     max_turns_before_handoff = EXCLUDED.max_turns_before_handoff,
     is_default = EXCLUDED.is_default,
     enabled = EXCLUDED.enabled,
-    updated_at = now()
+    updated_at = now(),
+    memory_enabled = EXCLUDED.memory_enabled
 RETURNING id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
           allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-          max_turns_before_handoff, is_default, enabled, created_at, updated_at
+          max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled
 `
 
 type UpsertAgentProfileParams struct {
@@ -320,6 +326,7 @@ type UpsertAgentProfileParams struct {
 	MaxTurnsBeforeHandoff int32           `json:"max_turns_before_handoff"`
 	IsDefault             bool            `json:"is_default"`
 	Enabled               bool            `json:"enabled"`
+	MemoryEnabled         bool            `json:"memory_enabled"`
 }
 
 func (q *Queries) UpsertAgentProfile(ctx context.Context, arg UpsertAgentProfileParams) (AgentProfile, error) {
@@ -337,6 +344,7 @@ func (q *Queries) UpsertAgentProfile(ctx context.Context, arg UpsertAgentProfile
 		arg.MaxTurnsBeforeHandoff,
 		arg.IsDefault,
 		arg.Enabled,
+		arg.MemoryEnabled,
 	)
 	var i AgentProfile
 	err := row.Scan(
@@ -356,6 +364,7 @@ func (q *Queries) UpsertAgentProfile(ctx context.Context, arg UpsertAgentProfile
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemoryEnabled,
 	)
 	return i, err
 }

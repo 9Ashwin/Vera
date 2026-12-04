@@ -20,6 +20,7 @@ import (
 	"github.com/9Ashwin/vera/internal/embedchannel"
 	"github.com/9Ashwin/vera/internal/embedpolicy"
 	"github.com/9Ashwin/vera/internal/handoff"
+	"github.com/9Ashwin/vera/internal/memory"
 	"github.com/9Ashwin/vera/internal/opspro"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/settings"
@@ -51,6 +52,7 @@ type EmbedChannelHandler struct {
 	handoffSvc  *handoff.Service
 	opsProSvc   *opspro.Service
 	settingsSvc *settings.Service
+	memorySvc   *memory.Service
 	broker      *realtime.Broker
 	runRegistry *realtime.RunRegistry
 }
@@ -64,6 +66,7 @@ func NewEmbedChannelHandler(
 	handoffSvc *handoff.Service,
 	opsProSvc *opspro.Service,
 	settingsSvc *settings.Service,
+	memorySvc *memory.Service,
 	broker *realtime.Broker,
 	runRegistry *realtime.RunRegistry,
 ) *EmbedChannelHandler {
@@ -75,6 +78,7 @@ func NewEmbedChannelHandler(
 		handoffSvc:  handoffSvc,
 		opsProSvc:   opsProSvc,
 		settingsSvc: settingsSvc,
+		memorySvc:   memorySvc,
 		broker:      broker,
 		runRegistry: runRegistry,
 	}
@@ -535,6 +539,24 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 		apperror.WriteHTTP(w, err)
 		return
 	}
+
+	var activeProfile *opspro.AgentProfile
+	if h.opsProSvc != nil {
+		if ch.AgentProfileID.Valid {
+			if prof, pErr := h.opsProSvc.ResolveAgentProfileByID(r.Context(), wsID, uuid.UUID(ch.AgentProfileID.Bytes)); pErr == nil && prof != nil {
+				activeProfile = prof
+			}
+		}
+		if activeProfile == nil {
+			if prof, pErr := h.opsProSvc.ResolveAgentProfile(r.Context(), wsID, conv.SkillGroupSlug); pErr == nil {
+				activeProfile = prof
+			}
+		}
+	}
+	profileMemoryEnabled := activeProfile == nil || activeProfile.MemoryEnabled
+	if h.memorySvc != nil {
+		go h.memorySvc.OnVisitorMessage(context.Background(), wsID, convID, visitorID, req.Content, profileMemoryEnabled)
+	}
 	if h.broker != nil {
 		_ = h.broker.PublishWorkspace(r.Context(), wsID, realtime.Event{
 			Type:           "VISITOR_MESSAGE",
@@ -583,20 +605,6 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 		})
 		emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convID.String(), Timestamp: time.Now().UnixMilli()})
 		return
-	}
-
-	var activeProfile *opspro.AgentProfile
-	if h.opsProSvc != nil {
-		if ch.AgentProfileID.Valid {
-			if prof, pErr := h.opsProSvc.ResolveAgentProfileByID(r.Context(), wsID, uuid.UUID(ch.AgentProfileID.Bytes)); pErr == nil && prof != nil {
-				activeProfile = prof
-			}
-		}
-		if activeProfile == nil {
-			if prof, pErr := h.opsProSvc.ResolveAgentProfile(r.Context(), wsID, conv.SkillGroupSlug); pErr == nil {
-				activeProfile = prof
-			}
-		}
 	}
 
 	if h.handoffSvc != nil {
@@ -688,6 +696,7 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 		UserMessage:     req.Content,
 		AllowedTools:    allowedTools,
 		Instructions:    instructions,
+		MemoryEnabled:   &profileMemoryEnabled,
 	}) {
 		emit(evt)
 		switch evt.Type {

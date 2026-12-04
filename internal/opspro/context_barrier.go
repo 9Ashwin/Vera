@@ -39,6 +39,10 @@ func (s *Service) ClearConversationContext(ctx context.Context, actor auth.Princ
 	if s.fenceSvc != nil {
 		_ = s.fenceSvc.Tombstone(ctx, toPGUUID(actor.WorkspaceID), toPGUUID(convID))
 	}
+	_ = s.q.DeleteCompactionCheckpoint(ctx, sqlc.DeleteCompactionCheckpointParams{
+		ConversationID: toPGUUID(convID),
+		WorkspaceID:    toPGUUID(actor.WorkspaceID),
+	})
 
 	clearedAt := row.ContextClearedAt.Time
 	if clearedAt.IsZero() {

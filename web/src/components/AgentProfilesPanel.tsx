@@ -37,6 +37,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
   const [maxTurns, setMaxTurns] = useState(12)
   const [isDefault, setIsDefault] = useState(false)
   const [enabled, setEnabled] = useState(true)
+  const [memoryEnabled, setMemoryEnabled] = useState(true)
 
   const refresh = useCallback(async () => {
     if (!token) return
@@ -68,6 +69,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
     setMaxTurns(10)
     setIsDefault(false)
     setEnabled(true)
+    setMemoryEnabled(true)
     setEditing(true)
   }
 
@@ -82,6 +84,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
     setMaxTurns(p.max_turns_before_handoff || 12)
     setIsDefault(p.is_default)
     setEnabled(p.enabled)
+    setMemoryEnabled(p.memory_enabled ?? true)
     setEditing(true)
   }
 
@@ -109,6 +112,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
         max_turns_before_handoff: maxTurns,
         is_default: isDefault,
         enabled,
+        memory_enabled: memoryEnabled,
       })
       setEditing(false)
       onNotice(t('agents.savedNotice', { name: saved.name }))
@@ -306,10 +310,18 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-5">
+            <div className="flex flex-wrap items-center gap-5">
               <label className="inline-flex cursor-pointer items-center gap-2 text-[var(--foreground)]/85">
                 <Switch checked={enabled} onCheckedChange={setEnabled} ariaLabel={t('agents.enabled')} />
                 {t('agents.enabled')}
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[var(--foreground)]/85">
+                <Switch
+                  checked={memoryEnabled}
+                  onCheckedChange={setMemoryEnabled}
+                  ariaLabel={t('agents.memoryEnabled')}
+                />
+                {t('agents.memoryEnabled')}
               </label>
               <label className="inline-flex cursor-pointer items-center gap-2 text-[var(--foreground)]/85">
                 <input
@@ -376,6 +388,11 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                 <span className="rounded-md bg-[var(--secondary)] px-2 py-0.5 ring-1 ring-[var(--border)]">
                   {t('agents.turnsBadge', { count: p.max_turns_before_handoff })}
                 </span>
+                {p.memory_enabled === false && (
+                  <span className="rounded-md bg-[var(--accent)] px-2 py-0.5 text-[var(--muted-foreground)] ring-1 ring-[var(--border)]">
+                    {t('agents.memoryOffBadge')}
+                  </span>
+                )}
                 {p.handoff_triggers.length > 0 && (
                   <span className="rounded-md bg-amber-50/70 px-2 py-0.5 text-amber-800 ring-1 ring-amber-200/60">
                     {t('agents.triggersCount', { count: p.handoff_triggers.length })}:{' '}

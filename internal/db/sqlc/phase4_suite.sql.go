@@ -141,54 +141,6 @@ func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (C
 	return i, err
 }
 
-const createVisitorMemory = `-- name: CreateVisitorMemory :one
-INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence, memory_key, tier, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at
-`
-
-type CreateVisitorMemoryParams struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	VisitorID   pgtype.UUID        `json:"visitor_id"`
-	Category    string             `json:"category"`
-	Content     string             `json:"content"`
-	Source      string             `json:"source"`
-	Confidence  float64            `json:"confidence"`
-	MemoryKey   string             `json:"memory_key"`
-	Tier        string             `json:"tier"`
-	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
-}
-
-func (q *Queries) CreateVisitorMemory(ctx context.Context, arg CreateVisitorMemoryParams) (VisitorMemory, error) {
-	row := q.db.QueryRow(ctx, createVisitorMemory,
-		arg.WorkspaceID,
-		arg.VisitorID,
-		arg.Category,
-		arg.Content,
-		arg.Source,
-		arg.Confidence,
-		arg.MemoryKey,
-		arg.Tier,
-		arg.ExpiresAt,
-	)
-	var i VisitorMemory
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.VisitorID,
-		&i.Category,
-		&i.Content,
-		&i.Source,
-		&i.Confidence,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.MemoryKey,
-		&i.Tier,
-		&i.ExpiresAt,
-	)
-	return i, err
-}
-
 const deleteChannel = `-- name: DeleteChannel :execrows
 DELETE FROM channels WHERE id = $1 AND workspace_id = $2
 `
@@ -200,23 +152,6 @@ type DeleteChannelParams struct {
 
 func (q *Queries) DeleteChannel(ctx context.Context, arg DeleteChannelParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteChannel, arg.ID, arg.WorkspaceID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteVisitorMemory = `-- name: DeleteVisitorMemory :execrows
-DELETE FROM visitor_memories WHERE id = $1 AND workspace_id = $2
-`
-
-type DeleteVisitorMemoryParams struct {
-	ID          pgtype.UUID `json:"id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-}
-
-func (q *Queries) DeleteVisitorMemory(ctx context.Context, arg DeleteVisitorMemoryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteVisitorMemory, arg.ID, arg.WorkspaceID)
 	if err != nil {
 		return 0, err
 	}
@@ -410,7 +345,8 @@ const getWorkspaceSettings = `-- name: GetWorkspaceSettings :one
 SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
        llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
-       working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled
+       working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
+       memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions
 FROM workspace_settings
 WHERE workspace_id = $1
 `
@@ -441,6 +377,10 @@ func (q *Queries) GetWorkspaceSettings(ctx context.Context, workspaceID pgtype.U
 		&i.WorkingHours,
 		&i.OffHoursMessage,
 		&i.AutoAssignEnabled,
+		&i.MemoryMode,
+		&i.MemoryExtractDelaySeconds,
+		&i.MemoryVectorRecall,
+		&i.MemoryInstructions,
 	)
 	return i, err
 }
@@ -605,57 +545,6 @@ func (q *Queries) ListChannelsByWorkspace(ctx context.Context, workspaceID pgtyp
 			&i.LastEventAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listVisitorMemories = `-- name: ListVisitorMemories :many
-SELECT id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at
-FROM visitor_memories
-WHERE workspace_id = $1
-  AND visitor_id = $2
-  AND (expires_at IS NULL OR expires_at > NOW())
-ORDER BY
-    CASE WHEN source = 'operator' THEN 0 ELSE 1 END,
-    CASE WHEN tier = 'stable' THEN 0 ELSE 1 END,
-    updated_at DESC
-LIMIT 50
-`
-
-type ListVisitorMemoriesParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	VisitorID   pgtype.UUID `json:"visitor_id"`
-}
-
-func (q *Queries) ListVisitorMemories(ctx context.Context, arg ListVisitorMemoriesParams) ([]VisitorMemory, error) {
-	rows, err := q.db.Query(ctx, listVisitorMemories, arg.WorkspaceID, arg.VisitorID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []VisitorMemory{}
-	for rows.Next() {
-		var i VisitorMemory
-		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.VisitorID,
-			&i.Category,
-			&i.Content,
-			&i.Source,
-			&i.Confidence,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.MemoryKey,
-			&i.Tier,
-			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -979,70 +868,14 @@ func (q *Queries) UpsertAutomationRule(ctx context.Context, arg UpsertAutomation
 	return i, err
 }
 
-const upsertVisitorMemoryByKey = `-- name: UpsertVisitorMemoryByKey :one
-INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence, memory_key, tier, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (workspace_id, visitor_id, memory_key) WHERE memory_key <> ''
-DO UPDATE SET
-    category   = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.category ELSE visitor_memories.category END,
-    content    = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.content ELSE visitor_memories.content END,
-    source     = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.source ELSE visitor_memories.source END,
-    confidence = GREATEST(visitor_memories.confidence, EXCLUDED.confidence),
-    tier       = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.tier ELSE visitor_memories.tier END,
-    expires_at = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.expires_at ELSE visitor_memories.expires_at END,
-    updated_at = NOW()
-RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at
-`
-
-type UpsertVisitorMemoryByKeyParams struct {
-	WorkspaceID pgtype.UUID        `json:"workspace_id"`
-	VisitorID   pgtype.UUID        `json:"visitor_id"`
-	Category    string             `json:"category"`
-	Content     string             `json:"content"`
-	Source      string             `json:"source"`
-	Confidence  float64            `json:"confidence"`
-	MemoryKey   string             `json:"memory_key"`
-	Tier        string             `json:"tier"`
-	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
-}
-
-func (q *Queries) UpsertVisitorMemoryByKey(ctx context.Context, arg UpsertVisitorMemoryByKeyParams) (VisitorMemory, error) {
-	row := q.db.QueryRow(ctx, upsertVisitorMemoryByKey,
-		arg.WorkspaceID,
-		arg.VisitorID,
-		arg.Category,
-		arg.Content,
-		arg.Source,
-		arg.Confidence,
-		arg.MemoryKey,
-		arg.Tier,
-		arg.ExpiresAt,
-	)
-	var i VisitorMemory
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.VisitorID,
-		&i.Category,
-		&i.Content,
-		&i.Source,
-		&i.Confidence,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.MemoryKey,
-		&i.Tier,
-		&i.ExpiresAt,
-	)
-	return i, err
-}
-
 const upsertWorkspaceSettings = `-- name: UpsertWorkspaceSettings :one
 INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
     llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
-    working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW())
+    working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
+    memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -1064,35 +897,44 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     working_hours = EXCLUDED.working_hours,
     off_hours_message = EXCLUDED.off_hours_message,
     auto_assign_enabled = EXCLUDED.auto_assign_enabled,
+    memory_mode = EXCLUDED.memory_mode,
+    memory_extract_delay_seconds = EXCLUDED.memory_extract_delay_seconds,
+    memory_vector_recall = EXCLUDED.memory_vector_recall,
+    memory_instructions = EXCLUDED.memory_instructions,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
           llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
-          working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled
+          working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
+          memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions
 `
 
 type UpsertWorkspaceSettingsParams struct {
-	WorkspaceID         pgtype.UUID     `json:"workspace_id"`
-	BrandName           string          `json:"brand_name"`
-	PrimaryColor        string          `json:"primary_color"`
-	WelcomeMessage      string          `json:"welcome_message"`
-	QuickPrompts        json.RawMessage `json:"quick_prompts"`
-	RefundAutoLimitCny  int32           `json:"refund_auto_limit_cny"`
-	SystemPrompt        string          `json:"system_prompt"`
-	PrimaryModel        string          `json:"primary_model"`
-	VisionModel         string          `json:"vision_model"`
-	EmbeddingModel      string          `json:"embedding_model"`
-	LlmBaseUrl          string          `json:"llm_base_url"`
-	LlmApiKey           string          `json:"llm_api_key"`
-	WidgetEnabled       bool            `json:"widget_enabled"`
-	WidgetPosition      string          `json:"widget_position"`
-	McpServers          json.RawMessage `json:"mcp_servers"`
-	BotAvatarUrl        string          `json:"bot_avatar_url"`
-	WorkingHoursEnabled bool            `json:"working_hours_enabled"`
-	WorkingTimezone     string          `json:"working_timezone"`
-	WorkingHours        json.RawMessage `json:"working_hours"`
-	OffHoursMessage     string          `json:"off_hours_message"`
-	AutoAssignEnabled   bool            `json:"auto_assign_enabled"`
+	WorkspaceID               pgtype.UUID     `json:"workspace_id"`
+	BrandName                 string          `json:"brand_name"`
+	PrimaryColor              string          `json:"primary_color"`
+	WelcomeMessage            string          `json:"welcome_message"`
+	QuickPrompts              json.RawMessage `json:"quick_prompts"`
+	RefundAutoLimitCny        int32           `json:"refund_auto_limit_cny"`
+	SystemPrompt              string          `json:"system_prompt"`
+	PrimaryModel              string          `json:"primary_model"`
+	VisionModel               string          `json:"vision_model"`
+	EmbeddingModel            string          `json:"embedding_model"`
+	LlmBaseUrl                string          `json:"llm_base_url"`
+	LlmApiKey                 string          `json:"llm_api_key"`
+	WidgetEnabled             bool            `json:"widget_enabled"`
+	WidgetPosition            string          `json:"widget_position"`
+	McpServers                json.RawMessage `json:"mcp_servers"`
+	BotAvatarUrl              string          `json:"bot_avatar_url"`
+	WorkingHoursEnabled       bool            `json:"working_hours_enabled"`
+	WorkingTimezone           string          `json:"working_timezone"`
+	WorkingHours              json.RawMessage `json:"working_hours"`
+	OffHoursMessage           string          `json:"off_hours_message"`
+	AutoAssignEnabled         bool            `json:"auto_assign_enabled"`
+	MemoryMode                string          `json:"memory_mode"`
+	MemoryExtractDelaySeconds int32           `json:"memory_extract_delay_seconds"`
+	MemoryVectorRecall        bool            `json:"memory_vector_recall"`
+	MemoryInstructions        string          `json:"memory_instructions"`
 }
 
 func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspaceSettingsParams) (WorkspaceSetting, error) {
@@ -1118,6 +960,10 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		arg.WorkingHours,
 		arg.OffHoursMessage,
 		arg.AutoAssignEnabled,
+		arg.MemoryMode,
+		arg.MemoryExtractDelaySeconds,
+		arg.MemoryVectorRecall,
+		arg.MemoryInstructions,
 	)
 	var i WorkspaceSetting
 	err := row.Scan(
@@ -1143,6 +989,10 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		&i.WorkingHours,
 		&i.OffHoursMessage,
 		&i.AutoAssignEnabled,
+		&i.MemoryMode,
+		&i.MemoryExtractDelaySeconds,
+		&i.MemoryVectorRecall,
+		&i.MemoryInstructions,
 	)
 	return i, err
 }

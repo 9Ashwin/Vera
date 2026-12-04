@@ -263,6 +263,11 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/runs", deps.EvalStudio.RunExperiment)
 					if deps.Phase4 != nil {
 						r.Post("/conversations/{id}/memories", deps.Phase4.AddConversationMemory)
+						r.Patch("/conversations/{id}/memory-state", deps.Phase4.UpdateVisitorMemoryState)
+						r.Delete("/conversations/{id}/memories", deps.Phase4.ClearConversationMemories)
+						r.Patch("/memories/{memoryId}", deps.Phase4.UpdateVisitorMemory)
+						r.Post("/memories/{memoryId}/approve", deps.Phase4.ApproveVisitorMemory)
+						r.Post("/memories/{memoryId}/reject", deps.Phase4.RejectVisitorMemory)
 						r.Delete("/memories/{memoryId}", deps.Phase4.DeleteVisitorMemory)
 						r.Post("/automations/{id}/run", deps.Phase4.RunAutomationNow)
 					}

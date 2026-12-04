@@ -61,6 +61,7 @@ type RunInput struct {
 	AllowedTools     []string
 	ContextProviders []ContextProvider
 	Instructions     string
+	MemoryEnabled    *bool
 }
 
 // RunOutcome summarizes a completed Assistant run for metrics and state updates.
@@ -103,6 +104,7 @@ type Engine struct {
 	approvalGate       adkruntime.ApprovalGate
 	skillSourceFactory func(workspaceID uuid.UUID) skill.Source
 	wsAPIToolsProvider func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
+	compactionStore    CompactionStore
 	observer           RunObserver
 	fallbackHandler    FallbackHandler
 	retryBaseDelay     time.Duration
@@ -349,6 +351,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			VisitorID:       input.VisitorID,
 			BuyerExternalID: input.BuyerExternalID,
 			RecentUserQuery: recentUserQuery,
+			MemoryEnabled:   input.MemoryEnabled == nil || *input.MemoryEnabled,
 			EmitCustom: func(name string, value map[string]any) {
 				stateMu.Lock()
 				switch name {

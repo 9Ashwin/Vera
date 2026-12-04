@@ -31,7 +31,7 @@ Vera 2.0 将 ADK 协议适配、持久化存储与客服业务编排划分为清
 | `guardrail_plugin.go` | ADK 原生 `NewGuardrailPlugin`：前置 Prompt Injection 两级拦截、只读工具结果去重（自动跳过编码错误）、工具输出 4000 rune 截断与密钥脱敏 |
 | `session_service.go` | PostgreSQL 原生 `PGSessionService`（实现 ADK `session.Service`，迁移 `000015`）以及主对话路径使用的 `NewProjectedTurnSession`（按显式会话边界从 PG `messages` 投影历史与隔离内部备注） |
 | `artifact_service.go` | PostgreSQL 原生 `PGArtifactService`（实现 ADK `artifact.Service`），管理多模态附件与结构化工具产物版本 |
-| `memory_service.go` | PostgreSQL 原生 `PGMemoryService`（实现 ADK `memory.Service`），桥接分层治理的跨会话访客长期记忆 |
+| `memory_service.go` | PostgreSQL 原生 `PGMemoryService`（实现 ADK `memory.Service`），专供 ADK REST/A2A/`vera adk` CLI 使用；主客服跨会话记忆由 `internal/memory` 独立治理 |
 | `skill_source.go` | `MergedSkillSource`：融合二进制内嵌默认 SOP 与数据库热编辑 `workspace_skills`，在所有主对话、ADK REST、A2A 与 CLI 入口通过 ADK `skilltoolset` 一致供给 |
 
 ### 2. 对话编排与业务辅助层（`internal/assistant/`）

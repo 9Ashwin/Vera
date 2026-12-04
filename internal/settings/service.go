@@ -30,52 +30,60 @@ type MCPServerConfig struct {
 
 // WorkspaceSettingsDTO is the clean product-facing settings payload (redacting raw API keys).
 type WorkspaceSettingsDTO struct {
-	WorkspaceID         string                        `json:"workspace_id"`
-	BrandName           string                        `json:"brand_name"`
-	PrimaryColor        string                        `json:"primary_color"`
-	WelcomeMessage      string                        `json:"welcome_message"`
-	QuickPrompts        []string                      `json:"quick_prompts"`
-	RefundAutoLimitCNY  int32                         `json:"refund_auto_limit_cny"`
-	SystemPrompt        string                        `json:"system_prompt"`
-	PrimaryModel        string                        `json:"primary_model"`
-	VisionModel         string                        `json:"vision_model"`
-	EmbeddingModel      string                        `json:"embedding_model"`
-	LLMBaseURL          string                        `json:"llm_base_url"`
-	HasAPIKey           bool                          `json:"has_api_key"`
-	WidgetEnabled       bool                          `json:"widget_enabled"`
-	WidgetPosition      string                        `json:"widget_position"`
-	BotAvatarURL        string                        `json:"bot_avatar_url"`
-	MCPServers          []MCPServerConfig             `json:"mcp_servers"`
-	WorkingHoursEnabled bool                          `json:"working_hours_enabled"`
-	WorkingTimezone     string                        `json:"working_timezone"`
-	WorkingHours        map[string]WorkingDaySchedule `json:"working_hours"`
-	OffHoursMessage     string                        `json:"off_hours_message"`
-	AutoAssignEnabled   bool                          `json:"auto_assign_enabled"`
-	UpdatedAt           time.Time                     `json:"updated_at"`
+	WorkspaceID               string                        `json:"workspace_id"`
+	BrandName                 string                        `json:"brand_name"`
+	PrimaryColor              string                        `json:"primary_color"`
+	WelcomeMessage            string                        `json:"welcome_message"`
+	QuickPrompts              []string                      `json:"quick_prompts"`
+	RefundAutoLimitCNY        int32                         `json:"refund_auto_limit_cny"`
+	SystemPrompt              string                        `json:"system_prompt"`
+	PrimaryModel              string                        `json:"primary_model"`
+	VisionModel               string                        `json:"vision_model"`
+	EmbeddingModel            string                        `json:"embedding_model"`
+	LLMBaseURL                string                        `json:"llm_base_url"`
+	HasAPIKey                 bool                          `json:"has_api_key"`
+	WidgetEnabled             bool                          `json:"widget_enabled"`
+	WidgetPosition            string                        `json:"widget_position"`
+	BotAvatarURL              string                        `json:"bot_avatar_url"`
+	MCPServers                []MCPServerConfig             `json:"mcp_servers"`
+	WorkingHoursEnabled       bool                          `json:"working_hours_enabled"`
+	WorkingTimezone           string                        `json:"working_timezone"`
+	WorkingHours              map[string]WorkingDaySchedule `json:"working_hours"`
+	OffHoursMessage           string                        `json:"off_hours_message"`
+	AutoAssignEnabled         bool                          `json:"auto_assign_enabled"`
+	MemoryMode                string                        `json:"memory_mode"`
+	MemoryExtractDelaySeconds int32                         `json:"memory_extract_delay_seconds"`
+	MemoryVectorRecall        bool                          `json:"memory_vector_recall"`
+	MemoryInstructions        string                        `json:"memory_instructions"`
+	UpdatedAt                 time.Time                     `json:"updated_at"`
 }
 
 // UpdateInput carries settings fields editable from the Desk Settings Center.
 type UpdateInput struct {
-	BrandName           string                        `json:"brand_name"`
-	PrimaryColor        string                        `json:"primary_color"`
-	WelcomeMessage      string                        `json:"welcome_message"`
-	QuickPrompts        []string                      `json:"quick_prompts"`
-	RefundAutoLimitCNY  int32                         `json:"refund_auto_limit_cny"`
-	SystemPrompt        string                        `json:"system_prompt"`
-	PrimaryModel        string                        `json:"primary_model"`
-	VisionModel         string                        `json:"vision_model"`
-	EmbeddingModel      string                        `json:"embedding_model"`
-	LLMBaseURL          string                        `json:"llm_base_url"`
-	LLMAPIKey           string                        `json:"llm_api_key"`
-	WidgetEnabled       bool                          `json:"widget_enabled"`
-	WidgetPosition      string                        `json:"widget_position"`
-	BotAvatarURL        string                        `json:"bot_avatar_url"`
-	MCPServers          []MCPServerConfig             `json:"mcp_servers"`
-	WorkingHoursEnabled bool                          `json:"working_hours_enabled"`
-	WorkingTimezone     string                        `json:"working_timezone"`
-	WorkingHours        map[string]WorkingDaySchedule `json:"working_hours"`
-	OffHoursMessage     string                        `json:"off_hours_message"`
-	AutoAssignEnabled   bool                          `json:"auto_assign_enabled"`
+	BrandName                 string                        `json:"brand_name"`
+	PrimaryColor              string                        `json:"primary_color"`
+	WelcomeMessage            string                        `json:"welcome_message"`
+	QuickPrompts              []string                      `json:"quick_prompts"`
+	RefundAutoLimitCNY        int32                         `json:"refund_auto_limit_cny"`
+	SystemPrompt              string                        `json:"system_prompt"`
+	PrimaryModel              string                        `json:"primary_model"`
+	VisionModel               string                        `json:"vision_model"`
+	EmbeddingModel            string                        `json:"embedding_model"`
+	LLMBaseURL                string                        `json:"llm_base_url"`
+	LLMAPIKey                 string                        `json:"llm_api_key"`
+	WidgetEnabled             bool                          `json:"widget_enabled"`
+	WidgetPosition            string                        `json:"widget_position"`
+	BotAvatarURL              string                        `json:"bot_avatar_url"`
+	MCPServers                []MCPServerConfig             `json:"mcp_servers"`
+	WorkingHoursEnabled       bool                          `json:"working_hours_enabled"`
+	WorkingTimezone           string                        `json:"working_timezone"`
+	WorkingHours              map[string]WorkingDaySchedule `json:"working_hours"`
+	OffHoursMessage           string                        `json:"off_hours_message"`
+	AutoAssignEnabled         bool                          `json:"auto_assign_enabled"`
+	MemoryMode                string                        `json:"memory_mode"`
+	MemoryExtractDelaySeconds *int32                        `json:"memory_extract_delay_seconds,omitempty"`
+	MemoryVectorRecall        *bool                         `json:"memory_vector_recall,omitempty"`
+	MemoryInstructions        *string                       `json:"memory_instructions,omitempty"`
 }
 
 // Service manages workspace settings, embed widget config, external tool connections, and multi-channel adapters.
@@ -109,27 +117,31 @@ func (s *Service) EnsureDefaults(ctx context.Context, workspaceID uuid.UUID, bra
 		})
 		defaultWH, _ := json.Marshal(DefaultWorkingHours())
 		_, err = s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
-			WorkspaceID:         wsPG,
-			BrandName:           cmp.Or(brandName, "Vera 智能客服"),
-			PrimaryColor:        "#4355E8",
-			WelcomeMessage:      "您好！有什么可以帮您？支持查订单、问政策或发送商品照片办理售后。",
-			QuickPrompts:        prompts,
-			RefundAutoLimitCny:  500,
-			SystemPrompt:        "",
-			PrimaryModel:        s.cfg.LLMPrimaryModel,
-			VisionModel:         s.cfg.LLMVisionModel,
-			EmbeddingModel:      s.cfg.LLMEmbedModel,
-			LlmBaseUrl:          s.cfg.LLMBaseURL,
-			LlmApiKey:           "",
-			WidgetEnabled:       true,
-			WidgetPosition:      "bottom-right",
-			McpServers:          json.RawMessage("[]"),
-			BotAvatarUrl:        "preset:bot-indigo",
-			WorkingHoursEnabled: false,
-			WorkingTimezone:     "Asia/Shanghai",
-			WorkingHours:        defaultWH,
-			OffHoursMessage:     defaultOffHoursMessageZH,
-			AutoAssignEnabled:   false,
+			WorkspaceID:               wsPG,
+			BrandName:                 cmp.Or(brandName, "Vera 智能客服"),
+			PrimaryColor:              "#4355E8",
+			WelcomeMessage:            "您好！有什么可以帮您？支持查订单、问政策或发送商品照片办理售后。",
+			QuickPrompts:              prompts,
+			RefundAutoLimitCny:        500,
+			SystemPrompt:              "",
+			PrimaryModel:              s.cfg.LLMPrimaryModel,
+			VisionModel:               s.cfg.LLMVisionModel,
+			EmbeddingModel:            s.cfg.LLMEmbedModel,
+			LlmBaseUrl:                s.cfg.LLMBaseURL,
+			LlmApiKey:                 "",
+			WidgetEnabled:             true,
+			WidgetPosition:            "bottom-right",
+			McpServers:                json.RawMessage("[]"),
+			BotAvatarUrl:              "preset:bot-indigo",
+			WorkingHoursEnabled:       false,
+			WorkingTimezone:           "Asia/Shanghai",
+			WorkingHours:              defaultWH,
+			OffHoursMessage:           defaultOffHoursMessageZH,
+			AutoAssignEnabled:         false,
+			MemoryMode:                "auto",
+			MemoryExtractDelaySeconds: 60,
+			MemoryVectorRecall:        true,
+			MemoryInstructions:        "",
 		})
 		if err != nil {
 			return fmt.Errorf("seed workspace settings: %w", err)
@@ -162,27 +174,31 @@ func (s *Service) EnsureEnglishGlobalDefaults(ctx context.Context, workspaceID u
 		})
 		defaultWH, _ := json.Marshal(DefaultWorkingHours())
 		_, err = s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
-			WorkspaceID:         wsPG,
-			BrandName:           "Vera Global Support",
-			PrimaryColor:        "#18181B",
-			WelcomeMessage:      "Hi! I'm Vera, your AI support concierge. Ask me to track orders, handle returns & claims, or connect you to a human specialist anytime.",
-			QuickPrompts:        prompts,
-			RefundAutoLimitCny:  500,
-			SystemPrompt:        "You are Vera, a calm, accurate, policy-grounded English e-commerce customer support concierge for Vera Global Store. Always reply in clear, concise, natural English. Ground policy answers in retrieved knowledge documents and never fabricate order details or unauthorized refunds.",
-			PrimaryModel:        s.cfg.LLMPrimaryModel,
-			VisionModel:         s.cfg.LLMVisionModel,
-			EmbeddingModel:      s.cfg.LLMEmbedModel,
-			LlmBaseUrl:          s.cfg.LLMBaseURL,
-			LlmApiKey:           "",
-			WidgetEnabled:       true,
-			WidgetPosition:      "bottom-right",
-			McpServers:          json.RawMessage("[]"),
-			BotAvatarUrl:        "preset:bot-obsidian",
-			WorkingHoursEnabled: false,
-			WorkingTimezone:     "UTC",
-			WorkingHours:        defaultWH,
-			OffHoursMessage:     defaultOffHoursMessageEN,
-			AutoAssignEnabled:   false,
+			WorkspaceID:               wsPG,
+			BrandName:                 "Vera Global Support",
+			PrimaryColor:              "#18181B",
+			WelcomeMessage:            "Hi! I'm Vera, your AI support concierge. Ask me to track orders, handle returns & claims, or connect you to a human specialist anytime.",
+			QuickPrompts:              prompts,
+			RefundAutoLimitCny:        500,
+			SystemPrompt:              "You are Vera, a calm, accurate, policy-grounded English e-commerce customer support concierge for Vera Global Store. Always reply in clear, concise, natural English. Ground policy answers in retrieved knowledge documents and never fabricate order details or unauthorized refunds.",
+			PrimaryModel:              s.cfg.LLMPrimaryModel,
+			VisionModel:               s.cfg.LLMVisionModel,
+			EmbeddingModel:            s.cfg.LLMEmbedModel,
+			LlmBaseUrl:                s.cfg.LLMBaseURL,
+			LlmApiKey:                 "",
+			WidgetEnabled:             true,
+			WidgetPosition:            "bottom-right",
+			McpServers:                json.RawMessage("[]"),
+			BotAvatarUrl:              "preset:bot-obsidian",
+			WorkingHoursEnabled:       false,
+			WorkingTimezone:           "UTC",
+			WorkingHours:              defaultWH,
+			OffHoursMessage:           defaultOffHoursMessageEN,
+			AutoAssignEnabled:         false,
+			MemoryMode:                "auto",
+			MemoryExtractDelaySeconds: 60,
+			MemoryVectorRecall:        true,
+			MemoryInstructions:        "",
 		})
 		if err != nil {
 			return err
@@ -250,28 +266,60 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 	mcpJSON, _ := json.Marshal(servers)
 	workingHoursJSON, _ := json.Marshal(NormalizeWorkingHours(in.WorkingHours))
 
+	existing, existErr := s.queries.GetWorkspaceSettings(ctx, pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true})
+	memMode := normalizeMemoryMode(in.MemoryMode)
+	if strings.TrimSpace(in.MemoryMode) == "" {
+		if existErr == nil {
+			memMode = normalizeMemoryMode(existing.MemoryMode)
+		} else {
+			memMode = "auto"
+		}
+	}
+	memDelay := int32(60)
+	if in.MemoryExtractDelaySeconds != nil {
+		memDelay = min(max(*in.MemoryExtractDelaySeconds, 0), 3600)
+	} else if existErr == nil {
+		memDelay = min(max(existing.MemoryExtractDelaySeconds, 0), 3600)
+	}
+	memVectorRecall := true
+	if in.MemoryVectorRecall != nil {
+		memVectorRecall = *in.MemoryVectorRecall
+	} else if existErr == nil {
+		memVectorRecall = existing.MemoryVectorRecall
+	}
+	memInstructions := ""
+	if in.MemoryInstructions != nil {
+		memInstructions = truncateSettingRunes(strings.TrimSpace(*in.MemoryInstructions), 1000)
+	} else if existErr == nil {
+		memInstructions = truncateSettingRunes(strings.TrimSpace(existing.MemoryInstructions), 1000)
+	}
+
 	row, err := s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
-		WorkspaceID:         pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
-		BrandName:           cmp.Or(strings.TrimSpace(in.BrandName), "Vera 智能客服"),
-		PrimaryColor:        cmp.Or(strings.TrimSpace(in.PrimaryColor), "#4355E8"),
-		WelcomeMessage:      cmp.Or(strings.TrimSpace(in.WelcomeMessage), "您好！有什么可以帮您？"),
-		QuickPrompts:        promptsJSON,
-		RefundAutoLimitCny:  in.RefundAutoLimitCNY,
-		SystemPrompt:        strings.TrimSpace(in.SystemPrompt),
-		PrimaryModel:        strings.TrimSpace(in.PrimaryModel),
-		VisionModel:         strings.TrimSpace(in.VisionModel),
-		EmbeddingModel:      strings.TrimSpace(in.EmbeddingModel),
-		LlmBaseUrl:          strings.TrimSpace(in.LLMBaseURL),
-		LlmApiKey:           strings.TrimSpace(in.LLMAPIKey),
-		WidgetEnabled:       in.WidgetEnabled,
-		WidgetPosition:      in.WidgetPosition,
-		McpServers:          mcpJSON,
-		BotAvatarUrl:        cmp.Or(strings.TrimSpace(in.BotAvatarURL), "preset:bot-indigo"),
-		WorkingHoursEnabled: in.WorkingHoursEnabled,
-		WorkingTimezone:     cmp.Or(strings.TrimSpace(in.WorkingTimezone), "Asia/Shanghai"),
-		WorkingHours:        workingHoursJSON,
-		OffHoursMessage:     cmp.Or(strings.TrimSpace(in.OffHoursMessage), defaultOffHoursMessageZH),
-		AutoAssignEnabled:   in.AutoAssignEnabled,
+		WorkspaceID:               pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
+		BrandName:                 cmp.Or(strings.TrimSpace(in.BrandName), "Vera 智能客服"),
+		PrimaryColor:              cmp.Or(strings.TrimSpace(in.PrimaryColor), "#4355E8"),
+		WelcomeMessage:            cmp.Or(strings.TrimSpace(in.WelcomeMessage), "您好！有什么可以帮您？"),
+		QuickPrompts:              promptsJSON,
+		RefundAutoLimitCny:        in.RefundAutoLimitCNY,
+		SystemPrompt:              strings.TrimSpace(in.SystemPrompt),
+		PrimaryModel:              strings.TrimSpace(in.PrimaryModel),
+		VisionModel:               strings.TrimSpace(in.VisionModel),
+		EmbeddingModel:            strings.TrimSpace(in.EmbeddingModel),
+		LlmBaseUrl:                strings.TrimSpace(in.LLMBaseURL),
+		LlmApiKey:                 strings.TrimSpace(in.LLMAPIKey),
+		WidgetEnabled:             in.WidgetEnabled,
+		WidgetPosition:            in.WidgetPosition,
+		McpServers:                mcpJSON,
+		BotAvatarUrl:              cmp.Or(strings.TrimSpace(in.BotAvatarURL), "preset:bot-indigo"),
+		WorkingHoursEnabled:       in.WorkingHoursEnabled,
+		WorkingTimezone:           cmp.Or(strings.TrimSpace(in.WorkingTimezone), "Asia/Shanghai"),
+		WorkingHours:              workingHoursJSON,
+		OffHoursMessage:           cmp.Or(strings.TrimSpace(in.OffHoursMessage), defaultOffHoursMessageZH),
+		AutoAssignEnabled:         in.AutoAssignEnabled,
+		MemoryMode:                memMode,
+		MemoryExtractDelaySeconds: memDelay,
+		MemoryVectorRecall:        memVectorRecall,
+		MemoryInstructions:        memInstructions,
 	})
 	if err != nil {
 		return WorkspaceSettingsDTO{}, apperror.Internal("update workspace settings", err)
@@ -454,27 +502,48 @@ func (s *Service) toDTO(row sqlc.WorkspaceSetting) WorkspaceSettingsDTO {
 		servers = []MCPServerConfig{}
 	}
 	return WorkspaceSettingsDTO{
-		WorkspaceID:         uuid.UUID(row.WorkspaceID.Bytes).String(),
-		BrandName:           row.BrandName,
-		PrimaryColor:        row.PrimaryColor,
-		WelcomeMessage:      row.WelcomeMessage,
-		QuickPrompts:        prompts,
-		RefundAutoLimitCNY:  row.RefundAutoLimitCny,
-		SystemPrompt:        row.SystemPrompt,
-		PrimaryModel:        cmp.Or(row.PrimaryModel, s.cfg.LLMPrimaryModel),
-		VisionModel:         cmp.Or(row.VisionModel, s.cfg.LLMVisionModel),
-		EmbeddingModel:      cmp.Or(row.EmbeddingModel, s.cfg.LLMEmbedModel),
-		LLMBaseURL:          cmp.Or(row.LlmBaseUrl, s.cfg.LLMBaseURL),
-		HasAPIKey:           row.LlmApiKey != "" || s.cfg.LLMAPIKey != "",
-		WidgetEnabled:       row.WidgetEnabled,
-		WidgetPosition:      row.WidgetPosition,
-		BotAvatarURL:        cmp.Or(row.BotAvatarUrl, "preset:bot-indigo"),
-		MCPServers:          servers,
-		WorkingHoursEnabled: row.WorkingHoursEnabled,
-		WorkingTimezone:     cmp.Or(row.WorkingTimezone, "Asia/Shanghai"),
-		WorkingHours:        parseWorkingHoursJSON(row.WorkingHours),
-		OffHoursMessage:     cmp.Or(row.OffHoursMessage, defaultOffHoursMessageZH),
-		AutoAssignEnabled:   row.AutoAssignEnabled,
-		UpdatedAt:           row.UpdatedAt.Time,
+		WorkspaceID:               uuid.UUID(row.WorkspaceID.Bytes).String(),
+		BrandName:                 row.BrandName,
+		PrimaryColor:              row.PrimaryColor,
+		WelcomeMessage:            row.WelcomeMessage,
+		QuickPrompts:              prompts,
+		RefundAutoLimitCNY:        row.RefundAutoLimitCny,
+		SystemPrompt:              row.SystemPrompt,
+		PrimaryModel:              cmp.Or(row.PrimaryModel, s.cfg.LLMPrimaryModel),
+		VisionModel:               cmp.Or(row.VisionModel, s.cfg.LLMVisionModel),
+		EmbeddingModel:            cmp.Or(row.EmbeddingModel, s.cfg.LLMEmbedModel),
+		LLMBaseURL:                cmp.Or(row.LlmBaseUrl, s.cfg.LLMBaseURL),
+		HasAPIKey:                 row.LlmApiKey != "" || s.cfg.LLMAPIKey != "",
+		WidgetEnabled:             row.WidgetEnabled,
+		WidgetPosition:            row.WidgetPosition,
+		BotAvatarURL:              cmp.Or(row.BotAvatarUrl, "preset:bot-indigo"),
+		MCPServers:                servers,
+		WorkingHoursEnabled:       row.WorkingHoursEnabled,
+		WorkingTimezone:           cmp.Or(row.WorkingTimezone, "Asia/Shanghai"),
+		WorkingHours:              parseWorkingHoursJSON(row.WorkingHours),
+		OffHoursMessage:           cmp.Or(row.OffHoursMessage, defaultOffHoursMessageZH),
+		AutoAssignEnabled:         row.AutoAssignEnabled,
+		MemoryMode:                normalizeMemoryMode(row.MemoryMode),
+		MemoryExtractDelaySeconds: min(max(row.MemoryExtractDelaySeconds, 0), 3600),
+		MemoryVectorRecall:        row.MemoryVectorRecall,
+		MemoryInstructions:        row.MemoryInstructions,
+		UpdatedAt:                 row.UpdatedAt.Time,
 	}
+}
+
+func normalizeMemoryMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "off", "rules_only", "auto":
+		return strings.ToLower(strings.TrimSpace(mode))
+	default:
+		return "auto"
+	}
+}
+
+func truncateSettingRunes(s string, limit int) string {
+	r := []rune(s)
+	if len(r) <= limit {
+		return s
+	}
+	return string(r[:limit])
 }

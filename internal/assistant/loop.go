@@ -64,7 +64,7 @@ func (e *Engine) executeWithModel(
 		instructions += fmt.Sprintf("\nCurrent verified Visitor external_id: %s", input.BuyerExternalID)
 	}
 
-	historyContents, histErr := LoadConversationHistory(ctx, e.convSvc, input.WorkspaceID, input.ConversationID)
+	historyContents, histErr := e.loadConversationHistoryWithCompaction(ctx, input)
 	if histErr != nil {
 		return "", "", nil, 0, 0, 0, histErr
 	}
@@ -627,9 +627,14 @@ func yieldToolEnd(callID string, endVal map[string]any, threadID, runID string, 
 }
 
 func (e *Engine) resolveTurnTools(input RunInput) []Tool {
+	memEnabled := input.MemoryEnabled == nil || *input.MemoryEnabled
 	rawTools := make([]Tool, 0, len(e.baseTools)+len(input.Tools))
-	rawTools = append(rawTools, e.baseTools...)
-	rawTools = append(rawTools, input.Tools...)
+	for _, t := range append(slices.Clone(e.baseTools), input.Tools...) {
+		if !memEnabled && t.Name() == "search_visitor_memory" {
+			continue
+		}
+		rawTools = append(rawTools, t)
+	}
 
 	if len(input.AllowedTools) == 0 {
 		return rawTools

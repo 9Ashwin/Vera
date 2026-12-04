@@ -2,6 +2,7 @@ package boot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -44,6 +45,7 @@ import (
 	"github.com/exaring/otelpgx"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -104,6 +106,7 @@ type App struct {
 	IMManager           *channel.IMManager
 	stopSandboxReaper   context.CancelFunc
 	stopOutboxWorker    context.CancelFunc
+	stopMemoryWorker    context.CancelFunc
 	Handler             http.Handler
 }
 
@@ -211,7 +214,23 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Model:   cfg.LLMVisionModel,
 	})
 	memorySvc := memory.NewService(queries)
+	memorySvc.SetPool(pool)
+	memorySvc.SetEmbedder(embedder)
+	memorySvc.SetLogger(logger)
 	settingsSvc := settings.NewService(queries, authSvc, cfg)
+	memorySvc.SetSettingsReader(func(sCtx context.Context, wsID uuid.UUID) (memory.WorkspaceMemoryConfig, error) {
+		dto, sErr := settingsSvc.Get(sCtx, wsID)
+		if sErr != nil {
+			return memory.WorkspaceMemoryConfig{}, sErr
+		}
+		return memory.WorkspaceMemoryConfig{
+			Mode:                dto.MemoryMode,
+			ExtractDelaySeconds: dto.MemoryExtractDelaySeconds,
+			VectorRecall:        dto.MemoryVectorRecall,
+			Instructions:        dto.MemoryInstructions,
+		}, nil
+	})
+	memorySvc.SetAuditRecorder(authSvc.RecordAudit)
 	if err := settingsSvc.EnsureDefaults(ctx, authSvc.DefaultWorkspaceID(), "Vera 旗舰店客服"); err != nil {
 		cleanupOnErr()
 		return nil, fmt.Errorf("seed default workspace settings: %w", err)
@@ -260,9 +279,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		cleanupOnErr()
 		return nil, fmt.Errorf("init ADK resilient router: %w", err)
 	}
+	memorySvc.SetRouter(resilientRouter)
 
 	engine := assistant.NewEngine(resilientRouter, convSvc)
 	engine.SetFenceService(fenceSvc)
+	engine.SetCompactionStore(&pgCompactionStore{q: queries})
 	engine.SetObserver(func(obsCtx context.Context, in assistant.RunInput, out assistant.RunOutcome) {
 		_, _ = queries.InsertAgentRun(obsCtx, sqlc.InsertAgentRunParams{
 			WorkspaceID:      pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
@@ -315,6 +336,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	_ = knowledge.RegisterProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
 	engine.RegisterContextProvider(memorySvc.NewContextProvider())
 	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
+	memorySvc.RegisterTool(engine)
 
 	// Build ADK REST + AppInfo + A2A surface BEFORE initializing telemetry so ADK REST's
 	// SpanProcessor & LogProcessor are attached to Vera's single global OTel TracerProvider & LoggerProvider.
@@ -568,7 +590,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		cfg.AppEnv,
 	)
 	embedChannelHandler := handlers.NewEmbedChannelHandler(
-		embedChannelSvc, queries, convSvc, engine, handoffSvc, opsProSvc, settingsSvc, broker, runRegistry,
+		embedChannelSvc, queries, convSvc, engine, handoffSvc, opsProSvc, settingsSvc, memorySvc, broker, runRegistry,
 	)
 
 	router := server.NewRouter(server.Dependencies{
@@ -601,6 +623,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	outboxCtx, stopOutbox := context.WithCancel(context.Background())
 	outboxSvc.StartWorker(outboxCtx, 2*time.Second)
+
+	memCtx, stopMemoryWorker := context.WithCancel(context.Background())
+	memorySvc.StartWorker(memCtx, 5*time.Second)
 
 	reaperCtx, stopReaper := context.WithCancel(context.Background())
 	go func() {
@@ -660,6 +685,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		IMManager:           imManager,
 		stopSandboxReaper:   stopReaper,
 		stopOutboxWorker:    stopOutbox,
+		stopMemoryWorker:    stopMemoryWorker,
 		Handler:             router,
 	}
 	authHandler.SetSandboxSeeder(func(sCtx context.Context, wsID uuid.UUID, locale string) error {
@@ -775,6 +801,12 @@ func (a *App) Close(ctx context.Context) error {
 	if a.OutboxService != nil {
 		a.OutboxService.Wait()
 	}
+	if a.stopMemoryWorker != nil {
+		a.stopMemoryWorker()
+	}
+	if a.MemoryService != nil {
+		a.MemoryService.StopWorker()
+	}
 	if a.stopSandboxReaper != nil {
 		a.stopSandboxReaper()
 	}
@@ -795,4 +827,48 @@ func (a *App) Close(ctx context.Context) error {
 		}
 	}
 	return firstErr
+}
+
+type pgCompactionStore struct {
+	q *sqlc.Queries
+}
+
+func (s *pgCompactionStore) GetCompactionCheckpoint(ctx context.Context, workspaceID, convID uuid.UUID) (*assistant.CompactionCheckpoint, error) {
+	row, err := s.q.GetCompactionCheckpoint(ctx, sqlc.GetCompactionCheckpointParams{
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+		WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &assistant.CompactionCheckpoint{
+		ConversationID:      uuid.UUID(row.ConversationID.Bytes),
+		WorkspaceID:         uuid.UUID(row.WorkspaceID.Bytes),
+		CoveredUntil:        row.CoveredUntil.Time,
+		CoveredMessageCount: int(row.CoveredMessageCount),
+		Summary:             row.Summary,
+		Degraded:            row.Degraded,
+	}, nil
+}
+
+func (s *pgCompactionStore) UpsertCompactionCheckpoint(ctx context.Context, cp assistant.CompactionCheckpoint) error {
+	_, err := s.q.UpsertCompactionCheckpoint(ctx, sqlc.UpsertCompactionCheckpointParams{
+		ConversationID:      pgtype.UUID{Bytes: cp.ConversationID, Valid: true},
+		WorkspaceID:         pgtype.UUID{Bytes: cp.WorkspaceID, Valid: true},
+		CoveredUntil:        pgtype.Timestamptz{Time: cp.CoveredUntil.UTC(), Valid: true},
+		CoveredMessageCount: int32(cp.CoveredMessageCount),
+		Summary:             cp.Summary,
+		Degraded:            cp.Degraded,
+	})
+	return err
+}
+
+func (s *pgCompactionStore) DeleteCompactionCheckpoint(ctx context.Context, workspaceID, convID uuid.UUID) error {
+	return s.q.DeleteCompactionCheckpoint(ctx, sqlc.DeleteCompactionCheckpointParams{
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+		WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
+	})
 }

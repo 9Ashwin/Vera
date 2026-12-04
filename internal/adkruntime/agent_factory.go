@@ -460,15 +460,21 @@ func hasEncodedToolError(result map[string]any) bool {
 	return ok && strings.TrimSpace(errStr) != ""
 }
 
-// NewCopilotAgent creates a ModeSingleTurn ADK LLMAgent for Operator Copilot reply drafts & summaries.
-func NewCopilotAgent(llm model.LLM, instruction string) (agent.Agent, error) {
+// NewSingleTurnAgent creates a ModeSingleTurn ADK LLMAgent for internal structured or text tasks.
+func NewSingleTurnAgent(name, description string, llm model.LLM, instruction string, jsonMode bool) (agent.Agent, error) {
 	if llm == nil {
-		return nil, errors.New("adkruntime: copilot agent model is required")
+		return nil, errors.New("adkruntime: single-turn agent model is required")
 	}
 	raw := instruction
+	genCfg := &genai.GenerateContentConfig{
+		MaxOutputTokens: 1600,
+	}
+	if jsonMode {
+		genCfg.ResponseMIMEType = "application/json"
+	}
 	return llmagent.New(llmagent.Config{
-		Name:        "vera_copilot",
-		Description: "Vera Operator Copilot for drafting policy-grounded support replies and summaries.",
+		Name:        name,
+		Description: description,
 		Model:       llm,
 		Mode:        llmagent.ModeSingleTurn,
 		InstructionProvider: func(_ agent.ReadonlyContext) (string, error) {
@@ -477,33 +483,30 @@ func NewCopilotAgent(llm model.LLM, instruction string) (agent.Agent, error) {
 		IncludeContents:          llmagent.IncludeContentsNone,
 		DisallowTransferToParent: true,
 		DisallowTransferToPeers:  true,
-		GenerateContentConfig: &genai.GenerateContentConfig{
-			ResponseMIMEType: "application/json",
-		},
+		GenerateContentConfig:    genCfg,
 	})
+}
+
+// NewCopilotAgent creates a ModeSingleTurn ADK LLMAgent for Operator Copilot reply drafts & summaries.
+func NewCopilotAgent(llm model.LLM, instruction string) (agent.Agent, error) {
+	return NewSingleTurnAgent(
+		"vera_copilot",
+		"Vera Operator Copilot for drafting policy-grounded support replies and summaries.",
+		llm,
+		instruction,
+		true,
+	)
 }
 
 // NewJudgeAgent creates a ModeSingleTurn ADK LLMAgent for Eval Studio LLM-as-a-Judge rubric scoring.
 func NewJudgeAgent(llm model.LLM, instruction string) (agent.Agent, error) {
-	if llm == nil {
-		return nil, errors.New("adkruntime: judge agent model is required")
-	}
-	raw := instruction
-	return llmagent.New(llmagent.Config{
-		Name:        "vera_eval_judge",
-		Description: "Vera Eval Studio semantic rubric judge for grading support responses.",
-		Model:       llm,
-		Mode:        llmagent.ModeSingleTurn,
-		InstructionProvider: func(_ agent.ReadonlyContext) (string, error) {
-			return raw, nil
-		},
-		IncludeContents:          llmagent.IncludeContentsNone,
-		DisallowTransferToParent: true,
-		DisallowTransferToPeers:  true,
-		GenerateContentConfig: &genai.GenerateContentConfig{
-			ResponseMIMEType: "application/json",
-		},
-	})
+	return NewSingleTurnAgent(
+		"vera_eval_judge",
+		"Vera Eval Studio semantic rubric judge for grading support responses.",
+		llm,
+		instruction,
+		true,
+	)
 }
 
 // RunSingleTurnAgent executes a ModeSingleTurn ADK agent (such as Copilot or Judge) once through

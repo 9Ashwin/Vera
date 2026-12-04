@@ -543,12 +543,13 @@ func (h *Phase4Handler) ListConversationMemories(w http.ResponseWriter, r *http.
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	rows, err := h.memorySvc.List(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes))
+	includeHistory := r.URL.Query().Get("include_history") == "true" || r.URL.Query().Get("include_history") == "1"
+	bundle, err := h.memorySvc.ListBundle(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes), includeHistory)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"memories": rows})
+	writeJSON(w, http.StatusOK, bundle)
 }
 
 func (h *Phase4Handler) AddConversationMemory(w http.ResponseWriter, r *http.Request) {
@@ -573,7 +574,7 @@ func (h *Phase4Handler) AddConversationMemory(w http.ResponseWriter, r *http.Req
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
 		return
 	}
-	row, err := h.memorySvc.AddGoverned(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes), memory.AddMemoryInput{
+	item, err := h.memorySvc.AddGoverned(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes), memory.AddMemoryInput{
 		Category:  req.Category,
 		Content:   req.Content,
 		Source:    "operator",
@@ -584,7 +585,56 @@ func (h *Phase4Handler) AddConversationMemory(w http.ResponseWriter, r *http.Req
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, row)
+	writeJSON(w, http.StatusCreated, item)
+}
+
+func (h *Phase4Handler) UpdateVisitorMemory(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	memID, err := uuid.Parse(chi.URLParam(r, "memoryId"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "记忆编号无效"))
+		return
+	}
+	var req memory.UpdateMemoryInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	item, err := h.memorySvc.Update(r.Context(), p.WorkspaceID, memID, req)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (h *Phase4Handler) ApproveVisitorMemory(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	memID, err := uuid.Parse(chi.URLParam(r, "memoryId"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "记忆编号无效"))
+		return
+	}
+	item, err := h.memorySvc.Approve(r.Context(), p.WorkspaceID, memID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, item)
+}
+
+func (h *Phase4Handler) RejectVisitorMemory(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	memID, err := uuid.Parse(chi.URLParam(r, "memoryId"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "记忆编号无效"))
+		return
+	}
+	if err := h.memorySvc.Reject(r.Context(), p.WorkspaceID, memID); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "rejected"})
 }
 
 func (h *Phase4Handler) DeleteVisitorMemory(w http.ResponseWriter, r *http.Request) {
@@ -599,6 +649,60 @@ func (h *Phase4Handler) DeleteVisitorMemory(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+}
+
+func (h *Phase4Handler) UpdateVisitorMemoryState(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "会话编号无效"))
+		return
+	}
+	conv, err := h.convSvc.Get(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	st, err := h.memorySvc.SetVisitorEnabled(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes), req.Enabled)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"visitor_id": uuid.UUID(conv.VisitorID.Bytes).String(),
+		"enabled":    st.Enabled,
+		"generation": st.Generation,
+	})
+}
+
+func (h *Phase4Handler) ClearConversationMemories(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	convID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "会话编号无效"))
+		return
+	}
+	conv, err := h.convSvc.Get(r.Context(), p.WorkspaceID, convID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	gen, err := h.memorySvc.ClearVisitorMemories(r.Context(), p.WorkspaceID, uuid.UUID(conv.VisitorID.Bytes), string(p.Kind), p.SubjectID.String())
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":     "cleared",
+		"generation": gen,
+	})
 }
 
 // --- 6. Scheduled Automation Rules ---

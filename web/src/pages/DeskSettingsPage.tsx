@@ -227,6 +227,10 @@ export function DeskSettingsPage() {
         widget_position: settings.widget_position,
         bot_avatar_url: settings.bot_avatar_url || 'preset:bot-indigo',
         mcp_servers: overrideServers ?? settings.mcp_servers ?? [],
+        memory_mode: settings.memory_mode ?? 'auto',
+        memory_extract_delay_seconds: settings.memory_extract_delay_seconds ?? 60,
+        memory_vector_recall: settings.memory_vector_recall ?? true,
+        memory_instructions: settings.memory_instructions ?? '',
       })
       setSettings(res.settings)
       setApiKeyInput('')
@@ -1009,6 +1013,83 @@ export function DeskSettingsPage() {
                         value={settings.system_prompt}
                         onChange={(e) => setSettings({ ...settings, system_prompt: e.target.value })}
                         placeholder={t('settings.systemPromptPlaceholder')}
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
+                      />
+                    </div>
+                  </section>
+
+                  <section className="py-6">
+                    <h3 className="text-sm font-medium text-[var(--foreground)]">
+                      {t('settings.memorySectionTitle')}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                      {t('settings.memorySectionDesc')}
+                    </p>
+                    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
+                          {t('settings.memoryModeLabel')}
+                        </label>
+                        <select
+                          value={settings.memory_mode ?? 'auto'}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              memory_mode: e.target.value as WorkspaceSettings['memory_mode'],
+                            })
+                          }
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
+                        >
+                          <option value="auto">{t('settings.memoryModeAuto')}</option>
+                          <option value="rules_only">{t('settings.memoryModeRules')}</option>
+                          <option value="off">{t('settings.memoryModeOff')}</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
+                          {t('settings.memoryDelayLabel')}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={3600}
+                          value={settings.memory_extract_delay_seconds ?? 60}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              memory_extract_delay_seconds: Math.max(0, Math.min(3600, Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5">
+                      <div>
+                        <div className="text-xs font-medium text-[var(--foreground)]">
+                          {t('settings.memoryVectorRecallLabel')}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                          {t('settings.memoryVectorRecallDesc')}
+                        </div>
+                      </div>
+                      <Switch
+                        checked={settings.memory_vector_recall ?? true}
+                        onCheckedChange={(checked) =>
+                          setSettings({ ...settings, memory_vector_recall: checked })
+                        }
+                        ariaLabel={t('settings.memoryVectorRecallLabel')}
+                      />
+                    </div>
+                    <div className="mt-4">
+                      <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
+                        {t('settings.memoryInstructionsLabel')}
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={settings.memory_instructions ?? ''}
+                        onChange={(e) => setSettings({ ...settings, memory_instructions: e.target.value })}
+                        placeholder={t('settings.memoryInstructionsPlaceholder')}
                         className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
                       />
                     </div>

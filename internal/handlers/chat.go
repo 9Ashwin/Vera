@@ -362,9 +362,17 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Automatically extract durable cross-session facts/preferences into visitor long-term memory.
+	var activeProfile *opspro.AgentProfile
+	if h.opsProSvc != nil {
+		if prof, pErr := h.opsProSvc.ResolveAgentProfile(r.Context(), p.WorkspaceID, conv.SkillGroupSlug); pErr == nil {
+			activeProfile = prof
+		}
+	}
+	profileMemoryEnabled := activeProfile == nil || activeProfile.MemoryEnabled
+
+	// Automatically extract durable cross-session facts/preferences and schedule debounced LLM distillation.
 	if h.memorySvc != nil {
-		go h.memorySvc.ExtractAndSave(context.Background(), p.WorkspaceID, p.SubjectID, req.Content)
+		go h.memorySvc.OnVisitorMessage(context.Background(), p.WorkspaceID, convID, p.SubjectID, req.Content, profileMemoryEnabled)
 	}
 	// Update real-time visitor emotion/intent insight snapshot asynchronously with zero chat latency.
 	if h.opsProSvc != nil {
@@ -453,13 +461,6 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		})
 		emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convID.String(), Timestamp: time.Now().UnixMilli()})
 		return
-	}
-
-	var activeProfile *opspro.AgentProfile
-	if h.opsProSvc != nil {
-		if prof, pErr := h.opsProSvc.ResolveAgentProfile(r.Context(), p.WorkspaceID, conv.SkillGroupSlug); pErr == nil {
-			activeProfile = prof
-		}
 	}
 
 	if h.handoffSvc != nil {
@@ -582,6 +583,7 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			UserMessage:     currentPrompt,
 			Instructions:    customInstructions,
 			AllowedTools:    allowedTools,
+			MemoryEnabled:   &profileMemoryEnabled,
 		}) {
 			if reason, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
 				canceled = true

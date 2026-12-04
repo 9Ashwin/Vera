@@ -19,8 +19,9 @@ INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
     llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
-    working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, NOW())
+    working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
+    memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions, updated_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -42,17 +43,23 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     working_hours = EXCLUDED.working_hours,
     off_hours_message = EXCLUDED.off_hours_message,
     auto_assign_enabled = EXCLUDED.auto_assign_enabled,
+    memory_mode = EXCLUDED.memory_mode,
+    memory_extract_delay_seconds = EXCLUDED.memory_extract_delay_seconds,
+    memory_vector_recall = EXCLUDED.memory_vector_recall,
+    memory_instructions = EXCLUDED.memory_instructions,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
           llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
-          working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled;
+          working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
+          memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions;
 
 -- name: GetWorkspaceSettings :one
 SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
        llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
-       working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled
+       working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
+       memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions
 FROM workspace_settings
 WHERE workspace_id = $1;
 
@@ -97,40 +104,6 @@ DELETE FROM channels WHERE id = $1 AND workspace_id = $2;
 
 -- name: UpdateConversationChannelKind :exec
 UPDATE conversations SET channel_kind = $2, updated_at = NOW() WHERE id = $1;
-
--- name: ListVisitorMemories :many
-SELECT id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at
-FROM visitor_memories
-WHERE workspace_id = $1
-  AND visitor_id = $2
-  AND (expires_at IS NULL OR expires_at > NOW())
-ORDER BY
-    CASE WHEN source = 'operator' THEN 0 ELSE 1 END,
-    CASE WHEN tier = 'stable' THEN 0 ELSE 1 END,
-    updated_at DESC
-LIMIT 50;
-
--- name: CreateVisitorMemory :one
-INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence, memory_key, tier, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at;
-
--- name: UpsertVisitorMemoryByKey :one
-INSERT INTO visitor_memories (workspace_id, visitor_id, category, content, source, confidence, memory_key, tier, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-ON CONFLICT (workspace_id, visitor_id, memory_key) WHERE memory_key <> ''
-DO UPDATE SET
-    category   = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.category ELSE visitor_memories.category END,
-    content    = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.content ELSE visitor_memories.content END,
-    source     = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.source ELSE visitor_memories.source END,
-    confidence = GREATEST(visitor_memories.confidence, EXCLUDED.confidence),
-    tier       = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.tier ELSE visitor_memories.tier END,
-    expires_at = CASE WHEN EXCLUDED.confidence >= visitor_memories.confidence THEN EXCLUDED.expires_at ELSE visitor_memories.expires_at END,
-    updated_at = NOW()
-RETURNING id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at, memory_key, tier, expires_at;
-
--- name: DeleteVisitorMemory :execrows
-DELETE FROM visitor_memories WHERE id = $1 AND workspace_id = $2;
 
 -- name: ListAutomationRules :many
 SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,

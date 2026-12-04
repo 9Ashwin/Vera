@@ -667,6 +667,10 @@ export interface WorkspaceSettings {
   working_hours?: Record<string, WorkingDaySchedule>
   off_hours_message?: string
   auto_assign_enabled?: boolean
+  memory_mode?: 'off' | 'rules_only' | 'auto'
+  memory_extract_delay_seconds?: number
+  memory_vector_recall?: boolean
+  memory_instructions?: string
   updated_at: string
 }
 
@@ -713,15 +717,27 @@ export interface VisitorMemory {
   id: string
   workspace_id: string
   visitor_id: string
-  category: 'preference' | 'fact' | 'invoice' | 'risk'
+  category: 'profile' | 'preference' | 'fact' | 'invoice' | 'risk'
   content: string
   source: 'auto' | 'operator'
   confidence: number
   memory_key?: string
   tier?: 'stable' | 'ephemeral'
+  status?: 'active' | 'pending' | 'superseded' | 'archived'
+  superseded_by?: string
+  generation?: number
   expires_at?: string | null
   created_at: string
   updated_at: string
+}
+
+export interface VisitorMemoryBundle {
+  memories: VisitorMemory[]
+  pending: VisitorMemory[]
+  history?: VisitorMemory[]
+  visitor_memory_enabled: boolean
+  generation: number
+  workspace_mode: 'off' | 'rules_only' | 'auto'
 }
 
 export interface CannedResponseRecord {
@@ -865,6 +881,7 @@ export interface AgentProfile {
   max_turns_before_handoff: number
   is_default: boolean
   enabled: boolean
+  memory_enabled?: boolean
   updated_at: string
 }
 

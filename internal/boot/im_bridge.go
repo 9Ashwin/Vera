@@ -190,8 +190,15 @@ func (b *imTurnBridge) RunStream(ctx context.Context, req channel.IMTurnRequest,
 	if _, err := b.convSvc.AppendMessage(ctx, req.WorkspaceID, req.ConversationID, "visitor", req.VisitorID.String(), msgText, msgMeta); err != nil {
 		return channel.IMTurnResult{}, err
 	}
+	var resolvedProfile *opspro.AgentProfile
+	if profID, pErr := uuid.Parse(strings.TrimSpace(req.Config.AgentProfileID)); pErr == nil && b.opsProSvc != nil {
+		if profile, prErr := b.opsProSvc.ResolveAgentProfileByID(ctx, req.WorkspaceID, profID); prErr == nil && profile != nil {
+			resolvedProfile = profile
+		}
+	}
+	profileMemoryEnabled := resolvedProfile == nil || resolvedProfile.MemoryEnabled
 	if b.memorySvc != nil {
-		go b.memorySvc.ExtractAndSave(context.Background(), req.WorkspaceID, req.VisitorID, msgText)
+		go b.memorySvc.OnVisitorMessage(context.Background(), req.WorkspaceID, req.ConversationID, req.VisitorID, msgText, profileMemoryEnabled)
 	}
 	if b.broker != nil {
 		_ = b.broker.PublishWorkspace(ctx, req.WorkspaceID, realtime.Event{
@@ -247,18 +254,16 @@ func (b *imTurnBridge) RunStream(ctx context.Context, req channel.IMTurnRequest,
 		}
 	}
 	var allowedTools []string
-	if profID, pErr := uuid.Parse(strings.TrimSpace(req.Config.AgentProfileID)); pErr == nil && b.opsProSvc != nil {
-		if profile, prErr := b.opsProSvc.ResolveAgentProfileByID(runCtx, req.WorkspaceID, profID); prErr == nil && profile != nil {
-			if strings.TrimSpace(profile.SystemPrompt) != "" {
-				if instructions != "" {
-					instructions += "\n\n[Active Agent Profile: " + profile.Name + "]\n" + profile.SystemPrompt
-				} else {
-					instructions = profile.SystemPrompt
-				}
+	if resolvedProfile != nil {
+		if strings.TrimSpace(resolvedProfile.SystemPrompt) != "" {
+			if instructions != "" {
+				instructions += "\n\n[Active Agent Profile: " + resolvedProfile.Name + "]\n" + resolvedProfile.SystemPrompt
+			} else {
+				instructions = resolvedProfile.SystemPrompt
 			}
-			if len(profile.AllowedTools) > 0 {
-				allowedTools = profile.AllowedTools
-			}
+		}
+		if len(resolvedProfile.AllowedTools) > 0 {
+			allowedTools = resolvedProfile.AllowedTools
 		}
 	}
 
@@ -271,6 +276,7 @@ func (b *imTurnBridge) RunStream(ctx context.Context, req channel.IMTurnRequest,
 		UserMessage:     msgText,
 		AllowedTools:    allowedTools,
 		Instructions:    instructions,
+		MemoryEnabled:   &profileMemoryEnabled,
 	}) {
 		if _, canceled := realtime.CancelReason(context.Cause(runCtx)); canceled {
 			return channel.IMTurnResult{Superseded: true}, nil

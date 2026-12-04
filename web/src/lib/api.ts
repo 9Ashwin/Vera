@@ -37,6 +37,7 @@ import type {
   ToolExecutionRecord,
   UploadedAttachment,
   VisitorMemory,
+  VisitorMemoryBundle,
   VisitorTokenResponse,
   WorkspaceMembership,
   WorkspaceOperator,
@@ -856,25 +857,73 @@ export const deskApi = {
       },
     ),
 
-  listConversationMemories: (token: string, convId: string) =>
-    requestJSON<{ memories: VisitorMemory[] }>(`/api/v1/desk/conversations/${convId}/memories`, {
-      headers: { Authorization: `Bearer ${token}` },
-    }).then((r) => r.memories ?? []),
+  listConversationMemories: (token: string, convId: string, includeHistory = false) =>
+    requestJSON<VisitorMemoryBundle>(
+      `/api/v1/desk/conversations/${convId}/memories${includeHistory ? '?include_history=true' : ''}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ).then((r) => ({
+      memories: r.memories ?? [],
+      pending: r.pending ?? [],
+      history: r.history ?? [],
+      visitor_memory_enabled: r.visitor_memory_enabled ?? true,
+      generation: r.generation ?? 1,
+      workspace_mode: r.workspace_mode ?? 'auto',
+    })),
 
   addConversationMemory: (
     token: string,
     convId: string,
     category: VisitorMemory['category'],
     content: string,
+    tier: 'stable' | 'ephemeral' = 'stable',
   ) =>
     requestJSON<VisitorMemory>(`/api/v1/desk/conversations/${convId}/memories`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ category, content }),
+      body: JSON.stringify({ category, content, tier }),
+    }),
+
+  updateVisitorMemory: (
+    token: string,
+    memoryId: string,
+    payload: { category: VisitorMemory['category']; content: string; tier?: 'stable' | 'ephemeral' },
+  ) =>
+    requestJSON<VisitorMemory>(`/api/v1/desk/memories/${memoryId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  approveVisitorMemory: (token: string, memoryId: string) =>
+    requestJSON<VisitorMemory>(`/api/v1/desk/memories/${memoryId}/approve`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  rejectVisitorMemory: (token: string, memoryId: string) =>
+    requestJSON<{ status: string }>(`/api/v1/desk/memories/${memoryId}/reject`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
     }),
 
   deleteVisitorMemory: (token: string, memoryId: string) =>
     requestJSON<{ status: string }>(`/api/v1/desk/memories/${memoryId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  setVisitorMemoryEnabled: (token: string, convId: string, enabled: boolean) =>
+    requestJSON<{ visitor_id: string; enabled: boolean; generation: number }>(
+      `/api/v1/desk/conversations/${convId}/memory-state`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ enabled }),
+      },
+    ),
+
+  clearConversationMemories: (token: string, convId: string) =>
+    requestJSON<{ status: string; generation: number }>(`/api/v1/desk/conversations/${convId}/memories`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${token}` },
     }),
@@ -1083,6 +1132,7 @@ export const deskApi = {
       max_turns_before_handoff: number
       is_default: boolean
       enabled?: boolean
+      memory_enabled?: boolean
     },
   ) =>
     requestJSON<AgentProfile>('/api/v1/desk/agent-profiles', {

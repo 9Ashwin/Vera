@@ -79,14 +79,14 @@ var defaultForbiddenToolNames = map[string]bool{
 }
 
 var defaultReadOnlyToolNames = map[string]bool{
-	"query_order":         true,
-	"query_shipping":      true,
-	"load_skill":          true,
-	"list_skills":         true,
-	"load_skill_resource": true,
-	"search_tools":        true,
-	"search_knowledge":    true,
-	"get_visitor_memory":  true,
+	"query_order":           true,
+	"query_shipping":        true,
+	"load_skill":            true,
+	"list_skills":           true,
+	"load_skill_resource":   true,
+	"search_tools":          true,
+	"search_knowledge":      true,
+	"search_visitor_memory": true,
 }
 
 // ErrForbiddenTool is returned when an agent attempts to register or invoke a shell/exec/code-execution tool.

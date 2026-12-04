@@ -805,7 +805,7 @@ func ProjectConversationMessages(rows []sqlc.Message, excludeTrailingVisitor boo
 
 	projected := make([]sqlc.Message, 0, len(window))
 	for _, row := range window {
-		if isInternalNoteMeta(row.Metadata) {
+		if IsInternalNoteMeta(row.Metadata) {
 			continue
 		}
 		if strings.TrimSpace(row.Content) == "" {
@@ -814,6 +814,24 @@ func ProjectConversationMessages(rows []sqlc.Message, excludeTrailingVisitor boo
 		projected = append(projected, row)
 	}
 	return projected
+}
+
+// MessagesToContents maps pre-filtered Vera conversation rows into ADK *genai.Content turns.
+func MessagesToContents(projected []sqlc.Message) []*genai.Content {
+	out := make([]*genai.Content, 0, len(projected))
+	for _, row := range projected {
+		switch row.Role {
+		case "visitor":
+			out = append(out, genai.NewContentFromText(row.Content, genai.RoleUser))
+		case "assistant":
+			out = append(out, genai.NewContentFromText(row.Content, genai.RoleModel))
+		case "operator":
+			out = append(out, genai.NewContentFromText("[人工坐席回复] "+row.Content, genai.RoleModel))
+		case "system":
+			out = append(out, genai.NewContentFromText("[系统提示] "+row.Content, genai.RoleUser))
+		}
+	}
+	return out
 }
 
 // BuildPromptContents projects Vera messages into ADK *genai.Content turns with optional
@@ -850,18 +868,7 @@ func BuildPromptContents(rows []sqlc.Message, opts PromptHistoryOptions) []*gena
 		out = append(out, genai.NewContentFromText(summary, genai.RoleUser))
 	}
 
-	for _, row := range projected {
-		switch row.Role {
-		case "visitor":
-			out = append(out, genai.NewContentFromText(row.Content, genai.RoleUser))
-		case "assistant":
-			out = append(out, genai.NewContentFromText(row.Content, genai.RoleModel))
-		case "operator":
-			out = append(out, genai.NewContentFromText("[人工坐席回复] "+row.Content, genai.RoleModel))
-		case "system":
-			out = append(out, genai.NewContentFromText("[系统提示] "+row.Content, genai.RoleUser))
-		}
-	}
+	out = append(out, MessagesToContents(projected)...)
 	return out
 }
 
@@ -914,7 +921,8 @@ func NewProjectedTurnSession(
 	return sessSvc, created.Session, nil
 }
 
-func isInternalNoteMeta(rawMeta []byte) bool {
+// IsInternalNoteMeta returns true when message metadata marks an operator-only internal note.
+func IsInternalNoteMeta(rawMeta []byte) bool {
 	if len(rawMeta) == 0 {
 		return false
 	}
@@ -926,7 +934,8 @@ func isInternalNoteMeta(rawMeta []byte) bool {
 	return strings.EqualFold(strings.TrimSpace(vis), "internal")
 }
 
-func isContextClearBarrierMeta(rawMeta []byte) bool {
+// IsContextClearBarrierMeta returns true when message metadata marks a context clearance barrier.
+func IsContextClearBarrierMeta(rawMeta []byte) bool {
 	if len(rawMeta) == 0 {
 		return false
 	}
@@ -940,7 +949,7 @@ func isContextClearBarrierMeta(rawMeta []byte) bool {
 
 func lastContextClearBarrierIndex(rows []sqlc.Message) int {
 	for i := len(rows) - 1; i >= 0; i-- {
-		if isContextClearBarrierMeta(rows[i].Metadata) {
+		if IsContextClearBarrierMeta(rows[i].Metadata) {
 			return i
 		}
 	}
