@@ -120,7 +120,7 @@ func (c *fakeKFSyncClient) SyncMessages(_ context.Context, _ ChannelConfig, curs
 
 func TestWeComKFSyncServiceLivePG(t *testing.T) {
 	fx := setupLivePG(t)
-	ch := fx.createChannel(t, "wecom_kf", "企微客服测试", map[string]any{
+	ch := fx.createChannel(t, TypeWeComKF, "企微客服测试", map[string]any{
 		"open_kf_id": "wk_test_kf",
 	})
 

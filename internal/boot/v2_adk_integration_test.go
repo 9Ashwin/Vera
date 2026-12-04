@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/boot"
 	"github.com/9Ashwin/vera/internal/channel"
@@ -19,6 +20,7 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/redact"
 	"github.com/9Ashwin/vera/internal/runtimefence"
+	a2acore "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -66,6 +68,17 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 		}
 		if _, hasSkills := card["skills"]; !hasSkills {
 			t.Fatalf("expected skills in agent card, got %+v", card)
+		}
+		ifaces, _ := card["supportedInterfaces"].([]any)
+		if len(ifaces) != 1 {
+			t.Fatalf("expected exactly 1 A2A v1 supportedInterface, got %d: %+v", len(ifaces), ifaces)
+		}
+		iface, _ := ifaces[0].(map[string]any)
+		if ifaceURL, _ := iface["url"].(string); !strings.HasSuffix(ifaceURL, "/api/v1/a2a/invoke") {
+			t.Fatalf("expected canonical /api/v1/a2a/invoke URL, got %q", ifaceURL)
+		}
+		if protoVer, _ := iface["protocolVersion"].(string); protoVer != string(a2acore.Version) {
+			t.Fatalf("expected protocolVersion %q, got %q", a2acore.Version, protoVer)
 		}
 	})
 
@@ -427,12 +440,22 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 				"token":  testSecret,
 			}, nil
 		})
-		testRouter := assistant.NewModelRouter(assistant.RouterConfig{
-			ProviderType: assistant.ProviderOpenAICompletions,
-			BaseURL:      toolRedactionLLM.URL + "/v1",
-			APIKey:       testSecret,
-			PrimaryModel: "gpt-4o-mini",
+		testPrimaryLLM, err := adkruntime.NewProviderModel(ctx, adkruntime.ModelConfig{
+			Provider:  adkruntime.ProviderOpenAICompletions,
+			BaseURL:   toolRedactionLLM.URL + "/v1",
+			APIKey:    testSecret,
+			ModelName: "gpt-4o-mini",
 		})
+		if err != nil {
+			t.Fatalf("build test primary model: %v", err)
+		}
+		testRouter, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+			Provider: adkruntime.ProviderOpenAICompletions,
+			Primary:  testPrimaryLLM,
+		})
+		if err != nil {
+			t.Fatalf("build test resilient router: %v", err)
+		}
 		testEngine := assistant.NewEngine(testRouter, nil)
 		for _, runErr := range testEngine.RunStream(ctx, assistant.RunInput{
 			WorkspaceID:    uuid.New(),

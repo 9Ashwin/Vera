@@ -135,14 +135,9 @@ func BuildOTLPConfig(opt Options) (endpoint string, headers map[string]string, t
 	return "", headers, "local_only"
 }
 
-// Init is an alias for Setup that initializes the single ADK telemetry provider with optional processors.
-func Init(ctx context.Context, opt Options, extra ...SetupOption) (*Provider, error) {
-	return Setup(ctx, opt, extra...)
-}
-
-// Setup configures global OpenTelemetry tracing, logging, and propagation exclusively
+// Init configures global OpenTelemetry tracing, logging, and propagation exclusively
 // through google.golang.org/adk/v2/telemetry so ADK and Vera share a single TracerProvider.
-func Setup(ctx context.Context, opt Options, extra ...SetupOption) (*Provider, error) {
+func Init(ctx context.Context, opt Options, extra ...SetupOption) (*Provider, error) {
 	var cfg setupConfig
 	for _, fn := range extra {
 		if fn != nil {

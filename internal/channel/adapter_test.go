@@ -20,7 +20,7 @@ func TestRegistryAndConfigParsing(t *testing.T) {
 		t.Fatalf("Types() = %v, want %v", gotTypes, wantTypes)
 	}
 
-	for _, typ := range append(slices.Clone(wantTypes), "wecom_kf") {
+	for _, typ := range wantTypes {
 		if _, ok := reg.Get(typ); !ok {
 			t.Fatalf("Registry.Get(%q) = false, want true", typ)
 		}

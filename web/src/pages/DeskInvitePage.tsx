@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ShieldCheck, UserPlus } from 'lucide-react'
 import { deskApi } from '@/lib/api'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import type { InvitationPreview } from '@/lib/types'
 import { formatTime } from '@vera/ui'
 

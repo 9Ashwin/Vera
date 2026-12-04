@@ -1055,13 +1055,9 @@ export interface A2AAgentCard {
   name: string
   description: string
   version: string
-  url?: string
-  preferredTransport?: string
-  protocolVersion?: string
   defaultInputModes?: string[]
   defaultOutputModes?: string[]
   supportedInterfaces?: A2AAgentInterface[]
-  additionalInterfaces?: Array<{ url: string; transport?: string }>
   capabilities?: {
     streaming?: boolean
     pushNotifications?: boolean

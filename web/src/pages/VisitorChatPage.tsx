@@ -23,7 +23,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { visitorApi } from '@/lib/api'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import { getDeskPortalUrl } from '@/lib/portal'
 import type {
   AGUIEvent,
@@ -51,7 +51,6 @@ import { StructuredCard } from '@/components/StructuredCard'
 import { UserAvatar } from '@/components/Avatar'
 import { cn, formatTime } from '@/components/ui'
 
-const LEGACY_INDIGO = '#4F46E5'
 const PETROL_TEAL = '#0D6E6E'
 
 export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) {
@@ -653,10 +652,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   }
 
   const brandName = widgetCfg?.brand_name || t('visitor.defaultBrandName')
-  const brandAccent =
-    widgetCfg?.primary_color && widgetCfg.primary_color.toUpperCase() !== LEGACY_INDIGO
-      ? widgetCfg.primary_color
-      : PETROL_TEAL
+  const brandAccent = widgetCfg?.primary_color || PETROL_TEAL
   const visibleApprovals = approvals.slice(-3)
 
   const statusText = useMemo(() => {

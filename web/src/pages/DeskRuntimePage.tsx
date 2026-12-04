@@ -340,13 +340,6 @@ export function DeskRuntimePage() {
         })
       }
     }
-    if (list.length === 0 && agentCard.url) {
-      list.push({
-        url: agentCard.url,
-        binding: agentCard.preferredTransport || 'JSONRPC',
-        version: agentCard.protocolVersion,
-      })
-    }
     return list
   }, [agentCard])
 

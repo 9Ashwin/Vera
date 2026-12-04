@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Check, Copy, Key, Lock, ShieldAlert, Trash2 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import type {
   APIKeyRecord,
   AuditLogRecord,

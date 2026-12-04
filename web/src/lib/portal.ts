@@ -1,4 +1,4 @@
-import type { Locale } from './i18n'
+import type { Locale } from '@/i18n'
 
 function appendParams(url: string, locale?: Locale, workspaceSlug?: string): string {
   const params = new URLSearchParams()

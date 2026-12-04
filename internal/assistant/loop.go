@@ -128,7 +128,7 @@ func (e *Engine) executeWithModel(
 		adkTools = append(adkTools, adapted)
 	}
 
-	hasFallback := e.router != nil && e.router.FallbackLLM() != nil && llm.Name() != e.router.FallbackModel()
+	hasFallback := e.router != nil && e.router.FallbackModel() != nil && llm.Name() != e.router.FallbackModel().Name()
 	baseDelay := e.retryBaseDelay
 	if baseDelay <= 0 {
 		baseDelay = defaultRetryBaseDelay

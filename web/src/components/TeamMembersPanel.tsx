@@ -11,7 +11,7 @@ import {
   UserX,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import type {
   InvitationRecord,
   MemberRecord,

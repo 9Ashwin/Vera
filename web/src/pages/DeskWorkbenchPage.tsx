@@ -28,7 +28,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
 import type {
   AssistSuggestion,

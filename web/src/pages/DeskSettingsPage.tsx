@@ -28,7 +28,7 @@ import { deskApi } from '@/lib/api'
 import { AgentProfilesPanel } from '@/components/AgentProfilesPanel'
 import { TeamMembersPanel } from '@/components/TeamMembersPanel'
 import { SecurityAuditPanel } from '@/components/SecurityAuditPanel'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
 import {
   FloatingToast,

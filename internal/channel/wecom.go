@@ -34,7 +34,7 @@ const (
 )
 
 // WeComAdapter handles inbound webhooks and outbound sends for WeCom ("wecom")
-// and WeCom Customer Service ("wxwork_kf").
+// and WeCom Customer Service ("wecom_kf").
 type WeComAdapter struct {
 	channelType string
 	http        httpSender
@@ -48,7 +48,7 @@ func NewWeComAdapter(httpClient *http.Client) *WeComAdapter {
 	}
 }
 
-// NewWeComKFAdapter creates an adapter for WeCom Customer Service ("wxwork_kf").
+// NewWeComKFAdapter creates an adapter for WeCom Customer Service ("wecom_kf").
 func NewWeComKFAdapter(httpClient *http.Client) *WeComAdapter {
 	return &WeComAdapter{
 		channelType: TypeWeComKF,
@@ -257,7 +257,7 @@ func (a *WeComAdapter) Send(ctx context.Context, cfg ChannelConfig, msg Outbound
 	openKfID := cmp.Or(stringFromMap(msg.Metadata, "open_kfid", "open_kf_id"), strings.TrimSpace(cfg.OpenKfID))
 	if a.channelType == TypeWeComKF || openKfID != "" {
 		if openKfID == "" {
-			return NewNonRetryableError("missing_open_kf_id", 0, errors.New("wxwork_kf send requires open_kf_id"))
+			return NewNonRetryableError("missing_open_kf_id", 0, errors.New("wecom_kf send requires open_kf_id"))
 		}
 		endpoint := fmt.Sprintf("%s/cgi-bin/kf/send_msg?access_token=%s", baseURL, url.QueryEscape(token))
 		body, err := a.http.postJSON(ctx, endpoint, nil, map[string]any{

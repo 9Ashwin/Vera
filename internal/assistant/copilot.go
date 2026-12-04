@@ -53,7 +53,7 @@ Rules:
 // GenerateAssist produces a read-only draft reply and recommended actions for an Operator without writing to the conversation.
 func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSuggestion {
 	start := time.Now()
-	llm := e.router.FastLLM()
+	llm := e.router.FastModel()
 	modelName := ""
 	if llm != nil {
 		modelName = llm.Name()

@@ -81,7 +81,7 @@ func newFakeOpenAIServer(t *testing.T, failPrimaryOnce bool) (*httptest.Server, 
 	return srv, &calls
 }
 
-func TestConversationMAFAssistantSSEAndModelFailover(t *testing.T) {
+func TestConversationADKAssistantSSEAndModelFailover(t *testing.T) {
 	ctx := t.Context()
 	fakeLLM, _ := newFakeOpenAIServer(t, true)
 

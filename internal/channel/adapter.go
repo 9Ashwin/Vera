@@ -22,7 +22,7 @@ import (
 const (
 	TypeFeishu   = "feishu"
 	TypeWeCom    = "wecom"
-	TypeWeComKF  = "wxwork_kf"
+	TypeWeComKF  = "wecom_kf"
 	TypeWeChatMP = "wechat_mp"
 	TypeWebhook  = "webhook"
 )
@@ -153,7 +153,7 @@ func ParseChannelConfig(raw json.RawMessage) (ChannelConfig, error) {
 		return cfg, nil
 	}
 
-	// Support common alias keys from channel providers and legacy configs.
+	// Normalize common provider config key variations.
 	cfg.VerificationToken = cmp.Or(strings.TrimSpace(cfg.VerificationToken), stringFromMap(rawMap, "verify_token"))
 	cfg.WebhookURL = cmp.Or(strings.TrimSpace(cfg.WebhookURL), stringFromMap(rawMap, "webhook"))
 	cfg.OpenKfID = cmp.Or(strings.TrimSpace(cfg.OpenKfID), stringFromMap(rawMap, "open_kfid"))
@@ -258,22 +258,16 @@ func (r *Registry) Register(adapter Adapter) {
 	r.adapters[key] = adapter
 }
 
-// Get looks up an adapter by channel type (handling database kind aliases such as "wecom_kf" -> "wxwork_kf").
+// Get looks up an adapter by normalized channel type.
 func (r *Registry) Get(channelType string) (Adapter, bool) {
-	key := strings.ToLower(strings.TrimSpace(channelType))
+	key := NormalizeChannelType(channelType)
 	if key == "" {
 		return nil, false
 	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	if a, ok := r.adapters[key]; ok {
-		return a, true
-	}
-	if canonical := NormalizeChannelType(key); canonical != key {
-		a, ok := r.adapters[canonical]
-		return a, ok
-	}
-	return nil, false
+	a, ok := r.adapters[key]
+	return a, ok
 }
 
 // Types returns the sorted list of registered channel type identifiers.
@@ -283,15 +277,9 @@ func (r *Registry) Types() []string {
 	return slices.Sorted(maps.Keys(r.adapters))
 }
 
-// NormalizeChannelType maps known channel kind aliases (such as DB kind "wecom_kf") to canonical adapter types.
+// NormalizeChannelType canonicalizes a channel type identifier.
 func NormalizeChannelType(channelType string) string {
-	t := strings.ToLower(strings.TrimSpace(channelType))
-	switch t {
-	case "wecom_kf":
-		return TypeWeComKF
-	default:
-		return t
-	}
+	return strings.ToLower(strings.TrimSpace(channelType))
 }
 
 var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")

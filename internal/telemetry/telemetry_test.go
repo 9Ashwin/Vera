@@ -44,16 +44,16 @@ func (p *recordingLogProcessor) count() int {
 	return len(p.records)
 }
 
-func TestSetupLocalOnlyProducesValidTraceID(t *testing.T) {
+func TestInitLocalOnlyProducesValidTraceID(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
 
 	ctx := t.Context()
-	prov, err := telemetry.Setup(ctx, telemetry.Options{
+	prov, err := telemetry.Init(ctx, telemetry.Options{
 		ServiceName: "vera-unit-test",
 	})
 	if err != nil {
-		t.Fatalf("Setup failed: %v", err)
+		t.Fatalf("Init failed: %v", err)
 	}
 	t.Cleanup(func() {
 		if err := prov.Shutdown(context.Background()); err != nil {

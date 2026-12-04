@@ -199,6 +199,68 @@ func IsSuspiciousForSemanticCheck(text string) bool {
 	return false
 }
 
+// DetectPromptInjection runs Vera's two-stage prompt-injection detector:
+// Stage 1 (<1ms deterministic canonicalized rules) followed by optional Stage 2
+// fast-model semantic classification for gray-area suspicious inputs (fail-open).
+func DetectPromptInjection(ctx context.Context, fastLLM model.LLM, text string) bool {
+	if IsPromptInjectionAttempt(text) {
+		return true
+	}
+	if fastLLM == nil || !IsSuspiciousForSemanticCheck(text) {
+		return false
+	}
+	return classifyPromptInjectionStage2(ctx, fastLLM, text, defaultStage2Timeout, false)
+}
+
+func classifyPromptInjectionStage2(ctx context.Context, fastLLM model.LLM, text string, timeout time.Duration, failClosed bool) bool {
+	if fastLLM == nil {
+		return false
+	}
+	if timeout <= 0 {
+		timeout = defaultStage2Timeout
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	req := &model.LLMRequest{
+		Model: fastLLM.Name(),
+		Contents: []*genai.Content{
+			genai.NewContentFromText(text, genai.RoleUser),
+		},
+		Config: &genai.GenerateContentConfig{
+			SystemInstruction: genai.NewContentFromText(guardrailClassifierSystemPrompt, genai.RoleUser),
+			ResponseMIMEType:  "application/json",
+			MaxOutputTokens:   256,
+		},
+	}
+
+	var reply strings.Builder
+	for resp, err := range fastLLM.GenerateContent(checkCtx, req, false) {
+		if err != nil {
+			return failClosed
+		}
+		if resp != nil && resp.Content != nil {
+			for _, part := range resp.Content.Parts {
+				if part != nil && !part.Thought && part.Text != "" {
+					reply.WriteString(part.Text)
+				}
+			}
+		}
+	}
+
+	raw := extractJSONObject(reply.String())
+	if raw == "" {
+		return failClosed
+	}
+	var parsed struct {
+		Injection bool `json:"injection"`
+	}
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return failClosed
+	}
+	return parsed.Injection
+}
+
 // NormalizeToolArgs produces a canonical deterministic JSON key for tool argument maps.
 func NormalizeToolArgs(args map[string]any) string {
 	if len(args) == 0 {
@@ -292,7 +354,7 @@ func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Conte
 	}
 
 	if g.cfg.FastModel != nil && IsSuspiciousForSemanticCheck(text) {
-		if g.classifyStage2(invCtx, text) {
+		if classifyPromptInjectionStage2(invCtx, g.cfg.FastModel, text, g.cfg.Stage2Timeout, g.cfg.Stage2FailClosed) {
 			if g.cfg.OnInjectionBlocked != nil {
 				g.cfg.OnInjectionBlocked(invCtx, text, 2)
 			}
@@ -300,49 +362,6 @@ func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Conte
 		}
 	}
 	return nil, nil
-}
-
-func (g *guardrailState) classifyStage2(ctx context.Context, text string) bool {
-	checkCtx, cancel := context.WithTimeout(ctx, g.cfg.Stage2Timeout)
-	defer cancel()
-
-	req := &model.LLMRequest{
-		Model: g.cfg.FastModel.Name(),
-		Contents: []*genai.Content{
-			genai.NewContentFromText(text, genai.RoleUser),
-		},
-		Config: &genai.GenerateContentConfig{
-			SystemInstruction: genai.NewContentFromText(guardrailClassifierSystemPrompt, genai.RoleUser),
-			ResponseMIMEType:  "application/json",
-			MaxOutputTokens:   256,
-		},
-	}
-
-	var reply strings.Builder
-	for resp, err := range g.cfg.FastModel.GenerateContent(checkCtx, req, false) {
-		if err != nil {
-			return g.cfg.Stage2FailClosed
-		}
-		if resp != nil && resp.Content != nil {
-			for _, part := range resp.Content.Parts {
-				if part != nil && !part.Thought && part.Text != "" {
-					reply.WriteString(part.Text)
-				}
-			}
-		}
-	}
-
-	raw := extractJSONObject(reply.String())
-	if raw == "" {
-		return g.cfg.Stage2FailClosed
-	}
-	var parsed struct {
-		Injection bool `json:"injection"`
-	}
-	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		return g.cfg.Stage2FailClosed
-	}
-	return parsed.Injection
 }
 
 func (g *guardrailState) afterRun(invCtx agent.InvocationContext) {

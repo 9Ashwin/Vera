@@ -186,7 +186,7 @@ func (h *Phase4Handler) GetPublicWidgetConfig(w http.ResponseWriter, r *http.Req
 func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
 	slug := cmp.Or(strings.TrimSpace(r.URL.Query().Get("workspace")), "default")
 	cfg, resolvedSlug, _ := h.settingsSvc.GetByWorkspaceSlug(r.Context(), slug)
-	color := cmp.Or(cfg.PrimaryColor, "#4F46E5")
+	color := cmp.Or(cfg.PrimaryColor, "#0D6E6E")
 	title := cmp.Or(cfg.BrandName, "Vera 智能客服")
 	posSide := "right: 24px;"
 	if cfg.WidgetPosition == "bottom-left" {
@@ -212,7 +212,7 @@ func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
   var btn = document.createElement('button');
   btn.type = 'button';
   btn.setAttribute('aria-label', %q);
-  btn.style.cssText = 'width:56px;height:56px;border-radius:999px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:%s;box-shadow:0 10px 28px rgba(79,70,229,0.35);transition:transform .16s ease;';
+  btn.style.cssText = 'width:56px;height:56px;border-radius:999px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:%s;box-shadow:0 10px 28px rgba(13,110,110,0.35);transition:transform .16s ease;';
   btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
   function toggle(next) {
@@ -439,7 +439,7 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Preserve legacy X-Channel-Secret / JSON "secret" verification when configured on channel.
+	// Verify X-Channel-Secret header or JSON "secret" when configured on the channel.
 	if ch.WebhookSecret != "" {
 		providedSecret := strings.TrimSpace(r.Header.Get("X-Channel-Secret"))
 		if providedSecret == "" {

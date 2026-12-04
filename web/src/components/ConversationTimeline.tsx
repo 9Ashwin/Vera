@@ -15,7 +15,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { cn, formatTime } from '@vera/ui'
-import { useI18n, type Locale } from '@/lib/i18n'
+import { useI18n, type Locale } from '@/i18n'
 
 export interface ToolStepMeta {
   call_id?: string

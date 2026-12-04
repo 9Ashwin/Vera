@@ -67,52 +67,68 @@ func (f *fakeADKModel) GenerateContent(_ context.Context, req *model.LLMRequest,
 	}
 }
 
-func TestModelRouterCircuitBreakerAndSlots(t *testing.T) {
-	r := NewModelRouter(RouterConfig{
-		PrimaryModel:  "qwen-plus",
-		FastModel:     "qwen-turbo",
-		FallbackModel: "deepseek-chat",
+func mustTestRouter(t *testing.T, primary, fast, fallback model.LLM) *adkruntime.ResilientRouter {
+	t.Helper()
+	r, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+		Primary:  primary,
+		Fast:     fast,
+		Fallback: fallback,
 	})
+	if err != nil {
+		t.Fatalf("NewResilientRouter: %v", err)
+	}
+	return r
+}
 
-	if slot, m := r.Resolve(SlotPrimary); slot != SlotPrimary || m != "qwen-plus" {
-		t.Fatalf("Resolve(primary) = (%q, %q), want (primary, qwen-plus)", slot, m)
+func TestResilientRouterCircuitBreakerAndSlots(t *testing.T) {
+	r := mustTestRouter(
+		t,
+		&fakeADKModel{name: "qwen-plus"},
+		&fakeADKModel{name: "qwen-turbo"},
+		&fakeADKModel{name: "deepseek-chat"},
+	)
+	e := NewEngine(r, nil)
+
+	if slot, llm := e.resolveActiveSlot(); slot != SlotPrimary || llm.Name() != "qwen-plus" {
+		t.Fatalf("resolveActiveSlot() = (%q, %q), want (primary, qwen-plus)", slot, llm.Name())
 	}
-	if slot, m := r.Resolve(SlotFast); slot != SlotFast || m != "qwen-turbo" {
-		t.Fatalf("Resolve(fast) = (%q, %q), want (fast, qwen-turbo)", slot, m)
+	if r.FastModel().Name() != "qwen-turbo" {
+		t.Fatalf("FastModel() = %q, want qwen-turbo", r.FastModel().Name())
 	}
-	if slot, m := r.Resolve(SlotFallback); slot != SlotFallback || m != "deepseek-chat" {
-		t.Fatalf("Resolve(fallback) = (%q, %q), want (fallback, deepseek-chat)", slot, m)
+	if r.FallbackModel().Name() != "deepseek-chat" {
+		t.Fatalf("FallbackModel() = %q, want deepseek-chat", r.FallbackModel().Name())
 	}
 
 	// Single failure keeps circuit closed.
-	r.RecordPrimaryFailure()
-	if slot, _ := r.Resolve(SlotPrimary); slot != SlotPrimary {
+	r.RecordPrimaryFailure(errors.New("503 unavailable"))
+	if slot, _ := e.resolveActiveSlot(); slot != SlotPrimary {
 		t.Fatalf("circuit should remain closed after 1 failure, got slot=%q", slot)
 	}
 
 	// Second failure opens circuit and fails over to fallback model.
-	r.RecordPrimaryFailure()
-	if slot, m := r.Resolve(SlotPrimary); slot != SlotFallback || m != "deepseek-chat" {
-		t.Fatalf("circuit open should route to fallback, got (%q, %q)", slot, m)
+	r.RecordPrimaryFailure(errors.New("503 unavailable"))
+	if slot, llm := e.resolveActiveSlot(); slot != SlotFallback || llm.Name() != "deepseek-chat" {
+		t.Fatalf("circuit open should route to fallback, got (%q, %q)", slot, llm.Name())
 	}
 
 	// Fast slot is unaffected by primary circuit breaker.
-	if slot, m := r.Resolve(SlotFast); slot != SlotFast || m != "qwen-turbo" {
-		t.Fatalf("fast slot should stay independent, got (%q, %q)", slot, m)
+	if r.FastModel().Name() != "qwen-turbo" {
+		t.Fatalf("fast slot should stay independent, got %q", r.FastModel().Name())
 	}
 
 	// Success resets circuit breaker back to primary.
 	r.RecordPrimarySuccess()
-	if slot, m := r.Resolve(SlotPrimary); slot != SlotPrimary || m != "qwen-plus" {
-		t.Fatalf("RecordPrimarySuccess should restore primary, got (%q, %q)", slot, m)
+	if slot, llm := e.resolveActiveSlot(); slot != SlotPrimary || llm.Name() != "qwen-plus" {
+		t.Fatalf("RecordPrimarySuccess should restore primary, got (%q, %q)", slot, llm.Name())
 	}
 
 	// Without fallback configured, defaults still resolve cleanly even after failures.
-	noFallback := NewModelRouter(RouterConfig{PrimaryModel: "gpt-4o-mini"})
-	noFallback.RecordPrimaryFailure()
-	noFallback.RecordPrimaryFailure()
-	if slot, m := noFallback.Resolve(SlotPrimary); slot != SlotPrimary || m != "gpt-4o-mini" {
-		t.Fatalf("no-fallback router = (%q, %q), want (primary, gpt-4o-mini)", slot, m)
+	noFallback := mustTestRouter(t, &fakeADKModel{name: "gpt-4o-mini"}, nil, nil)
+	noFallbackEngine := NewEngine(noFallback, nil)
+	noFallback.RecordPrimaryFailure(errors.New("503"))
+	noFallback.RecordPrimaryFailure(errors.New("503"))
+	if slot, llm := noFallbackEngine.resolveActiveSlot(); slot != SlotPrimary || llm.Name() != "gpt-4o-mini" {
+		t.Fatalf("no-fallback router = (%q, %q), want (primary, gpt-4o-mini)", slot, llm.Name())
 	}
 }
 
@@ -265,12 +281,7 @@ func TestADKMultiStepLoopToolReplayAndFailover(t *testing.T) {
 		},
 	}
 
-	router := NewModelRouter(RouterConfig{
-		PrimaryModel:  "primary-m",
-		FallbackModel: "fallback-m",
-		PrimaryLLM:    primary,
-		FallbackLLM:   fallback,
-	})
+	router := mustTestRouter(t, primary, nil, fallback)
 	engine := NewEngine(router, nil)
 	engine.RegisterContextProvider(func(_ context.Context, _ string) (string, error) {
 		return "## Official Knowledge Base Context\n7-day return policy.", nil
@@ -352,7 +363,7 @@ func TestADKLoopEarlyTerminationOnApprovalMiddleware(t *testing.T) {
 		},
 	}
 
-	router := NewModelRouter(RouterConfig{PrimaryModel: "p1", PrimaryLLM: primary})
+	router := mustTestRouter(t, primary, nil, nil)
 	engine := NewEngine(router, nil)
 	type refundArgs struct {
 		OrderID string `json:"order_id"`
@@ -580,7 +591,7 @@ func TestEngineRunStreamMultiTurnHistoryAndPersistence(t *testing.T) {
 		},
 	}
 
-	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", PrimaryLLM: primary})
+	router := mustTestRouter(t, primary, nil, nil)
 	engine := NewEngine(router, store)
 
 	var finalText strings.Builder
@@ -605,23 +616,37 @@ func TestEngineRunStreamMultiTurnHistoryAndPersistence(t *testing.T) {
 	}
 }
 
-func TestModelRouterMultiProviderSelection(t *testing.T) {
+func TestResilientRouterMultiProviderSelection(t *testing.T) {
 	cases := []struct {
-		pt   ProviderType
+		raw  adkruntime.ProviderKind
 		want adkruntime.ProviderKind
 	}{
-		{ProviderOpenAICompletions, adkruntime.ProviderOpenAICompletions},
-		{ProviderOpenAIResponses, adkruntime.ProviderOpenAIResponses},
-		{ProviderAnthropic, adkruntime.ProviderAnthropic},
-		{ProviderGoogle, adkruntime.ProviderGemini},
+		{adkruntime.ProviderOpenAICompletions, adkruntime.ProviderOpenAICompletions},
+		{adkruntime.ProviderOpenAIResponses, adkruntime.ProviderOpenAIResponses},
+		{adkruntime.ProviderAnthropic, adkruntime.ProviderAnthropic},
+		{adkruntime.ProviderKind("google"), adkruntime.ProviderGemini},
 	}
 	for _, tc := range cases {
-		r := NewModelRouter(RouterConfig{ProviderType: tc.pt, APIKey: "k-test", PrimaryModel: "m-test"})
-		if got := r.ProviderKind(); got != tc.want {
-			t.Errorf("ProviderType %q -> ProviderKind() = %q, want %q", tc.pt, got, tc.want)
+		llm, err := adkruntime.NewProviderModel(t.Context(), adkruntime.ModelConfig{
+			Provider:  tc.raw,
+			APIKey:    "k-test",
+			ModelName: "m-test",
+		})
+		if err != nil {
+			t.Fatalf("NewProviderModel(%q): %v", tc.raw, err)
 		}
-		if r.PrimaryLLM() == nil || r.PrimaryLLM().Name() != "m-test" {
-			t.Errorf("ProviderType %q -> PrimaryLLM() invalid: %v", tc.pt, r.PrimaryLLM())
+		r, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+			Provider: tc.raw,
+			Primary:  llm,
+		})
+		if err != nil {
+			t.Fatalf("NewResilientRouter(%q): %v", tc.raw, err)
+		}
+		if got := r.ProviderKind(); got != tc.want {
+			t.Errorf("Provider %q -> ProviderKind() = %q, want %q", tc.raw, got, tc.want)
+		}
+		if r.PrimaryModel() == nil || r.PrimaryModel().Name() != "m-test" {
+			t.Errorf("Provider %q -> PrimaryModel() invalid: %v", tc.raw, r.PrimaryModel())
 		}
 	}
 }
@@ -670,12 +695,7 @@ func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
 			},
 		}
 		fallback := &fakeADKModel{name: "fallback-m"}
-		router := NewModelRouter(RouterConfig{
-			PrimaryModel:  "primary-m",
-			FallbackModel: "fallback-m",
-			PrimaryLLM:    primary,
-			FallbackLLM:   fallback,
-		})
+		router := mustTestRouter(t, primary, nil, fallback)
 		engine := NewEngine(router, nil)
 		engine.retryBaseDelay = time.Millisecond
 
@@ -712,7 +732,7 @@ func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
 				},
 			},
 		}
-		router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", PrimaryLLM: primary})
+		router := mustTestRouter(t, primary, nil, nil)
 		engine := NewEngine(router, nil)
 		engine.retryBaseDelay = time.Millisecond
 
@@ -754,12 +774,7 @@ func TestEmptyModelResponseTriggersFallback(t *testing.T) {
 			},
 		},
 	}
-	router := NewModelRouter(RouterConfig{
-		PrimaryModel:  "primary-m",
-		FallbackModel: "fallback-m",
-		PrimaryLLM:    primary,
-		FallbackLLM:   fallback,
-	})
+	router := mustTestRouter(t, primary, nil, fallback)
 	engine := NewEngine(router, nil)
 
 	var out string
@@ -865,7 +880,7 @@ func TestParallelReadOnlyToolBatchPreservesOrder(t *testing.T) {
 		},
 	}
 
-	router := NewModelRouter(RouterConfig{PrimaryModel: "primary-m", PrimaryLLM: primary})
+	router := mustTestRouter(t, primary, nil, nil)
 	engine := NewEngine(router, nil)
 	engine.RegisterTool(queryOrder)
 	engine.RegisterTool(queryShipping)

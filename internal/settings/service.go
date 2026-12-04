@@ -111,7 +111,7 @@ func (s *Service) EnsureDefaults(ctx context.Context, workspaceID uuid.UUID, bra
 		_, err = s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
 			WorkspaceID:         wsPG,
 			BrandName:           cmp.Or(brandName, "Vera 智能客服"),
-			PrimaryColor:        "#4F46E5",
+			PrimaryColor:        "#0D6E6E",
 			WelcomeMessage:      "您好！有什么可以帮您？支持查订单、问政策或发送商品照片办理售后。",
 			QuickPrompts:        prompts,
 			RefundAutoLimitCny:  500,
@@ -253,7 +253,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 	row, err := s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
 		WorkspaceID:         pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
 		BrandName:           cmp.Or(strings.TrimSpace(in.BrandName), "Vera 智能客服"),
-		PrimaryColor:        cmp.Or(strings.TrimSpace(in.PrimaryColor), "#4F46E5"),
+		PrimaryColor:        cmp.Or(strings.TrimSpace(in.PrimaryColor), "#0D6E6E"),
 		WelcomeMessage:      cmp.Or(strings.TrimSpace(in.WelcomeMessage), "您好！有什么可以帮您？"),
 		QuickPrompts:        promptsJSON,
 		RefundAutoLimitCny:  in.RefundAutoLimitCNY,

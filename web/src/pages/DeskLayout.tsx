@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
 import { getVisitorEmbedUrl, getVisitorPortalUrl } from '@/lib/portal'
 import type { OperatorLoginResponse, OperatorProfile, Principal, WorkspaceMembership } from '@/lib/types'

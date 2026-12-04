@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { I18nProvider, useI18n } from '@/lib/i18n'
+import { I18nProvider, useI18n } from '@/i18n'
 import { VisitorChatPage } from '@/pages/VisitorChatPage'
 import { DeskLoginPage } from '@/pages/DeskLoginPage'
 import { DeskInvitePage } from '@/pages/DeskInvitePage'
@@ -57,7 +57,6 @@ export function App() {
             <Route path="/desk/invite" element={<DeskInvitePage />} />
             <Route path="/desk" element={<DeskLayout />}>
               <Route index element={<DeskWorkbenchPage />} />
-              <Route path="workbench" element={<DeskWorkbenchPage />} />
               <Route path="tickets" element={<DeskTicketsPage />} />
               <Route path="approvals" element={<DeskApprovalsPage />} />
               <Route path="knowledge" element={<DeskKnowledgePage />} />
@@ -85,7 +84,6 @@ export function App() {
           <Route path="/desk/invite" element={<DeskInvitePage />} />
           <Route path="/desk" element={<DeskLayout />}>
             <Route index element={<DeskWorkbenchPage />} />
-            <Route path="workbench" element={<DeskWorkbenchPage />} />
             <Route path="tickets" element={<DeskTicketsPage />} />
             <Route path="approvals" element={<DeskApprovalsPage />} />
             <Route path="knowledge" element={<DeskKnowledgePage />} />

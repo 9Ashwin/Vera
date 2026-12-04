@@ -3,7 +3,7 @@ import remarkGfm from 'remark-gfm'
 import { CheckCircle2, ChevronRight, FileText, Loader2, Sparkles } from 'lucide-react'
 import type { Citation, ToolStep } from '@/lib/types'
 import { cn } from '@/components/ui'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import {
   buildWorkSummaryTitle,
   getToolStepLabel,

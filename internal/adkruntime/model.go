@@ -168,6 +168,7 @@ func NewRouterFromAppConfig(ctx context.Context, cfg config.Config, httpClient *
 	}
 
 	return NewResilientRouter(ResilientRouterConfig{
+		Provider: provider,
 		Primary:  primary,
 		Fast:     fast,
 		Fallback: fallback,
@@ -176,6 +177,7 @@ func NewRouterFromAppConfig(ctx context.Context, cfg config.Config, httpClient *
 
 // ResilientRouterConfig configures a multi-tier ADK model.LLM failover router.
 type ResilientRouterConfig struct {
+	Provider         ProviderKind
 	Primary          model.LLM
 	Fast             model.LLM
 	Fallback         model.LLM
@@ -302,9 +304,10 @@ func (b *modelBreaker) status() ModelTierStatus {
 // ResilientRouter implements model.LLM with per-tier circuit breakers and immediate failover
 // from Primary to Fallback on transient errors (5xx/503/429/timeout) before output is streamed.
 type ResilientRouter struct {
-	primary  model.LLM
-	fast     model.LLM
-	fallback model.LLM
+	providerKind ProviderKind
+	primary      model.LLM
+	fast         model.LLM
+	fallback     model.LLM
 
 	primaryBreaker  *modelBreaker
 	fastBreaker     *modelBreaker
@@ -341,6 +344,7 @@ func NewResilientRouter(cfg ResilientRouterConfig) (*ResilientRouter, error) {
 	}
 
 	r := &ResilientRouter{
+		providerKind:   normalizeProviderKind(cfg.Provider),
 		primary:        cfg.Primary,
 		fast:           fast,
 		fallback:       cfg.Fallback,
@@ -393,6 +397,14 @@ func (r *ResilientRouter) ActiveModelName() string {
 	return r.activeModel().Name()
 }
 
+// ProviderKind returns the canonical ADK provider kind configured for this router.
+func (r *ResilientRouter) ProviderKind() ProviderKind {
+	if r == nil {
+		return ProviderOpenAICompletions
+	}
+	return r.providerKind
+}
+
 // PrimaryModel returns the configured primary tier model.
 func (r *ResilientRouter) PrimaryModel() model.LLM {
 	return r.primary
@@ -406,6 +418,27 @@ func (r *ResilientRouter) FastModel() model.LLM {
 // FallbackModel returns the configured fallback tier model, or nil if unset.
 func (r *ResilientRouter) FallbackModel() model.LLM {
 	return r.fallback
+}
+
+// IsPrimaryCircuitOpen reports whether the primary tier circuit breaker is currently open.
+func (r *ResilientRouter) IsPrimaryCircuitOpen() bool {
+	return r != nil && r.primaryBreaker.isOpen()
+}
+
+// RecordPrimaryFailure records a transient failure on the primary tier circuit breaker.
+func (r *ResilientRouter) RecordPrimaryFailure(err error) {
+	if r == nil {
+		return
+	}
+	r.primaryBreaker.recordFailure(err)
+}
+
+// RecordPrimarySuccess resets the primary tier circuit breaker after a successful turn.
+func (r *ResilientRouter) RecordPrimarySuccess() {
+	if r == nil {
+		return
+	}
+	r.primaryBreaker.recordSuccess()
 }
 
 // SnapshotStatus returns the current circuit-breaker health status across tiers.

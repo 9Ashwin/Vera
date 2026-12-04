@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatMessage } from '@/lib/types'
-import { useI18n } from '@/lib/i18n'
+import { useI18n } from '@/i18n'
 import { cn, formatTime } from '@vera/ui'
 
 export interface TimelineTurnSummary {

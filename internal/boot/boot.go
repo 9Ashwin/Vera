@@ -39,7 +39,6 @@ import (
 	"github.com/9Ashwin/vera/internal/ticket"
 	rootskills "github.com/9Ashwin/vera/skills"
 	a2acore "github.com/a2aproject/a2a-go/v2/a2a"
-	"github.com/a2aproject/a2a-go/v2/a2acompat/a2av0"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/exaring/otelpgx"
 	"github.com/google/uuid"
@@ -257,11 +256,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		return nil, fmt.Errorf("init ADK resilient router: %w", err)
 	}
 
-	modelRouter := assistant.NewModelRouter(assistant.RouterConfig{
-		ProviderType:    assistant.ProviderType(cfg.LLMProvider),
-		ResilientRouter: resilientRouter,
-	})
-	engine := assistant.NewEngine(modelRouter, convSvc)
+	engine := assistant.NewEngine(resilientRouter, convSvc)
 	engine.SetFenceService(fenceSvc)
 	engine.SetObserver(func(obsCtx context.Context, in assistant.RunInput, out assistant.RunOutcome) {
 		_, _ = queries.InsertAgentRun(obsCtx, sqlc.InsertAgentRunParams{
@@ -647,11 +642,7 @@ func buildA2AHandlers(
 	pluginCfg runner.PluginConfig,
 ) (http.Handler, http.Handler, error) {
 	baseURL := resolveA2ABaseURL(cfg.AppAddr)
-	v1URL, err := url.JoinPath(baseURL, "/api/v1/a2a/v1/invoke")
-	if err != nil {
-		return nil, nil, err
-	}
-	compatURL, err := url.JoinPath(baseURL, "/api/v1/a2a/invoke")
+	invokeURL, err := url.JoinPath(baseURL, "/api/v1/a2a/invoke")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -663,14 +654,9 @@ func buildA2AHandlers(
 		DefaultOutputModes: []string{"text/plain"},
 		SupportedInterfaces: []*a2acore.AgentInterface{
 			{
-				URL:             v1URL,
+				URL:             invokeURL,
 				ProtocolBinding: a2acore.TransportProtocolJSONRPC,
 				ProtocolVersion: a2acore.Version,
-			},
-			{
-				URL:             compatURL,
-				ProtocolBinding: a2acore.TransportProtocolJSONRPC,
-				ProtocolVersion: a2av0.Version,
 			},
 		},
 		Version: "2.0.0",
@@ -684,7 +670,7 @@ func buildA2AHandlers(
 		},
 	}
 
-	cardHandler := a2asrv.NewAgentCardHandler(a2av0.NewStaticAgentCardProducer(agentCard))
+	cardHandler := a2asrv.NewStaticAgentCardHandler(agentCard)
 
 	executor := adka2a.NewExecutor(adka2a.ExecutorConfig{
 		RunnerConfig: runner.Config{
@@ -699,9 +685,7 @@ func buildA2AHandlers(
 	reqHandler := a2asrv.NewHandler(executor)
 
 	a2aMux := http.NewServeMux()
-	a2aMux.Handle("/v1/invoke", a2asrv.NewJSONRPCHandler(reqHandler))
-	a2aMux.Handle("/invoke", a2av0.NewJSONRPCHandler(reqHandler))
-	a2aMux.Handle("/", a2asrv.NewJSONRPCHandler(reqHandler))
+	a2aMux.Handle("/invoke", a2asrv.NewJSONRPCHandler(reqHandler))
 	return cardHandler, a2aMux, nil
 }
 

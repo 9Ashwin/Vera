@@ -47,7 +47,7 @@ Scoring discipline:
 // JudgeEvalCase invokes the fast/primary ADK LLM as a structured semantic rubric judge via adkruntime.NewJudgeAgent.
 // Returns (rubric, true) on valid JSON output, or (_, false) if the LLM is unavailable.
 func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric, bool) {
-	llm := e.router.FastLLM()
+	llm := e.router.FastModel()
 	if llm == nil {
 		return JudgeRubric{}, false
 	}

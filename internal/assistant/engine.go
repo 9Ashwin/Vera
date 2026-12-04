@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/9Ashwin/vera/internal/telemetry"
@@ -19,6 +20,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/adk/v2/model"
+)
+
+// ModelSlot identifies a logical model routing role.
+type ModelSlot string
+
+const (
+	SlotPrimary  ModelSlot = "primary"
+	SlotFast     ModelSlot = "fast"
+	SlotFallback ModelSlot = "fallback"
 )
 
 // AGUIEvent is a standard AG-UI Server-Sent Event payload streamed to /chat and /desk.
@@ -81,9 +92,9 @@ type FallbackResult struct {
 // FallbackHandler evaluates deterministic degradation rules (keyword -> menu -> handoff) when LLM calls fail.
 type FallbackHandler func(ctx context.Context, input RunInput, cause error) (FallbackResult, error)
 
-// Engine orchestrates the ADK-Go v2 Assistant runner, ModelRouter, runtime fence, conversation history, and AG-UI event streaming.
+// Engine orchestrates the ADK-Go v2 Assistant runner, ResilientRouter, runtime fence, conversation history, and AG-UI event streaming.
 type Engine struct {
-	router          *ModelRouter
+	router          *adkruntime.ResilientRouter
 	convSvc         ConversationStore
 	fenceSvc        *runtimefence.Service
 	baseTools       []Tool
@@ -95,7 +106,7 @@ type Engine struct {
 }
 
 // NewEngine creates an ADK-Go v2 Assistant Engine over router and convSvc.
-func NewEngine(router *ModelRouter, convSvc ConversationStore) *Engine {
+func NewEngine(router *adkruntime.ResilientRouter, convSvc ConversationStore) *Engine {
 	return &Engine{
 		router:         router,
 		convSvc:        convSvc,
@@ -108,9 +119,21 @@ func (e *Engine) SetFenceService(svc *runtimefence.Service) {
 	e.fenceSvc = svc
 }
 
-// Router returns the underlying ModelRouter.
-func (e *Engine) Router() *ModelRouter {
+// Router returns the underlying ADK ResilientRouter.
+func (e *Engine) Router() *adkruntime.ResilientRouter {
 	return e.router
+}
+
+func (e *Engine) resolveActiveSlot() (ModelSlot, model.LLM) {
+	if e.router == nil {
+		return SlotPrimary, nil
+	}
+	if e.router.IsPrimaryCircuitOpen() {
+		if fb := e.router.FallbackModel(); fb != nil {
+			return SlotFallback, fb
+		}
+	}
+	return SlotPrimary, e.router.PrimaryModel()
 }
 
 // BaseTools returns a shallow clone of all registered base tools.
@@ -184,7 +207,11 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		threadID := input.ConversationID.String()
 		msgID := uuid.NewString()
 
-		slot, modelName := e.router.Resolve(SlotPrimary)
+		slot, activeLLM := e.resolveActiveSlot()
+		modelName := ""
+		if activeLLM != nil {
+			modelName = activeLLM.Name()
+		}
 		traceName := "visitor-chat-turn"
 		tags := []string{"feature:chat", "slot:" + string(slot)}
 		if input.Instructions != "" {
@@ -246,7 +273,11 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			return
 		}
 
-		if e.detectPromptInjection(spanCtx, input.UserMessage) {
+		var fastLLM model.LLM
+		if e.router != nil {
+			fastLLM = e.router.FastModel()
+		}
+		if adkruntime.DetectPromptInjection(spanCtx, fastLLM, input.UserMessage) {
 			e.emitGuardrailDeflection(ctx, spanCtx, rootSpan, input, slot, fenceTok, hasFence, threadID, runID, msgID, traceID, start, yield)
 			return
 		}
@@ -363,16 +394,15 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			return yield(ev, yErr)
 		}
 
-		activeLLM := e.router.ModelForSlot(slot)
 		text, reasoningText, toolSteps, usageIn, usageOut, toolCount, runErr := e.executeWithModel(
 			turnCtx, input, activeLLM, threadID, runID, msgID, drainCustom, trackedYield,
 		)
 
 		// Automatic failover to fallback slot when primary fails before emitting content.
-		if runErr != nil && slot == SlotPrimary && text == "" && e.router.FallbackLLM() != nil && isFailoverEligible(ctx, runErr) {
-			e.router.RecordPrimaryFailure()
+		if runErr != nil && slot == SlotPrimary && text == "" && e.router.FallbackModel() != nil && isFailoverEligible(ctx, runErr) {
+			e.router.RecordPrimaryFailure(runErr)
 			slot = SlotFallback
-			activeLLM = e.router.FallbackLLM()
+			activeLLM = e.router.FallbackModel()
 			modelName = activeLLM.Name()
 			text, reasoningText, toolSteps, usageIn, usageOut, toolCount, runErr = e.executeWithModel(
 				turnCtx, input, activeLLM, threadID, runID, msgID, drainCustom, trackedYield,
