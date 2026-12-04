@@ -3,6 +3,7 @@ import { Link, useOutletContext } from 'react-router-dom'
 import {
   Activity,
   AlertTriangle,
+  ArrowLeft,
   ArrowUp,
   Brain,
   CheckCircle2,
@@ -23,6 +24,7 @@ import {
   Sparkles,
   Trash2,
   Wand2,
+  X,
   Zap,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
@@ -91,7 +93,12 @@ export function DeskWorkbenchPage() {
   const [toolTrace, setToolTrace] = useState<ToolExecutionRecord[]>([])
   const [crm, setCrm] = useState<CRMProfileResponse | null>(null)
   const [rightTab, setRightTab] = useState<'copilot' | 'crm' | 'context'>('crm')
-  const [inspectorOpen, setInspectorOpen] = useState(() => prefs.defaultInspectorOpen)
+  const [inspectorOpen, setInspectorOpen] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.innerWidth >= 1280 && prefs.defaultInspectorOpen
+      : prefs.defaultInspectorOpen,
+  )
+  const [mobilePane, setMobilePane] = useState<'list' | 'detail'>('list')
   const [queueSearch, setQueueSearch] = useState('')
   const [cannedOpen, setCannedOpen] = useState(false)
   const [addingMemory, setAddingMemory] = useState(false)
@@ -427,22 +434,27 @@ export function DeskWorkbenchPage() {
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-white">
       {/* Col 1: Calm Conversation Queue */}
-      <section className="flex w-[276px] shrink-0 min-h-0 flex-col overflow-hidden border-r border-zinc-200/70 bg-[#FAFAFA]">
+      <section
+        className={cn(
+          'min-h-0 w-full shrink-0 flex-col overflow-hidden border-r border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] lg:flex lg:w-[276px]',
+          mobilePane === 'list' ? 'flex' : 'hidden',
+        )}
+      >
         <div className="px-3.5 pt-4 pb-2.5">
           <div className="flex items-center justify-between">
-            <h2 className="text-[13px] font-semibold tracking-tight text-zinc-900">{t('wb.title')}</h2>
-            <span className="text-[11px] text-zinc-400 tabular-nums">{visibleConversations.length}</span>
+            <h2 className="text-[14px] font-semibold tracking-tight text-[#101B1E]">{t('wb.title')}</h2>
+            <span className="text-[12px] text-[#64767E] tabular-nums">{visibleConversations.length}</span>
           </div>
           <div className="relative mt-2.5">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-400" />
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#64767E]" />
             <input
               value={queueSearch}
               onChange={(e) => setQueueSearch(e.target.value)}
               placeholder={t('wb.searchPlaceholder')}
-              className="w-full rounded-lg border border-zinc-200/80 bg-white py-1.5 pl-8 pr-2.5 text-xs text-zinc-800 placeholder:text-zinc-400 focus:border-zinc-400 focus:outline-none"
+              className="w-full rounded-lg border border-[rgba(16,27,30,0.16)] bg-white py-1.5 pl-8 pr-2.5 text-[13px] text-[#101B1E] placeholder:text-[#64767E] focus:border-[#0D6E6E] focus:outline-none"
             />
           </div>
-          <div className="mt-2.5 flex items-center gap-0.5 rounded-lg bg-zinc-200/50 p-0.5">
+          <div className="mt-2.5 flex items-center gap-0.5 rounded-lg bg-[#EEF1F4] p-0.5">
             {[
               { id: '', label: t('wb.filterAll') },
               { id: 'human_handling', label: t('wb.filterHuman') },
@@ -454,10 +466,10 @@ export function DeskWorkbenchPage() {
                 type="button"
                 onClick={() => setFilter(tab.id)}
                 className={cn(
-                  'flex-1 rounded-md py-1 text-[11px] font-medium transition-all',
+                  'flex-1 rounded-md py-1 text-[12px] font-medium transition-colors',
                   filter === tab.id
-                    ? 'bg-white text-zinc-900 shadow-2xs'
-                    : 'text-zinc-500 hover:text-zinc-800',
+                    ? 'bg-white text-[#101B1E] shadow-2xs'
+                    : 'text-[#4A5A60] hover:text-[#101B1E]',
                 )}
               >
                 {tab.label}
@@ -466,9 +478,9 @@ export function DeskWorkbenchPage() {
           </div>
         </div>
 
-        <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
+        <div className="flex-1 space-y-1 overflow-y-auto px-2.5 pb-3">
           {visibleConversations.length === 0 && (
-            <div className="py-12 text-center text-xs text-zinc-400">{t('wb.emptyQueue')}</div>
+            <div className="py-12 text-center text-[13px] text-[#64767E]">{t('wb.emptyQueue')}</div>
           )}
           {visibleConversations.map((c) => {
             const st = conversationStatusMeta(c.status, c.assigned_operator_id, locale)
@@ -481,12 +493,13 @@ export function DeskWorkbenchPage() {
                   setActiveId(c.id)
                   setShowAllTickets(false)
                   setShowAllOrders(false)
+                  setMobilePane('detail')
                 }}
                 className={cn(
-                  'w-full rounded-xl px-3 py-2.5 text-left transition-all',
+                  'w-full rounded-xl px-3 py-2.5 text-left transition-colors',
                   selected
-                    ? 'bg-white shadow-2xs ring-1 ring-zinc-200/80'
-                    : 'hover:bg-zinc-200/40',
+                    ? 'border border-[#B9DEDC] bg-[#E6F3F2]'
+                    : 'hover:bg-white',
                 )}
               >
                 <div className="flex items-center gap-2.5">
@@ -496,24 +509,29 @@ export function DeskWorkbenchPage() {
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[13px] font-medium text-zinc-900">
+                      <span
+                        className={cn(
+                          'truncate text-[13px] font-medium',
+                          selected ? 'text-[#0D6E6E]' : 'text-[#101B1E]',
+                        )}
+                      >
                         {c.visitor_display_name || c.visitor_external_id || c.id.slice(0, 8)}
                       </span>
-                      <span className="shrink-0 text-[11px] text-zinc-400 tabular-nums">
+                      <span className="shrink-0 text-[11px] text-[#64767E] tabular-nums">
                         {formatTime(c.updated_at)}
                       </span>
                     </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-500">
+                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[#4A5A60]">
                       <span className="inline-flex items-center gap-1.5">
                         <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
                         <span>{st.label}</span>
                       </span>
-                      <span className="text-zinc-300">·</span>
-                      <span className="text-zinc-400">{channelBadgeLabel(c.channel_kind, locale)}</span>
+                      <span className="text-[rgba(16,27,30,0.2)]">·</span>
+                      <span className="text-[#64767E]">{channelBadgeLabel(c.channel_kind, locale)}</span>
                       {c.snoozed_until && (
                         <>
-                          <span className="text-zinc-300">·</span>
-                          <span className="inline-flex items-center gap-0.5 text-amber-600">
+                          <span className="text-[rgba(16,27,30,0.2)]">·</span>
+                          <span className="inline-flex items-center gap-0.5 text-[#B45309]">
                             <Clock className="h-3 w-3" />
                             {t('wb.snoozedBadge')}
                           </span>
@@ -529,15 +547,28 @@ export function DeskWorkbenchPage() {
       </section>
 
       {/* Col 2: Open Editorial Conversation Canvas */}
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
+      <section
+        className={cn(
+          'min-w-0 flex-1 flex-col overflow-hidden bg-white lg:flex',
+          mobilePane === 'detail' ? 'flex' : 'hidden',
+        )}
+      >
         {activeConv ? (
           <>
-            <header className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-100 bg-white px-5 py-2">
-              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] bg-white px-3 py-2 sm:px-5">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobilePane('list')}
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[rgba(16,27,30,0.16)] px-2 text-[12px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] lg:hidden"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>{t('wb.backToQueue')}</span>
+                </button>
                 <UserAvatar name={activeVisitorName} size="sm" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-semibold text-zinc-900">
+                    <span className="truncate text-sm font-semibold text-[#101B1E]">
                       {activeVisitorName}
                     </span>
                     {activeStatusMeta && (
@@ -725,19 +756,19 @@ export function DeskWorkbenchPage() {
                   type="button"
                   disabled={assistLoading}
                   onClick={() => void handleGenerateAssist()}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#4A5A60] transition-colors hover:bg-[#E6F3F2] hover:text-[#0D6E6E] disabled:opacity-50"
                 >
                   {assistLoading ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0D6E6E]" />
                   ) : (
-                    <Sparkles className="h-3.5 w-3.5 text-indigo-500" />
+                    <Sparkles className="h-3.5 w-3.5 text-[#0D6E6E]" />
                   )}
                   {t('wb.aiAssist')}
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenTicketModal}
-                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
                 >
                   <ClipboardList className="h-3.5 w-3.5" />
                   {t('wb.toTicket')}
@@ -747,7 +778,7 @@ export function DeskWorkbenchPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('return')}
-                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-xs font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     {t('wb.returnAI')}
@@ -758,7 +789,7 @@ export function DeskWorkbenchPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('claim')}
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-zinc-900 px-2.5 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#0D6E6E] px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757]"
                   >
                     <Headphones className="h-3.5 w-3.5" />
                     {isWaitingForHuman ? t('wb.claimNow') : t('wb.claim')}
@@ -769,7 +800,7 @@ export function DeskWorkbenchPage() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAction('resolve')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757]"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     {t('wb.resolve')}
@@ -1184,12 +1215,12 @@ export function DeskWorkbenchPage() {
                         type="button"
                         disabled={busy || !composer.trim()}
                         onClick={() => void handleReply()}
-                        title={visibility === 'internal' ? '记录内部备注' : '发送消息'}
+                        title={visibility === 'internal' ? t('wb.internalNote') : t('wb.publicReply')}
                         className={cn(
-                          'flex h-8 w-8 items-center justify-center rounded-full text-white shadow-2xs transition active:scale-[0.94] disabled:opacity-30',
+                          'flex h-8 w-8 items-center justify-center rounded-full text-white transition-colors disabled:opacity-30',
                           visibility === 'internal'
-                            ? 'bg-amber-600 hover:bg-amber-700'
-                            : 'bg-zinc-900 hover:bg-zinc-800',
+                            ? 'bg-[#B45309] hover:bg-amber-700'
+                            : 'bg-[#0D6E6E] hover:bg-[#095757]',
                         )}
                       >
                         <ArrowUp className="h-4 w-4" />
@@ -1201,36 +1232,51 @@ export function DeskWorkbenchPage() {
             </div>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center text-sm text-zinc-400">
+          <div className="flex flex-1 items-center justify-center text-sm text-[#64767E]">
             {t('wb.selectPrompt')}
           </div>
         )}
       </section>
 
-      {/* Col 3: Collapsible Calm Right Inspector */}
+      {/* Col 3: Collapsible Calm Right Inspector (inline on xl+, slide-over drawer on < xl) */}
       {inspectorOpen && (
-        <aside className="flex w-[312px] shrink-0 min-h-0 flex-col overflow-hidden border-l border-zinc-200/70 bg-[#FAFAFA]">
-          <div className="flex h-14 shrink-0 items-end gap-5 border-b border-zinc-200/70 px-5">
-            {[
-              { id: 'crm' as const, label: t('wb.tabCustomer') },
-              { id: 'copilot' as const, label: t('wb.tabCopilot') },
-              { id: 'context' as const, label: t('wb.tabActivity') },
-            ].map((t) => (
+        <>
+          <div
+            className="vera-backdrop fixed inset-0 z-30 xl:hidden"
+            onClick={() => setInspectorOpen(false)}
+          />
+          <aside className="fixed inset-y-0 right-0 z-40 flex w-[min(320px,90vw)] shrink-0 min-h-0 flex-col overflow-hidden border-l border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] shadow-2xl xl:static xl:z-auto xl:w-[312px] xl:shadow-none">
+            <div className="flex h-14 shrink-0 items-end justify-between border-b border-[rgba(16,27,30,0.09)] px-5">
+              <div className="flex items-end gap-5">
+                {[
+                  { id: 'crm' as const, label: t('wb.tabCustomer') },
+                  { id: 'copilot' as const, label: t('wb.tabCopilot') },
+                  { id: 'context' as const, label: t('wb.tabActivity') },
+                ].map((tabItem) => (
+                  <button
+                    key={tabItem.id}
+                    type="button"
+                    onClick={() => setRightTab(tabItem.id)}
+                    className={cn(
+                      'border-b-2 pb-3 text-[13px] font-medium transition-colors',
+                      rightTab === tabItem.id
+                        ? 'border-[#0D6E6E] text-[#0D6E6E]'
+                        : 'border-transparent text-[#64767E] hover:text-[#101B1E]',
+                    )}
+                  >
+                    {tabItem.label}
+                  </button>
+                ))}
+              </div>
               <button
-                key={t.id}
                 type="button"
-                onClick={() => setRightTab(t.id)}
-                className={cn(
-                  'border-b-2 pb-3 text-xs font-medium transition-colors',
-                  rightTab === t.id
-                    ? 'border-zinc-900 text-zinc-900'
-                    : 'border-transparent text-zinc-400 hover:text-zinc-700',
-                )}
+                onClick={() => setInspectorOpen(false)}
+                className="mb-2.5 rounded-lg p-1 text-[#64767E] transition-colors hover:bg-white hover:text-[#101B1E] xl:hidden"
+                aria-label={t('common.close')}
               >
-                {t.label}
+                <X className="h-4 w-4" />
               </button>
-            ))}
-          </div>
+            </div>
 
           {ticketNotice && (
             <div className="mx-4 mt-3 flex items-center justify-between rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
@@ -1701,6 +1747,7 @@ export function DeskWorkbenchPage() {
             )}
           </div>
         </aside>
+        </>
       )}
 
       {/* 1-Click Create Ticket Modal (Frosted Glass + Esc/Backdrop Dismiss) */}
@@ -1845,17 +1892,17 @@ function conversationStatusMeta(
   switch (status) {
     case 'human_handling':
       return assignedOperatorId
-        ? { label: locale === 'en' ? 'Human Handling' : '人工接待中', dot: 'bg-blue-500' }
-        : { label: locale === 'en' ? 'Awaiting Agent' : '待人工接入', dot: 'bg-amber-500 animate-pulse' }
+        ? { label: locale === 'en' ? 'Human Handling' : '人工接待中', dot: 'bg-[#1D5FA7]' }
+        : { label: locale === 'en' ? 'Awaiting Agent' : '待人工接入', dot: 'bg-[#B45309]' }
     case 'awaiting_approval':
-      return { label: locale === 'en' ? 'Pending Approval' : '待审批', dot: 'bg-amber-500' }
+      return { label: locale === 'en' ? 'Pending Approval' : '待审批', dot: 'bg-[#B45309]' }
     case 'awaiting_confirmation':
-      return { label: locale === 'en' ? 'Awaiting Buyer' : '待客户确认', dot: 'bg-violet-500' }
+      return { label: locale === 'en' ? 'Awaiting Buyer' : '待客户确认', dot: 'bg-[#0D6E6E]' }
     case 'resolved':
-      return { label: locale === 'en' ? 'Resolved' : '已解决', dot: 'bg-emerald-500' }
+      return { label: locale === 'en' ? 'Resolved' : '已解决', dot: 'bg-[#0F7B55]' }
     case 'ai_handling':
     default:
-      return { label: locale === 'en' ? 'AI Handling' : 'AI 接待中', dot: 'bg-emerald-500' }
+      return { label: locale === 'en' ? 'AI Handling' : 'AI 接待中', dot: 'bg-[#0F7B55]' }
   }
 }
 

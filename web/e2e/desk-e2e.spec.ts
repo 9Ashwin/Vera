@@ -45,7 +45,7 @@ async function authenticateDesk(
 }
 
 test.describe('Operator Desk E2E (English Global Store)', () => {
-  test('navigates Workbench, Knowledge + Editable SOP Playbooks, Agent Profiles, Evals, Tickets, and Metrics with zero errors', async ({
+  test('navigates Workbench, Runtime & Channels (Models, Outbox, ADK/A2A), Knowledge + SOP Playbooks, Settings -> Agent Profiles, Evals, Tickets, and Metrics with zero errors', async ({
     page,
     request,
   }) => {
@@ -57,23 +57,42 @@ test.describe('Operator Desk E2E (English Global Store)', () => {
 
     await authenticateDesk(page, request, 'global-flagship', 'en')
 
-    // 1. Workbench
-    await page.goto(`${DESK_URL}/desk/workbench`, { waitUntil: 'networkidle' })
+    // 1. Workbench (/desk)
+    await page.goto(`${DESK_URL}/desk`, { waitUntil: 'networkidle' })
     await expect(page.getByText('Conversations').first()).toBeVisible()
 
-    // 2. Knowledge Base + Editable SOP Playbooks
+    // 2. Runtime & Channels (/desk/runtime)
+    await page.goto(`${DESK_URL}/desk/runtime`, { waitUntil: 'networkidle' })
+    await expect(page.getByRole('heading', { name: 'Runtime & Channels' })).toBeVisible()
+
+    // 2a. Models & routing tab
+    await expect(page.getByText('Active routing tiers')).toBeVisible()
+    await expect(page.getByText('Curated model catalog')).toBeVisible()
+
+    // 2b. Channel outbox tab
+    await page.getByRole('button', { name: 'Channel outbox' }).click()
+    await expect(page.getByText('Durable channel outbox')).toBeVisible()
+
+    // 2c. ADK & A2A Discovery tab
+    await page.getByRole('button', { name: 'ADK & A2A' }).click()
+    await expect(page.getByText('ADK runtime registry')).toBeVisible()
+    await expect(page.getByText('A2A agent discovery')).toBeVisible()
+    await expect(page.getByText('vera', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('vera_support_agent').first()).toBeVisible()
+
+    // 3. Knowledge Base + Editable SOP Playbooks
     await page.goto(`${DESK_URL}/desk/knowledge`, { waitUntil: 'networkidle' })
     await expect(page.getByRole('heading', { name: 'Knowledge Base' })).toBeVisible()
     await page.getByRole('button', { name: /SOP Playbooks/ }).click()
     await expect(page.getByText('Editable Workspace SOP Playbooks')).toBeVisible()
 
-    // 3. Settings -> Declarative Agent Profiles (Zero Code/Shell Sandbox Boundary)
+    // 4. Settings -> Declarative Agent Profiles (Zero Code/Shell Sandbox Boundary)
     await page.goto(`${DESK_URL}/desk/settings`, { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: 'Agent Profiles' }).click()
     await expect(page.getByText('Zero Code/Shell Sandbox Boundary')).toBeVisible()
     await expect(page.getByText('General Support Concierge')).toBeVisible()
 
-    // 4. Eval Studio (Populated English dataset & zero stray Chinese)
+    // 5. Eval Studio (Populated English dataset & zero stray Chinese)
     await page.goto(`${DESK_URL}/desk/evals`, { waitUntil: 'networkidle' })
     await expect(page.getByRole('heading', { name: 'Eval Studio' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Run Eval' })).toBeVisible()
@@ -82,7 +101,7 @@ test.describe('Operator Desk E2E (English Global Store)', () => {
       page.getByText(/en-policy-7day-return|taubench-retail-01|bitext-check-refund-policy-01/).first(),
     ).toBeVisible()
 
-    // 5. Tickets & Metrics
+    // 6. Tickets & Metrics
     await page.goto(`${DESK_URL}/desk/tickets`, { waitUntil: 'networkidle' })
     await expect(page.getByRole('heading', { name: 'Tickets' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'New Ticket' })).toBeVisible()

@@ -4,20 +4,35 @@ const VISITOR_URL = process.env.VERA_VISITOR_URL || 'http://127.0.0.1:5173'
 const API_URL = process.env.VERA_API_URL || 'http://127.0.0.1:8088'
 
 test.describe('Customer Portal & Redis Stream Resume', () => {
-  test('renders English Global Store H5 portal and Storefront Widget with zero console errors', async ({ page }) => {
+  test('renders redesigned English Global Store Visitor Portal (Chat, Storefront Widget, and /embed) with zero console errors', async ({
+    page,
+  }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text())
     })
 
+    // 1. Full-canvas Chat mode
     await page.goto(`${VISITOR_URL}/?workspace=global-flagship&lang=en`, { waitUntil: 'networkidle' })
-    await expect(page.getByText('Customer Portal')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Storefront Widget' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Chat' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /Storefront/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'New conversation' })).toBeVisible()
+    await expect(page.getByPlaceholder(/Ask a question/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Operator Desk' })).toBeVisible()
 
-    // Switch to Storefront Widget preview and verify launcher exists
-    await page.getByRole('button', { name: 'Storefront Widget' }).click()
-    await expect(page.getByText('Vera Flagship Digital Store')).toBeVisible()
+    // 2. Storefront Widget preview mode
+    await page.getByRole('tab', { name: /Storefront/ }).click()
+    await expect(page.getByRole('heading', { name: 'Vera Flagship Digital Store' })).toBeVisible()
+    await expect(page.getByText('ORD-10086')).toBeVisible()
+    await expect(page.getByText('ORD-10087')).toBeVisible()
+    await expect(page.getByRole('button', { name: /Ask support/ }).first()).toBeVisible()
+    await expect(page.locator('iframe[src*="/embed"]')).toBeVisible()
+
+    // 3. Frameless /embed mode
+    await page.goto(`${VISITOR_URL}/embed?workspace=global-flagship&lang=en`, { waitUntil: 'networkidle' })
+    await expect(page.getByPlaceholder(/Ask a question/)).toBeVisible()
+    await expect(page.getByRole('tab', { name: /Storefront/ })).toHaveCount(0)
 
     expect(errors).toEqual([])
   })

@@ -9,23 +9,23 @@ const STATUS_META: Record<
 > = {
   ai_handling: {
     label: 'AI 接待中',
-    dot: 'bg-emerald-500',
-    pill: 'bg-zinc-100 text-zinc-700 border-zinc-200/80',
+    dot: 'bg-[#0F7B55]',
+    pill: 'bg-[#EEF1F4] text-[#4A5A60] border-[rgba(16,27,30,0.12)]',
   },
   awaiting_approval: {
     label: '待审批',
-    dot: 'bg-amber-500',
-    pill: 'bg-amber-50 text-amber-800 border-amber-200/80',
+    dot: 'bg-[#B45309]',
+    pill: 'bg-amber-50 text-[#B45309] border-amber-200/80',
   },
   human_handling: {
     label: '人工处理中',
-    dot: 'bg-blue-500',
-    pill: 'bg-blue-50 text-blue-800 border-blue-200/80',
+    dot: 'bg-[#1D5FA7]',
+    pill: 'bg-sky-50 text-[#1D5FA7] border-sky-200/80',
   },
   resolved: {
     label: '已解决',
-    dot: 'bg-emerald-500',
-    pill: 'bg-emerald-50 text-emerald-800 border-emerald-200/80',
+    dot: 'bg-[#0F7B55]',
+    pill: 'bg-emerald-50 text-[#0F7B55] border-emerald-200/80',
   },
 }
 

@@ -15,33 +15,33 @@ export function OrderCard({
   const { t } = useI18n()
 
   const statusMeta: Record<string, { label: string; tone: string }> = {
-    in_transit: { label: t('order.statusInTransit'), tone: 'bg-sky-50 text-sky-700 border-sky-200/80' },
-    delivered: { label: t('order.statusDelivered'), tone: 'bg-indigo-50 text-indigo-700 border-indigo-200/80' },
-    refunded: { label: t('order.statusRefunded'), tone: 'bg-zinc-100 text-zinc-600 border-zinc-200' },
+    in_transit: { label: t('order.statusInTransit'), tone: 'bg-sky-50 text-[#1D5FA7] border-sky-200/80' },
+    delivered: { label: t('order.statusDelivered'), tone: 'bg-[#E6F3F2] text-[#0D6E6E] border-[#B9DEDC]' },
+    refunded: { label: t('order.statusRefunded'), tone: 'bg-[#EEF1F4] text-[#4A5A60] border-[rgba(16,27,30,0.12)]' },
     return_requested: {
       label: t('order.statusReturnRequested'),
-      tone: 'bg-amber-50 text-amber-700 border-amber-200/80',
+      tone: 'bg-amber-50 text-[#B45309] border-amber-200/80',
     },
   }
 
   const st = statusMeta[order.status] ?? {
     label: order.status,
-    tone: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+    tone: 'bg-[#EEF1F4] text-[#4A5A60] border-[rgba(16,27,30,0.12)]',
   }
 
   return (
     <div
       className={cn(
-        'rounded-xl border border-zinc-200/90 bg-white text-left shadow-2xs transition-all',
+        'rounded-xl border border-[rgba(16,27,30,0.09)] bg-white text-left transition-colors',
         compact ? 'p-3' : 'p-3.5',
-        onSelect && 'cursor-pointer hover:border-indigo-300 hover:shadow-sm',
+        onSelect && 'cursor-pointer hover:border-[#0D6E6E]',
       )}
       onClick={() => onSelect?.(order)}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
-          <Package className="h-3.5 w-3.5 text-indigo-600" />
-          <span className="font-mono text-zinc-700">{order.order_id}</span>
+        <div className="flex items-center gap-1.5 text-xs font-medium text-[#64767E]">
+          <Package className="h-3.5 w-3.5 text-[#0D6E6E]" />
+          <span className="font-mono text-[#101B1E]">{order.order_id}</span>
         </div>
         <span
           className={cn(
@@ -77,7 +77,7 @@ export function OrderCard({
 
       {onSelect && (
         <div className="mt-2 flex justify-end">
-          <span className="text-[11px] font-medium text-indigo-600">{t('order.sendCardHint')}</span>
+          <span className="text-[12px] font-medium text-[#0D6E6E]">{t('order.sendCardHint')}</span>
         </div>
       )}
     </div>

@@ -113,13 +113,13 @@ export function TeamMembersPanel({ token, operator, onNotice, onError }: Props) 
   const roleBadgeClass = (r: OperatorRole) => {
     switch (r) {
       case 'owner':
-        return 'bg-zinc-900 text-white'
+        return 'bg-[#0F1E22] text-white'
       case 'admin':
-        return 'bg-indigo-50 text-indigo-700 border border-indigo-200/80'
+        return 'bg-[#E6F3F2] text-[#0D6E6E] border border-[#B9DEDC]'
       case 'operator':
-        return 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+        return 'bg-emerald-50 text-[#0F7B55] border border-emerald-200/80'
       default:
-        return 'bg-zinc-100 text-zinc-600 border border-zinc-200/80'
+        return 'bg-[#EEF1F4] text-[#4A5A60] border border-[rgba(16,27,30,0.12)]'
     }
   }
 

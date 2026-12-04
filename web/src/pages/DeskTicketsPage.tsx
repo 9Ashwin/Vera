@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import {
   AlertCircle,
+  ArrowLeft,
   BellRing,
   CheckCircle2,
   Clock,
@@ -48,6 +49,7 @@ export function DeskTicketsPage() {
   const [newCategory, setNewCategory] = useState('refund')
   const [newPriority, setNewPriority] = useState('normal')
   const [nowTs, setNowTs] = useState(() => Date.now())
+  const [mobilePane, setMobilePane] = useState<'list' | 'detail'>('list')
 
   const priorityLabel = (p: string) => {
     switch (p) {
@@ -197,32 +199,32 @@ export function DeskTicketsPage() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
       {/* Calm Single-Row Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200/70 bg-white px-6">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[rgba(16,27,30,0.09)] bg-white px-4 sm:px-6">
         <div className="flex items-center gap-6">
-          <h1 className="text-sm font-semibold tracking-tight text-zinc-900">{t('tickets.title')}</h1>
+          <h1 className="text-[15px] font-semibold tracking-tight text-[#101B1E]">{t('tickets.title')}</h1>
           {stats && (
-            <div className="hidden items-center gap-4 text-xs text-zinc-500 tabular-nums sm:flex">
+            <div className="hidden items-center gap-4 text-[13px] text-[#64767E] tabular-nums sm:flex">
               <span>
-                {t('tickets.statAll')} <strong className="font-semibold text-zinc-900">{stats.total_tickets}</strong>
+                {t('tickets.statAll')} <strong className="font-semibold text-[#101B1E]">{stats.total_tickets}</strong>
               </span>
-              <span className="text-zinc-200">·</span>
+              <span className="text-[rgba(16,27,30,0.18)]">·</span>
               <span>
-                {t('tickets.statOpen')} <strong className="font-semibold text-zinc-900">{stats.open_tickets}</strong>
+                {t('tickets.statOpen')} <strong className="font-semibold text-[#101B1E]">{stats.open_tickets}</strong>
               </span>
-              <span className="text-zinc-200">·</span>
+              <span className="text-[rgba(16,27,30,0.18)]">·</span>
               <span>
                 {t('tickets.statInProgress')}{' '}
-                <strong className="font-semibold text-zinc-900">{stats.in_progress_tickets}</strong>
+                <strong className="font-semibold text-[#101B1E]">{stats.in_progress_tickets}</strong>
               </span>
-              <span className="text-zinc-200">·</span>
+              <span className="text-[rgba(16,27,30,0.18)]">·</span>
               <span>
                 {t('tickets.statResolved')}{' '}
-                <strong className="font-semibold text-zinc-900">{stats.resolved_tickets}</strong>
+                <strong className="font-semibold text-[#101B1E]">{stats.resolved_tickets}</strong>
               </span>
               {stats.sla_breached_tickets > 0 && (
                 <>
-                  <span className="text-zinc-200">·</span>
-                  <span className="font-medium text-rose-600">
+                  <span className="text-[rgba(16,27,30,0.18)]">·</span>
+                  <span className="font-medium text-[#C82838]">
                     {t('tickets.statBreached')} {stats.sla_breached_tickets}
                   </span>
                 </>
@@ -233,7 +235,7 @@ export function DeskTicketsPage() {
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3 py-1.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
         >
           <Plus className="h-3.5 w-3.5" />
           {t('tickets.newTicket')}
@@ -243,9 +245,14 @@ export function DeskTicketsPage() {
       {/* Split Master-Detail Body */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         {/* Left Calm Ticket Rail */}
-        <section className="flex w-[312px] shrink-0 min-h-0 flex-col border-r border-zinc-200/70 bg-[#FAFAFA]">
+        <section
+          className={cn(
+            'min-h-0 w-full shrink-0 flex-col border-r border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] lg:flex lg:w-[312px]',
+            mobilePane === 'list' ? 'flex' : 'hidden',
+          )}
+        >
           <div className="space-y-2.5 px-3.5 pt-3.5 pb-2.5">
-            <div className="flex items-center gap-0.5 rounded-lg bg-zinc-200/50 p-0.5">
+            <div className="flex items-center gap-0.5 rounded-lg bg-[#EEF1F4] p-0.5">
               {[
                 { id: '', label: t('tickets.filterAll') },
                 { id: 'open', label: t('tickets.filterOpen') },
@@ -257,33 +264,33 @@ export function DeskTicketsPage() {
                   type="button"
                   onClick={() => setStatusFilter(item.id)}
                   className={cn(
-                    'flex-1 rounded-md py-1 text-[11px] font-medium transition-all',
+                    'flex-1 rounded-md py-1 text-[12px] font-medium transition-colors',
                     statusFilter === item.id
-                      ? 'bg-white text-zinc-900 shadow-2xs'
-                      : 'text-zinc-500 hover:text-zinc-800',
+                      ? 'bg-white text-[#101B1E] shadow-2xs'
+                      : 'text-[#4A5A60] hover:text-[#101B1E]',
                   )}
                 >
                   {item.label}
                 </button>
               ))}
             </div>
-            <div className="flex items-center justify-between px-0.5 text-[11px] text-zinc-500">
+            <div className="flex items-center justify-between px-0.5 text-[12px] text-[#64767E]">
               <span className="tabular-nums">{t('tickets.countLabel', { count: tickets.length })}</span>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-zinc-800">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 hover:text-[#101B1E]">
                 <input
                   type="checkbox"
                   checked={onlyMine}
                   onChange={(e) => setOnlyMine(e.target.checked)}
-                  className="rounded border-zinc-300"
+                  className="rounded border-[rgba(16,27,30,0.25)] accent-[#0D6E6E]"
                 />
                 {t('tickets.onlyMine')}
               </label>
             </div>
           </div>
 
-          <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
+          <div className="flex-1 space-y-1 overflow-y-auto px-2.5 pb-4">
             {tickets.length === 0 ? (
-              <div className="py-12 text-center text-xs text-zinc-400">{t('tickets.emptyList')}</div>
+              <div className="py-12 text-center text-[13px] text-[#64767E]">{t('tickets.emptyList')}</div>
             ) : (
               tickets.map((tk) => {
                 const st = ticketStatusVisual(tk.status)
@@ -293,31 +300,41 @@ export function DeskTicketsPage() {
                   <button
                     key={tk.id}
                     type="button"
-                    onClick={() => setActiveId(tk.id)}
+                    onClick={() => {
+                      setActiveId(tk.id)
+                      setMobilePane('detail')
+                    }}
                     className={cn(
-                      'w-full rounded-xl px-3 py-2.5 text-left transition-all',
+                      'w-full rounded-xl px-3 py-2.5 text-left transition-colors',
                       selected
-                        ? 'bg-white shadow-2xs ring-1 ring-zinc-200/80'
-                        : 'hover:bg-zinc-200/40',
+                        ? 'border border-[#B9DEDC] bg-[#E6F3F2]'
+                        : 'hover:bg-white',
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="line-clamp-1 text-[13px] font-medium text-zinc-900">{tk.title}</span>
+                      <span
+                        className={cn(
+                          'line-clamp-1 text-[13px] font-medium',
+                          selected ? 'text-[#0D6E6E]' : 'text-[#101B1E]',
+                        )}
+                      >
+                        {tk.title}
+                      </span>
                       {isHighPriority && (
-                        <span className="shrink-0 text-[10px] font-medium text-amber-700">
+                        <span className="shrink-0 text-[11px] font-medium text-[#B45309]">
                           {priorityLabel(tk.priority)}
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-zinc-500">
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[12px] text-[#64767E]">
                       <span className="inline-flex items-center gap-1.5">
                         <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
                         <span>{st.label}</span>
-                        <span className="text-zinc-300">·</span>
-                        <span className="text-zinc-400">{categoryLabel(tk.category)}</span>
+                        <span className="text-[rgba(16,27,30,0.2)]">·</span>
+                        <span>{categoryLabel(tk.category)}</span>
                       </span>
                       {tk.urge_count > 0 && (
-                        <span className="shrink-0 text-[10px] text-zinc-400 tabular-nums">
+                        <span className="shrink-0 text-[11px] text-[#64767E] tabular-nums">
                           {t('tickets.urgeCount', { count: tk.urge_count })}
                         </span>
                       )}
@@ -330,11 +347,24 @@ export function DeskTicketsPage() {
         </section>
 
         {/* Right Open Editorial Detail & Timeline */}
-        <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
+        <section
+          className={cn(
+            'min-w-0 flex-1 flex-col overflow-hidden bg-white lg:flex',
+            mobilePane === 'detail' ? 'flex' : 'hidden',
+          )}
+        >
           {activeTicket ? (
             <>
               <div className="flex-1 overflow-y-auto">
-                <div className="mx-auto max-w-[740px] px-10 py-8">
+                <div className="mx-auto max-w-[740px] px-4 py-6 sm:px-10 sm:py-8">
+                  <button
+                    type="button"
+                    onClick={() => setMobilePane('list')}
+                    className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-[rgba(16,27,30,0.16)] px-2.5 py-1 text-[12px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] lg:hidden"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    {t('tickets.title')}
+                  </button>
                   <div className="flex items-center gap-2 text-[11px] text-zinc-400">
                     <span className="inline-flex items-center gap-1.5 text-zinc-600">
                       <span
@@ -518,15 +548,15 @@ export function DeskTicketsPage() {
               </div>
 
               {activeTicket.status !== 'resolved' && (
-                <div className="shrink-0 bg-white px-10 pt-2 pb-5">
+                <div className="shrink-0 bg-white px-4 pt-2 pb-5 sm:px-10">
                   <div className="mx-auto max-w-[740px]">
-                    <div className="flex items-end gap-2 rounded-2xl border border-zinc-200/90 bg-white p-2.5 shadow-2xs focus-within:border-zinc-400">
+                    <div className="flex items-end gap-2 rounded-2xl border border-[rgba(16,27,30,0.16)] bg-white p-2.5 transition-colors focus-within:border-[#0D6E6E]">
                       <textarea
                         rows={2}
                         value={replyBody}
                         onChange={(e) => setReplyBody(e.target.value)}
                         placeholder={t('tickets.replyPlaceholder')}
-                        className="flex-1 resize-none bg-transparent px-2 py-1 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+                        className="flex-1 resize-none bg-transparent px-2 py-1 text-sm text-[#101B1E] placeholder:text-[#64767E] focus:outline-none"
                       />
                       <button
                         type="button"
@@ -537,7 +567,7 @@ export function DeskTicketsPage() {
                             setReplyBody('')
                           })
                         }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-30"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D6E6E] px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-30"
                       >
                         <Send className="h-3.5 w-3.5" />
                         {t('tickets.replySend')}
@@ -591,20 +621,20 @@ export function DeskTicketsPage() {
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">{t('tickets.fieldTitle')}</label>
+                <label className="mb-1 block font-medium text-[#4A5A60]">{t('tickets.fieldTitle')}</label>
                 <input
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-lg border border-[rgba(16,27,30,0.16)] px-3 py-2 text-sm focus:border-[#0D6E6E] focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">{t('tickets.fieldCategory')}</label>
+                  <label className="mb-1 block font-medium text-[#4A5A60]">{t('tickets.fieldCategory')}</label>
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                    className="w-full rounded-lg border border-[rgba(16,27,30,0.16)] px-2.5 py-2 text-xs focus:border-[#0D6E6E] focus:outline-none"
                   >
                     <option value="refund">{t('tickets.catRefund')}</option>
                     <option value="shipping">{t('tickets.catShipping')}</option>
@@ -614,11 +644,11 @@ export function DeskTicketsPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">{t('tickets.fieldPriority')}</label>
+                  <label className="mb-1 block font-medium text-[#4A5A60]">{t('tickets.fieldPriority')}</label>
                   <select
                     value={newPriority}
                     onChange={(e) => setNewPriority(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
+                    className="w-full rounded-lg border border-[rgba(16,27,30,0.16)] px-2.5 py-2 text-xs focus:border-[#0D6E6E] focus:outline-none"
                   >
                     <option value="low">{t('tickets.priorityLow')}</option>
                     <option value="normal">{t('tickets.priorityNormal')}</option>
@@ -628,12 +658,12 @@ export function DeskTicketsPage() {
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">{t('tickets.fieldDesc')}</label>
+                <label className="mb-1 block font-medium text-[#4A5A60]">{t('tickets.fieldDesc')}</label>
                 <textarea
                   rows={3}
                   value={newDesc}
                   onChange={(e) => setNewDesc(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-600 focus:outline-none"
+                  className="w-full rounded-lg border border-[rgba(16,27,30,0.16)] px-3 py-2 text-sm focus:border-[#0D6E6E] focus:outline-none"
                 />
               </div>
             </div>
@@ -641,7 +671,7 @@ export function DeskTicketsPage() {
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-700"
+                className="rounded-lg border border-[rgba(16,27,30,0.16)] px-3.5 py-1.5 text-xs font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4]"
               >
                 {t('common.cancel')}
               </button>
@@ -649,7 +679,7 @@ export function DeskTicketsPage() {
                 type="button"
                 disabled={busy || !newTitle.trim()}
                 onClick={() => void handleCreate()}
-                className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                className="rounded-lg bg-[#0D6E6E] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-40"
               >
                 {t('tickets.createSubmit')}
               </button>

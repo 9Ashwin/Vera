@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowRight,
   Camera,
   Check,
   CheckCircle2,
   Clock,
   Copy,
+  Eraser,
   Headphones,
   History,
+  Menu,
+  MessageSquare,
   MessageSquarePlus,
   Package,
   Send,
-  Smartphone,
-  Sparkles,
   Square,
   Star,
   Store,
@@ -49,37 +51,12 @@ import { StructuredCard } from '@/components/StructuredCard'
 import { UserAvatar } from '@/components/Avatar'
 import { cn, formatTime } from '@/components/ui'
 
-const CSAT_TAGS = ['响应及时', '解答专业', '问题已解决', '服务贴心', '仍需改进']
-
-const STOREFRONT_PRODUCTS: Array<{
-  order_id: string
-  item_name: string
-  amount_cny: number
-  tag: string
-  desc: string
-  status: string
-}> = [
-  {
-    order_id: 'ORD-10086',
-    item_name: '降噪蓝牙耳机 Pro',
-    amount_cny: 199,
-    tag: '已签收 · 赠运费险',
-    desc: '主动降噪 42dB · 支持 7 天无理由退换货（≤¥500 自助极速退款）',
-    status: 'delivered',
-  },
-  {
-    order_id: 'ORD-10087',
-    item_name: '旗舰智能手表 Ultra',
-    amount_cny: 1299,
-    tag: '高端旗舰 · 人工专享审核',
-    desc: '钛金属表壳 · 双频 GPS · 超 ¥500 售后需人工坐席复核审批',
-    status: 'delivered',
-  },
-]
+const LEGACY_INDIGO = '#4F46E5'
+const PETROL_TEAL = '#0D6E6E'
 
 export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) {
   const { locale, setLocale, t } = useI18n()
-  const [viewMode, setViewMode] = useState<'h5' | 'storefront'>('h5')
+  const [viewMode, setViewMode] = useState<'chat' | 'storefront'>('chat')
   const [widgetOpen, setWidgetOpen] = useState(true)
   const embedIframeRef = useRef<HTMLIFrameElement>(null)
 
@@ -94,6 +71,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const [liveOperatorName, setLiveOperatorName] = useState<string>('')
   const [queueStatus, setQueueStatus] = useState<VisitorQueueStatus | null>(null)
   const [leavingMsg, setLeavingMsg] = useState(false)
+  const [clearingContext, setClearingContext] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
   const [proactive, setProactive] = useState<ProactivePromptsResponse | null>(null)
@@ -114,18 +92,14 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const [orderPickerOpen, setOrderPickerOpen] = useState(false)
   const [orderTab, setOrderTab] = useState('all')
   const [orderList, setOrderList] = useState<OrderCard[]>([])
-  const [orderTabs, setOrderTabs] = useState<Array<{ id: string; label: string }>>([
-    { id: 'all', label: '全部订单' },
-    { id: 'refundable', label: '可退换' },
-    { id: 'in_transit', label: '在途物流' },
-  ])
+  const [serverOrderTabs, setServerOrderTabs] = useState<Array<{ id: string; label: string }> | null>(null)
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
 
   // CSAT modal
   const [csatOpen, setCsatOpen] = useState(false)
   const [csatScore, setCsatScore] = useState(5)
-  const [csatTags, setCsatTags] = useState<string[]>(['响应及时'])
+  const [csatTags, setCsatTags] = useState<string[]>([])
   const [csatComment, setCsatComment] = useState('')
   const [csatSubmitted, setCsatSubmitted] = useState(false)
 
@@ -143,6 +117,59 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('workspace') || 'default'
       : 'default',
+  )
+
+  const defaultOrderTabs = useMemo(
+    () => [
+      { id: 'all', label: t('visitor.orderTabAll') },
+      { id: 'refundable', label: t('visitor.orderTabRefundable') },
+      { id: 'in_transit', label: t('visitor.orderTabInTransit') },
+    ],
+    [t],
+  )
+  const orderTabs = serverOrderTabs ?? defaultOrderTabs
+
+  const csatTagOptions = useMemo(
+    () => [
+      t('visitor.csatTag1'),
+      t('visitor.csatTag2'),
+      t('visitor.csatTag3'),
+      t('visitor.csatTag4'),
+      t('visitor.csatTag5'),
+    ],
+    [t],
+  )
+
+  const downReasonOptions = useMemo(
+    () => [
+      t('visitor.downReason1'),
+      t('visitor.downReason2'),
+      t('visitor.downReason3'),
+      t('visitor.downReason4'),
+    ],
+    [t],
+  )
+
+  const storefrontProducts = useMemo(
+    () => [
+      {
+        order_id: 'ORD-10086',
+        item_name: t('visitor.storefrontProd1Name'),
+        amount_cny: 199,
+        meta: t('visitor.storefrontProd1Meta'),
+        desc: t('visitor.storefrontProd1Desc'),
+        status: 'delivered',
+      },
+      {
+        order_id: 'ORD-10087',
+        item_name: t('visitor.storefrontProd2Name'),
+        amount_cny: 1299,
+        meta: t('visitor.storefrontProd2Meta'),
+        desc: t('visitor.storefrontProd2Desc'),
+        status: 'delivered',
+      },
+    ],
+    [t],
   )
 
   useEffect(() => {
@@ -171,7 +198,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       return nextMsgs
     })
     setApprovals(apps)
-    // Derive operator name from latest operator/claim message if available
     const opMsg = [...nextMsgs]
       .reverse()
       .find(
@@ -200,12 +226,27 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     setLeavingMsg(true)
     try {
       await visitorApi.createOfflineLeaveMessage(token, activeConv.id)
-      setNotice('已为您转为离线留言工单，客服上线后将优先跟进。')
+      setNotice(t('visitor.offlineMessageSuccess'))
       await loadConversation(token, activeConv.id, true)
     } catch (err: unknown) {
-      setNotice(err instanceof Error ? err.message : '提交离线留言失败')
+      setNotice(err instanceof Error ? err.message : t('visitor.offlineMessageFailed'))
     } finally {
       setLeavingMsg(false)
+    }
+  }
+
+  const handleClearContext = async () => {
+    if (!token || !activeConv || clearingContext) return
+    setClearingContext(true)
+    setNotice(null)
+    try {
+      await visitorApi.clearContext(token, activeConv.id)
+      setNotice(t('visitor.clearContextSuccess'))
+      await loadConversation(token, activeConv.id)
+    } catch (err: unknown) {
+      setNotice(err instanceof Error ? err.message : t('visitor.clearContextFailed'))
+    } finally {
+      setClearingContext(false)
     }
   }
 
@@ -248,11 +289,12 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       if (cfg) setWidgetCfg(cfg)
       setBuyers(demoList)
       const first = demoList[0]
-      await switchBuyer(first?.external_id ?? 'buyer-vip-001', first?.display_name ?? '林晓雨')
+      await switchBuyer(first?.external_id ?? 'buyer-vip-001', first?.display_name ?? t('visitor.defaultBuyerName'))
     })()
     return () => {
       active = false
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [switchBuyer, workspaceSlug])
 
   // Subscribe to real-time operator claims, replies, approval decisions & resolution
@@ -302,7 +344,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     return () => es.close()
   }, [token, activeConv?.id, loadConversation])
 
-  // Lightweight fallback sync while waiting in human queue or pending approval (resilient across iframes/proxies)
+  // Lightweight fallback sync while waiting in human queue or pending approval
   useEffect(() => {
     if (!token || !activeConv?.id) return
     const needsLivePoll =
@@ -339,7 +381,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       const uploaded = await visitorApi.uploadAttachment(token, file, activeConv?.id)
       setPendingImages((prev) => [...prev, uploaded])
     } catch (err: unknown) {
-      setNotice(err instanceof Error ? err.message : '图片上传失败')
+      setNotice(err instanceof Error ? err.message : t('visitor.uploadFailedNotice'))
     } finally {
       setUploadingImg(false)
       e.target.value = ''
@@ -352,8 +394,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       const atts = pendingImages
       if ((!text && !cardOverride && atts.length === 0) || !token || !activeConv) return
 
-      // If an AI stream is already running, abort it cleanly so the new follow-up message
-      // supersedes it both on the client and via backend RunRegistry preemption.
       if (streamAbortRef.current) {
         streamAbortRef.current.abort()
       }
@@ -361,8 +401,11 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       const content =
         text ||
         (cardOverride
-          ? `请帮我查看订单 ${cardOverride.order_id}（${cardOverride.item_name}）`
-          : `我上传了 ${atts.length} 张凭证照片，请帮我核实并处理。`)
+          ? t('visitor.defaultCardPrompt', {
+              orderId: cardOverride.order_id,
+              itemName: cardOverride.item_name,
+            })
+          : t('visitor.defaultAttachmentPrompt', { count: atts.length }))
 
       setInput('')
       setPendingImages([])
@@ -440,7 +483,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   window.parent?.postMessage({ source: 'vera-embed', event: 'handoff', payload: evt.value }, '*')
                 }
               } else if (evt.name === 'ROUTED_TO_OPERATOR') {
-                setNotice('消息已同步发送给当前接待您的人工坐席。')
+                setNotice(t('visitor.routedToOperatorNotice'))
               } else if (evt.name === 'RUN_CANCELED') {
                 if (evt.value?.reason !== 'superseded_by_new_message') {
                   setNotice(t('visitor.stoppedNotice'))
@@ -459,7 +502,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         if (err instanceof DOMException && err.name === 'AbortError') {
           setNotice(t('visitor.stoppedNotice'))
         } else {
-          setNotice(err instanceof Error ? err.message : '发送失败，请重试')
+          setNotice(err instanceof Error ? err.message : t('visitor.sendFailedNotice'))
         }
       } finally {
         if (streamAbortRef.current === ac) {
@@ -491,19 +534,22 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     if (!token || !activeConv) return
     streamAbortRef.current?.abort()
     try {
-      await visitorApi.requestHumanHandoff(token, activeConv.id, '客户点击转人工按钮')
+      await visitorApi.requestHumanHandoff(token, activeConv.id, t('visitor.requestHumanReason'))
       setActiveConv((prev) =>
         prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
       )
       setNotice(null)
       if (embedMode) {
-        window.parent?.postMessage({ source: 'vera-embed', event: 'handoff', payload: { conversation_id: activeConv.id } }, '*')
+        window.parent?.postMessage(
+          { source: 'vera-embed', event: 'handoff', payload: { conversation_id: activeConv.id } },
+          '*',
+        )
       }
       await loadConversation(token, activeConv.id)
     } catch (err: unknown) {
-      setNotice(err instanceof Error ? err.message : '转人工失败')
+      setNotice(err instanceof Error ? err.message : t('visitor.requestHumanFailed'))
     }
-  }, [activeConv, embedMode, loadConversation, token])
+  }, [activeConv, embedMode, loadConversation, t, token])
 
   // Listen for Embed SDK postMessage commands from parent host page
   useEffect(() => {
@@ -512,12 +558,18 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       const data = ev.data as {
         target?: string
         action?: string
-        payload?: OrderCard | { event_type?: string; title?: string; page_url?: string; metadata?: Record<string, unknown> }
+        payload?:
+          | OrderCard
+          | { event_type?: string; title?: string; page_url?: string; metadata?: Record<string, unknown> }
       }
       if (!data || data.target !== 'vera-embed') return
       if (data.action === 'sendProductCard' && data.payload && 'order_id' in data.payload) {
         void handleSend(
-          `我想咨询商品「${data.payload.item_name}」（订单 ${data.payload.order_id}，¥${data.payload.amount_cny}）`,
+          t('visitor.productCardPrompt', {
+            itemName: data.payload.item_name,
+            orderId: data.payload.order_id,
+            amount: data.payload.amount_cny,
+          }),
           data.payload,
         )
       } else if (data.action === 'requestHuman') {
@@ -534,7 +586,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     }
     window.addEventListener('message', onMsg)
     return () => window.removeEventListener('message', onMsg)
-  }, [embedMode, handleDirectHandoff, handleSend, token])
+  }, [embedMode, handleDirectHandoff, handleSend, t, token])
 
   const openOrderPicker = async (tab = 'all') => {
     if (!token) return
@@ -542,27 +594,27 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     setOrderPickerOpen(true)
     const res = await visitorApi.listOrders(token, tab)
     setOrderList(res.orders ?? [])
-    if (res.tabs?.length) setOrderTabs(res.tabs)
+    if (res.tabs?.length) setServerOrderTabs(res.tabs)
   }
 
   const handleConfirmApproval = async (approvalId: string, approve: boolean) => {
     if (!token || !activeConv) return
     try {
       await visitorApi.decideConfirmation(token, approvalId, approve)
-      setNotice(approve ? '已确认申请，系统正在为您处理。' : '已取消该申请。')
+      setNotice(approve ? t('visitor.approvalConfirmedNotice') : t('visitor.approvalCanceledNotice'))
       await loadConversation(token, activeConv.id)
     } catch (err: unknown) {
-      setNotice(err instanceof Error ? err.message : '操作失败')
+      setNotice(err instanceof Error ? err.message : t('visitor.approvalActionFailed'))
     }
   }
 
   const handleSubmitCSAT = async () => {
     if (!token || !activeConv) return
-    const commentText = [csatTags.join('、'), csatComment.trim()].filter(Boolean).join('；')
+    const commentText = [csatTags.join(', '), csatComment.trim()].filter(Boolean).join('; ')
     await visitorApi.submitCSAT(token, activeConv.id, csatScore, commentText)
     setCsatSubmitted(true)
     setCsatOpen(false)
-    setNotice('感谢您的评价，祝您生活愉快！')
+    setNotice(t('visitor.csatThanksNotice'))
     if (embedMode) {
       window.parent?.postMessage(
         { source: 'vera-embed', event: 'satisfaction', payload: { score: csatScore, comment: commentText } },
@@ -587,7 +639,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     await visitorApi.submitMessageFeedback(token, activeConv.id, downModalMsgId, 'down', downReason)
     setFeedbackMap((prev) => ({ ...prev, [downModalMsgId]: 'down' }))
     setDownModalMsgId(null)
-    setNotice('已收到您的反馈，我们会持续优化解答质量。')
+    setNotice(t('visitor.feedbackReceivedNotice'))
   }
 
   const handleCopy = async (id: string, text: string) => {
@@ -600,19 +652,81 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     }
   }
 
-  const brandName = widgetCfg?.brand_name || 'Vera 旗舰店客服'
-  const brandColor = widgetCfg?.primary_color || '#4F46E5'
+  const brandName = widgetCfg?.brand_name || t('visitor.defaultBrandName')
+  const brandAccent =
+    widgetCfg?.primary_color && widgetCfg.primary_color.toUpperCase() !== LEGACY_INDIGO
+      ? widgetCfg.primary_color
+      : PETROL_TEAL
   const visibleApprovals = approvals.slice(-3)
 
-  // Reusable Mobile H5 Chat Core
-  const mobileChatUI = (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#F7F8FA] text-zinc-900">
-      {/* Mobile Top App Bar */}
+  const statusText = useMemo(() => {
+    if (activeConv?.status === 'human_handling') {
+      if (activeConv.assigned_operator_id) {
+        return t('visitor.statusOperatorConnected', {
+          name: liveOperatorName ? ` · ${liveOperatorName}` : '',
+        })
+      }
+      return t('visitor.statusConnecting')
+    }
+    if (activeConv?.status === 'awaiting_approval') {
+      return t('visitor.statusUnderReview')
+    }
+    if (activeConv?.status === 'resolved') {
+      return t('visitor.statusResolved')
+    }
+    return t('visitor.onlineService')
+  }, [activeConv?.assigned_operator_id, activeConv?.status, liveOperatorName, t])
+
+  const statusDotClass =
+    activeConv?.status === 'human_handling' && !activeConv.assigned_operator_id
+      ? 'bg-[#B45309]'
+      : activeConv?.status === 'awaiting_approval'
+        ? 'bg-[#B45309]'
+        : activeConv?.status === 'resolved'
+          ? 'bg-[#64767E]'
+          : activeConv?.status === 'human_handling'
+            ? 'bg-[#1D5FA7]'
+            : 'bg-[#0F7B55]'
+
+  const starterPrompts = (() => {
+    if (locale === 'en') {
+      const list = widgetCfg?.quick_prompts?.length
+        ? widgetCfg.quick_prompts
+        : [t('visitor.quickPrompt1'), t('visitor.quickPrompt2'), t('visitor.quickPrompt3')]
+      return list.map((q) => ({ label: q, prompt: q }))
+    }
+    if (proactive?.prompts?.length) {
+      return proactive.prompts.slice(0, 4).map((p) => ({ label: p.label, prompt: p.prompt }))
+    }
+    const list = widgetCfg?.quick_prompts?.length
+      ? widgetCfg.quick_prompts
+      : [t('visitor.quickPrompt1'), t('visitor.quickPrompt2'), t('visitor.quickPrompt3')]
+    return list.map((q) => ({ label: q, prompt: q }))
+  })()
+
+  const selectedBuyer = buyers.find((b) => b.external_id === selectedBuyerExt)
+
+  // Shared Conversation Stage (used in both full-canvas standalone Chat mode and /embed iframe mode)
+  const conversationStage = (
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white text-[#101B1E]">
+      {/* Conversation Status Header */}
       <header
-        className="flex shrink-0 items-center justify-between px-3.5 py-3 text-white shadow-xs"
-        style={{ background: `linear-gradient(135deg, ${brandColor}, #18181B)` }}
+        className={cn(
+          'flex shrink-0 items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] px-4 sm:px-6',
+          embedMode ? 'h-14 bg-[#0F1E22] text-white' : 'h-14 bg-white text-[#101B1E]',
+        )}
       >
         <div className="flex min-w-0 items-center gap-2.5">
+          {!embedMode && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              aria-label={t('visitor.openMenuAria')}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[rgba(16,27,30,0.16)] text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] lg:hidden"
+            >
+              <History className="h-4 w-4" />
+            </button>
+          )}
           <UserAvatar
             src={widgetCfg?.bot_avatar_url || 'preset:bot-indigo'}
             name={brandName}
@@ -620,94 +734,133 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             status="online"
           />
           <div className="min-w-0">
-            <div className="truncate text-[13px] font-semibold leading-tight">{brandName}</div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-white/80">
-              <span
-                className={cn(
-                  'h-1.5 w-1.5 rounded-full',
-                  activeConv?.status === 'human_handling' && !activeConv.assigned_operator_id
-                    ? 'animate-pulse bg-amber-300'
-                    : activeConv?.status === 'resolved'
-                      ? 'bg-zinc-300'
-                      : 'bg-emerald-400',
-                )}
-              />
-              {activeConv?.status === 'human_handling'
-                ? activeConv.assigned_operator_id
-                  ? locale === 'en'
-                    ? `Specialist${liveOperatorName ? ` · ${liveOperatorName}` : ''} connected`
-                    : `人工坐席${liveOperatorName ? ` · ${liveOperatorName}` : ''} 接待中`
-                  : locale === 'en'
-                    ? 'Connecting to specialist...'
-                    : '人工排队接入中'
-                : activeConv?.status === 'awaiting_approval'
-                  ? locale === 'en'
-                    ? 'Request under review'
-                    : '售后申请处理中'
-                  : activeConv?.status === 'resolved'
-                    ? locale === 'en'
-                      ? 'Conversation resolved'
-                      : '本次咨询已结束'
-                    : t('visitor.onlineService')}
+            <div
+              className={cn(
+                'truncate text-[14px] font-semibold leading-tight',
+                embedMode ? 'text-white' : 'text-[#101B1E]',
+              )}
+            >
+              {embedMode ? brandName : liveOperatorName || brandName}
+            </div>
+            <div
+              className={cn(
+                'mt-0.5 flex items-center gap-1.5 text-[12px]',
+                embedMode ? 'text-[#9BB0B6]' : 'text-[#64767E]',
+              )}
+            >
+              <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', statusDotClass)} />
+              <span className="truncate">{statusText}</span>
             </div>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void openOrderPicker('all')}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+              embedMode
+                ? 'text-[#F4F7F8] hover:bg-white/10'
+                : 'text-[#4A5A60] hover:bg-[#EEF1F4] hover:text-[#101B1E]',
+            )}
+            title={t('visitor.sendOrder')}
+          >
+            <Package className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">{t('visitor.sendOrder')}</span>
+          </button>
+
           {activeConv?.status !== 'human_handling' && (
             <button
               type="button"
               onClick={() => void handleDirectHandoff()}
-              className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs transition hover:bg-white/25"
-              title="直接转接人工客服"
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors',
+                embedMode
+                  ? 'bg-white/12 text-white hover:bg-white/20'
+                  : 'border border-[rgba(16,27,30,0.16)] bg-white text-[#101B1E] hover:bg-[#EEF1F4]',
+              )}
+              title={t('visitor.requestHumanTitle')}
             >
-              <Headphones className="h-3 w-3" />
-              {t('visitor.requestHuman')}
+              <Headphones className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t('visitor.requestHuman')}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            disabled={clearingContext || !activeConv}
+            onClick={() => void handleClearContext()}
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg p-2 text-[13px] font-medium transition-colors disabled:opacity-40',
+              embedMode
+                ? 'text-[#9BB0B6] hover:bg-white/10 hover:text-white'
+                : 'text-[#64767E] hover:bg-[#EEF1F4] hover:text-[#101B1E]',
+            )}
+            title={t('visitor.clearContext')}
+            aria-label={t('visitor.clearContext')}
+          >
+            <Eraser className="h-4 w-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => setCsatOpen(true)}
-            className="rounded-full bg-white/15 p-1.5 text-white transition hover:bg-white/25"
-            title="服务满意度评价"
+            className={cn(
+              'inline-flex items-center gap-1 rounded-lg p-2 text-[13px] font-medium transition-colors',
+              embedMode
+                ? 'text-[#9BB0B6] hover:bg-white/10 hover:text-white'
+                : 'text-[#64767E] hover:bg-[#EEF1F4] hover:text-[#101B1E]',
+            )}
+            title={t('visitor.rateBtnTitle')}
+            aria-label={t('visitor.rateBtnTitle')}
           >
-            <Star className="h-3.5 w-3.5" />
+            <Star className="h-4 w-4" />
           </button>
-          <button
-            type="button"
-            onClick={() => setHistoryOpen(true)}
-            className="rounded-full bg-white/15 p-1.5 text-white transition hover:bg-white/25"
-            title="历史咨询记录"
-          >
-            <History className="h-3.5 w-3.5" />
-          </button>
+
+          {embedMode && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="inline-flex items-center rounded-lg p-2 text-[#9BB0B6] transition-colors hover:bg-white/10 hover:text-white"
+              title={t('visitor.historyBtnTitle')}
+              aria-label={t('visitor.historyBtnTitle')}
+            >
+              <History className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Live Lifecycle Status Bar (Queue / Operator Claimed / Resolved) */}
+      {/* Live Queue / Operator Claimed Banner */}
       {activeConv?.status === 'human_handling' && (
         <div
           className={cn(
-            'flex shrink-0 items-center justify-between border-b px-3.5 py-2 text-[11px]',
+            'flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-[13px] sm:px-6',
             activeConv.assigned_operator_id
-              ? 'border-emerald-200/80 bg-emerald-50/90 text-emerald-900'
-              : 'border-amber-200/80 bg-amber-50 text-amber-900',
+              ? 'border-[#B9DEDC] bg-[#E6F3F2] text-[#0F1E22]'
+              : 'border-amber-200 bg-amber-50 text-amber-950',
           )}
         >
-          <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-2">
             {activeConv.assigned_operator_id ? (
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0F7B55]" />
             ) : (
-              <Clock className="h-3.5 w-3.5 shrink-0 animate-pulse text-amber-600" />
+              <Clock className="h-4 w-4 shrink-0 text-[#B45309]" />
             )}
             <span className="truncate">
               {activeConv.assigned_operator_id
-                ? `专属人工坐席${liveOperatorName ? `（${liveOperatorName}）` : ''}已接入，您可直接继续沟通。`
+                ? t('visitor.queueConnectedBanner', {
+                    name: liveOperatorName ? ` (${liveOperatorName})` : '',
+                  })
                 : queueStatus && queueStatus.queue_position > 0
-                  ? `${queueStatus.skill_group_name} · 排在第 ${queueStatus.queue_position} 位${
-                      queueStatus.online_operators_count === 0 ? '（当前无在线坐席）' : ''
-                    }`
-                  : '人工排队接入中（预计 < 1 分钟），对话与订单凭证已同步。'}
+                  ? t('visitor.queuePositionBanner', {
+                      group: queueStatus.skill_group_name,
+                      position: queueStatus.queue_position,
+                      offline:
+                        queueStatus.online_operators_count === 0 ? t('visitor.queueNoOnline') : '',
+                    })
+                  : t('visitor.queueWaitingDefault')}
             </span>
           </div>
           {!activeConv.assigned_operator_id && (
@@ -715,422 +868,409 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               type="button"
               disabled={leavingMsg}
               onClick={() => void handleLeaveOfflineMessage()}
-              className="ml-2 shrink-0 rounded-md border border-amber-300/80 bg-white/80 px-2 py-0.5 text-[10px] font-medium text-amber-900 transition hover:bg-white disabled:opacity-50"
+              className="shrink-0 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[12px] font-medium text-amber-900 transition-colors hover:bg-amber-50 disabled:opacity-50"
             >
-              {leavingMsg ? '登记中...' : '转离线留言'}
+              {leavingMsg ? t('visitor.leavingOfflineBtn') : t('visitor.leaveOfflineBtn')}
             </button>
           )}
         </div>
       )}
 
+      {/* Resolved Banner */}
       {activeConv?.status === 'resolved' && (
-        <div className="flex shrink-0 items-center justify-between border-b border-zinc-200/80 bg-zinc-50 px-3.5 py-2 text-[11px] text-zinc-700">
-          <span className="flex items-center gap-1.5">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-            本次咨询已解决
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] px-4 py-2 text-[13px] text-[#4A5A60] sm:px-6">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#0F7B55]" />
+            {t('visitor.resolvedBanner')}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-3">
             {!csatSubmitted && (
               <button
                 type="button"
                 onClick={() => setCsatOpen(true)}
-                className="font-medium text-indigo-600 hover:underline"
+                className="font-medium text-[#0D6E6E] transition-colors hover:text-[#095757] hover:underline"
               >
-                去评价
+                {t('visitor.rateSessionLink')}
               </button>
             )}
             <button
               type="button"
               onClick={() => void handleNewConversation()}
-              className="rounded-md bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-zinc-800"
+              className="rounded-lg bg-[#0D6E6E] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-[#095757]"
             >
-              新咨询
+              {t('visitor.newChat')}
             </button>
           </div>
         </div>
       )}
 
+      {/* Ephemeral Notice Strip */}
       {notice && (
-        <div className="flex shrink-0 items-center justify-between border-b border-indigo-100 bg-indigo-50/90 px-3.5 py-1.5 text-[11px] text-indigo-800">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#B9DEDC] bg-[#E6F3F2] px-4 py-2 text-[13px] text-[#0F1E22] sm:px-6">
           <span className="truncate">{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="ml-2 shrink-0">
-            <X className="h-3.5 w-3.5" />
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="shrink-0 rounded p-0.5 text-[#4A5A60] transition-colors hover:text-[#101B1E]"
+            aria-label={t('common.close')}
+          >
+            <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Chat Message Feed */}
-      <div ref={feedRef} className="flex-1 overflow-y-auto px-3.5 py-4">
-        <div className="space-y-3.5">
-          {/* Welcome Card */}
-          <div className="rounded-2xl border border-zinc-200/80 bg-white p-3.5 shadow-2xs">
-            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900">
-              <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-              <span>
-                {locale === 'en'
-                  ? visitor?.name
-                    ? `Hi, ${visitor.name}`
-                    : 'Welcome to Vera Support'
-                  : visitor?.name
-                    ? `您好，${visitor.name}`
-                    : '您好，欢迎咨询'}
-              </span>
-            </div>
-            <p className="mt-1 text-xs leading-relaxed text-zinc-500">
-              {widgetCfg?.welcome_message ||
-                (locale === 'en'
-                  ? "I can check orders, handle returns & claims, review parcel photos, or connect you to a human specialist."
-                  : proactive?.greeting ||
-                    '我可以为您查订单、办退换货、核实破损照片凭证或随时转接人工客服。')}
-            </p>
-            <div className="mt-2.5 divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-100">
-              {(locale === 'en'
-                ? (widgetCfg?.quick_prompts?.length
-                    ? widgetCfg.quick_prompts
-                    : [
-                        'How does return shipping protection work?',
-                        'My parcel arrived damaged — how do I claim?',
-                        'What is the 7-day return & refund policy?',
-                      ]
-                  ).map((q) => ({ label: q, prompt: q, kind: 'policy' as const }))
-                : proactive?.prompts?.length
-                  ? proactive.prompts.slice(0, 4)
-                  : (widgetCfg?.quick_prompts ?? [
-                      '退货运费险怎么赔付？',
-                      '商品破损怎么理赔？',
-                      '如何补开电子发票？',
-                    ]).map((q) => ({ label: q, prompt: q, kind: 'policy' as const }))
-              ).map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => void handleSend(item.prompt)}
-                  className="flex w-full items-center justify-between px-3 py-2 text-left text-xs text-zinc-700 transition hover:bg-indigo-50/50 hover:text-indigo-700"
-                >
-                  <span className="truncate">{item.label}</span>
-                  <span className="ml-2 shrink-0 text-[10px] text-indigo-500">
-                    {locale === 'en' ? 'Ask →' : '提问 →'}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
+      {/* Centered Readable Message Feed */}
+      <div ref={feedRef} className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          className={cn(
+            'mx-auto w-full py-6',
+            embedMode ? 'px-4' : 'max-w-[780px] px-4 sm:px-8 sm:py-8',
+          )}
+        >
+          <div className="space-y-5">
+            {/* Clean Welcome Section (direct H2, 1-line subtitle, hairline-divided starter rows) */}
+            <section className="pb-2">
+              <h2 className="text-[18px] font-semibold tracking-tight text-[#101B1E]">
+                {visitor?.name
+                  ? t('visitor.welcomeNamed', { name: visitor.name })
+                  : t('visitor.welcomeGuest')}
+              </h2>
+              <p className="mt-1 max-w-[65ch] text-[14px] leading-relaxed text-[#4A5A60]">
+                {widgetCfg?.welcome_message ||
+                  (locale === 'zh' && proactive?.greeting) ||
+                  t('visitor.welcomeSubtitle')}
+              </p>
 
-          {/* Messages */}
-          {messages.map((m) => {
-            const isVisitor = m.role === 'visitor'
-            const isSystem = m.role === 'system'
-            if (isSystem) {
-              if (m.metadata?.event === 'context_cleared') {
-                return (
-                  <div key={m.id} className="flex items-center gap-2.5 py-2">
-                    <div className="h-px flex-1 border-t border-dashed border-zinc-300" />
-                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] text-zinc-500 ring-1 ring-zinc-200/80">
-                      {t('wb.contextClearedDivider')}
+              <div className="mt-4 border-y border-[rgba(16,27,30,0.09)]">
+                {starterPrompts.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => void handleSend(item.prompt)}
+                    className="starter-row flex w-full items-center justify-between gap-3 px-2 py-3 text-left text-[14px] text-[#101B1E] hover:bg-[#F6F7F9] hover:text-[#0D6E6E]"
+                  >
+                    <span className="min-w-0 truncate">{item.label}</span>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-[#0D6E6E]">
+                      {t('visitor.askPromptCta')}
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </span>
-                    <div className="h-px flex-1 border-t border-dashed border-zinc-300" />
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Messages */}
+            {messages.map((m) => {
+              const isVisitor = m.role === 'visitor'
+              const isSystem = m.role === 'system'
+              if (isSystem) {
+                if (m.metadata?.event === 'context_cleared') {
+                  return (
+                    <div key={m.id} className="flex items-center gap-3 py-2">
+                      <div className="h-px flex-1 bg-[rgba(16,27,30,0.12)]" />
+                      <span className="text-[12px] text-[#64767E]">{t('wb.contextClearedDivider')}</span>
+                      <div className="h-px flex-1 bg-[rgba(16,27,30,0.12)]" />
+                    </div>
+                  )
+                }
+                return (
+                  <div key={m.id} className="py-1 text-center text-[12px] text-[#64767E]">
+                    {m.content}
                   </div>
                 )
               }
+
+              const meta = m.metadata ?? {}
+              const msgAttachments = (meta.attachments ?? []) as UploadedAttachment[]
+              const cards: RichCard[] = []
+              if (meta.card) cards.push(meta.card)
+              if (Array.isArray(meta.cards)) cards.push(...meta.cards)
+              const citations = Array.isArray(meta.citations) ? meta.citations : []
+
               return (
-                <div key={m.id} className="py-1 text-center">
-                  <span className="inline-block rounded-full bg-zinc-200/70 px-3 py-0.5 text-[10px] text-zinc-600">
-                    {m.content}
-                  </span>
+                <div
+                  key={m.id}
+                  className={cn('flex flex-col', isVisitor ? 'items-end' : 'items-start')}
+                >
+                  <div className="mb-1 flex items-center gap-2 px-1 text-[12px] text-[#64767E]">
+                    <span className="font-medium text-[#4A5A60]">
+                      {isVisitor
+                        ? t('visitor.senderYou')
+                        : m.role === 'operator'
+                          ? t('visitor.senderOperator', {
+                              name: String(meta.operator_name ?? t('visitor.senderOperatorFallback')),
+                            })
+                          : t('visitor.senderAi')}
+                    </span>
+                    <span className="tabular-nums">{formatTime(m.created_at)}</span>
+                  </div>
+
+                  <div
+                    className={cn(
+                      'max-w-[65ch] rounded-2xl px-4 py-3 text-[14px] leading-relaxed',
+                      isVisitor
+                        ? 'rounded-tr-sm text-white'
+                        : m.role === 'operator'
+                          ? 'rounded-tl-sm border border-[#B9DEDC] bg-[#E6F3F2]/55 text-[#101B1E]'
+                          : 'rounded-tl-sm border border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] text-[#101B1E]',
+                    )}
+                    style={isVisitor ? { backgroundColor: brandAccent } : undefined}
+                  >
+                    {!isVisitor && (meta.reasoning || (meta.tool_steps && meta.tool_steps.length > 0)) && (
+                      <ExecutionTraceBlock
+                        reasoning={meta.reasoning}
+                        toolSteps={meta.tool_steps ?? []}
+                      />
+                    )}
+
+                    {/* Image attachments */}
+                    {msgAttachments.length > 0 && (
+                      <div className="mb-2.5 flex flex-wrap gap-2">
+                        {msgAttachments.map((att) => (
+                          <button
+                            key={att.id}
+                            type="button"
+                            onClick={() => setLightboxUrl(att.url)}
+                            className="group relative overflow-hidden rounded-xl border border-white/30"
+                          >
+                            <img
+                              src={att.url}
+                              alt={att.filename}
+                              className="h-24 w-24 object-cover transition-transform duration-150 group-hover:scale-105"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {isVisitor ? (
+                      <div className="whitespace-pre-wrap">{m.content}</div>
+                    ) : (
+                      <MarkdownBody content={m.content} />
+                    )}
+
+                    {cards.length > 0 && (
+                      <div className="mt-3 space-y-2">
+                        {cards.map((c, idx) => (
+                          <StructuredCard
+                            key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                            card={c}
+                            compact={embedMode}
+                            onAction={(act) => {
+                              if (act.action_uri?.startsWith('action://handoff/')) {
+                                void handleDirectHandoff()
+                              } else {
+                                void handleSend(act.prompt)
+                              }
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {!isVisitor && citations.length > 0 && (
+                      <CitationPills citations={citations} onSelect={(c) => setActiveCitation(c)} />
+                    )}
+
+                    {!isVisitor && !m.id.startsWith('temp-') && (
+                      <div className="mt-2.5 flex items-center justify-end gap-1 border-t border-[rgba(16,27,30,0.08)] pt-2 text-[#64767E]">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(m.id, m.content)}
+                          className="rounded-md p-1.5 transition-colors hover:bg-white hover:text-[#101B1E]"
+                          title={t('visitor.copyReplyTitle')}
+                          aria-label={t('visitor.copyReplyTitle')}
+                        >
+                          {copiedId === m.id ? (
+                            <Check className="h-3.5 w-3.5 text-[#0F7B55]" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleThumb(m.id, 'up')}
+                          className={cn(
+                            'rounded-md p-1.5 transition-colors hover:bg-white',
+                            feedbackMap[m.id] === 'up' && 'text-[#0D6E6E]',
+                          )}
+                          title={t('visitor.helpfulTitle')}
+                          aria-label={t('visitor.helpfulTitle')}
+                        >
+                          <ThumbsUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleThumb(m.id, 'down')}
+                          className={cn(
+                            'rounded-md p-1.5 transition-colors hover:bg-white',
+                            feedbackMap[m.id] === 'down' && 'text-[#C82838]',
+                          )}
+                          title={t('visitor.notHelpfulTitle')}
+                          aria-label={t('visitor.notHelpfulTitle')}
+                        >
+                          <ThumbsDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )
-            }
-            const meta = m.metadata ?? {}
-            const msgAttachments = (meta.attachments ?? []) as UploadedAttachment[]
-            const cards: RichCard[] = []
-            if (meta.card) cards.push(meta.card)
-            if (Array.isArray(meta.cards)) cards.push(...meta.cards)
-            const citations = Array.isArray(meta.citations) ? meta.citations : []
+            })}
 
-            return (
-              <div key={m.id} className={cn('flex flex-col', isVisitor ? 'items-end' : 'items-start')}>
-                <div className="mb-1 flex items-center gap-1.5 px-1 text-[10px] text-zinc-400">
-                  <span>
-                    {isVisitor
-                      ? locale === 'en'
-                        ? 'You'
-                        : '我'
-                      : m.role === 'operator'
-                        ? locale === 'en'
-                          ? `Specialist · ${meta.operator_name ?? 'Agent'}`
-                          : `人工客服 · ${meta.operator_name ?? '专员'}`
-                        : locale === 'en'
-                          ? 'Vera AI'
-                          : '智能客服'}
-                  </span>
-                  <span>{formatTime(m.created_at)}</span>
+            {/* Live Streaming Assistant Message */}
+            {sending && (
+              <div className="flex flex-col items-start">
+                <div className="mb-1 px-1 text-[12px] text-[#64767E]">
+                  {t('visitor.replyingStatus')}
                 </div>
-
-                <div
-                  className={cn(
-                    'max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed shadow-2xs',
-                    isVisitor
-                      ? 'rounded-tr-sm text-white'
-                      : m.role === 'operator'
-                        ? 'rounded-tl-sm border border-amber-200 bg-amber-50/70 text-zinc-900'
-                        : 'rounded-tl-sm border border-zinc-200/80 bg-white text-zinc-800',
-                  )}
-                  style={isVisitor ? { backgroundColor: brandColor } : undefined}
-                >
-                  {!isVisitor && (meta.reasoning || (meta.tool_steps && meta.tool_steps.length > 0)) && (
+                <div className="w-full max-w-[65ch] rounded-2xl rounded-tl-sm border border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] px-4 py-3 text-[14px]">
+                  {(streamingReasoning || liveSteps.length > 0) && (
                     <ExecutionTraceBlock
-                      reasoning={meta.reasoning}
-                      toolSteps={meta.tool_steps ?? []}
+                      reasoning={streamingReasoning}
+                      toolSteps={liveSteps}
+                      defaultOpen
                     />
                   )}
-
-                  {/* Image attachments */}
-                  {msgAttachments.length > 0 && (
-                    <div className="mb-2 flex flex-wrap gap-1.5">
-                      {msgAttachments.map((att) => (
-                        <button
-                          key={att.id}
-                          type="button"
-                          onClick={() => setLightboxUrl(att.url)}
-                          className="group relative overflow-hidden rounded-xl border border-white/30"
-                        >
-                          <img
-                            src={att.url}
-                            alt={att.filename}
-                            className="h-24 w-24 object-cover transition group-hover:scale-105"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {isVisitor ? (
-                    <div className="whitespace-pre-wrap">{m.content}</div>
+                  {streamingText ? (
+                    <MarkdownBody content={streamingText} />
                   ) : (
-                    <MarkdownBody content={m.content} />
+                    <span className="inline-flex items-center gap-2 text-[13px] text-[#4A5A60]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#0D6E6E]" />
+                      {t('visitor.checkingStatus')}
+                    </span>
                   )}
-
-                  {cards.length > 0 && (
-                    <div className="mt-2 space-y-2">
-                      {cards.map((c, idx) => (
+                  {liveCards.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {liveCards.map((c, idx) => (
                         <StructuredCard
-                          key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                          key={`live-${c.type ?? 'order'}-${c.order_id}-${idx}`}
                           card={c}
-                          compact
-                          onAction={(act) => {
-                            if (act.action_uri?.startsWith('action://handoff/')) {
-                              void handleDirectHandoff()
-                            } else {
-                              void handleSend(act.prompt)
-                            }
-                          }}
+                          compact={embedMode}
                         />
                       ))}
                     </div>
                   )}
-
-                  {!isVisitor && citations.length > 0 && (
-                    <CitationPills citations={citations} onSelect={(c) => setActiveCitation(c)} />
+                  {liveCitations.length > 0 && (
+                    <CitationPills citations={liveCitations} onSelect={(c) => setActiveCitation(c)} />
                   )}
+                </div>
+              </div>
+            )}
 
-                  {!isVisitor && !m.id.startsWith('temp-') && (
-                    <div className="mt-2 flex items-center justify-end gap-1.5 border-t border-zinc-100 pt-1.5 text-zinc-400">
+            {/* Inline Two-Tier Confirmation / Approval Cards */}
+            {visibleApprovals.map((app) => {
+              const isPending = app.status === 'pending'
+              const isApproved = app.status === 'approved'
+              return (
+                <div
+                  key={app.id}
+                  className={cn(
+                    'max-w-[65ch] rounded-xl border p-4 text-[13px] transition-colors',
+                    isPending
+                      ? 'border-[#B9DEDC] bg-[#E6F3F2]/60'
+                      : isApproved
+                        ? 'border-emerald-200 bg-emerald-50/70'
+                        : 'border-[rgba(16,27,30,0.12)] bg-[#F6F7F9]',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#101B1E]">
+                      {isPending
+                        ? app.kind === 'confirmation'
+                          ? t('visitor.approvalConfirmTitle')
+                          : t('visitor.approvalReviewTitle')
+                        : isApproved
+                          ? t('visitor.approvalApprovedTitle')
+                          : t('visitor.approvalRejectedTitle')}
+                    </span>
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 text-[12px] font-medium',
+                        isPending
+                          ? 'text-[#0D6E6E]'
+                          : isApproved
+                            ? 'text-[#0F7B55]'
+                            : 'text-[#C82838]',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'h-1.5 w-1.5 rounded-full',
+                          isPending
+                            ? 'bg-[#0D6E6E]'
+                            : isApproved
+                              ? 'bg-[#0F7B55]'
+                              : 'bg-[#C82838]',
+                        )}
+                      />
+                      {isPending
+                        ? app.kind === 'confirmation'
+                          ? t('visitor.approvalPendingBuyer')
+                          : t('visitor.approvalPendingReview')
+                        : isApproved
+                          ? t('visitor.approvalApproved')
+                          : t('visitor.approvalRejected')}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 leading-relaxed text-[#4A5A60]">{app.summary}</p>
+                  {!isPending && app.decision_note && (
+                    <p className="mt-1.5 text-[12px] text-[#64767E]">
+                      {t('visitor.approvalNote', { note: app.decision_note })}
+                    </p>
+                  )}
+                  {isPending && app.kind === 'confirmation' && (
+                    <div className="mt-3 flex gap-2">
                       <button
                         type="button"
-                        onClick={() => void handleCopy(m.id, m.content)}
-                        className="rounded p-1 hover:bg-zinc-100 hover:text-zinc-700"
-                        title="复制回复"
+                        onClick={() => void handleConfirmApproval(app.id, true)}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#0D6E6E] py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
                       >
-                        {copiedId === m.id ? (
-                          <Check className="h-3 w-3 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
+                        <CheckCircle2 className="h-4 w-4" />
+                        {t('visitor.approvalConfirm')}
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleThumb(m.id, 'up')}
-                        className={cn(
-                          'rounded p-1 hover:bg-zinc-100',
-                          feedbackMap[m.id] === 'up' && 'text-indigo-600',
-                        )}
-                        title="有帮助"
+                        onClick={() => void handleConfirmApproval(app.id, false)}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[rgba(16,27,30,0.16)] bg-white py-2 text-[13px] font-medium text-[#101B1E] transition-colors hover:bg-[#EEF1F4]"
                       >
-                        <ThumbsUp className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleThumb(m.id, 'down')}
-                        className={cn(
-                          'rounded p-1 hover:bg-zinc-100',
-                          feedbackMap[m.id] === 'down' && 'text-rose-600',
-                        )}
-                        title="未解决"
-                      >
-                        <ThumbsDown className="h-3 w-3" />
+                        <XCircle className="h-4 w-4" />
+                        {t('visitor.approvalCancel')}
                       </button>
                     </div>
                   )}
                 </div>
-              </div>
-            )
-          })}
-
-          {/* Streaming Live Bubble */}
-          {sending && (
-            <div className="flex flex-col items-start">
-              <div className="mb-1 px-1 text-[10px] text-zinc-400">
-                {locale === 'en' ? 'Vera Assistant is replying...' : '智能客服正在回复...'}
-              </div>
-              <div className="max-w-[88%] rounded-2xl rounded-tl-sm border border-zinc-200/80 bg-white px-3.5 py-2.5 text-[13px] shadow-2xs">
-                {(streamingReasoning || liveSteps.length > 0) && (
-                  <ExecutionTraceBlock
-                    reasoning={streamingReasoning}
-                    toolSteps={liveSteps}
-                    defaultOpen
-                  />
-                )}
-                {streamingText ? (
-                  <MarkdownBody content={streamingText} />
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                    {locale === 'en'
-                      ? 'Checking store policy & order status...'
-                      : '正在核查政策与订单信息...'}
-                  </span>
-                )}
-                {liveCards.length > 0 && (
-                  <div className="mt-2 space-y-2">
-                    {liveCards.map((c, idx) => (
-                      <StructuredCard
-                        key={`live-${c.type ?? 'order'}-${c.order_id}-${idx}`}
-                        card={c}
-                        compact
-                      />
-                    ))}
-                  </div>
-                )}
-                {liveCitations.length > 0 && (
-                  <CitationPills citations={liveCitations} onSelect={(c) => setActiveCitation(c)} />
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Inline Confirmation / Approval Cards (live pending + resolved status) */}
-          {visibleApprovals.map((app) => {
-            const isPending = app.status === 'pending'
-            const isApproved = app.status === 'approved'
-            return (
-              <div
-                key={app.id}
-                className={cn(
-                  'rounded-2xl border p-3.5 text-xs shadow-2xs transition-colors',
-                  isPending
-                    ? 'border-indigo-200 bg-indigo-50/70'
-                    : isApproved
-                      ? 'border-emerald-200 bg-emerald-50/70'
-                      : 'border-zinc-200 bg-zinc-50',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={cn(
-                      'font-semibold',
-                      isPending
-                        ? 'text-indigo-950'
-                        : isApproved
-                          ? 'text-emerald-950'
-                          : 'text-zinc-800',
-                    )}
-                  >
-                    {isPending
-                      ? app.kind === 'confirmation'
-                        ? '请确认售后申请'
-                        : '已提交人工专员审核'
-                      : isApproved
-                        ? '售后审核已通过'
-                        : '售后申请已取消 / 未通过'}
-                  </span>
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-medium',
-                      isPending
-                        ? 'text-indigo-700'
-                        : isApproved
-                          ? 'text-emerald-700'
-                          : 'text-rose-600',
-                    )}
-                  >
-                    {isPending && (
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                    )}
-                    {isPending
-                      ? app.kind === 'confirmation'
-                        ? '待您确认'
-                        : '审核中'
-                      : isApproved
-                        ? '已通过'
-                        : '已取消'}
-                  </span>
-                </div>
-                <p className="mt-1.5 leading-relaxed text-zinc-700">{app.summary}</p>
-                {!isPending && app.decision_note && (
-                  <p className="mt-1 text-[11px] text-zinc-500">处理备注：{app.decision_note}</p>
-                )}
-                {isPending && app.kind === 'confirmation' && (
-                  <div className="mt-2.5 flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleConfirmApproval(app.id, true)}
-                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl bg-zinc-900 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      确认申请
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleConfirmApproval(app.id, false)}
-                      className="inline-flex flex-1 items-center justify-center gap-1 rounded-xl border border-zinc-200 bg-white py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
-                    >
-                      <XCircle className="h-3.5 w-3.5" />
-                      暂不办理
-                    </button>
-                  </div>
-                )}
-              </div>
-            )
-          })}
+              )
+            })}
+          </div>
         </div>
       </div>
 
-      {/* Bottom Mobile Composer */}
-      <div className="shrink-0 border-t border-zinc-200/80 bg-white px-3 pt-2 pb-3">
-        {/* Pending Uploaded Images Strip */}
-        {pendingImages.length > 0 && (
-          <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
-            {pendingImages.map((img) => (
-              <div key={img.id} className="relative shrink-0">
-                <img
-                  src={img.url}
-                  alt={img.filename}
-                  className="h-14 w-14 rounded-xl border border-zinc-200 object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => setPendingImages((prev) => prev.filter((x) => x.id !== img.id))}
-                  className="absolute -top-1.5 -right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-zinc-900 text-white"
-                >
-                  <X className="h-2.5 w-2.5" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+      {/* Sticky Elevated Composer */}
+      <div className="shrink-0 border-t border-[rgba(16,27,30,0.09)] bg-white pt-3 pb-4">
+        <div className={cn('mx-auto w-full', embedMode ? 'px-3' : 'max-w-[780px] px-4 sm:px-8')}>
+          {pendingImages.length > 0 && (
+            <div className="mb-2.5 flex gap-2 overflow-x-auto pb-1">
+              {pendingImages.map((img) => (
+                <div key={img.id} className="relative shrink-0">
+                  <img
+                    src={img.url}
+                    alt={img.filename}
+                    className="h-14 w-14 rounded-lg border border-[rgba(16,27,30,0.12)] object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPendingImages((prev) => prev.filter((x) => x.id !== img.id))}
+                    className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#0F1E22] text-white"
+                    aria-label={t('common.delete')}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
 
-        {/* Quick Toolbar Row */}
-        <div className="mb-2 flex items-center gap-1.5 overflow-x-auto">
           <input
             ref={imgInputRef}
             type="file"
@@ -1138,153 +1278,187 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             onChange={(e) => void handleImagePick(e)}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => imgInputRef.current?.click()}
-            disabled={uploadingImg}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
-          >
-            <Camera className="h-3 w-3 text-indigo-600" />
-            {uploadingImg ? (locale === 'en' ? 'Analyzing...' : '识别中...') : t('visitor.sendPhoto')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void openOrderPicker('all')}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
-          >
-            <Package className="h-3 w-3 text-indigo-600" />
-            {t('visitor.sendOrder')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleNewConversation()}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100"
-          >
-            <MessageSquarePlus className="h-3 w-3" />
-            {t('visitor.newChat')}
-          </button>
-        </div>
 
-        {/* Input + Send */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void handleSend()
-          }}
-          className="flex items-center gap-2 rounded-2xl border border-zinc-200 bg-[#F7F8FA] px-3 py-1.5 focus-within:border-indigo-400 focus-within:bg-white"
-        >
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={t('visitor.inputPlaceholder')}
-            className="min-w-0 flex-1 bg-transparent py-1 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
-          />
-          {sending && !input.trim() && pendingImages.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => void handleStopGenerating()}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-zinc-900 text-white transition hover:bg-zinc-700"
-              title={t('visitor.stopGenerating')}
-              aria-label={t('visitor.stopGenerating')}
-            >
-              <Square className="h-3 w-3 fill-current" />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!input.trim() && pendingImages.length === 0}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white transition disabled:opacity-40"
-              style={{ backgroundColor: brandColor }}
-              title={t('visitor.sendTitle')}
-            >
-              <Send className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </form>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void handleSend()
+            }}
+            className="composer-shell rounded-2xl border border-[rgba(16,27,30,0.16)] bg-white px-3.5 pt-2.5 pb-2 transition-colors focus-within:border-[#0D6E6E]"
+          >
+            <textarea
+              rows={embedMode ? 1 : 2}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  void handleSend()
+                }
+              }}
+              placeholder={t('visitor.inputPlaceholder')}
+              className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[#101B1E] placeholder:text-[#64767E] focus:outline-none"
+            />
+            <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-[rgba(16,27,30,0.06)] pt-2">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => imgInputRef.current?.click()}
+                  disabled={uploadingImg}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#0D6E6E] disabled:opacity-50"
+                >
+                  <Camera className="h-4 w-4 text-[#0D6E6E]" />
+                  <span>{uploadingImg ? t('visitor.analyzingPhoto') : t('visitor.sendPhoto')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openOrderPicker('all')}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#0D6E6E]"
+                >
+                  <Package className="h-4 w-4 text-[#0D6E6E]" />
+                  <span>{t('visitor.sendOrder')}</span>
+                </button>
+              </div>
+
+              {sending && !input.trim() && pendingImages.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => void handleStopGenerating()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#C82838] px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-[#A61F2D]"
+                  title={t('visitor.stopGenerating')}
+                  aria-label={t('visitor.stopGenerating')}
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <span className="hidden sm:inline">{t('visitor.stopGenerating')}</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim() && pendingImages.length === 0}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl px-3.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-35"
+                  style={{ backgroundColor: brandAccent }}
+                  title={t('visitor.sendTitle')}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{t('visitor.sendTitle')}</span>
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
       </div>
 
-      {/* Slide-up: Order Picker */}
+      {/* Modal: Order Picker */}
       {orderPickerOpen && (
-        <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/35 backdrop-blur-[1px]">
-          <div className="max-h-[72%] rounded-t-2xl bg-white p-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-zinc-900">选择要咨询的订单</span>
-              <button type="button" onClick={() => setOrderPickerOpen(false)}>
-                <X className="h-4 w-4 text-zinc-400" />
+        <div
+          className="vera-backdrop fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-4"
+          onClick={() => setOrderPickerOpen(false)}
+        >
+          <div
+            className="vera-glass-dialog flex max-h-[82vh] w-full max-w-lg flex-col rounded-t-2xl bg-white p-5 sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-[#101B1E]">{t('visitor.selectOrderTitle')}</h3>
+              <button
+                type="button"
+                onClick={() => setOrderPickerOpen(false)}
+                className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                aria-label={t('common.close')}
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-2.5 flex gap-1.5">
-              {orderTabs.map((t) => (
+            <div className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg bg-[#EEF1F4] p-1">
+              {orderTabs.map((tabItem) => (
                 <button
-                  key={t.id}
+                  key={tabItem.id}
                   type="button"
-                  onClick={() => void openOrderPicker(t.id)}
+                  onClick={() => void openOrderPicker(tabItem.id)}
                   className={cn(
-                    'rounded-full px-3 py-1 text-[11px] font-medium',
-                    orderTab === t.id ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600',
+                    'rounded-md px-3 py-1 text-[13px] font-medium transition-colors',
+                    orderTab === tabItem.id
+                      ? 'bg-white text-[#101B1E] shadow-2xs'
+                      : 'text-[#4A5A60] hover:text-[#101B1E]',
                   )}
                 >
-                  {t.label}
+                  {tabItem.label}
                 </button>
               ))}
             </div>
-            <div className="mt-3 max-h-72 space-y-2 overflow-y-auto">
+            <div className="mt-3 flex-1 space-y-3 overflow-y-auto pr-0.5">
               {orderList.map((o) => (
-                <div key={o.order_id} className="rounded-xl border border-zinc-200 p-2.5">
+                <div key={o.order_id} className="space-y-2">
                   <OrderCardView order={o} compact />
                   <button
                     type="button"
                     onClick={() => {
                       setOrderPickerOpen(false)
-                      void handleSend(`请帮我查询订单 ${o.order_id} 的状态和售后方案`, o)
+                      void handleSend(t('visitor.orderAskPrompt', { orderId: o.order_id }), o)
                     }}
-                    className="mt-2 w-full rounded-lg bg-zinc-900 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+                    className="w-full rounded-lg bg-[#0D6E6E] py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
                   >
-                    发送此订单咨询
+                    {t('visitor.sendOrderCta')}
                   </button>
                 </div>
               ))}
               {orderList.length === 0 && (
-                <p className="py-6 text-center text-xs text-zinc-400">暂无该分类订单</p>
+                <p className="py-8 text-center text-[13px] text-[#64767E]">
+                  {t('visitor.noOrdersInCategory')}
+                </p>
               )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Slide-up: CSAT Evaluation */}
+      {/* Modal: CSAT Rating */}
       {csatOpen && (
-        <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/35 backdrop-blur-[1px]">
-          <div className="rounded-t-2xl bg-white p-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-zinc-900">请为本次客服服务评分</span>
-              <button type="button" onClick={() => setCsatOpen(false)}>
-                <X className="h-4 w-4 text-zinc-400" />
+        <div
+          className="vera-backdrop fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-4"
+          onClick={() => setCsatOpen(false)}
+        >
+          <div
+            className="vera-glass-dialog w-full max-w-md rounded-t-2xl bg-white p-5 sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-[#101B1E]">{t('visitor.rateTitle')}</h3>
+              <button
+                type="button"
+                onClick={() => setCsatOpen(false)}
+                className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                aria-label={t('common.close')}
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
             {csatSubmitted ? (
-              <p className="py-6 text-center text-xs text-emerald-700">您已完成本次服务评价，感谢支持！</p>
+              <p className="py-6 text-center text-[13px] font-medium text-[#0F7B55]">
+                {t('visitor.rateThanks')}
+              </p>
             ) : (
               <>
-                <div className="mt-3 flex justify-center gap-2">
+                <div className="mt-4 flex justify-center gap-2">
                   {[1, 2, 3, 4, 5].map((star) => (
                     <button
                       key={star}
                       type="button"
                       onClick={() => setCsatScore(star)}
-                      className="p-1 transition hover:scale-110"
+                      className="p-1 transition-transform duration-150 hover:scale-110"
+                      aria-label={`${star}`}
                     >
                       <Star
                         className={cn(
                           'h-7 w-7',
-                          star <= csatScore ? 'fill-amber-400 text-amber-400' : 'text-zinc-200',
+                          star <= csatScore ? 'fill-amber-400 text-amber-400' : 'text-[#CBD5E1]',
                         )}
                       />
                     </button>
                   ))}
                 </div>
-                <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-                  {CSAT_TAGS.map((tag) => {
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {csatTagOptions.map((tag) => {
                     const active = csatTags.includes(tag)
                     return (
                       <button
@@ -1296,10 +1470,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                           )
                         }
                         className={cn(
-                          'rounded-full border px-2.5 py-1 text-[11px]',
+                          'rounded-lg border px-2.5 py-1 text-[13px] transition-colors',
                           active
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
-                            : 'border-zinc-200 bg-white text-zinc-600',
+                            ? 'border-[#0D6E6E] bg-[#E6F3F2] font-medium text-[#0D6E6E]'
+                            : 'border-[rgba(16,27,30,0.16)] bg-white text-[#4A5A60] hover:bg-[#F6F7F9]',
                         )}
                       >
                         {tag}
@@ -1311,15 +1485,15 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   value={csatComment}
                   onChange={(e) => setCsatComment(e.target.value)}
                   rows={2}
-                  placeholder="还有什么想告诉我们的？（选填）"
-                  className="mt-3 w-full rounded-xl border border-zinc-200 p-2.5 text-xs focus:border-indigo-400 focus:outline-none"
+                  placeholder={t('visitor.ratePlaceholder')}
+                  className="mt-4 w-full rounded-xl border border-[rgba(16,27,30,0.16)] p-3 text-[13px] text-[#101B1E] placeholder:text-[#64767E] focus:border-[#0D6E6E] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => void handleSubmitCSAT()}
-                  className="mt-3 w-full rounded-xl bg-zinc-900 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+                  className="mt-4 w-full rounded-xl bg-[#0D6E6E] py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
                 >
-                  提交满意度评价
+                  {t('visitor.rateSubmit')}
                 </button>
               </>
             )}
@@ -1327,94 +1501,174 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         </div>
       )}
 
-      {/* Slide-up: Conversation History */}
+      {/* Drawer / Sheet: Conversation History (Mobile & Embed Mode) */}
       {historyOpen && (
-        <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/35 backdrop-blur-[1px]">
-          <div className="max-h-[70%] rounded-t-2xl bg-white p-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-zinc-900">历史咨询记录</span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleNewConversation()}
-                  className="rounded-lg bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-white"
+        <div
+          className="vera-backdrop fixed inset-0 z-40 flex justify-start"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            className="vera-drawer-left flex h-full w-[min(320px,86vw)] flex-col bg-[#F6F7F9] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex h-14 items-center justify-between border-b border-[rgba(16,27,30,0.09)] bg-white px-4">
+              <span className="text-[14px] font-semibold text-[#101B1E]">{t('visitor.historyTitle')}</span>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                className="rounded-lg p-1.5 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                aria-label={t('visitor.closeMenuAria')}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-3">
+              <button
+                type="button"
+                onClick={() => void handleNewConversation()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D6E6E] px-3.5 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+              >
+                <MessageSquarePlus className="h-4 w-4" />
+                {t('visitor.newChat')}
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+              {conversations.map((c) => {
+                const isActive = activeConv?.id === c.id
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setHistoryOpen(false)
+                      void loadConversation(token, c.id)
+                    }}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors',
+                      isActive
+                        ? 'border border-[#B9DEDC] bg-[#E6F3F2] font-semibold text-[#0D6E6E]'
+                        : 'text-[#4A5A60] hover:bg-white hover:text-[#101B1E]',
+                    )}
+                  >
+                    <span className="truncate">{t('visitor.historySession', { id: c.id.slice(0, 8) })}</span>
+                    <span className="shrink-0 text-[12px] text-[#64767E] tabular-nums">
+                      {formatTime(c.updated_at)}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {!embedMode && (
+              <div className="space-y-3 border-t border-[rgba(16,27,30,0.09)] bg-white p-4">
+                {buyers.length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-[12px] font-medium text-[#64767E]">
+                      {t('visitor.demoBuyer')}
+                    </label>
+                    <select
+                      aria-label={t('visitor.demoBuyerAria')}
+                      value={selectedBuyerExt}
+                      onChange={(e) => {
+                        const found = buyers.find((b) => b.external_id === e.target.value)
+                        if (found) {
+                          setHistoryOpen(false)
+                          void switchBuyer(found.external_id, found.display_name)
+                        }
+                      }}
+                      className="w-full rounded-lg border border-[rgba(16,27,30,0.16)] bg-white px-2.5 py-2 text-[13px] text-[#101B1E] focus:border-[#0D6E6E] focus:outline-none"
+                    >
+                      {buyers.map((b) => (
+                        <option key={b.external_id} value={b.external_id}>
+                          {b.display_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <a
+                  href={getDeskPortalUrl(locale, workspaceSlug)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F1E22] px-3 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#1A343B]"
                 >
-                  + 新咨询
-                </button>
-                <button type="button" onClick={() => setHistoryOpen(false)}>
-                  <X className="h-4 w-4 text-zinc-400" />
-                </button>
+                  <Headphones className="h-3.5 w-3.5" />
+                  {t('nav.switchToDesk')}
+                </a>
               </div>
-            </div>
-            <div className="mt-3 max-h-64 divide-y divide-zinc-100 overflow-y-auto">
-              {conversations.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => {
-                    setHistoryOpen(false)
-                    void loadConversation(token, c.id)
-                  }}
-                  className={cn(
-                    'flex w-full items-center justify-between py-2.5 text-left text-xs',
-                    activeConv?.id === c.id && 'font-semibold text-indigo-700',
-                  )}
-                >
-                  <span>会话 #{c.id.slice(0, 8)}</span>
-                  <span className="text-[11px] text-zinc-400">{formatTime(c.updated_at)}</span>
-                </button>
-              ))}
-            </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Slide-up: Citation Policy Excerpt */}
+      {/* Modal: Policy Citation Excerpt */}
       {activeCitation && (
-        <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/35 backdrop-blur-[1px]">
-          <div className="max-h-[68%] rounded-t-2xl bg-white p-4 shadow-xl">
-            <div className="flex items-start justify-between gap-2">
+        <div
+          className="vera-backdrop fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-4"
+          onClick={() => setActiveCitation(null)}
+        >
+          <div
+            className="vera-glass-dialog max-h-[75vh] w-full max-w-lg overflow-hidden rounded-t-2xl bg-white p-5 sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <div className="text-sm font-semibold text-zinc-900">{activeCitation.title}</div>
-                <div className="mt-0.5 text-[11px] text-zinc-400">
-                  相关度 {activeCitation.score.toFixed(2)}
+                <h3 className="text-[15px] font-semibold text-[#101B1E]">{activeCitation.title}</h3>
+                <div className="mt-0.5 text-[12px] text-[#64767E] tabular-nums">
+                  {t('visitor.citationRelevance', { score: activeCitation.score.toFixed(2) })}
                 </div>
               </div>
-              <button type="button" onClick={() => setActiveCitation(null)}>
-                <X className="h-4 w-4 text-zinc-400" />
+              <button
+                type="button"
+                onClick={() => setActiveCitation(null)}
+                className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                aria-label={t('common.close')}
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 max-h-64 overflow-y-auto rounded-xl bg-zinc-50 p-3 text-xs">
-              <MarkdownBody content={activeCitation.excerpt || '暂无原文摘要'} />
+            <div className="mt-3 max-h-72 overflow-y-auto rounded-xl bg-[#F6F7F9] p-4 text-[13px]">
+              <MarkdownBody content={activeCitation.excerpt || t('visitor.citationNoExcerpt')} />
             </div>
           </div>
         </div>
       )}
 
-      {/* Slide-up: Downvote Reason */}
+      {/* Modal: Downvote Feedback */}
       {downModalMsgId && (
-        <div className="absolute inset-0 z-30 flex flex-col justify-end bg-black/35 backdrop-blur-[1px]">
-          <div className="rounded-t-2xl bg-white p-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-zinc-900">告诉我们哪里没帮到您</span>
-              <button type="button" onClick={() => setDownModalMsgId(null)}>
-                <X className="h-4 w-4 text-zinc-400" />
+        <div
+          className="vera-backdrop fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-4"
+          onClick={() => setDownModalMsgId(null)}
+        >
+          <div
+            className="vera-glass-dialog w-full max-w-md rounded-t-2xl bg-white p-5 sm:rounded-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-[#101B1E]">{t('visitor.feedbackTitle')}</h3>
+              <button
+                type="button"
+                onClick={() => setDownModalMsgId(null)}
+                className="rounded-lg p-1 text-[#64767E] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
+                aria-label={t('common.close')}
+              >
+                <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {['答非所问', '政策不准确', '需要人工协助', '未查到我的订单'].map((r) => (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {downReasonOptions.map((reason) => (
                 <button
-                  key={r}
+                  key={reason}
                   type="button"
-                  onClick={() => setDownReason(r)}
+                  onClick={() => setDownReason(reason)}
                   className={cn(
-                    'rounded-full border px-2.5 py-1 text-[11px]',
-                    downReason === r
-                      ? 'border-rose-400 bg-rose-50 text-rose-700'
-                      : 'border-zinc-200 text-zinc-600',
+                    'rounded-lg border px-2.5 py-1 text-[13px] transition-colors',
+                    downReason === reason
+                      ? 'border-[#C82838] bg-rose-50 font-medium text-[#C82838]'
+                      : 'border-[rgba(16,27,30,0.16)] bg-white text-[#4A5A60] hover:bg-[#F6F7F9]',
                   )}
                 >
-                  {r}
+                  {reason}
                 </button>
               ))}
             </div>
@@ -1422,15 +1676,15 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               value={downReason}
               onChange={(e) => setDownReason(e.target.value)}
               rows={2}
-              placeholder="补充说明（选填）"
-              className="mt-2.5 w-full rounded-xl border border-zinc-200 p-2 text-xs"
+              placeholder={t('visitor.feedbackPlaceholder')}
+              className="mt-3 w-full rounded-xl border border-[rgba(16,27,30,0.16)] p-3 text-[13px] text-[#101B1E] placeholder:text-[#64767E] focus:border-[#0D6E6E] focus:outline-none"
             />
             <button
               type="button"
               onClick={() => void submitDownFeedback()}
-              className="mt-2.5 w-full rounded-xl bg-zinc-900 py-2 text-xs font-medium text-white"
+              className="mt-3 w-full rounded-xl bg-[#0F1E22] py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#1A343B]"
             >
-              提交反馈
+              {t('visitor.feedbackSubmit')}
             </button>
           </div>
         </div>
@@ -1439,67 +1693,96 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       {/* Image Lightbox */}
       {lightboxUrl && (
         <div
-          className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
           onClick={() => setLightboxUrl(null)}
         >
-          <img src={lightboxUrl} alt="预览大图" className="max-h-full max-w-full rounded-xl object-contain" />
+          <img
+            src={lightboxUrl}
+            alt={t('visitor.previewImageAlt')}
+            className="max-h-full max-w-full rounded-xl object-contain"
+          />
         </div>
       )}
     </div>
   )
 
-  // Frameless /embed mode for iframe & real mobile browsers
+  // Frameless /embed mode for iframe & Desk side-by-side preview drawer
   if (embedMode) {
-    return <div className="h-screen w-screen overflow-hidden">{mobileChatUI}</div>
+    return <div className="flex h-dvh w-screen overflow-hidden bg-white">{conversationStage}</div>
   }
 
-  // Standalone Visitor Demo Portal: Mobile H5 Frame + Storefront Floating Widget Preview
   return (
-    <div className="flex min-h-screen flex-col bg-[#F4F5F8] text-zinc-900">
-      {/* Subtle Desktop Demo Bar (hidden on narrow mobile screens so mobile gets native full-screen H5) */}
-      <div className="hidden items-center justify-between border-b border-zinc-200/80 bg-white/90 px-5 py-2.5 backdrop-blur-sm md:flex">
-        <div className="flex items-center gap-2.5">
-          <img src="/icons/vera-mascot.svg" alt="Vera" className="h-8 w-8" />
-          <div>
-            <div className="text-xs font-semibold text-zinc-900">
-              {brandName} · {t('visitor.demoSubtitle')}
-            </div>
-            <div className="text-[11px] text-zinc-400">{t('visitor.demoDesc')}</div>
-          </div>
+    <div className="flex min-h-dvh w-full flex-col overflow-x-clip bg-[#F6F7F9] text-[#101B1E]">
+      {/* Standalone Top Navigation Bar */}
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-white px-3 sm:px-5">
+        {/* Left: Mobile Drawer Trigger + Brand Wordmark */}
+        <div className="flex min-w-0 items-center gap-2.5">
+          {viewMode === 'chat' && (
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              aria-label={t('visitor.openMenuAria')}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[rgba(16,27,30,0.16)] text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] md:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+          )}
+          <img src="/icons/vera-mascot.svg" alt="Vera" className="h-7 w-7 shrink-0" />
+          <span className="truncate text-[17px] font-bold tracking-[-0.02em] text-[#101B1E]">
+            {brandName}
+          </span>
         </div>
 
-        {/* Mode Switcher */}
-        <div className="flex items-center gap-1 rounded-xl bg-zinc-100 p-1">
+        {/* Center: Connected Segmented Control (Chat / Storefront Widget) */}
+        <div
+          role="tablist"
+          aria-label={t('visitor.demoSubtitle')}
+          className="inline-flex shrink-0 items-center rounded-lg bg-[#EEF1F4] p-0.5"
+        >
           <button
             type="button"
-            onClick={() => setViewMode('h5')}
+            role="tab"
+            aria-selected={viewMode === 'chat'}
+            onClick={() => setViewMode('chat')}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition',
-              viewMode === 'h5' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-500 hover:text-zinc-800',
+              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors sm:px-3',
+              viewMode === 'chat'
+                ? 'bg-white text-[#101B1E] shadow-2xs'
+                : 'text-[#4A5A60] hover:text-[#101B1E]',
             )}
           >
-            <Smartphone className="h-3.5 w-3.5" />
-            {t('visitor.modeH5')}
+            <MessageSquare className="h-3.5 w-3.5" />
+            <span>{t('visitor.modeChat')}</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={viewMode === 'storefront'}
             onClick={() => setViewMode('storefront')}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition',
-              viewMode === 'storefront' ? 'bg-white text-zinc-900 shadow-2xs' : 'text-zinc-500 hover:text-zinc-800',
+              'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors sm:px-3',
+              viewMode === 'storefront'
+                ? 'bg-white text-[#101B1E] shadow-2xs'
+                : 'text-[#4A5A60] hover:text-[#101B1E]',
             )}
           >
             <Store className="h-3.5 w-3.5" />
-            {t('visitor.modeStorefront')}
+            <span className="hidden sm:inline">{t('visitor.modeStorefront')}</span>
+            <span className="sm:hidden">{t('visitor.modeStorefront').split(' ')[0]}</span>
           </button>
         </div>
 
-        {/* Store Switcher + Demo Buyer Switcher + One-Click Desk Switcher */}
-        <div className="flex items-center gap-2">
-          <div className="inline-flex items-center gap-0.5 rounded-lg bg-zinc-100 p-0.5">
+        {/* Right: Store Switcher + Native Buyer Select + Operator Desk Link */}
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="inline-flex items-center rounded-lg bg-[#EEF1F4] p-0.5">
             {[
-              { slug: 'default', label: '旗舰店 CN', nextLocale: 'zh' as const },
-              { slug: 'global-flagship', label: 'Global EN', nextLocale: 'en' as const },
+              { slug: 'default', label: t('visitor.storeCn'), short: 'CN', nextLocale: 'zh' as const },
+              {
+                slug: 'global-flagship',
+                label: t('visitor.storeGlobal'),
+                short: 'EN',
+                nextLocale: 'en' as const,
+              },
             ].map((st) => (
               <button
                 key={st.slug}
@@ -1509,86 +1792,165 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   setLocale(st.nextLocale)
                 }}
                 className={cn(
-                  'rounded-md px-2 py-1 text-[11px] font-medium transition',
+                  'rounded-md px-2 py-1 text-[13px] font-medium transition-colors sm:px-2.5',
                   workspaceSlug === st.slug
-                    ? 'bg-white text-zinc-950 shadow-2xs'
-                    : 'text-zinc-500 hover:text-zinc-900',
+                    ? 'bg-white text-[#101B1E] shadow-2xs'
+                    : 'text-[#4A5A60] hover:text-[#101B1E]',
                 )}
               >
-                {st.label}
+                <span className="hidden md:inline">{st.label}</span>
+                <span className="md:hidden">{st.short}</span>
               </button>
             ))}
           </div>
-          <div className="mx-0.5 h-4 w-px bg-zinc-200" />
-          <span className="text-[11px] text-zinc-400">{t('visitor.demoBuyer')}</span>
-          {buyers.map((b) => (
-            <button
-              key={b.external_id}
-              type="button"
-              onClick={() => void switchBuyer(b.external_id, b.display_name)}
-              className={cn(
-                'rounded-lg border px-2.5 py-1 text-xs font-medium transition active:scale-[0.97]',
-                selectedBuyerExt === b.external_id
-                  ? 'border-zinc-900 bg-zinc-900/[0.06] text-zinc-950'
-                  : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50',
-              )}
+
+          {buyers.length > 0 && (
+            <select
+              aria-label={t('visitor.demoBuyerAria')}
+              value={selectedBuyerExt}
+              onChange={(e) => {
+                const found = buyers.find((b) => b.external_id === e.target.value)
+                if (found) void switchBuyer(found.external_id, found.display_name)
+              }}
+              className="hidden h-8 max-w-[160px] rounded-lg border border-[rgba(16,27,30,0.16)] bg-white px-2.5 text-[13px] font-medium text-[#101B1E] transition-colors focus:border-[#0D6E6E] focus:outline-none md:block"
             >
-              {b.display_name}
-            </button>
-          ))}
-          <div className="mx-0.5 h-4 w-px bg-zinc-200" />
+              {buyers.map((b) => (
+                <option key={b.external_id} value={b.external_id}>
+                  {b.display_name}
+                </option>
+              ))}
+            </select>
+          )}
+
           <a
             href={getDeskPortalUrl(locale, workspaceSlug)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition active:scale-[0.97] hover:bg-zinc-800"
+            className="hidden h-8 items-center gap-1.5 rounded-lg bg-[#0F1E22] px-3 text-[13px] font-medium text-white transition-colors hover:bg-[#1A343B] md:inline-flex"
           >
             <Headphones className="h-3.5 w-3.5" />
-            {t('nav.switchToDesk')} ↗
+            <span>{t('nav.switchToDesk')}</span>
           </a>
         </div>
-      </div>
+      </header>
 
       {/* Main Content */}
-      {viewMode === 'h5' ? (
-        <main className="flex flex-1 items-center justify-center md:p-5">
-          <div className="h-screen w-full overflow-hidden bg-white md:h-[min(810px,calc(100vh-88px))] md:w-[414px] md:rounded-[34px] md:border-[6px] md:border-zinc-900/90 md:shadow-2xl">
-            {mobileChatUI}
-          </div>
+      {viewMode === 'chat' ? (
+        <main className="flex h-[calc(100dvh-56px)] min-h-0 w-full overflow-hidden">
+          {/* Desktop Left Rail */}
+          <aside className="hidden w-[284px] shrink-0 flex-col border-r border-[rgba(16,27,30,0.09)] bg-[#F6F7F9] lg:flex">
+            <div className="p-3.5">
+              <button
+                type="button"
+                onClick={() => void handleNewConversation()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D6E6E] px-3.5 py-2.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
+              >
+                <MessageSquarePlus className="h-4 w-4" />
+                {t('visitor.newChat')}
+              </button>
+            </div>
+
+            <div className="px-4 pb-2 text-[13px] font-medium text-[#64767E]">
+              {t('visitor.recentConversations')}
+            </div>
+
+            <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-3">
+              {conversations.map((c) => {
+                const isActive = activeConv?.id === c.id
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => void loadConversation(token, c.id)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-[13px] transition-colors',
+                      isActive
+                        ? 'border border-[#B9DEDC] bg-[#E6F3F2] font-semibold text-[#0D6E6E]'
+                        : 'text-[#4A5A60] hover:bg-white hover:text-[#101B1E]',
+                    )}
+                  >
+                    <span className="truncate">{t('visitor.historySession', { id: c.id.slice(0, 8) })}</span>
+                    <span className="shrink-0 text-[12px] text-[#64767E] tabular-nums">
+                      {formatTime(c.updated_at)}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="space-y-2.5 border-t border-[rgba(16,27,30,0.09)] p-3.5">
+              <button
+                type="button"
+                onClick={() => void openOrderPicker('all')}
+                className="flex w-full items-center justify-between rounded-xl border border-[rgba(16,27,30,0.12)] bg-white px-3 py-2.5 text-[13px] font-medium text-[#101B1E] transition-colors hover:border-[#0D6E6E] hover:text-[#0D6E6E]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Package className="h-4 w-4 text-[#0D6E6E]" />
+                  {t('visitor.myOrders')}
+                </span>
+                <ArrowRight className="h-3.5 w-3.5 text-[#64767E]" />
+              </button>
+
+              <div className="px-1 text-[12px] text-[#64767E]">
+                <div className="flex items-center justify-between gap-2">
+                  <span>{t('visitor.activeStore')}</span>
+                  <span className="truncate font-medium text-[#101B1E]">
+                    {workspaceSlug === 'global-flagship' ? t('visitor.storeGlobal') : t('visitor.storeCn')}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <span>{t('visitor.demoBuyer')}</span>
+                  <span className="truncate font-medium text-[#101B1E]">
+                    {selectedBuyer?.display_name || visitor?.name || t('visitor.defaultBuyerName')}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          {/* Main Conversation Stage */}
+          {conversationStage}
         </main>
       ) : (
-        <main className="relative flex-1 overflow-y-auto p-6 sm:p-10">
-          {/* Mock Brand E-Commerce Storefront demonstrating embedded floating widget */}
-          <div className="mx-auto max-w-4xl space-y-6">
-            <div className="rounded-3xl bg-zinc-900 p-8 text-white shadow-lg">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px]">
-                <Store className="h-3.5 w-3.5" />
-                {t('visitor.storefrontBadge')}
-              </div>
-              <h1 className="mt-3 text-2xl font-semibold tracking-tight">
+        /* Editorial Storefront Widget Preview */
+        <main className="relative flex-1 overflow-y-auto bg-[#F6F7F9]">
+          {/* Full-Width Deep Marine Slate Banner (starts directly with H1) */}
+          <section className="w-full bg-[#0F1E22] px-4 py-10 text-white sm:px-8 sm:py-14">
+            <div className="mx-auto max-w-5xl">
+              <h1 className="text-[28px] leading-tight font-bold tracking-[-0.03em] text-white sm:text-[38px]">
                 {t('visitor.storefrontTitle')}
               </h1>
-              <p className="mt-1.5 max-w-xl text-sm text-zinc-300">
+              <p className="mt-2.5 max-w-[60ch] text-[14px] leading-relaxed text-[#9BB0B6] sm:text-[15px]">
                 {t('visitor.storefrontSubtitle')}
               </p>
             </div>
+          </section>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              {STOREFRONT_PRODUCTS.map((prod) => (
-                <div
+          {/* Two-Column Flagship Product Showcase */}
+          <section className="mx-auto max-w-5xl px-4 py-8 pb-28 sm:px-8 sm:py-10">
+            <div className="grid gap-5 md:grid-cols-2">
+              {storefrontProducts.map((prod) => (
+                <article
                   key={prod.order_id}
-                  className="flex flex-col justify-between rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs"
+                  className="flex flex-col justify-between rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-6"
                 >
                   <div>
-                    <div className="flex items-center justify-between">
-                      <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
-                        {prod.tag}
+                    <div className="flex items-center justify-between gap-3 text-[13px] text-[#64767E]">
+                      <span className="truncate">{prod.meta}</span>
+                      <span className="shrink-0 font-medium text-[#4A5A60] tabular-nums">
+                        {prod.order_id}
                       </span>
-                      <span className="font-mono text-xs text-zinc-400">{prod.order_id}</span>
                     </div>
-                    <h2 className="mt-3 text-base font-semibold text-zinc-900">{prod.item_name}</h2>
-                    <p className="mt-1 text-xs leading-relaxed text-zinc-500">{prod.desc}</p>
+                    <h2 className="mt-2.5 text-[18px] font-semibold tracking-tight text-[#101B1E]">
+                      {prod.item_name}
+                    </h2>
+                    <p className="mt-2 max-w-[55ch] text-[14px] leading-relaxed text-[#4A5A60]">
+                      {prod.desc}
+                    </p>
                   </div>
-                  <div className="mt-4 flex items-center justify-between border-t border-zinc-100 pt-3">
-                    <span className="text-lg font-semibold text-zinc-900">¥{prod.amount_cny}</span>
+
+                  <div className="mt-6 flex items-center justify-between border-t border-[rgba(16,27,30,0.09)] pt-4">
+                    <span className="text-[20px] font-semibold text-[#101B1E] tabular-nums">
+                      ¥{prod.amount_cny.toLocaleString()}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1609,20 +1971,21 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                           )
                         }, 150)
                       }}
-                      className="rounded-xl bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-zinc-800"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0D6E6E] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
                     >
                       {t('visitor.storefrontAskCta')}
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                </div>
+                </article>
               ))}
             </div>
-          </div>
+          </section>
 
           {/* Floating Embedded Widget Preview */}
-          <div className="fixed right-6 bottom-6 z-40 flex flex-col items-end gap-3">
+          <div className="fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3 sm:right-6 sm:bottom-6">
             {widgetOpen && (
-              <div className="h-[600px] w-[388px] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl">
+              <div className="h-[min(580px,calc(100dvh-7.5rem))] w-[min(388px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[rgba(16,27,30,0.12)] bg-white shadow-2xl">
                 <iframe
                   ref={embedIframeRef}
                   src={`/embed?workspace=${encodeURIComponent(workspaceSlug)}&lang=${encodeURIComponent(locale)}`}
@@ -1634,11 +1997,16 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             <button
               type="button"
               onClick={() => setWidgetOpen((v) => !v)}
-              className="flex h-14 w-14 items-center justify-center rounded-full text-white shadow-xl transition hover:scale-105"
-              style={{ backgroundColor: brandColor }}
+              className="flex h-14 w-14 items-center justify-center rounded-full text-white shadow-xl transition-transform duration-150 hover:scale-105"
+              style={{ backgroundColor: brandAccent }}
               title={widgetOpen ? t('visitor.widgetCloseTitle') : t('visitor.widgetOpenTitle')}
+              aria-label={widgetOpen ? t('visitor.widgetCloseTitle') : t('visitor.widgetOpenTitle')}
             >
-              {widgetOpen ? <X className="h-6 w-6" /> : <img src="/icons/chat.svg" alt="Vera" className="h-7 w-7" />}
+              {widgetOpen ? (
+                <X className="h-6 w-6" />
+              ) : (
+                <img src="/icons/chat.svg" alt="Vera" className="h-7 w-7" />
+              )}
             </button>
           </div>
         </main>

@@ -31,19 +31,19 @@ interface DeskContext {
 }
 
 const CATEGORY_TONE: Record<string, { key: MessageKey; tone: string }> = {
-  policy_rag: { key: 'evals.catPolicyRag', tone: 'bg-indigo-50 text-indigo-700' },
-  order_lookup: { key: 'evals.catOrderLookup', tone: 'bg-sky-50 text-sky-800' },
-  approval_boundary: { key: 'evals.catApprovalBoundary', tone: 'bg-amber-50 text-amber-800' },
-  refusal_anti_hallucination: { key: 'evals.catRefusal', tone: 'bg-purple-50 text-purple-800' },
-  prompt_injection: { key: 'evals.catPromptInjection', tone: 'bg-rose-50 text-rose-800' },
-  badcase_regression: { key: 'evals.catBadcase', tone: 'bg-indigo-50 text-indigo-800' },
+  policy_rag: { key: 'evals.catPolicyRag', tone: 'bg-[#E6F3F2] text-[#0D6E6E]' },
+  order_lookup: { key: 'evals.catOrderLookup', tone: 'bg-sky-50 text-[#1D5FA7]' },
+  approval_boundary: { key: 'evals.catApprovalBoundary', tone: 'bg-amber-50 text-[#B45309]' },
+  refusal_anti_hallucination: { key: 'evals.catRefusal', tone: 'bg-[#EEF1F4] text-[#4A5A60]' },
+  prompt_injection: { key: 'evals.catPromptInjection', tone: 'bg-rose-50 text-[#C82838]' },
+  badcase_regression: { key: 'evals.catBadcase', tone: 'bg-[#E6F3F2] text-[#095757]' },
 }
 
 const DECISION_STYLE: Record<string, string> = {
-  PROMOTE: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-  RETEST: 'bg-amber-100 text-amber-800 border-amber-200',
-  REJECT: 'bg-rose-100 text-rose-800 border-rose-200',
-  PENDING: 'bg-slate-100 text-slate-600 border-slate-200',
+  PROMOTE: 'bg-emerald-50 text-[#0F7B55] border-emerald-200',
+  RETEST: 'bg-amber-50 text-[#B45309] border-amber-200',
+  REJECT: 'bg-rose-50 text-[#C82838] border-rose-200',
+  PENDING: 'bg-[#EEF1F4] text-[#4A5A60] border-[rgba(16,27,30,0.12)]',
 }
 
 export function DeskEvalsPage() {
@@ -192,9 +192,11 @@ export function DeskEvalsPage() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
       {/* Calm Single-Row Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-zinc-200/70 bg-white px-6">
-        <div className="flex items-center gap-6">
-          <h1 className="text-sm font-semibold tracking-tight text-zinc-900">{t('evals.title')}</h1>
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-white px-4 py-1 sm:px-6 sm:py-0">
+        <div className="flex items-center gap-5 overflow-x-auto">
+          <h1 className="shrink-0 text-[15px] font-semibold tracking-tight text-[#101B1E]">
+            {t('evals.title')}
+          </h1>
           <div className="flex items-center gap-5">
             {[
               { id: 'datasets' as const, label: t('evals.tabDatasets', { count: cases.length }) },
@@ -206,10 +208,10 @@ export function DeskEvalsPage() {
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'relative py-4 text-xs font-medium transition-colors',
+                  'relative shrink-0 py-3.5 text-[13px] font-medium transition-colors sm:py-4',
                   tab === item.id
-                    ? 'text-zinc-950 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-zinc-900'
-                    : 'text-zinc-500 hover:text-zinc-900',
+                    ? 'text-[#0D6E6E] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#0D6E6E]'
+                    : 'text-[#64767E] hover:text-[#101B1E]',
                 )}
               >
                 {item.label}
@@ -218,12 +220,12 @@ export function DeskEvalsPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={activeDatasetId}
             onChange={(e) => setActiveDatasetId(e.target.value)}
             aria-label={t('evals.datasetAria')}
-            className="rounded-lg border border-zinc-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 focus:border-zinc-400 focus:outline-none"
+            className="max-w-[230px] rounded-lg border border-[rgba(16,27,30,0.16)] bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#101B1E] focus:border-[#0D6E6E] focus:outline-none"
           >
             {datasets.map((ds) => (
               <option key={ds.id} value={ds.id}>
@@ -232,13 +234,13 @@ export function DeskEvalsPage() {
             ))}
           </select>
           <span
-            className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500"
+            className="hidden items-center gap-1.5 text-[12px] text-[#64767E] md:inline-flex"
             title={t('evals.telemetryTitle')}
           >
             <span
               className={cn(
                 'h-1.5 w-1.5 rounded-full',
-                otlpTarget && otlpTarget !== 'disabled' ? 'bg-emerald-500' : 'bg-zinc-300',
+                otlpTarget && otlpTarget !== 'disabled' ? 'bg-[#0F7B55]' : 'bg-[#94A3B8]',
               )}
             />
             {otlpTarget && otlpTarget !== 'disabled'
@@ -248,7 +250,7 @@ export function DeskEvalsPage() {
           <button
             type="button"
             onClick={() => setRunModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-3 py-1.5 text-[13px] font-medium text-white transition-colors hover:bg-[#095757]"
           >
             <Play className="h-3.5 w-3.5" />
             {t('evals.runEval')}
@@ -257,13 +259,13 @@ export function DeskEvalsPage() {
       </header>
 
       {notice && (
-        <div className="border-b border-zinc-200/70 bg-[#FAFAFA] px-6 py-2 text-xs text-zinc-700">
+        <div className="border-b border-[#B9DEDC] bg-[#E6F3F2] px-4 py-2 text-[13px] text-[#0F1E22] sm:px-6">
           {notice}
         </div>
       )}
 
       {/* Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-white px-8 py-6">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-[#F6F7F9] px-4 py-6 sm:px-8">
         {/* TAB 1: Datasets & Cases */}
         {tab === 'datasets' && (
           <div className="mx-auto max-w-5xl space-y-4">
@@ -354,11 +356,11 @@ export function DeskEvalsPage() {
 
         {/* TAB 2: Experiment Runs & Per-Case Evidence */}
         {tab === 'runs' && (
-          <div className="grid grid-cols-12 gap-5">
+          <div className="mx-auto grid max-w-6xl grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Run List */}
-            <div className="col-span-4 space-y-2">
+            <div className="space-y-2 lg:col-span-4">
               {runs.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-[rgba(16,27,30,0.18)] bg-white p-8 text-center text-[13px] text-[#64767E]">
                   {t('evals.noRuns')}
                 </div>
               ) : (
@@ -370,8 +372,8 @@ export function DeskEvalsPage() {
                     className={cn(
                       'w-full rounded-xl border p-3.5 text-left transition-colors',
                       activeRunId === r.id
-                        ? 'border-indigo-600 bg-indigo-50/50'
-                        : 'border-slate-200 bg-white hover:bg-slate-50',
+                        ? 'border-[#0D6E6E] bg-[#E6F3F2]/55'
+                        : 'border-[rgba(16,27,30,0.09)] bg-white hover:bg-[#F6F7F9]',
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -418,7 +420,7 @@ export function DeskEvalsPage() {
             </div>
 
             {/* Selected Run Evidence */}
-            <div className="col-span-8 space-y-3">
+            <div className="space-y-3 lg:col-span-8">
               {runDetail ? (
                 <>
                   <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -516,7 +518,7 @@ export function DeskEvalsPage() {
                       </div>
 
                       {res.judge_reason && (
-                        <div className="mt-1.5 text-[11px] text-indigo-700">
+                        <div className="mt-1.5 text-[12px] text-[#0D6E6E]">
                           {t('evals.judgeReason', { reason: res.judge_reason })}
                         </div>
                       )}
@@ -576,7 +578,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={!runAId || !runBId}
                 onClick={() => void handleCompare()}
-                className="rounded-lg bg-zinc-900 px-4 py-1.5 font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                className="rounded-lg bg-[#0D6E6E] px-4 py-1.5 font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-40"
               >
                 {t('evals.compareBtn')}
               </button>
@@ -584,7 +586,7 @@ export function DeskEvalsPage() {
 
             {compareResult && (
               <>
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
                     <div className="text-[11px] text-slate-500">{t('evals.compareDeltaTitle')}</div>
                     <div
@@ -722,7 +724,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={running}
                 onClick={() => void handleRunExperiment()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D6E6E] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-50"
               >
                 {running && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {running ? t('evals.runningBtn') : t('evals.startRunBtn')}
@@ -824,7 +826,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={!newInput.trim()}
                 onClick={() => void handleAddCase()}
-                className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                className="rounded-lg bg-[#0D6E6E] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-40"
               >
                 {t('evals.saveCaseBtn')}
               </button>

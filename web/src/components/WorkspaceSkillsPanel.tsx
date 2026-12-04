@@ -178,7 +178,7 @@ export function WorkspaceSkillsPanel({
                 <button
                   type="submit"
                   disabled={saving || !slug.trim() || !name.trim() || !content.trim()}
-                  className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                  className="rounded-lg bg-[#0D6E6E] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#095757] disabled:opacity-40"
                 >
                   {saving ? t('knowledge.saving') : t('knowledge.skillSave')}
                 </button>
@@ -189,12 +189,12 @@ export function WorkspaceSkillsPanel({
 
         <div className="grid gap-4 sm:grid-cols-2">
           {skills.map((s) => (
-            <div key={s.id} className="flex flex-col rounded-2xl border border-zinc-200/80 bg-white p-5 shadow-2xs">
+            <div key={s.id} className="flex flex-col rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="h-4 w-4 shrink-0 text-indigo-600" />
-                    <span className="truncate text-xs font-semibold text-zinc-900">{s.name}</span>
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#0D6E6E]" />
+                    <span className="truncate text-[13px] font-semibold text-[#101B1E]">{s.name}</span>
                   </div>
                   <div className="mt-1 flex items-center gap-1.5">
                     <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
