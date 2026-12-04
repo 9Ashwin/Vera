@@ -555,8 +555,8 @@ export function DeskWorkbenchPage() {
       >
         {activeConv ? (
           <>
-            <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] bg-white px-3 py-2 sm:px-5">
-              <div className="flex min-w-0 flex-1 items-center gap-2">
+            <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] bg-white px-3 py-2 sm:px-5">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
                 <button
                   type="button"
                   onClick={() => setMobilePane('list')}
@@ -567,12 +567,14 @@ export function DeskWorkbenchPage() {
                 </button>
                 <UserAvatar name={activeVisitorName} size="sm" />
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-semibold text-[#101B1E]">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-sm font-semibold leading-tight text-[#101B1E]">
                       {activeVisitorName}
                     </span>
+                  </div>
+                  <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5">
                     {activeStatusMeta && (
-                      <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-zinc-500">
+                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-zinc-500">
                         <span className={cn('h-1.5 w-1.5 rounded-full', activeStatusMeta.dot)} />
                         {activeStatusMeta.label}
                       </span>
@@ -588,7 +590,7 @@ export function DeskWorkbenchPage() {
                           }
                         }}
                         title={t('wb.skillGroupTitle')}
-                        className="shrink-0 rounded-md border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 focus:border-zinc-400 focus:outline-none"
+                        className="max-w-[130px] shrink-0 truncate rounded-md border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 focus:border-zinc-400 focus:outline-none"
                       >
                         {skillGroups.map((g) => (
                           <option key={g.slug} value={g.slug}>
@@ -603,27 +605,22 @@ export function DeskWorkbenchPage() {
                         ))}
                       </select>
                     )}
-                  </div>
-                  {(activeConv.snoozed_until ||
-                    (Array.isArray(activeConv.tags) && activeConv.tags.length > 0)) && (
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                      {activeConv.snoozed_until && (
-                        <span className="inline-flex items-center gap-1 rounded border border-amber-200/80 bg-amber-50 px-1.5 py-0.2 text-[10px] font-medium text-amber-700">
-                          <Clock className="h-2.5 w-2.5" />
-                          {t('wb.snoozedBadge')}
+                    {activeConv.snoozed_until && (
+                      <span className="inline-flex items-center gap-1 rounded border border-amber-200/80 bg-amber-50 px-1.5 py-0.2 text-[10px] font-medium text-amber-700">
+                        <Clock className="h-2.5 w-2.5" />
+                        {t('wb.snoozedBadge')}
+                      </span>
+                    )}
+                    {Array.isArray(activeConv.tags) &&
+                      activeConv.tags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.2 text-[10px] font-medium text-zinc-500"
+                        >
+                          #{tag}
                         </span>
-                      )}
-                      {Array.isArray(activeConv.tags) &&
-                        activeConv.tags.slice(0, 3).map((tag) => (
-                          <span
-                            key={tag}
-                            className="rounded border border-zinc-200/80 bg-zinc-50 px-1.5 py-0.2 text-[10px] font-medium text-zinc-500"
-                          >
-                            #{tag}
-                          </span>
-                        ))}
-                    </div>
-                  )}
+                      ))}
+                  </div>
                 </div>
               </div>
 
@@ -632,6 +629,8 @@ export function DeskWorkbenchPage() {
                   <button
                     type="button"
                     disabled={!!macroRunningId}
+                    title={t('wb.macros')}
+                    aria-label={t('wb.macros')}
                     onClick={() => {
                       setSnoozeMenuOpen(false)
                       setMacroMenuOpen((v) => !v)
@@ -643,7 +642,7 @@ export function DeskWorkbenchPage() {
                     ) : (
                       <Wand2 className="h-3.5 w-3.5" />
                     )}
-                    {t('wb.macros')}
+                    <span className="hidden 2xl:inline">{t('wb.macros')}</span>
                   </button>
                   <PopoverPanel
                     open={macroMenuOpen}
@@ -685,6 +684,8 @@ export function DeskWorkbenchPage() {
                   <button
                     type="button"
                     disabled={busy}
+                    title={t('wb.snooze')}
+                    aria-label={t('wb.snooze')}
                     onClick={() => {
                       setMacroMenuOpen(false)
                       setSnoozeMenuOpen((v) => !v)
@@ -697,7 +698,7 @@ export function DeskWorkbenchPage() {
                     )}
                   >
                     <Clock className="h-3.5 w-3.5" />
-                    {t('wb.snooze')}
+                    <span className="hidden 2xl:inline">{t('wb.snooze')}</span>
                   </button>
                   <PopoverPanel
                     open={snoozeMenuOpen}

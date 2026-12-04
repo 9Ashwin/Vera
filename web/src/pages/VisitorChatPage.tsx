@@ -1724,7 +1724,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             </button>
           )}
           <img src="/icons/vera-mascot.svg" alt="Vera" className="h-7 w-7 shrink-0" />
-          <span className="truncate text-[17px] font-bold tracking-[-0.02em] text-[#101B1E]">
+          <span className="hidden truncate text-[17px] font-bold tracking-[-0.02em] text-[#101B1E] sm:inline">
             {brandName}
           </span>
         </div>

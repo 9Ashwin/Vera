@@ -15,17 +15,23 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'flex min-h-[var(--vera-topbar-height)] shrink-0 flex-wrap items-center justify-between gap-4 border-b border-[var(--vera-border-hairline)] bg-white px-6',
+        'flex shrink-0 flex-col border-b border-[var(--vera-border-hairline)] bg-white px-4 md:min-h-[var(--vera-topbar-height)] md:flex-row md:items-center md:justify-between md:gap-4 md:px-6',
         className,
       )}
     >
-      <div className="flex min-w-0 items-center gap-6">
+      <div className="flex min-w-0 items-center justify-between gap-3 py-3 md:justify-start md:gap-6 md:py-0">
         <h1 className="shrink-0 text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
           {title}
         </h1>
-        {tabs}
+        {tabs && <div className="hidden min-w-0 md:block">{tabs}</div>}
+        {actions && <div className="flex shrink-0 items-center gap-2 md:hidden">{actions}</div>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2 py-2">{actions}</div>}
+      {tabs && (
+        <div className="-mx-4 border-t border-[var(--vera-border-hairline)] px-4 md:hidden">
+          {tabs}
+        </div>
+      )}
+      {actions && <div className="hidden shrink-0 items-center gap-2 py-2 md:flex">{actions}</div>}
     </header>
   )
 }

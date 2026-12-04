@@ -714,13 +714,13 @@ export function DeskLayout() {
             </kbd>
           </button>
 
-          <div className="grid grid-cols-[1fr_auto] gap-1.5">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
             <button
               type="button"
               onClick={() => setVisitorPreviewOpen((v) => !v)}
               title={t('nav.switchToVisitor')}
               className={cn(
-                'flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ease-out',
+                'flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[13px] font-medium transition-colors duration-150 ease-out',
                 visitorPreviewOpen
                   ? 'border-[#5CC4C4]/40 bg-[#1A343B] text-[#F4F7F8]'
                   : 'border-white/[0.09] bg-white/[0.04] text-[#9BB0B6] hover:bg-white/[0.08] hover:text-[#F4F7F8]',
@@ -734,7 +734,7 @@ export function DeskLayout() {
               type="button"
               onClick={() => toggleLocale()}
               title={t('layout.cmdSwitchLang')}
-              className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-white/[0.09] bg-white/[0.04] px-2.5 py-1.5 text-[13px] font-medium text-[#9BB0B6] transition-colors duration-150 ease-out hover:bg-white/[0.08] hover:text-[#F4F7F8]"
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-white/[0.09] bg-white/[0.04] px-2 py-1.5 text-[13px] font-medium text-[#9BB0B6] transition-colors duration-150 ease-out hover:bg-white/[0.08] hover:text-[#F4F7F8]"
             >
               <Globe className="h-3.5 w-3.5 shrink-0" />
               <span>{t('layout.switchLangShort')}</span>

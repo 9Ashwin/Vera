@@ -70,11 +70,11 @@ test.describe('Operator Desk E2E (English Global Store)', () => {
     await expect(page.getByText('Curated model catalog')).toBeVisible()
 
     // 2b. Channel outbox tab
-    await page.getByRole('button', { name: 'Channel outbox' }).click()
+    await page.getByRole('tab', { name: 'Channel outbox' }).click()
     await expect(page.getByText('Durable channel outbox')).toBeVisible()
 
     // 2c. ADK & A2A Discovery tab
-    await page.getByRole('button', { name: 'ADK & A2A' }).click()
+    await page.getByRole('tab', { name: 'ADK & A2A' }).click()
     await expect(page.getByText('ADK runtime registry')).toBeVisible()
     await expect(page.getByText('A2A agent discovery')).toBeVisible()
     await expect(page.getByText('vera', { exact: true }).first()).toBeVisible()
