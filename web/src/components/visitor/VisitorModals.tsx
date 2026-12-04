@@ -126,11 +126,11 @@ export function VisitorModals({
       {/* Modal: Order Picker */}
       {orderPickerOpen && (
         <div
-          className="vera-backdrop fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-4"
+          className="vera-backdrop absolute inset-0 z-30 flex items-end justify-center p-0"
           onClick={onCloseOrderPicker}
         >
           <div
-            className="vera-glass-dialog flex max-h-[82vh] w-full max-w-lg flex-col rounded-t-2xl p-5 sm:rounded-2xl"
+            className="vera-glass-dialog flex max-h-[84%] w-full flex-col rounded-t-2xl border-t border-[var(--border)] p-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
@@ -146,14 +146,14 @@ export function VisitorModals({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 inline-flex w-fit items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--accent)] p-0.5">
+            <div className="mt-3 flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--accent)] p-0.5">
               {orderTabs.map((tabItem) => (
                 <button
                   key={tabItem.id}
                   type="button"
                   onClick={() => void onSelectOrderTab(tabItem.id)}
                   className={cn(
-                    'cursor-pointer rounded-md px-2.5 py-1 text-[12.5px] font-medium transition-colors',
+                    'cursor-pointer rounded-md px-2 py-1 text-[12px] font-medium transition-colors',
                     orderTab === tabItem.id
                       ? 'bg-[var(--card)] text-[var(--foreground)] shadow-2xs'
                       : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
@@ -192,11 +192,11 @@ export function VisitorModals({
       {/* Modal: CSAT Rating */}
       {csatOpen && (
         <div
-          className="vera-backdrop fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-4"
+          className="vera-backdrop absolute inset-0 z-30 flex items-end justify-center p-0"
           onClick={onCloseCsat}
         >
           <div
-            className="vera-glass-dialog w-full max-w-md rounded-t-2xl p-5 sm:rounded-2xl"
+            className="vera-glass-dialog max-h-[88%] w-full overflow-y-auto rounded-t-2xl border-t border-[var(--border)] p-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">
@@ -285,11 +285,11 @@ export function VisitorModals({
       {/* Drawer / Sheet: Conversation History (Mobile & Embed Mode) */}
       {historyOpen && (
         <div
-          className="vera-backdrop fixed inset-0 z-40 flex justify-start"
+          className="vera-backdrop absolute inset-0 z-30 flex justify-start"
           onClick={onCloseHistory}
         >
           <div
-            className="vera-drawer-left flex h-full w-[min(300px,86vw)] flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] shadow-2xl"
+            className="vera-drawer-left flex h-full w-[min(280px,84%)] flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex h-[52px] items-center justify-between border-b border-[var(--sidebar-border)] px-4">
@@ -390,11 +390,11 @@ export function VisitorModals({
       {/* Modal: Policy Citation Excerpt */}
       {activeCitation && (
         <div
-          className="vera-backdrop fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-4"
+          className="vera-backdrop absolute inset-0 z-30 flex items-end justify-center p-0"
           onClick={onCloseCitation}
         >
           <div
-            className="vera-glass-dialog max-h-[75vh] w-full max-w-lg overflow-hidden rounded-t-2xl p-5 sm:rounded-2xl"
+            className="vera-glass-dialog flex max-h-[82%] w-full flex-col overflow-hidden rounded-t-2xl border-t border-[var(--border)] p-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -415,7 +415,7 @@ export function VisitorModals({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 max-h-72 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-4 text-[13px]">
+            <div className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3.5 text-[12.5px]">
               <MarkdownBody content={activeCitation.excerpt || t('visitor.citationNoExcerpt')} />
             </div>
           </div>
@@ -425,11 +425,11 @@ export function VisitorModals({
       {/* Modal: Downvote Feedback */}
       {downModalMsgId && (
         <div
-          className="vera-backdrop fixed inset-0 z-40 flex items-end justify-center p-0 sm:items-center sm:p-4"
+          className="vera-backdrop absolute inset-0 z-30 flex items-end justify-center p-0"
           onClick={onCloseDownModal}
         >
           <div
-            className="vera-glass-dialog w-full max-w-md rounded-t-2xl p-5 sm:rounded-2xl"
+            className="vera-glass-dialog max-h-[86%] w-full overflow-y-auto rounded-t-2xl border-t border-[var(--border)] p-4 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2">

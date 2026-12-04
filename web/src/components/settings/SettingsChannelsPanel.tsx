@@ -551,6 +551,7 @@ export function SettingsChannelsPanel({
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           <input
+                            autoComplete="off"
                             value={chCfgDraft.app_id ?? ''}
                             onChange={(e) => setChCfgDraft((p) => ({ ...p, app_id: e.target.value }))}
                             placeholder={t('settings.chAppId')}
@@ -558,6 +559,7 @@ export function SettingsChannelsPanel({
                           />
                           <input
                             type="password"
+                            autoComplete="new-password"
                             value={chCfgDraft.app_secret ?? ''}
                             onChange={(e) => setChCfgDraft((p) => ({ ...p, app_secret: e.target.value }))}
                             placeholder={t('settings.chAppSecret')}
@@ -565,12 +567,14 @@ export function SettingsChannelsPanel({
                           />
                           <input
                             type="password"
+                            autoComplete="new-password"
                             value={chCfgDraft.encrypt_key ?? ''}
                             onChange={(e) => setChCfgDraft((p) => ({ ...p, encrypt_key: e.target.value }))}
                             placeholder={t('settings.chEncryptKey')}
                             className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
                           />
                           <input
+                            autoComplete="off"
                             value={chCfgDraft.verification_token ?? ''}
                             onChange={(e) =>
                               setChCfgDraft((p) => ({ ...p, verification_token: e.target.value }))
@@ -595,6 +599,7 @@ export function SettingsChannelsPanel({
                     {(ch.kind === 'wecom' || ch.kind === 'wecom_kf') && (
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         <input
+                          autoComplete="off"
                           value={chCfgDraft.corp_id ?? ''}
                           onChange={(e) => setChCfgDraft((p) => ({ ...p, corp_id: e.target.value }))}
                           placeholder={t('settings.chCorpId')}
@@ -602,6 +607,7 @@ export function SettingsChannelsPanel({
                         />
                         <input
                           type="password"
+                          autoComplete="new-password"
                           value={chCfgDraft.app_secret ?? ''}
                           onChange={(e) => setChCfgDraft((p) => ({ ...p, app_secret: e.target.value }))}
                           placeholder={t('settings.chAppSecret')}
@@ -610,12 +616,14 @@ export function SettingsChannelsPanel({
                         {ch.kind === 'wecom' ? (
                           <>
                             <input
+                              autoComplete="off"
                               value={chCfgDraft.agent_id ?? ''}
                               onChange={(e) => setChCfgDraft((p) => ({ ...p, agent_id: e.target.value }))}
                               placeholder={t('settings.chAgentId')}
                               className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
                             />
                             <input
+                              autoComplete="off"
                               value={chCfgDraft.bot_id ?? ''}
                               onChange={(e) => setChCfgDraft((p) => ({ ...p, bot_id: e.target.value }))}
                               placeholder={t('settings.chBotId')}
@@ -623,12 +631,14 @@ export function SettingsChannelsPanel({
                             />
                             <input
                               type="password"
+                              autoComplete="new-password"
                               value={chCfgDraft.bot_secret ?? ''}
                               onChange={(e) => setChCfgDraft((p) => ({ ...p, bot_secret: e.target.value }))}
                               placeholder={t('settings.chBotSecret')}
                               className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
                             />
                             <input
+                              autoComplete="off"
                               value={chCfgDraft.bot_name ?? ''}
                               onChange={(e) => setChCfgDraft((p) => ({ ...p, bot_name: e.target.value }))}
                               placeholder={t('settings.chBotName')}
@@ -637,6 +647,7 @@ export function SettingsChannelsPanel({
                           </>
                         ) : (
                           <input
+                            autoComplete="off"
                             value={chCfgDraft.open_kf_id ?? ''}
                             onChange={(e) => setChCfgDraft((p) => ({ ...p, open_kf_id: e.target.value }))}
                             placeholder={t('settings.chOpenKfId')}
@@ -644,6 +655,7 @@ export function SettingsChannelsPanel({
                           />
                         )}
                         <input
+                          autoComplete="off"
                           value={chCfgDraft.token ?? ''}
                           onChange={(e) => setChCfgDraft((p) => ({ ...p, token: e.target.value }))}
                           placeholder={t('settings.chToken')}
@@ -651,6 +663,7 @@ export function SettingsChannelsPanel({
                         />
                         <input
                           type="password"
+                          autoComplete="new-password"
                           value={chCfgDraft.encoding_aes_key ?? ''}
                           onChange={(e) => setChCfgDraft((p) => ({ ...p, encoding_aes_key: e.target.value }))}
                           placeholder={t('settings.chEncodingAesKey')}

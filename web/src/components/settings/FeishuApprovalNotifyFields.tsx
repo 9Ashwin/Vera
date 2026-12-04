@@ -81,18 +81,21 @@ export function FeishuApprovalNotifyFields({
 
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <input
+          autoComplete="off"
           value={draft.approval_notify_open_ids ?? ''}
           onChange={(e) => onChangeField('approval_notify_open_ids', e.target.value)}
           placeholder={t('settings.chApprovalOpenIds')}
           className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
         />
         <input
+          autoComplete="off"
           value={draft.approval_chat_id ?? ''}
           onChange={(e) => onChangeField('approval_chat_id', e.target.value)}
           placeholder={t('settings.chApprovalChatId')}
           className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
         />
         <input
+          autoComplete="off"
           value={draft.approval_webhook_url ?? ''}
           onChange={(e) => onChangeField('approval_webhook_url', e.target.value)}
           placeholder={t('settings.chApprovalWebhookUrl')}
@@ -100,12 +103,14 @@ export function FeishuApprovalNotifyFields({
         />
         <input
           type="password"
+          autoComplete="new-password"
           value={draft.approval_webhook_secret ?? ''}
           onChange={(e) => onChangeField('approval_webhook_secret', e.target.value)}
           placeholder={t('settings.chApprovalWebhookSecret')}
           className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
         />
         <input
+          autoComplete="off"
           value={draft.approval_mention_open_ids ?? ''}
           onChange={(e) => onChangeField('approval_mention_open_ids', e.target.value)}
           placeholder={t('settings.chApprovalMentionIds')}
