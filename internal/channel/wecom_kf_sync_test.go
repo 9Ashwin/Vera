@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -244,4 +245,78 @@ func TestIMManagerTriggerWeComKFSyncDeliversReply(t *testing.T) {
 	if len(sentPayloads) != 1 || sentPayloads[0]["open_kfid"] != "wk_store_live" || sentPayloads[0]["touser"] != "wm_u_42" {
 		t.Fatalf("unexpected kf/send_msg payload: %+v", sentPayloads)
 	}
+}
+
+func TestWeComKFSendAutoClaimsNewSessionState0To1(t *testing.T) {
+	t.Run("claims service_state 0 to 1 and retries send", func(t *testing.T) {
+		var sendCalls, transCalls int
+		var transState float64
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			switch r.URL.Path {
+			case "/cgi-bin/gettoken":
+				_, _ = w.Write([]byte(`{"errcode":0,"access_token":"tok_1"}`))
+			case "/cgi-bin/kf/send_msg":
+				sendCalls++
+				if sendCalls == 1 {
+					_, _ = w.Write([]byte(`{"errcode":95003,"errmsg":"send msg quota limit"}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+			case "/cgi-bin/kf/service_state/get":
+				_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok","service_state":0}`))
+			case "/cgi-bin/kf/service_state/trans":
+				transCalls++
+				var body map[string]any
+				_ = json.Unmarshal(raw, &body)
+				transState, _ = body["service_state"].(float64)
+				_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		adapter := NewWeComKFAdapter(srv.Client())
+		cfg := ChannelConfig{CorpID: "ww_corp", AppSecret: "sec", OpenKfID: "wk_1", APIBaseURL: srv.URL}
+		err := adapter.Send(t.Context(), cfg, OutboundMessage{ExternalUserID: "wm_new_1", Text: "您好"})
+		if err != nil {
+			t.Fatalf("expected auto-claim retry to succeed, got %v", err)
+		}
+		if sendCalls != 2 || transCalls != 1 || transState != 1 {
+			t.Fatalf("expected sendCalls=2, transCalls=1, transState=1, got %d/%d/%.0f", sendCalls, transCalls, transState)
+		}
+	})
+
+	t.Run("does not claim non-zero service_state", func(t *testing.T) {
+		var transCalls int
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/cgi-bin/gettoken":
+				_, _ = w.Write([]byte(`{"errcode":0,"access_token":"tok_1"}`))
+			case "/cgi-bin/kf/send_msg":
+				_, _ = w.Write([]byte(`{"errcode":95003,"errmsg":"send msg quota limit"}`))
+			case "/cgi-bin/kf/service_state/get":
+				_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok","service_state":3}`))
+			case "/cgi-bin/kf/service_state/trans":
+				transCalls++
+				_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		adapter := NewWeComKFAdapter(srv.Client())
+		cfg := ChannelConfig{CorpID: "ww_corp", AppSecret: "sec", OpenKfID: "wk_1", APIBaseURL: srv.URL}
+		err := adapter.Send(t.Context(), cfg, OutboundMessage{ExternalUserID: "wm_human_3", Text: "您好"})
+		if err == nil || !strings.Contains(err.Error(), "95003") {
+			t.Fatalf("expected 95003 error for service_state=3, got %v", err)
+		}
+		if transCalls != 0 {
+			t.Fatalf("expected trans not called when service_state=3, got %d", transCalls)
+		}
+	})
 }

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowUpRight, Camera, Plus, Save, Send, Sliders, Trash2 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { EmbedChannelsPanel } from '@/components/EmbedChannelsPanel'
+import { FeishuApprovalNotifyFields } from '@/components/settings/FeishuApprovalNotifyFields'
 import { SettingsSkillGroupsPanel } from '@/components/settings/SettingsSkillGroupsPanel'
 import { useI18n } from '@/i18n'
 import { PRESET_AVATARS, Switch, UserAvatar, cn, formatTime } from '@vera/ui'
@@ -112,6 +113,8 @@ export function SettingsChannelsPanel({
     }
     const raw = (ch.config ?? {}) as Record<string, unknown>
     const str = (k: string) => (raw[k] !== undefined && raw[k] !== null ? String(raw[k]) : '')
+    const strList = (k: string) =>
+      Array.isArray(raw[k]) ? raw[k].map((item) => String(item).trim()).filter(Boolean).join(', ') : str(k)
     setChCfgDraft({
       mode: str('mode') || (ch.kind === 'feishu' || ch.kind === 'lark' ? 'websocket' : 'webhook'),
       output_mode: str('output_mode') || 'stream',
@@ -120,6 +123,11 @@ export function SettingsChannelsPanel({
       app_secret: str('app_secret'),
       encrypt_key: str('encrypt_key'),
       verification_token: str('verification_token'),
+      approval_notify_open_ids: strList('approval_notify_open_ids'),
+      approval_chat_id: str('approval_chat_id'),
+      approval_webhook_url: str('approval_webhook_url'),
+      approval_webhook_secret: str('approval_webhook_secret'),
+      approval_mention_open_ids: strList('approval_mention_open_ids'),
       corp_id: str('corp_id'),
       agent_id: str('agent_id'),
       open_kf_id: str('open_kf_id'),
@@ -132,8 +140,8 @@ export function SettingsChannelsPanel({
     setEditingChannelId(ch.id)
   }
 
-  const handleSaveChannelConfig = async (ch: ChannelRecord) => {
-    if (!token || savingChId) return
+  const saveChannelConfig = async (ch: ChannelRecord, closeEditor = true): Promise<boolean> => {
+    if (!token || savingChId) return false
     setSavingChId(ch.id)
     try {
       const merged: Record<string, unknown> = { ...(ch.config ?? {}) }
@@ -145,6 +153,11 @@ export function SettingsChannelsPanel({
         'app_secret',
         'encrypt_key',
         'verification_token',
+        'approval_notify_open_ids',
+        'approval_chat_id',
+        'approval_webhook_url',
+        'approval_webhook_secret',
+        'approval_mention_open_ids',
         'corp_id',
         'agent_id',
         'open_kf_id',
@@ -167,11 +180,15 @@ export function SettingsChannelsPanel({
         status: ch.status,
         config: merged,
       })
-      setEditingChannelId(null)
-      onNotice(t('settings.chConfigSaved'))
+      if (closeEditor) {
+        setEditingChannelId(null)
+        onNotice(t('settings.chConfigSaved'))
+      }
       await onRefresh()
+      return true
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : t('settings.chSimFailed'))
+      return false
     } finally {
       setSavingChId(null)
     }
@@ -412,6 +429,13 @@ export function SettingsChannelsPanel({
               ch.kind === 'lark' ||
               ch.kind === 'wecom' ||
               ch.kind === 'wecom_kf'
+            const cfgObj = (ch.config ?? {}) as Record<string, unknown>
+            const hasApprovalNotify =
+              (ch.kind === 'feishu' || ch.kind === 'lark') &&
+              ['approval_notify_open_ids', 'approval_chat_id', 'approval_webhook_url'].some((k) => {
+                const v = cfgObj[k]
+                return Array.isArray(v) ? v.length > 0 : Boolean(typeof v === 'string' && v.trim())
+              })
             const isEditing = editingChannelId === ch.id
             return (
               <div key={ch.id} className="p-3.5">
@@ -428,6 +452,11 @@ export function SettingsChannelsPanel({
                       <span className={cn('h-1.5 w-1.5 rounded-full', badge.dot)} />
                       {badge.label}
                     </span>
+                    {hasApprovalNotify && (
+                      <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                        {t('settings.chApprovalEnabledBadge')}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5">
                     {isAdmin && isIMPlatform && (
@@ -519,34 +548,46 @@ export function SettingsChannelsPanel({
                     </div>
 
                     {(ch.kind === 'feishu' || ch.kind === 'lark') && (
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        <input
-                          value={chCfgDraft.app_id ?? ''}
-                          onChange={(e) => setChCfgDraft((p) => ({ ...p, app_id: e.target.value }))}
-                          placeholder={t('settings.chAppId')}
-                          className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
-                        />
-                        <input
-                          type="password"
-                          value={chCfgDraft.app_secret ?? ''}
-                          onChange={(e) => setChCfgDraft((p) => ({ ...p, app_secret: e.target.value }))}
-                          placeholder={t('settings.chAppSecret')}
-                          className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
-                        />
-                        <input
-                          type="password"
-                          value={chCfgDraft.encrypt_key ?? ''}
-                          onChange={(e) => setChCfgDraft((p) => ({ ...p, encrypt_key: e.target.value }))}
-                          placeholder={t('settings.chEncryptKey')}
-                          className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
-                        />
-                        <input
-                          value={chCfgDraft.verification_token ?? ''}
-                          onChange={(e) =>
-                            setChCfgDraft((p) => ({ ...p, verification_token: e.target.value }))
-                          }
-                          placeholder={t('settings.chVerifyToken')}
-                          className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          <input
+                            value={chCfgDraft.app_id ?? ''}
+                            onChange={(e) => setChCfgDraft((p) => ({ ...p, app_id: e.target.value }))}
+                            placeholder={t('settings.chAppId')}
+                            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                          />
+                          <input
+                            type="password"
+                            value={chCfgDraft.app_secret ?? ''}
+                            onChange={(e) => setChCfgDraft((p) => ({ ...p, app_secret: e.target.value }))}
+                            placeholder={t('settings.chAppSecret')}
+                            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                          />
+                          <input
+                            type="password"
+                            value={chCfgDraft.encrypt_key ?? ''}
+                            onChange={(e) => setChCfgDraft((p) => ({ ...p, encrypt_key: e.target.value }))}
+                            placeholder={t('settings.chEncryptKey')}
+                            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                          />
+                          <input
+                            value={chCfgDraft.verification_token ?? ''}
+                            onChange={(e) =>
+                              setChCfgDraft((p) => ({ ...p, verification_token: e.target.value }))
+                            }
+                            placeholder={t('settings.chVerifyToken')}
+                            className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 text-xs text-[var(--foreground)]"
+                          />
+                        </div>
+                        <FeishuApprovalNotifyFields
+                          channelId={ch.id}
+                          token={token}
+                          draft={chCfgDraft}
+                          onChangeField={(k, v) => setChCfgDraft((p) => ({ ...p, [k]: v }))}
+                          onSaveBeforeTest={() => saveChannelConfig(ch, false)}
+                          onNotice={onNotice}
+                          onError={onError}
+                          saving={savingChId === ch.id}
                         />
                       </div>
                     )}
@@ -629,7 +670,7 @@ export function SettingsChannelsPanel({
                       <button
                         type="button"
                         disabled={savingChId === ch.id}
-                        onClick={() => void handleSaveChannelConfig(ch)}
+                        onClick={() => void saveChannelConfig(ch, true)}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
                       >
                         <Save className="h-3 w-3" />

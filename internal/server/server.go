@@ -348,6 +348,7 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Post("/channels", deps.Phase4.CreateChannel)
 						r.Patch("/channels/{id}", deps.Phase4.UpdateChannel)
 						r.Delete("/channels/{id}", deps.Phase4.DeleteChannel)
+						r.Post("/channels/{id}/test-approval-notify", deps.Phase4.TestChannelApprovalNotify)
 						r.Post("/automations", deps.Phase4.CreateAutomationRule)
 						r.Patch("/automations/{id}", deps.Phase4.ToggleAutomation)
 						r.Post("/workspaces", deps.Phase4.CreateWorkspace)

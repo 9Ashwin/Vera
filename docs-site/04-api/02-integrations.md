@@ -114,6 +114,36 @@ window.Vera?.requestHuman()
    - Webhook 与长连接入站统一经过消息去重（`channel_inbound_dedup`）；sessions 处于 `human_handling` 时绝不触发 AI 抢答；
    - 失败消息进入 `channel_outbox` 指数退避重试与死信监控，可在 `/desk/runtime` 查看或调用 `POST /api/v1/desk/channels/outbox/{id}/retry` 重投。
 
+### 微信客服（`wecom_kf`）生产部署、固定出口代理与排障
+
+1. **生产入站与出站链路**：
+   - **入站**：企业微信向 `POST /api/v1/channels/{id}/webhook` 推送加密事件通知（含 `GET` `echostr` 接入验证）；Vera 完成 SHA1 验签与 AES-256-CBC 解密后，携带游标调用 `/cgi-bin/kf/sync_msg` 拉取真实客户消息并写入工作台会话；
+   - **出站与转人工**：AI 自动回复与人工坐席回复经 `/cgi-bin/kf/send_msg` 下发；工作台派单转接企微人工接待员时调用 `/cgi-bin/kf/service_state/trans`（`service_state = 3`）。
+2. **必需配置项（`channels.config`）**：
+   - 必填：`corp_id`、`app_secret`、`open_kf_id`、`token`、`encoding_aes_key`；
+   - 选填：`api_base_url`（默认 `https://qyapi.weixin.qq.com`）。当 Vera 主服务运行在无固定公网 IP 的节点或家庭宽带环境下，可填为带随机密钥前缀的公网中继地址（例如 `https://relay.example.com/_wecom_qyapi/<RANDOM_SECRET_TOKEN>`），由具备固定出口 IP 的网关统一转发至 `qyapi.weixin.qq.com`。
+3. **固定出口反向代理（Nginx）参考**：
+   - 仅代理 `/cgi-bin/` 路径并校验随机路径密钥，显式关闭该路径 `access_log` 与收紧配置权限（`chmod 0640 root:www-data`），防止 `corpsecret` 或 `access_token` 落盘泄露：
+     ```nginx
+     # /etc/nginx/sites-available/your-site (chmod 0640 root:www-data)
+     location ^~ /_wecom_qyapi/<RANDOM_SECRET_TOKEN>/cgi-bin/ {
+         access_log off;
+         proxy_pass https://qyapi.weixin.qq.com/cgi-bin/;
+         proxy_ssl_server_name on;
+         proxy_set_header Host qyapi.weixin.qq.com;
+         proxy_connect_timeout 5s;
+         proxy_read_timeout 15s;
+     }
+     ```
+   - 务必将代理节点的固定公网出口 IP（例如 `203.0.113.10`）加入企业微信后台 **「微信客服 → 开发配置 → 企业可信 IP」**；若回源经过内网隧道，建议保持长连接心跳并仅暴露所需接口路径。
+4. **常见错误码与排障**：
+
+   | 错误码 / 现象 | 原因定位 | 处理方式 |
+   | --- | --- | --- |
+   | `errcode 60020`（`not allow to access from your ip`） | 请求 `qyapi.weixin.qq.com` 的公网出口 IP 未在企微可信 IP 白名单中 | 为 `wecom_kf` 渠道配置 `api_base_url` 固定出口代理，并将实际出口 IP 加入企微企业可信 IP 名单 |
+   | `errcode 95003`（新客户首次回复失败） | 客户刚进线处于待接入态 `service_state = 0`（尚未由智能助手或人工领单） | Vera 在收到 `95003` 且查得 `service_state == 0` 时，会自动调用 `kf/service_state/trans`（`0 -> 1` 智能助手接管）并重试一次 `kf/send_msg` |
+   | 测试 / 未认证企业外部回复持续受限 | 企业微信未主体认证的测试企业对外部微信访客的 `kf/send_msg` 接口存在平台能力限制 | 生产环境需使用已完成主体认证的企业微信号；测试阶段可先核对 `gettoken`、`sync_msg` 与内部接待员转接链路 |
+
 ## 4. 技能组关键词自动路由与企微 / 飞书员工自动分派
 
 针对多产品板块转人工分派需求，Vera 支持按问题关键词自动识别板块并直接推送至对应企微/飞书员工（而非仅依赖群 Webhook）：
@@ -128,6 +158,21 @@ window.Vera?.requestHuman()
      - **企业微信员工私信**：通过工作区活跃 `wecom` 应用渠道向员工 `touser` 发送访客与问题摘要通知及工作台直达链接；
      - **飞书 / Lark 员工交互卡片**：向员工 `open_id` 发送带问题详情与 **「前往 Vera 工作台处理」** 跳转按钮的交互卡片；
      - 全部分派触达动作写入审计日志（`im.employee_dispatched`）。
+
+### 飞书 / Lark 审批通知（支持免拉群私聊与审批群）
+
+针对高金额人工复核单，Vera 支持在审批全生命周期向飞书或 Lark 推送交互卡片，且不会影响主流程响应延迟：
+
+1. **触发时机与范围**：
+   - 仅针对需要坐席/管理员介入的**人工审批单**（例如超限额退款或退货申请）异步触发通知，访客自助确认单不会推送；
+   - 在审批单**发起**，以及**批准执行成功 / 驳回 / 执行失败 / 上游超时待核对**时，分别推送不同主题色卡片（橙/绿/灰/红），附带 **「前往审批台处理」**（`/desk/approvals`）与 **「查看原会话」**（`/desk?conversation=...`）直达按钮。
+2. **三种送达方式（可在工作区活跃 `feishu` / `lark` 渠道的「配置凭据」中单选或组合配置）**：
+   - **免拉群直推个人私聊**：配置 `approval_notify_open_ids`（飞书个人 `open_id`，如 `ou_example_owner`，多个逗号分隔），无需创建群聊即可由同渠道自建应用机器人（`app_id` + `app_secret`）直接发送个人私聊卡片；
+   - **应用机器人推送审批群**：配置 `approval_chat_id`（目标群 `oc_...`，需自建应用凭证），适用于已有固定值班群或启用了飞书 WebSocket 长连接无公网回调的部署环境；
+   - **群自定义机器人 Webhook**：配置 `approval_webhook_url` 及可选 `approval_webhook_secret`（启用后自动按 `<timestamp>\n<secret>` 计算 HMAC-SHA256 Base64 `sign`），无需自建应用凭证即可推群；
+   - **群消息 `@` 提醒人**：配置 `approval_mention_open_ids`（OpenID 列表或 `all`），仅在新建待审批的**群消息**卡片中插入 `<at id=...></at>`，个人私聊与审批完结回执不重复 `@`。
+3. **一键测试与审计留痕**：
+   - 管理员可在渠道配置卡片点击 **「发送测试审批卡」**，或调用 `POST /api/v1/desk/channels/{id}/test-approval-notify` 同步发送演练卡片验证个人私聊或群聊连通性；每次投递均记录审计日志（`im.approval_notified` / `im.approval_test_sent`）。
 
 ## 5. A2A v1、ADK REST 与 `vera adk` CLI 接入
 

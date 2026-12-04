@@ -1,11 +1,14 @@
 package ledger
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,6 +41,30 @@ type WriteExecutor func(ctx context.Context, toolName, buyerExternalID string, a
 // TimeoutReader returns the configured approval expiration SLA in minutes for a workspace (0 disables expiration).
 type TimeoutReader func(ctx context.Context, workspaceID uuid.UUID) int
 
+// ApprovalEvent carries lifecycle details emitted asynchronously when an operator approval is created or decided.
+type ApprovalEvent struct {
+	EventType       string // "created" | "decided"
+	WorkspaceID     uuid.UUID
+	ConversationID  uuid.UUID
+	ApprovalID      uuid.UUID
+	ToolName        string
+	Summary         string
+	OrderID         string
+	Reason          string
+	AmountCNY       float64
+	BuyerExternalID string
+	Status          string // "pending" | "approved" | "rejected"
+	ExecutionStatus string // "" | "succeeded" | "failed" | "uncertain"
+	ErrorMessage    string
+	ActorName       string
+	ActorID         string
+	DecisionNote    string
+	ExpiresAt       *time.Time
+}
+
+// ApprovalNotifier receives asynchronous operator approval events (e.g. for IM group cards).
+type ApprovalNotifier func(ctx context.Context, ev ApprovalEvent)
+
 type approvalStore interface {
 	CreateApproval(ctx context.Context, arg sqlc.CreateApprovalParams) (sqlc.Approval, error)
 	DecideApproval(ctx context.Context, arg sqlc.DecideApprovalParams) (sqlc.Approval, error)
@@ -60,6 +87,8 @@ type ApprovalService struct {
 	executor      WriteExecutor
 	broker        *realtime.Broker
 	timeoutReader TimeoutReader
+	notifierMu    sync.RWMutex
+	notifier      ApprovalNotifier
 
 	sweeperMu     sync.Mutex
 	sweeperCancel context.CancelFunc
@@ -74,6 +103,13 @@ func (s *ApprovalService) SetBroker(b *realtime.Broker) {
 // SetTimeoutReader configures dynamic per-workspace approval expiration SLA lookups.
 func (s *ApprovalService) SetTimeoutReader(fn TimeoutReader) {
 	s.timeoutReader = fn
+}
+
+// SetNotifier registers an asynchronous callback invoked when an operator approval is created or decided.
+func (s *ApprovalService) SetNotifier(fn ApprovalNotifier) {
+	s.notifierMu.Lock()
+	s.notifier = fn
+	s.notifierMu.Unlock()
 }
 
 func NewApprovalService(
@@ -173,6 +209,9 @@ func (s *ApprovalService) RequestApproval(
 		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "APPROVAL_CREATED", Payload: payload})
 		_ = s.broker.PublishWorkspace(ctx, workspaceID, realtime.Event{Type: "APPROVAL_CREATED", ConversationID: convID.String(), Payload: payload})
 	}
+	if kind == KindApproval {
+		s.notifyApprovalAsync(buildApprovalEventFromRecord("created", rec, "", "", "pending", "", "", ""))
+	}
 	return rec, nil
 }
 
@@ -204,7 +243,7 @@ func (s *ApprovalService) DecideVisitorConfirmation(ctx context.Context, visitor
 		}
 	}
 
-	return s.decide(ctx, rec, "visitor", visitor.SubjectID.String(), approve, note, false)
+	return s.decide(ctx, rec, "visitor", visitor.SubjectID.String(), visitor.SubjectID.String(), approve, note, false)
 }
 
 // DecideOperatorApproval allows an Operator to approve or reject a pending Approval (or override a Confirmation).
@@ -213,13 +252,14 @@ func (s *ApprovalService) DecideOperatorApproval(ctx context.Context, op auth.Pr
 	if err != nil {
 		return DecisionOutcome{}, err
 	}
-	return s.decide(ctx, rec, "operator", op.SubjectID.String(), approve, note, true)
+	actorName := cmp.Or(strings.TrimSpace(op.Name), strings.TrimSpace(op.Email), op.SubjectID.String())
+	return s.decide(ctx, rec, "operator", op.SubjectID.String(), actorName, approve, note, true)
 }
 
 func (s *ApprovalService) decide(
 	ctx context.Context,
 	rec sqlc.Approval,
-	actorType, actorID string,
+	actorType, actorID, actorName string,
 	approve bool,
 	note string,
 	audit bool,
@@ -288,10 +328,13 @@ func (s *ApprovalService) decide(
 				fmt.Sprintf("已取消本次操作（%s）。如需其他帮助请随时告诉我。", rec.Summary), nil)
 		}
 		s.publishDecision(ctx, wsID, convID, appID, "rejected", "", note, false)
+		if decided.Kind == string(KindApproval) {
+			s.notifyApprovalAsync(buildApprovalEventFromRecord("decided", decided, actorName, actorID, "rejected", "", "", note))
+		}
 		return DecisionOutcome{Approval: decided}, nil
 	}
 
-	return s.executeApprovalAction(ctx, decided, note)
+	return s.executeApprovalAction(ctx, decided, actorName, note)
 }
 
 // RetryExecution re-runs an approved write tool ONLY when its prior execution_status was "failed".
@@ -333,10 +376,11 @@ func (s *ApprovalService) RetryExecution(ctx context.Context, op auth.Principal,
 		})
 	}
 
-	return s.executeApprovalAction(ctx, rec, rec.DecisionNote)
+	actorName := cmp.Or(strings.TrimSpace(op.Name), strings.TrimSpace(op.Email), op.SubjectID.String())
+	return s.executeApprovalAction(ctx, rec, actorName, rec.DecisionNote)
 }
 
-func (s *ApprovalService) executeApprovalAction(ctx context.Context, decided sqlc.Approval, note string) (DecisionOutcome, error) {
+func (s *ApprovalService) executeApprovalAction(ctx context.Context, decided sqlc.Approval, actorName, note string) (DecisionOutcome, error) {
 	wsID := uuid.UUID(decided.WorkspaceID.Bytes)
 	convID := uuid.UUID(decided.ConversationID.Bytes)
 	appID := uuid.UUID(decided.ID.Bytes)
@@ -395,6 +439,9 @@ func (s *ApprovalService) executeApprovalAction(ctx context.Context, decided sql
 			}
 		}
 		s.publishDecision(ctx, wsID, convID, appID, "approved", execStatus, note, uncertain)
+		if decided.Kind == string(KindApproval) {
+			s.notifyApprovalAsync(buildApprovalEventFromRecord("decided", decided, actorName, decided.DecidedByID, "approved", execStatus, execErr.Error(), note))
+		}
 		return DecisionOutcome{
 			Approval:     decided,
 			Uncertain:    uncertain,
@@ -418,6 +465,9 @@ func (s *ApprovalService) executeApprovalAction(ctx context.Context, decided sql
 			map[string]any{"approval_id": appID.String(), "tool_name": decided.ToolName})
 	}
 	s.publishDecision(ctx, wsID, convID, appID, "approved", "succeeded", note, false)
+	if decided.Kind == string(KindApproval) {
+		s.notifyApprovalAsync(buildApprovalEventFromRecord("decided", decided, actorName, decided.DecidedByID, "approved", "succeeded", "", note))
+	}
 
 	return DecisionOutcome{
 		Approval:        decided,
@@ -552,4 +602,96 @@ func (s *ApprovalService) ListByConversation(ctx context.Context, workspaceID, c
 		return nil, apperror.Internal("list conversation approvals", err)
 	}
 	return rows, nil
+}
+
+func (s *ApprovalService) notifyApprovalAsync(ev ApprovalEvent) {
+	s.notifierMu.RLock()
+	notifier := s.notifier
+	s.notifierMu.RUnlock()
+	if notifier == nil {
+		return
+	}
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("approval notifier panicked", "approval_id", ev.ApprovalID.String(), "panic", r)
+			}
+		}()
+		nCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		notifier(nCtx, ev)
+	}()
+}
+
+func buildApprovalEventFromRecord(eventType string, rec sqlc.Approval, actorName, actorID, status, execStatus, errMsg, note string) ApprovalEvent {
+	var args map[string]any
+	_ = json.Unmarshal(rec.Arguments, &args)
+	var cont struct {
+		BuyerExternalID string `json:"buyer_external_id"`
+	}
+	_ = json.Unmarshal(rec.ContinuationState, &cont)
+
+	var expiresAt *time.Time
+	if rec.ExpiresAt.Valid {
+		t := rec.ExpiresAt.Time
+		expiresAt = &t
+	}
+	return ApprovalEvent{
+		EventType:       eventType,
+		WorkspaceID:     uuid.UUID(rec.WorkspaceID.Bytes),
+		ConversationID:  uuid.UUID(rec.ConversationID.Bytes),
+		ApprovalID:      uuid.UUID(rec.ID.Bytes),
+		ToolName:        rec.ToolName,
+		Summary:         rec.Summary,
+		OrderID:         stringArg(args, "order_id"),
+		Reason:          stringArg(args, "reason"),
+		AmountCNY:       floatArg(args, "amount_cny", "amount", "refund_amount"),
+		BuyerExternalID: cont.BuyerExternalID,
+		Status:          status,
+		ExecutionStatus: execStatus,
+		ErrorMessage:    errMsg,
+		ActorName:       actorName,
+		ActorID:         actorID,
+		DecisionNote:    note,
+		ExpiresAt:       expiresAt,
+	}
+}
+
+func stringArg(m map[string]any, key string) string {
+	if len(m) == 0 {
+		return ""
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return strings.TrimSpace(s)
+	}
+	return strings.TrimSpace(fmt.Sprint(v))
+}
+
+func floatArg(m map[string]any, keys ...string) float64 {
+	if len(m) == 0 {
+		return 0
+	}
+	for _, k := range keys {
+		v, ok := m[k]
+		if !ok || v == nil {
+			continue
+		}
+		switch n := v.(type) {
+		case float64:
+			return n
+		case int:
+			return float64(n)
+		case int64:
+			return float64(n)
+		case string:
+			if f, err := strconv.ParseFloat(strings.TrimSpace(n), 64); err == nil {
+				return f
+			}
+		}
+	}
+	return 0
 }

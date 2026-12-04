@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,21 +28,22 @@ import (
 // Phase4Handler exposes multimodal attachments, embed widget SDK, settings center,
 // multi-channel webhook adapter, visitor long-term memories, automations, and multi-workspace switching.
 type Phase4Handler struct {
-	queries          *sqlc.Queries
-	authSvc          *auth.Service
-	attachSvc        *attachments.Service
-	settingsSvc      *settings.Service
-	memorySvc        *memory.Service
-	automationSvc    *automation.Service
-	provisioner      *provision.Provisioner
-	convSvc          *conversation.Service
-	channelRegistry  *channel.Registry
-	dedupStore       *channel.DedupStore
-	outboxSvc        *channel.OutboxService
-	imManager        *channel.IMManager
-	visitorAppURL    string
-	wecomKFURL       string
-	onOperatorOnline func(workspaceID uuid.UUID)
+	queries              *sqlc.Queries
+	authSvc              *auth.Service
+	attachSvc            *attachments.Service
+	settingsSvc          *settings.Service
+	memorySvc            *memory.Service
+	automationSvc        *automation.Service
+	provisioner          *provision.Provisioner
+	convSvc              *conversation.Service
+	channelRegistry      *channel.Registry
+	dedupStore           *channel.DedupStore
+	outboxSvc            *channel.OutboxService
+	imManager            *channel.IMManager
+	visitorAppURL        string
+	wecomKFURL           string
+	onOperatorOnline     func(workspaceID uuid.UUID)
+	approvalNotifyTester func(ctx context.Context, ch sqlc.Channel, actorName string) error
 }
 
 // ConfigureChannels wires the Vera 2.0 channel adapter registry, inbound deduplicator, and durable outbox.
@@ -64,6 +66,11 @@ func (h *Phase4Handler) SetOperatorOnlineHook(fn func(workspaceID uuid.UUID)) {
 // SetWeComKFURL configures the optional public WeCom Customer Service entry URL returned in widget config.
 func (h *Phase4Handler) SetWeComKFURL(url string) {
 	h.wecomKFURL = strings.TrimSpace(url)
+}
+
+// SetApprovalNotifyTester registers a synchronous test-card sender for Feishu / Lark approval notifications.
+func (h *Phase4Handler) SetApprovalNotifyTester(fn func(ctx context.Context, ch sqlc.Channel, actorName string) error) {
+	h.approvalNotifyTester = fn
 }
 
 func NewPhase4Handler(

@@ -113,6 +113,31 @@ func (h *Phase4Handler) DeleteChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+// TestChannelApprovalNotify sends a synchronous sample approval card using the channel's saved Feishu/Lark notification targets.
+func (h *Phase4Handler) TestChannelApprovalNotify(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "渠道编号无效"))
+		return
+	}
+	ch, err := h.settingsSvc.GetChannel(r.Context(), id)
+	if err != nil || !ch.WorkspaceID.Valid || uuid.UUID(ch.WorkspaceID.Bytes) != p.WorkspaceID {
+		apperror.WriteHTTP(w, apperror.NotFound("channel_not_found", "渠道不存在"))
+		return
+	}
+	if h.approvalNotifyTester == nil {
+		apperror.WriteHTTP(w, apperror.Internal("approval_notifier_unconfigured", errors.New("approval notify tester is not configured")))
+		return
+	}
+	actorName := cmp.Or(strings.TrimSpace(p.Name), strings.TrimSpace(p.Email), p.SubjectID.String())
+	if err := h.approvalNotifyTester(r.Context(), ch, actorName); err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
+}
+
 // HandleChannelWebhook receives normalized inbound messages from Feishu / WeCom / WeCom KF / WeChat MP / Generic Webhook
 // via internal/channel.Registry + DedupStore, routes them into the workspace Conversation Queue + AI Assistant,
 // and durably enqueues outbound channel replies via OutboxService.

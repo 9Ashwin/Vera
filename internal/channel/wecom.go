@@ -340,19 +340,7 @@ func (a *WeComAdapter) Send(ctx context.Context, cfg ChannelConfig, msg Outbound
 		if openKfID == "" {
 			return NewNonRetryableError("missing_open_kf_id", 0, errors.New("wecom_kf send requires open_kf_id"))
 		}
-		endpoint := fmt.Sprintf("%s/cgi-bin/kf/send_msg?access_token=%s", baseURL, url.QueryEscape(token))
-		body, err := a.http.postJSON(ctx, endpoint, nil, map[string]any{
-			"touser":    toUser,
-			"open_kfid": openKfID,
-			"msgtype":   "text",
-			"text": map[string]string{
-				"content": text,
-			},
-		}, "wecom kf send_msg")
-		if err != nil {
-			return err
-		}
-		return checkWeChatErrCode(body, "wecom kf send_msg")
+		return a.sendKFMessage(ctx, baseURL, token, openKfID, toUser, text)
 	}
 
 	// Standard WeCom app message send.
@@ -431,6 +419,69 @@ func (a *WeComAdapter) TransferKFServicer(ctx context.Context, cfg ChannelConfig
 		return err
 	}
 	return checkWeChatErrCode(body, "wecom kf service_state trans")
+}
+
+// sendKFMessage sends a WeCom KF text reply and automatically claims new waiting sessions
+// (service_state=0 -> 1) when WeCom responds with errcode=95003 before retrying once.
+func (a *WeComAdapter) sendKFMessage(ctx context.Context, baseURL, token, openKfID, toUser, text string) error {
+	sendOnce := func() ([]byte, int, error) {
+		endpoint := fmt.Sprintf("%s/cgi-bin/kf/send_msg?access_token=%s", baseURL, url.QueryEscape(token))
+		body, err := a.http.postJSON(ctx, endpoint, nil, map[string]any{
+			"touser":    toUser,
+			"open_kfid": openKfID,
+			"msgtype":   "text",
+			"text":      map[string]string{"content": text},
+		}, "wecom kf send_msg")
+		if err != nil {
+			return nil, 0, err
+		}
+		var meta struct {
+			ErrCode int `json:"errcode"`
+		}
+		_ = json.Unmarshal(body, &meta)
+		return body, meta.ErrCode, nil
+	}
+
+	body, errCode, err := sendOnce()
+	if err != nil {
+		return err
+	}
+	if errCode == 95003 && a.claimNewKFSession(ctx, baseURL, token, openKfID, toUser) {
+		retryBody, _, rErr := sendOnce()
+		if rErr != nil {
+			return rErr
+		}
+		return checkWeChatErrCode(retryBody, "wecom kf send_msg")
+	}
+	return checkWeChatErrCode(body, "wecom kf send_msg")
+}
+
+func (a *WeComAdapter) claimNewKFSession(ctx context.Context, baseURL, token, openKfID, toUser string) bool {
+	stateEndpoint := fmt.Sprintf("%s/cgi-bin/kf/service_state/get?access_token=%s", baseURL, url.QueryEscape(token))
+	stateBody, err := a.http.postJSON(ctx, stateEndpoint, nil, map[string]string{
+		"open_kfid":       openKfID,
+		"external_userid": toUser,
+	}, "wecom kf service_state get")
+	if err != nil {
+		return false
+	}
+	var stateResp struct {
+		ErrCode      int `json:"errcode"`
+		ServiceState int `json:"service_state"`
+	}
+	if err := json.Unmarshal(stateBody, &stateResp); err != nil || stateResp.ErrCode != 0 || stateResp.ServiceState != 0 {
+		return false
+	}
+	transEndpoint := fmt.Sprintf("%s/cgi-bin/kf/service_state/trans?access_token=%s", baseURL, url.QueryEscape(token))
+	transBody, err := a.http.postJSON(ctx, transEndpoint, nil, map[string]any{
+		"open_kfid":       openKfID,
+		"external_userid": toUser,
+		"service_state":   1,
+	}, "wecom kf service_state trans")
+	if err != nil {
+		return false
+	}
+	return checkWeChatErrCode(transBody, "wecom kf service_state trans") == nil
 }
 
 // DownloadFile fetches an inbound WeCom image or file from either an encrypted URL or cgi-bin/media/get.
