@@ -266,17 +266,25 @@ func (b *imTurnBridge) RunStream(ctx context.Context, req channel.IMTurnRequest,
 			allowedTools = resolvedProfile.AllowedTools
 		}
 	}
+	var kbCategories []string
+	var profileSlug string
+	if resolvedProfile != nil {
+		kbCategories = resolvedProfile.KBCategories
+		profileSlug = resolvedProfile.Slug
+	}
 
 	var reply strings.Builder
 	for evt, sErr := range b.engine.RunStream(runCtx, assistant.RunInput{
-		WorkspaceID:     req.WorkspaceID,
-		ConversationID:  req.ConversationID,
-		VisitorID:       req.VisitorID,
-		BuyerExternalID: req.Message.ExternalUserID,
-		UserMessage:     msgText,
-		AllowedTools:    allowedTools,
-		Instructions:    instructions,
-		MemoryEnabled:   &profileMemoryEnabled,
+		WorkspaceID:      req.WorkspaceID,
+		ConversationID:   req.ConversationID,
+		VisitorID:        req.VisitorID,
+		BuyerExternalID:  req.Message.ExternalUserID,
+		UserMessage:      msgText,
+		AllowedTools:     allowedTools,
+		KBCategories:     kbCategories,
+		AgentProfileSlug: profileSlug,
+		Instructions:     instructions,
+		MemoryEnabled:    &profileMemoryEnabled,
 	}) {
 		if _, canceled := realtime.CancelReason(context.Cause(runCtx)); canceled {
 			return channel.IMTurnResult{Superseded: true}, nil

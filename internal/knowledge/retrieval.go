@@ -16,10 +16,14 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
-// Search executes two-stage hybrid retrieval:
-// Stage 1: Concurrent ParadeDB jieba BM25 + pgvector Cosine Similarity fused via RRF (with FAQ boost & expiry filtering).
-// Stage 2 (optional): Cross-Encoder Reranker over top-12 RRF candidates with graceful RRF fallback.
-func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query string, topK int) (resultHits []SearchHit, resultErr error) {
+// Search executes two-stage hybrid retrieval across all workspace knowledge categories.
+func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query string, topK int) ([]SearchHit, error) {
+	return s.SearchScoped(ctx, workspaceID, query, topK, nil)
+}
+
+// SearchScoped executes two-stage hybrid retrieval filtered to the specified KB categories (if non-empty),
+// followed by MMR deduplication, FAQ full-answer hydration, and short-chunk neighbor expansion.
+func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query string, topK int, categories []string) (resultHits []SearchHit, resultErr error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, nil
@@ -27,6 +31,8 @@ func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query strin
 	if topK <= 0 || topK > 10 {
 		topK = 4
 	}
+	cleanCats := normalizeCategoryFilter(categories)
+
 	ctx, span := telemetry.StartChildObservation(ctx, "hybrid-knowledge-search", "retriever", query, "")
 	defer func() {
 		titles := make([]string, 0, len(resultHits))
@@ -43,42 +49,51 @@ func (s *Service) Search(ctx context.Context, workspaceID uuid.UUID, query strin
 	var bm25Hits, vecHits []SearchHit
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		bm25Hits = s.searchBM25(ctx, workspaceID, query, candidateLimit)
+		bm25Hits = s.searchBM25(ctx, workspaceID, query, candidateLimit, cleanCats)
 	})
 	wg.Go(func() {
-		vecHits = s.searchVector(ctx, workspaceID, query, candidateLimit)
+		vecHits = s.searchVector(ctx, workspaceID, query, candidateLimit, cleanCats)
 	})
 	wg.Wait()
 
 	if len(bm25Hits) > 0 || len(vecHits) > 0 {
-		stage1Limit := topK
+		stage1Limit := max(topK*2, 8)
 		if s.reranker.Enabled() {
 			stage1Limit = max(topK*3, 12)
 		}
 		fused := fuseRRF(bm25Hits, vecHits, stage1Limit)
 		if len(fused) > 0 {
+			ranked := fused
 			if s.reranker.Enabled() && len(fused) > 1 {
 				rCtx, rSpan := telemetry.StartChildObservation(ctx, "cross-encoder-rerank", "retriever", query, "")
-				reranked, ok := s.reranker.Rerank(rCtx, query, fused, topK)
+				reranked, ok := s.reranker.Rerank(rCtx, query, fused, max(topK*2, topK))
 				if ok && len(reranked) > 0 {
 					rTitles := make([]string, 0, len(reranked))
 					for _, h := range reranked {
 						rTitles = append(rTitles, fmt.Sprintf("%s (%.2f)", h.Title, h.Score))
 					}
 					telemetry.FinishChildObservation(rSpan, strings.Join(rTitles, "; "), nil)
-					return reranked, nil
+					ranked = reranked
+				} else {
+					telemetry.FinishChildObservation(rSpan, "fallback-to-rrf", nil)
 				}
-				telemetry.FinishChildObservation(rSpan, "fallback-to-rrf", nil)
 			}
-			if len(fused) > topK {
-				fused = fused[:topK]
-			}
-			return fused, nil
+			diverse := SelectMMR(ranked, topK, defaultMMRLambda)
+			diverse = s.hydrateFAQAnswers(ctx, workspaceID, diverse)
+			diverse = s.expandShortDocumentChunks(ctx, workspaceID, diverse)
+			return diverse, nil
 		}
 	}
 
 	// Final CJK bigram scan safety fallback if database has unembedded legacy chunks.
-	return s.searchBigramFallback(ctx, workspaceID, query, topK)
+	fallbackHits, err := s.searchBigramFallback(ctx, workspaceID, query, max(topK*2, 8), cleanCats)
+	if err != nil {
+		return nil, err
+	}
+	fallbackHits = SelectMMR(fallbackHits, topK, defaultMMRLambda)
+	fallbackHits = s.hydrateFAQAnswers(ctx, workspaceID, fallbackHits)
+	fallbackHits = s.expandShortDocumentChunks(ctx, workspaceID, fallbackHits)
+	return fallbackHits, nil
 }
 
 func (s *Service) recordDocHitsAsync(workspaceID uuid.UUID, hits []SearchHit) {
@@ -107,22 +122,44 @@ func (s *Service) recordDocHitsAsync(workspaceID uuid.UUID, hits []SearchHit) {
 	}()
 }
 
-func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query string, limit int) []SearchHit {
+func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query string, limit int, categories []string) []SearchHit {
+	if s.pool == nil {
+		return nil
+	}
 	bm25Query := sanitizeBM25Query(query)
 	if bm25Query == "" {
 		return nil
 	}
-	// sqlc:ignore ParadeDB ||| and pdb.score operators are not parsed by sqlc
-	rows, err := s.pool.Query(ctx, `
-		SELECT c.id, c.doc_id, c.title, d.slug, d.category, d.doc_kind, c.content, pdb.score(c.id)::float8
-		FROM knowledge_chunks c
-		JOIN knowledge_docs d ON d.id = c.doc_id
-		WHERE c.workspace_id = $1
-		  AND (d.expires_at IS NULL OR d.expires_at > NOW())
-		  AND (c.content ||| $2 OR c.title ||| $2)
-		ORDER BY pdb.score(c.id) DESC
-		LIMIT $3
-	`, workspaceID, bm25Query, limit)
+	var (
+		rows pgxRows
+		err  error
+	)
+	if len(categories) > 0 {
+		// sqlc:ignore ParadeDB ||| and pdb.score operators are not parsed by sqlc
+		rows, err = s.pool.Query(ctx, `
+			SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content, pdb.score(c.id)::float8
+			FROM knowledge_chunks c
+			JOIN knowledge_docs d ON d.id = c.doc_id
+			WHERE c.workspace_id = $1
+			  AND (d.expires_at IS NULL OR d.expires_at > NOW())
+			  AND d.category = ANY($4::text[])
+			  AND (c.content ||| $2 OR c.title ||| $2)
+			ORDER BY pdb.score(c.id) DESC
+			LIMIT $3
+		`, workspaceID, bm25Query, limit, categories)
+	} else {
+		// sqlc:ignore ParadeDB ||| and pdb.score operators are not parsed by sqlc
+		rows, err = s.pool.Query(ctx, `
+			SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content, pdb.score(c.id)::float8
+			FROM knowledge_chunks c
+			JOIN knowledge_docs d ON d.id = c.doc_id
+			WHERE c.workspace_id = $1
+			  AND (d.expires_at IS NULL OR d.expires_at > NOW())
+			  AND (c.content ||| $2 OR c.title ||| $2)
+			ORDER BY pdb.score(c.id) DESC
+			LIMIT $3
+		`, workspaceID, bm25Query, limit)
+	}
 	if err != nil {
 		return nil
 	}
@@ -130,9 +167,13 @@ func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query s
 
 	var hits []SearchHit
 	for rows.Next() {
-		var h SearchHit
-		if scanErr := rows.Scan(&h.ChunkID, &h.DocID, &h.Title, &h.Slug, &h.Category, &h.DocKind, &h.Content, &h.Score); scanErr == nil {
+		var (
+			h        SearchHit
+			chunkIdx int32
+		)
+		if scanErr := rows.Scan(&h.ChunkID, &h.DocID, &chunkIdx, &h.Title, &h.Slug, &h.Category, &h.DocKind, &h.Content, &h.Score); scanErr == nil {
 			if h.Score >= 6.0 {
+				h.ChunkIndex = int(chunkIdx)
 				h.MatchType = "keyword"
 				hits = append(hits, h)
 			}
@@ -141,8 +182,46 @@ func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query s
 	return hits
 }
 
-func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query string, limit int) []SearchHit {
+type pgxRows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Close()
+}
+
+func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query string, limit int, categories []string) []SearchHit {
+	if s.queries == nil {
+		return nil
+	}
 	qVec := s.embedder.Embed(ctx, query)
+	var hits []SearchHit
+	if len(categories) > 0 {
+		rows, err := s.queries.SearchKnowledgeChunksVectorScoped(ctx, sqlc.SearchKnowledgeChunksVectorScopedParams{
+			WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
+			Embedding:   qVec,
+			Limit:       int32(limit),
+			Column4:     categories,
+		})
+		if err != nil {
+			return nil
+		}
+		for _, r := range rows {
+			if r.Sim >= 0.48 {
+				hits = append(hits, SearchHit{
+					ChunkID:    uuid.UUID(r.ID.Bytes),
+					DocID:      uuid.UUID(r.DocID.Bytes),
+					ChunkIndex: int(r.ChunkIndex),
+					Title:      r.Title,
+					Slug:       r.Slug,
+					Category:   r.Category,
+					DocKind:    r.DocKind,
+					Content:    r.Content,
+					Score:      r.Sim,
+					MatchType:  "semantic",
+				})
+			}
+		}
+		return hits
+	}
 	rows, err := s.queries.SearchKnowledgeChunksVector(ctx, sqlc.SearchKnowledgeChunksVectorParams{
 		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
 		Embedding:   qVec,
@@ -151,19 +230,19 @@ func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query
 	if err != nil {
 		return nil
 	}
-	var hits []SearchHit
 	for _, r := range rows {
 		if r.Sim >= 0.48 {
 			hits = append(hits, SearchHit{
-				ChunkID:   uuid.UUID(r.ID.Bytes),
-				DocID:     uuid.UUID(r.DocID.Bytes),
-				Title:     r.Title,
-				Slug:      r.Slug,
-				Category:  r.Category,
-				DocKind:   r.DocKind,
-				Content:   r.Content,
-				Score:     r.Sim,
-				MatchType: "semantic",
+				ChunkID:    uuid.UUID(r.ID.Bytes),
+				DocID:      uuid.UUID(r.DocID.Bytes),
+				ChunkIndex: int(r.ChunkIndex),
+				Title:      r.Title,
+				Slug:       r.Slug,
+				Category:   r.Category,
+				DocKind:    r.DocKind,
+				Content:    r.Content,
+				Score:      r.Sim,
+				MatchType:  "semantic",
 			})
 		}
 	}
@@ -225,7 +304,10 @@ func fuseRRF(bm25Hits, vecHits []SearchHit, topK int) []SearchHit {
 	return merged
 }
 
-func (s *Service) searchBigramFallback(ctx context.Context, workspaceID uuid.UUID, query string, topK int) ([]SearchHit, error) {
+func (s *Service) searchBigramFallback(ctx context.Context, workspaceID uuid.UUID, query string, topK int, categories []string) ([]SearchHit, error) {
+	if s.queries == nil {
+		return nil, nil
+	}
 	terms := extractSearchTerms(query)
 	if len(terms) == 0 {
 		return nil, nil
@@ -237,13 +319,17 @@ func (s *Service) searchBigramFallback(ctx context.Context, workspaceID uuid.UUI
 
 	var scored []SearchHit
 	for _, r := range rows {
+		if len(categories) > 0 && !categoryAllowed(r.Category, categories) {
+			continue
+		}
 		h := SearchHit{
-			ChunkID:  uuid.UUID(r.ID.Bytes),
-			DocID:    uuid.UUID(r.DocID.Bytes),
-			Title:    r.Title,
-			Slug:     r.Slug,
-			Category: r.Category,
-			Content:  r.Content,
+			ChunkID:    uuid.UUID(r.ID.Bytes),
+			DocID:      uuid.UUID(r.DocID.Bytes),
+			ChunkIndex: int(r.ChunkIndex),
+			Title:      r.Title,
+			Slug:       r.Slug,
+			Category:   r.Category,
+			Content:    r.Content,
 		}
 		haystack := strings.ToLower(h.Title + "\n" + h.Content)
 		matches := 0
@@ -269,8 +355,117 @@ func (s *Service) searchBigramFallback(ctx context.Context, workspaceID uuid.UUI
 	return scored, nil
 }
 
+func (s *Service) hydrateFAQAnswers(ctx context.Context, workspaceID uuid.UUID, hits []SearchHit) []SearchHit {
+	if s.queries == nil || len(hits) == 0 {
+		return hits
+	}
+	seen := make(map[uuid.UUID]bool)
+	docUUIDs := make([]pgtype.UUID, 0)
+	for _, h := range hits {
+		if h.DocKind != "faq" || h.DocID == uuid.Nil || seen[h.DocID] {
+			continue
+		}
+		seen[h.DocID] = true
+		docUUIDs = append(docUUIDs, pgtype.UUID{Bytes: h.DocID, Valid: true})
+	}
+	if len(docUUIDs) == 0 {
+		return hits
+	}
+	docs, err := s.queries.GetKnowledgeDocsByIDs(ctx, sqlc.GetKnowledgeDocsByIDsParams{
+		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
+		Column2:     docUUIDs,
+	})
+	if err != nil || len(docs) == 0 {
+		return hits
+	}
+	byID := make(map[uuid.UUID]sqlc.KnowledgeDoc, len(docs))
+	for _, d := range docs {
+		byID[uuid.UUID(d.ID.Bytes)] = d
+	}
+	for i := range hits {
+		if hits[i].DocKind != "faq" {
+			continue
+		}
+		if d, ok := byID[hits[i].DocID]; ok {
+			hits[i].Content = formatHydratedFAQ(d.Title, d.Content)
+		}
+	}
+	return hits
+}
+
+func formatHydratedFAQ(title, answer string) string {
+	return fmt.Sprintf("Standard Question: %s\nAnswer:\n%s", strings.TrimSpace(title), strings.TrimSpace(answer))
+}
+
+func (s *Service) expandShortDocumentChunks(ctx context.Context, workspaceID uuid.UUID, hits []SearchHit) []SearchHit {
+	const (
+		shortChunkRuneThreshold = 260
+		expandedMaxRunes        = 900
+	)
+	if s.queries == nil || len(hits) == 0 {
+		return hits
+	}
+	wsUUID := pgtype.UUID{Bytes: workspaceID, Valid: true}
+	for i := range hits {
+		h := &hits[i]
+		if h.DocKind == "faq" || h.DocID == uuid.Nil || h.ChunkIndex < 0 {
+			continue
+		}
+		if len([]rune(strings.TrimSpace(h.Content))) >= shortChunkRuneThreshold {
+			continue
+		}
+		lo := int32(max(h.ChunkIndex-1, 0))
+		hi := int32(h.ChunkIndex + 1)
+		adj, err := s.queries.ListAdjacentKnowledgeChunks(ctx, sqlc.ListAdjacentKnowledgeChunksParams{
+			DocID:        pgtype.UUID{Bytes: h.DocID, Valid: true},
+			WorkspaceID:  wsUUID,
+			ChunkIndex:   lo,
+			ChunkIndex_2: hi,
+		})
+		if err != nil || len(adj) <= 1 {
+			continue
+		}
+		var parts []string
+		seen := make(map[string]bool, len(adj))
+		for _, c := range adj {
+			trimmed := strings.TrimSpace(c.Content)
+			if trimmed == "" || seen[trimmed] {
+				continue
+			}
+			seen[trimmed] = true
+			parts = append(parts, trimmed)
+		}
+		if len(parts) > 1 {
+			merged := strings.Join(parts, "\n\n")
+			h.Content, _ = truncateRunes(merged, expandedMaxRunes)
+		}
+	}
+	return hits
+}
+
+func normalizeCategoryFilter(categories []string) []string {
+	if len(categories) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(categories))
+	out := make([]string, 0, len(categories))
+	for _, c := range categories {
+		trimmed := strings.TrimSpace(c)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, trimmed)
+	}
+	return out
+}
+
 // buildIndexChunks produces indexable chunks with heading breadcrumbs & sliding overlap
-// for documents, or unified Q&A + similar-question chunks for structured FAQs.
+// for documents, or question-only chunks for structured FAQs (full answers are hydrated on retrieval).
 func buildIndexChunks(title, content, docKind string, similarQuestions []string) []string {
 	if docKind == "faq" {
 		var sb strings.Builder
@@ -283,8 +478,7 @@ func buildIndexChunks(title, content, docKind string, similarQuestions []string)
 				}
 			}
 		}
-		fmt.Fprintf(&sb, "\nAnswer:\n%s", strings.TrimSpace(content))
-		return chunkMarkdownWithBreadcrumbs(title, sb.String())
+		return chunkMarkdownWithBreadcrumbs(title, strings.TrimSpace(sb.String()))
 	}
 	return chunkMarkdownWithBreadcrumbs(title, content)
 }

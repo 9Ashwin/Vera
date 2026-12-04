@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,8 +15,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
+	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/genai"
 )
 
 func buildMinimalValidPDF(lines []string) []byte {
@@ -305,5 +310,149 @@ func TestFormatRetrievedPoliciesAndFollowUpDisambiguation(t *testing.T) {
 	standalone := "Can you explain the exact corporate VAT invoice issuance window and required billing details for electronics?"
 	if got := DisambiguateFollowUpQuery(standalone, "previous unrelated order"); got != standalone {
 		t.Fatalf("expected long standalone query to remain untouched, got %q", got)
+	}
+}
+
+func TestSelectMMRDeduplicatesAndPreservesComplement(t *testing.T) {
+	hits := []SearchHit{
+		{
+			ChunkID: uuid.New(),
+			DocID:   uuid.New(),
+			Title:   "7天无理由退货政策",
+			Content: "自签收次日起7天内商品完好可申请无理由退货，运费由买家承担或使用退货包运费。",
+			Score:   9.8,
+		},
+		{
+			ChunkID: uuid.New(),
+			DocID:   uuid.New(),
+			Title:   "7天无理由退货政策",
+			Content: "自签收次日起7天内商品完好可申请无理由退货，运费由买家承担（含退货包运费服务）。",
+			Score:   9.5,
+		},
+		{
+			ChunkID: uuid.New(),
+			DocID:   uuid.New(),
+			Title:   "企业增值税发票开具时效",
+			Content: "确认收货后3个工作日内系统自动开具电子增值税普通发票并发送至下单邮箱。",
+			Score:   8.0,
+		},
+	}
+
+	selected := SelectMMR(hits, 2, 0.7)
+	if len(selected) != 2 {
+		t.Fatalf("expected 2 MMR hits, got %d", len(selected))
+	}
+	if selected[0].ChunkID != hits[0].ChunkID {
+		t.Fatalf("first MMR hit should be top relevance, got %s", selected[0].Title)
+	}
+	if selected[1].Title != "企业增值税发票开具时效" {
+		t.Fatalf("second MMR hit should favor complementary topic over near-duplicate chunk, got %q", selected[1].Title)
+	}
+}
+
+func TestBuildIndexChunksFAQQuestionOnlyAndCategoryScope(t *testing.T) {
+	chunks := buildIndexChunks(
+		"7天无理由退货由谁承担运费？",
+		"这是很长的答案正文：若购买时含运费险则由保险公司赔付首重，其余场景按平台规则计算。",
+		"faq",
+		[]string{"退货运费谁出", "无理由退货包邮吗"},
+	)
+	if len(chunks) != 1 {
+		t.Fatalf("expected 1 question-only FAQ chunk, got %d", len(chunks))
+	}
+	if !strings.Contains(chunks[0], "Standard Question: 7天无理由退货由谁承担运费？") || !strings.Contains(chunks[0], "退货运费谁出") {
+		t.Fatalf("expected standard & similar questions in FAQ chunk, got %q", chunks[0])
+	}
+	if strings.Contains(chunks[0], "这是很长的答案正文") {
+		t.Fatalf("FAQ index chunk must stay question-only without answer noise, got %q", chunks[0])
+	}
+
+	hydrated := formatHydratedFAQ("7天无理由退货由谁承担运费？", "按官方运费规则赔付。")
+	if !strings.Contains(hydrated, "Standard Question:") || !strings.Contains(hydrated, "Answer:\n按官方运费规则赔付。") {
+		t.Fatalf("unexpected hydrated FAQ format: %q", hydrated)
+	}
+
+	// Category scoping rules for agentic tools
+	cats, err := resolveToolCategories([]string{"Returns & Refunds", "Claims & Replacements"}, "")
+	if err != nil || len(cats) != 2 {
+		t.Fatalf("expected profile categories returned, got %v, err=%v", cats, err)
+	}
+	if _, err := resolveToolCategories([]string{"Returns & Refunds"}, "VIP Lounge"); err == nil {
+		t.Fatal("expected error when requested category escapes profile scope")
+	}
+}
+
+type mockScopedRetriever struct {
+	calledScoped bool
+	lastCats     []string
+}
+
+func (m *mockScopedRetriever) Search(_ context.Context, _ uuid.UUID, _ string, _ int) ([]SearchHit, error) {
+	return nil, nil
+}
+
+func (m *mockScopedRetriever) SearchScoped(_ context.Context, _ uuid.UUID, _ string, _ int, categories []string) ([]SearchHit, error) {
+	m.calledScoped = true
+	m.lastCats = categories
+	return []SearchHit{
+		{
+			ChunkID: uuid.New(),
+			DocID:   uuid.New(),
+			Title:   "Damaged Item Claim",
+			Slug:    "damaged-claim",
+			Content: "48h report window.",
+			Score:   9.0,
+		},
+	}, nil
+}
+
+func TestScopedRAGContextProviderReadsTurnContext(t *testing.T) {
+	llm := &kbTestStubLLM{answer: "Damaged items can be claimed within 48 hours."}
+	router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{Primary: llm})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := assistant.NewEngine(router, nil)
+	ret := &mockScopedRetriever{}
+	wsID := uuid.New()
+	RegisterProviders(eng, ret, wsID)
+
+	var sawCitations bool
+	for ev, sErr := range eng.RunStream(context.Background(), assistant.RunInput{
+		WorkspaceID:    wsID,
+		ConversationID: uuid.New(),
+		KBCategories:   []string{"Claims & Replacements"},
+		UserMessage:    "damaged item",
+	}) {
+		if sErr != nil {
+			t.Fatalf("RunStream error: %v", sErr)
+		}
+		if ev.Type == "CUSTOM" && ev.Name == "CITATIONS" {
+			sawCitations = true
+		}
+	}
+
+	if !ret.calledScoped || len(ret.lastCats) != 1 || ret.lastCats[0] != "Claims & Replacements" {
+		t.Fatalf("expected RAG ContextProvider to forward KBCategories into SearchScoped, got %+v", ret)
+	}
+	if !sawCitations {
+		t.Fatal("expected CITATIONS event emitted by scoped RAG ContextProvider")
+	}
+}
+
+type kbTestStubLLM struct {
+	answer string
+}
+
+func (s *kbTestStubLLM) Name() string { return "kb-stub" }
+func (s *kbTestStubLLM) Capabilities() model.Capabilities {
+	return model.Capabilities{}
+}
+func (s *kbTestStubLLM) GenerateContent(_ context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		yield(&model.LLMResponse{
+			Content:      genai.NewContentFromText(s.answer, genai.RoleModel),
+			TurnComplete: true,
+		}, nil)
 	}
 }

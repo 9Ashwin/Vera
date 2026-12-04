@@ -119,6 +119,9 @@ type AgentRun struct {
 	TraceID          string             `json:"trace_id"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	TtftMs           int64              `json:"ttft_ms"`
+	VisitorID        pgtype.UUID        `json:"visitor_id"`
+	EstimatedCostUsd float64            `json:"estimated_cost_usd"`
+	CacheHit         bool               `json:"cache_hit"`
 }
 
 type ApiKey struct {
@@ -166,6 +169,11 @@ type Approval struct {
 	DecidedAt         pgtype.Timestamptz `json:"decided_at"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
+	ExecutionStatus   string             `json:"execution_status"`
+	ExecutionError    string             `json:"execution_error"`
+	ExecutionAttempts int32              `json:"execution_attempts"`
+	ExecutedAt        pgtype.Timestamptz `json:"executed_at"`
 }
 
 type Attachment struct {
@@ -315,6 +323,18 @@ type ConversationQaReport struct {
 	ReviewerStatus   string             `json:"reviewer_status"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CsatSurvey struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	VisitorID      pgtype.UUID        `json:"visitor_id"`
+	Status         string             `json:"status"`
+	Score          pgtype.Int4        `json:"score"`
+	Comment        string             `json:"comment"`
+	InvitedAt      pgtype.Timestamptz `json:"invited_at"`
+	SubmittedAt    pgtype.Timestamptz `json:"submitted_at"`
 }
 
 type DeskMacro struct {
@@ -585,6 +605,22 @@ type RefreshToken struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type SemanticCacheEntry struct {
+	ID           pgtype.UUID        `json:"id"`
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	ProfileSlug  string             `json:"profile_slug"`
+	KbGeneration int32              `json:"kb_generation"`
+	QueryHash    string             `json:"query_hash"`
+	QueryText    string             `json:"query_text"`
+	ResponseText string             `json:"response_text"`
+	Citations    json.RawMessage    `json:"citations"`
+	Embedding    pgvector.Vector    `json:"embedding"`
+	HitCount     int32              `json:"hit_count"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SkillGroup struct {
 	ID                  pgtype.UUID        `json:"id"`
 	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
@@ -783,6 +819,13 @@ type WorkspaceSetting struct {
 	MemoryExtractDelaySeconds int32              `json:"memory_extract_delay_seconds"`
 	MemoryVectorRecall        bool               `json:"memory_vector_recall"`
 	MemoryInstructions        string             `json:"memory_instructions"`
+	PiiMaskingEnabled         bool               `json:"pii_masking_enabled"`
+	SensitiveWords            json.RawMessage    `json:"sensitive_words"`
+	ApprovalTimeoutMinutes    int32              `json:"approval_timeout_minutes"`
+	SemanticCacheEnabled      bool               `json:"semantic_cache_enabled"`
+	KbGeneration              int32              `json:"kb_generation"`
+	DailyTokenQuota           int64              `json:"daily_token_quota"`
+	VisitorDailyTurnQuota     int32              `json:"visitor_daily_turn_quota"`
 }
 
 type WorkspaceSkill struct {

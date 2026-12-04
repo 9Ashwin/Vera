@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import {
   Activity,
   BookPlus,
@@ -7,9 +7,12 @@ import {
   ClipboardList,
   Clock,
   Cpu,
+  DollarSign,
   FlaskConical,
+  Play,
   ShieldAlert,
   ShieldCheck,
+  Star,
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react'
@@ -33,6 +36,7 @@ interface DeskContext {
 
 export function DeskMetricsPage() {
   const { token, operator } = useOutletContext<DeskContext>()
+  const navigate = useNavigate()
   const { t } = useI18n()
   const [tab, setTab] = useState<'overview' | 'qa'>('overview')
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null)
@@ -298,6 +302,96 @@ export function DeskMetricsPage() {
                 />
               </div>
 
+              <div className="grid gap-4 md:grid-cols-2">
+                <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
+                  <div className="flex items-center justify-between border-b border-[rgba(16,27,30,0.09)] pb-3">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[#101B1E]">
+                      <DollarSign className="h-4 w-4 text-[var(--primary)]" />
+                      {t('metrics.costCacheTitle')}
+                    </div>
+                    <span className="text-[12px] text-[#64767E] tabular-nums">
+                      {t('metrics.cacheHitRate', { rate: ((s?.cache_hit_rate ?? 0) * 100).toFixed(1) })}
+                    </span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <div className="text-[#64767E]">{t('metrics.totalCostLabel')}</div>
+                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                        ${(s?.total_cost_usd ?? 0).toFixed(4)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#64767E]">{t('metrics.todayCostLabel')}</div>
+                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                        ${(s?.today_cost_usd ?? 0).toFixed(4)}
+                      </div>
+                      <div className="text-[11px] text-[#64767E] tabular-nums">
+                        {t('metrics.todayTokens', { count: s?.today_tokens ?? 0 })}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#64767E]">{t('metrics.cacheHitsLabel')}</div>
+                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                        {s?.cache_hits ?? 0}
+                      </div>
+                      <div className="text-[11px] text-[#64767E] tabular-nums">
+                        {t('metrics.todayRuns', { count: s?.today_runs ?? 0 })}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
+                  <div className="flex items-center justify-between border-b border-[rgba(16,27,30,0.09)] pb-3">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[#101B1E]">
+                      <Star className="h-4 w-4 text-amber-500" />
+                      {t('metrics.csatTitle')}
+                    </div>
+                    <span className="text-[12px] text-[#64767E] tabular-nums">
+                      {t('metrics.csatResponseRate', {
+                        submitted: metrics?.csat?.submitted ?? 0,
+                        invited: metrics?.csat?.invited ?? 0,
+                        rate: ((metrics?.csat?.response_rate ?? 0) * 100).toFixed(0),
+                      })}
+                    </span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <div className="text-[#64767E]">{t('metrics.csatAvgScore')}</div>
+                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                        {metrics?.csat?.submitted ? `${metrics.csat.avg_score.toFixed(2)} / 5` : '-'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#64767E]">{t('metrics.csatPositiveRate')}</div>
+                      <div className="mt-1 text-base font-semibold text-[#0F7B55] tabular-nums">
+                        {metrics?.csat?.submitted ? `${(metrics.csat.positive_rate * 100).toFixed(0)}%` : '-'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[#64767E]">{t('metrics.csatSubmittedLabel')}</div>
+                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                        {metrics?.csat?.submitted ?? 0}
+                      </div>
+                    </div>
+                  </div>
+                  {metrics?.csat?.recent && metrics.csat.recent.length > 0 && (
+                    <div className="mt-3 space-y-1.5 border-t border-[rgba(16,27,30,0.08)] pt-2.5 text-[12px]">
+                      {metrics.csat.recent.slice(0, 3).map((item) => (
+                        <div key={item.id} className="flex items-center justify-between gap-2 text-[#4A5A60]">
+                          <span className="truncate">
+                            ★{item.score ?? '-'} · {item.comment || t('metrics.csatNoComment')}
+                          </span>
+                          <span className="shrink-0 font-mono text-[11px] text-[#64767E]">
+                            #{item.conversation_id.slice(0, 8)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+
               {notice && (
                 <div className="rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-2.5 text-[13px] text-[var(--foreground)]">
                   {notice}
@@ -342,6 +436,16 @@ export function DeskMetricsPage() {
                         </div>
                         {row.status !== 'resolved' && (
                           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(`/desk/evals?replay=${encodeURIComponent(row.conversation_id)}`)
+                              }
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
+                            >
+                              <Play className="h-3.5 w-3.5" />
+                              {t('metrics.badcaseSafeReplay')}
+                            </button>
                             <button
                               type="button"
                               onClick={() => void handlePromoteToEval(row)}

@@ -199,9 +199,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   }
 
   const loadConversation = useCallback(async (tok: string, convId: string, silent = false) => {
-    const [detail, apps] = await Promise.all([
+    const [detail, apps, csat] = await Promise.all([
       visitorApi.getMessages(tok, convId),
       visitorApi.listApprovals(tok, convId),
+      visitorApi.getCSAT(tok, convId).catch(() => null),
     ])
     setActiveConv(detail.conversation)
     const nextMsgs = detail.messages ?? []
@@ -212,6 +213,17 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       return nextMsgs
     })
     setApprovals(apps)
+    if (csat) {
+      setCsatSubmitted(Boolean(csat.submitted))
+      if (csat.submitted && typeof csat.score === 'number') {
+        setCsatScore(csat.score)
+      }
+      if (csat.submitted && typeof csat.comment === 'string') {
+        setCsatComment(csat.comment)
+      }
+    } else if (!silent) {
+      setCsatSubmitted(false)
+    }
     if (detail.conversation.status === 'human_handling') {
       const opMsg = [...nextMsgs]
         .reverse()

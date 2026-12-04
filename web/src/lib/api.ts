@@ -8,11 +8,13 @@ import type {
   ChatMessage,
   Conversation,
   CRMProfileResponse,
+  CSATStatusResponse,
   DemoBuyer,
   EvalCase,
   EvalCaseResult,
   EvalCompareResult,
   EvalDataset,
+  EvalReplayResponse,
   EvalRun,
   FallbackRule,
   FeedbackRow,
@@ -177,6 +179,11 @@ export const visitorApi = {
         body: JSON.stringify({ approve, note }),
       },
     ),
+
+  getCSAT: (token: string, convId: string) =>
+    requestJSON<CSATStatusResponse>(`/api/v1/visitor/conversations/${convId}/csat`, {
+      headers: { 'X-Visitor-Token': token },
+    }),
 
   submitCSAT: (token: string, convId: string, score: number, comment = '') =>
     requestJSON<{ status: string }>(`/api/v1/visitor/conversations/${convId}/csat`, {
@@ -486,6 +493,15 @@ export const deskApi = {
       },
     ),
 
+  retryApprovalExecution: (token: string, approvalId: string) =>
+    requestJSON<{ approval: ApprovalRecord; uncertain?: boolean; error_message?: string }>(
+      `/api/v1/desk/approvals/${approvalId}/retry-execution`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+
   listKnowledge: (token: string) =>
     requestJSON<{ documents: KnowledgeDoc[] }>('/api/v1/desk/knowledge', {
       headers: { Authorization: `Bearer ${token}` },
@@ -766,6 +782,21 @@ export const deskApi = {
       `/api/v1/desk/evals/compare?run_a=${encodeURIComponent(runA)}&run_b=${encodeURIComponent(runB)}`,
       { headers: { Authorization: `Bearer ${token}` } },
     ),
+
+  replayEvalConversation: (
+    token: string,
+    payload: {
+      conversation_id: string
+      candidate_prompt?: string
+      candidate_profile_slug?: string
+      max_turns?: number
+    },
+  ) =>
+    requestJSON<EvalReplayResponse>('/api/v1/desk/evals/replay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
 
   // --- Phase 4: Settings, Channels, Memories, Automations, Workspaces ---
 

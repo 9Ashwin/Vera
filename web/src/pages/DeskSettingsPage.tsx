@@ -48,6 +48,7 @@ import type {
   MCPServerConfig,
   OperatorLoginResponse,
   Principal,
+  SensitiveWordRule,
   SkillGroup,
   WorkspaceSettings,
 } from '@/lib/types'
@@ -123,6 +124,8 @@ export function DeskSettingsPage() {
   const [settings, setSettings] = useState<WorkspaceSettings | null>(null)
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [promptsText, setPromptsText] = useState('')
+  const [newWordInput, setNewWordInput] = useState('')
+  const [newWordAction, setNewWordAction] = useState<SensitiveWordRule['action']>('mask')
 
   const [channels, setChannels] = useState<ChannelRecord[]>([])
   const [automations, setAutomations] = useState<AutomationRule[]>([])
@@ -231,6 +234,12 @@ export function DeskSettingsPage() {
         memory_extract_delay_seconds: settings.memory_extract_delay_seconds ?? 60,
         memory_vector_recall: settings.memory_vector_recall ?? true,
         memory_instructions: settings.memory_instructions ?? '',
+        pii_masking_enabled: settings.pii_masking_enabled ?? true,
+        sensitive_words: settings.sensitive_words ?? [],
+        approval_timeout_minutes: settings.approval_timeout_minutes ?? 60,
+        semantic_cache_enabled: settings.semantic_cache_enabled ?? false,
+        daily_token_quota: settings.daily_token_quota ?? 0,
+        visitor_daily_turn_quota: settings.visitor_daily_turn_quota ?? 0,
       })
       setSettings(res.settings)
       setApiKeyInput('')
@@ -1092,6 +1101,185 @@ export function DeskSettingsPage() {
                         placeholder={t('settings.memoryInstructionsPlaceholder')}
                         className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
                       />
+                    </div>
+                  </section>
+
+                  <section className="border-t border-[var(--border)] py-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-medium text-[var(--foreground)]">
+                          {t('settings.guardrailsTitle')}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                          {t('settings.guardrailsDesc')}
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] tabular-nums">
+                        {t('settings.kbGenerationBadge', { gen: settings.kb_generation ?? 1 })}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 space-y-3">
+                      <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5">
+                        <div>
+                          <div className="text-xs font-medium text-[var(--foreground)]">
+                            {t('settings.piiMaskingLabel')}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                            {t('settings.piiMaskingDesc')}
+                          </div>
+                        </div>
+                        <Switch
+                          checked={settings.pii_masking_enabled ?? true}
+                          onCheckedChange={(checked) =>
+                            setSettings({ ...settings, pii_masking_enabled: checked })
+                          }
+                          ariaLabel={t('settings.piiMaskingLabel')}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5">
+                        <div>
+                          <div className="text-xs font-medium text-[var(--foreground)]">
+                            {t('settings.semanticCacheLabel')}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                            {t('settings.semanticCacheDesc')}
+                          </div>
+                        </div>
+                        <Switch
+                          checked={settings.semantic_cache_enabled ?? false}
+                          onCheckedChange={(checked) =>
+                            setSettings({ ...settings, semantic_cache_enabled: checked })
+                          }
+                          ariaLabel={t('settings.semanticCacheLabel')}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
+                          {t('settings.approvalTimeoutLabel')}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={10080}
+                          value={settings.approval_timeout_minutes ?? 60}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              approval_timeout_minutes: Math.max(0, Math.min(10080, Number(e.target.value) || 0)),
+                            })
+                          }
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
+                          {t('settings.dailyTokenQuotaLabel')}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={settings.daily_token_quota ?? 0}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              daily_token_quota: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
+                          {t('settings.visitorDailyTurnQuotaLabel')}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={settings.visitor_daily_turn_quota ?? 0}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              visitor_daily_turn_quota: Math.max(0, Number(e.target.value) || 0),
+                            })
+                          }
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
+                      <div className="text-xs font-medium text-[var(--foreground)]">
+                        {t('settings.sensitiveWordsLabel')}
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <input
+                          value={newWordInput}
+                          onChange={(e) => setNewWordInput(e.target.value)}
+                          placeholder={t('settings.sensitiveWordPlaceholder')}
+                          className="min-w-[180px] flex-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs focus:border-[var(--ring)] focus:outline-none"
+                        />
+                        <select
+                          value={newWordAction}
+                          onChange={(e) =>
+                            setNewWordAction(e.target.value as SensitiveWordRule['action'])
+                          }
+                          className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs focus:border-[var(--ring)] focus:outline-none"
+                        >
+                          <option value="block">{t('settings.wordActionBlock')}</option>
+                          <option value="mask">{t('settings.wordActionMask')}</option>
+                          <option value="review">{t('settings.wordActionReview')}</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const w = newWordInput.trim()
+                            if (!w) return
+                            const curr = settings.sensitive_words ?? []
+                            if (curr.some((r) => r.word.toLowerCase() === w.toLowerCase())) return
+                            setSettings({
+                              ...settings,
+                              sensitive_words: [...curr, { word: w, action: newWordAction }],
+                            })
+                            setNewWordInput('')
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] hover:brightness-95"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          {t('settings.addSensitiveWord')}
+                        </button>
+                      </div>
+                      {(settings.sensitive_words ?? []).length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {(settings.sensitive_words ?? []).map((rule, idx) => (
+                            <span
+                              key={`${rule.word}-${idx}`}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 text-[11px]"
+                            >
+                              <span className="font-medium text-[var(--foreground)]">{rule.word}</span>
+                              <span className="text-[var(--muted-foreground)]">({rule.action})</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSettings({
+                                    ...settings,
+                                    sensitive_words: (settings.sensitive_words ?? []).filter(
+                                      (_, i) => i !== idx,
+                                    ),
+                                  })
+                                }
+                                className="cursor-pointer text-[var(--muted-foreground)] hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </section>
                 </>

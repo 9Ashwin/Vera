@@ -679,6 +679,12 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 			allowedTools = activeProfile.AllowedTools
 		}
 	}
+	var kbCategories []string
+	var profileSlug string
+	if activeProfile != nil {
+		kbCategories = activeProfile.KBCategories
+		profileSlug = activeProfile.Slug
+	}
 	if len(req.Context) > 0 {
 		if ctxBytes, mErr := json.Marshal(req.Context); mErr == nil {
 			instructions += "\n\n<host_context>\n" + string(ctxBytes) + "\n</host_context>"
@@ -689,14 +695,16 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 	handoffSent := false
 	approvalSent := false
 	for evt, streamErr := range h.engine.RunStream(runCtx, assistant.RunInput{
-		WorkspaceID:     wsID,
-		ConversationID:  convID,
-		VisitorID:       visitorID,
-		BuyerExternalID: visitor.ExternalID,
-		UserMessage:     req.Content,
-		AllowedTools:    allowedTools,
-		Instructions:    instructions,
-		MemoryEnabled:   &profileMemoryEnabled,
+		WorkspaceID:      wsID,
+		ConversationID:   convID,
+		VisitorID:        visitorID,
+		BuyerExternalID:  visitor.ExternalID,
+		UserMessage:      req.Content,
+		AllowedTools:     allowedTools,
+		KBCategories:     kbCategories,
+		AgentProfileSlug: profileSlug,
+		Instructions:     instructions,
+		MemoryEnabled:    &profileMemoryEnabled,
 	}) {
 		emit(evt)
 		switch evt.Type {

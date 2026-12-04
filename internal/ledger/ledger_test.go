@@ -10,7 +10,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -397,4 +399,236 @@ func TestExecuteIdempotentMarshalFailureMarksUncertain(t *testing.T) {
 	if getErr != nil || rec.Status != "uncertain" {
 		t.Fatalf("expected status=uncertain (not stuck pending), got status=%q err=%v", rec.Status, getErr)
 	}
+}
+
+type memApprovalStore struct {
+	mu        sync.Mutex
+	ledger    *memLedgerStore
+	approvals map[uuid.UUID]sqlc.Approval
+}
+
+func newMemApprovalStore(l *memLedgerStore) *memApprovalStore {
+	return &memApprovalStore{
+		ledger:    l,
+		approvals: make(map[uuid.UUID]sqlc.Approval),
+	}
+}
+
+func (m *memApprovalStore) CreateApproval(_ context.Context, arg sqlc.CreateApprovalParams) (sqlc.Approval, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := uuid.New()
+	now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
+	rec := sqlc.Approval{
+		ID:                pgtype.UUID{Bytes: id, Valid: true},
+		WorkspaceID:       arg.WorkspaceID,
+		ConversationID:    arg.ConversationID,
+		Kind:              arg.Kind,
+		Status:            "pending",
+		ToolCallID:        arg.ToolCallID,
+		ToolName:          arg.ToolName,
+		Arguments:         arg.Arguments,
+		Summary:           arg.Summary,
+		ContinuationState: arg.ContinuationState,
+		CreatedAt:         now,
+		UpdatedAt:         now,
+		ExpiresAt:         arg.ExpiresAt,
+	}
+	m.approvals[id] = rec
+	return rec, nil
+}
+
+func (m *memApprovalStore) DecideApproval(_ context.Context, arg sqlc.DecideApprovalParams) (sqlc.Approval, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := uuid.UUID(arg.ID.Bytes)
+	rec, ok := m.approvals[id]
+	if !ok || rec.WorkspaceID != arg.WorkspaceID || rec.Status != "pending" {
+		return sqlc.Approval{}, pgx.ErrNoRows
+	}
+	now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
+	rec.Status = arg.Status
+	rec.DecidedByType = arg.DecidedByType
+	rec.DecidedByID = arg.DecidedByID
+	rec.DecisionNote = arg.DecisionNote
+	rec.DecidedAt = now
+	rec.UpdatedAt = now
+	m.approvals[id] = rec
+	return rec, nil
+}
+
+func (m *memApprovalStore) GetApprovalByID(_ context.Context, arg sqlc.GetApprovalByIDParams) (sqlc.Approval, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.approvals[uuid.UUID(arg.ID.Bytes)]
+	if !ok || rec.WorkspaceID != arg.WorkspaceID {
+		return sqlc.Approval{}, pgx.ErrNoRows
+	}
+	return rec, nil
+}
+
+func (m *memApprovalStore) ListApprovalsByWorkspace(_ context.Context, arg sqlc.ListApprovalsByWorkspaceParams) ([]sqlc.Approval, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []sqlc.Approval
+	for _, r := range m.approvals {
+		if r.WorkspaceID == arg.WorkspaceID && (arg.Column2 == "" || r.Status == arg.Column2) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (m *memApprovalStore) ListApprovalsByConversation(_ context.Context, arg sqlc.ListApprovalsByConversationParams) ([]sqlc.Approval, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []sqlc.Approval
+	for _, r := range m.approvals {
+		if r.WorkspaceID == arg.WorkspaceID && r.ConversationID == arg.ConversationID {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (m *memApprovalStore) GetToolExecutionByIdempotencyKey(ctx context.Context, arg sqlc.GetToolExecutionByIdempotencyKeyParams) (sqlc.ToolExecution, error) {
+	return m.ledger.GetToolExecutionByIdempotencyKey(ctx, arg)
+}
+
+func (m *memApprovalStore) UpdateApprovalExecution(_ context.Context, arg sqlc.UpdateApprovalExecutionParams) (sqlc.Approval, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := uuid.UUID(arg.ID.Bytes)
+	rec, ok := m.approvals[id]
+	if !ok || rec.WorkspaceID != arg.WorkspaceID {
+		return sqlc.Approval{}, pgx.ErrNoRows
+	}
+	now := pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}
+	rec.ExecutionStatus = arg.ExecutionStatus
+	rec.ExecutionError = arg.ExecutionError
+	rec.ExecutionAttempts++
+	rec.ExecutedAt = now
+	rec.UpdatedAt = now
+	m.approvals[id] = rec
+	return rec, nil
+}
+
+func (m *memApprovalStore) ExpireOverdueApprovals(_ context.Context) ([]sqlc.ExpireOverdueApprovalsRow, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	var expired []sqlc.ExpireOverdueApprovalsRow
+	for id, rec := range m.approvals {
+		if rec.Status == "pending" && rec.ExpiresAt.Valid && !rec.ExpiresAt.Time.After(now) {
+			rec.Status = "expired"
+			rec.DecisionNote = "approval_timeout_expired"
+			rec.DecidedByType = "system"
+			rec.DecidedAt = pgtype.Timestamptz{Time: now, Valid: true}
+			m.approvals[id] = rec
+			expired = append(expired, sqlc.ExpireOverdueApprovalsRow{
+				ID:             rec.ID,
+				WorkspaceID:    rec.WorkspaceID,
+				ConversationID: rec.ConversationID,
+				Kind:           rec.Kind,
+				Status:         rec.Status,
+				ToolCallID:     rec.ToolCallID,
+				ToolName:       rec.ToolName,
+				Summary:        rec.Summary,
+			})
+		}
+	}
+	return expired, nil
+}
+
+func (m *memApprovalStore) ResetFailedToolExecution(_ context.Context, arg sqlc.ResetFailedToolExecutionParams) (int64, error) {
+	m.ledger.mu.Lock()
+	defer m.ledger.mu.Unlock()
+	ck := m.ledger.compositeKey(arg.WorkspaceID, arg.IdempotencyKey)
+	rec, ok := m.ledger.byKey[ck]
+	if ok && rec.Status == "failed" {
+		delete(m.ledger.byKey, ck)
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func TestApprovalSLAExpirationAndRetryExecution(t *testing.T) {
+	lStore := newMemLedgerStore()
+	lSvc := newServiceWithStore(lStore)
+	aStore := newMemApprovalStore(lStore)
+
+	var failNext atomic.Bool
+	failNext.Store(true)
+	var execCount atomic.Int32
+
+	appSvc := newApprovalServiceWithStore(aStore, lSvc, nil, nil, func(_ context.Context, _, _ string, args map[string]any, _ string) (any, error) {
+		execCount.Add(1)
+		if failNext.Load() {
+			return nil, errors.New("upstream gateway 502")
+		}
+		return map[string]any{"refunded": true, "order_id": args["order_id"]}, nil
+	})
+	appSvc.SetTimeoutReader(func(_ context.Context, _ uuid.UUID) int { return 15 })
+
+	wsID := uuid.New()
+	convID := uuid.New()
+	op := auth.Principal{WorkspaceID: wsID, SubjectID: uuid.New(), Role: auth.RoleOperator, Kind: auth.PrincipalOperator}
+
+	// 1. RequestApproval computes ExpiresAt from TimeoutReader (~15m from now).
+	rec, err := appSvc.RequestApproval(t.Context(), wsID, convID, KindApproval, "tc-1", "create_refund", "Refund ORD-1", map[string]any{"order_id": "ORD-1"}, "buyer-1")
+	if err != nil {
+		t.Fatalf("RequestApproval: %v", err)
+	}
+	if !rec.ExpiresAt.Valid || time.Until(rec.ExpiresAt.Time) < 14*time.Minute {
+		t.Fatalf("expected ~15m expires_at, got %+v", rec.ExpiresAt)
+	}
+
+	// 2. First approval decision executes & records separated execution_status = "failed" while status stays "approved".
+	out1, err := appSvc.DecideOperatorApproval(t.Context(), op, uuid.UUID(rec.ID.Bytes), true, "ok")
+	if err != nil {
+		t.Fatalf("DecideOperatorApproval: %v", err)
+	}
+	if out1.Approval.Status != "approved" || out1.Approval.ExecutionStatus != "failed" || out1.Approval.ExecutionAttempts != 1 {
+		t.Fatalf("expected approved/failed/attempts=1, got %+v", out1.Approval)
+	}
+
+	// 3. RetryExecution succeeds after clearing failed state.
+	failNext.Store(false)
+	out2, err := appSvc.RetryExecution(t.Context(), op, uuid.UUID(rec.ID.Bytes))
+	if err != nil {
+		t.Fatalf("RetryExecution: %v", err)
+	}
+	if out2.Approval.ExecutionStatus != "succeeded" || out2.Approval.ExecutionAttempts != 2 || execCount.Load() != 2 {
+		t.Fatalf("expected succeeded on retry with 2 attempts, got %+v execCount=%d", out2.Approval, execCount.Load())
+	}
+
+	// 4. RetryExecution on already succeeded request MUST fail with 409 Conflict.
+	if _, err := appSvc.RetryExecution(t.Context(), op, uuid.UUID(rec.ID.Bytes)); err == nil {
+		t.Fatal("expected RetryExecution on succeeded approval to be rejected")
+	}
+
+	// 5. Overdue pending approval gets swept to "expired" and blocks subsequent decisions.
+	rec2, err := appSvc.RequestApproval(t.Context(), wsID, uuid.New(), KindApproval, "tc-2", "create_refund", "Refund ORD-2", map[string]any{"order_id": "ORD-2"}, "buyer-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2 := uuid.UUID(rec2.ID.Bytes)
+	aStore.mu.Lock()
+	r2 := aStore.approvals[id2]
+	r2.ExpiresAt = pgtype.Timestamptz{Time: time.Now().UTC().Add(-time.Minute), Valid: true}
+	aStore.approvals[id2] = r2
+	aStore.mu.Unlock()
+
+	swept, err := appSvc.SweepExpiredApprovals(t.Context())
+	if err != nil || swept != 1 {
+		t.Fatalf("expected 1 swept expired approval, got swept=%d err=%v", swept, err)
+	}
+	if _, err := appSvc.DecideOperatorApproval(t.Context(), op, id2, true, "late"); err == nil {
+		t.Fatal("expected deciding an expired approval to return error")
+	}
+
+	// 6. Background sweeper starts & stops cleanly under -race.
+	appSvc.StartSweeper(t.Context(), 5*time.Millisecond)
+	time.Sleep(15 * time.Millisecond)
+	appSvc.StopSweeper()
 }

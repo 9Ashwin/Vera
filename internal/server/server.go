@@ -142,6 +142,7 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Post("/conversations/{id}/messages/{messageId}/feedback", deps.OpsPhase2.SubmitMessageFeedback)
 			r.Get("/conversations/{id}/events", deps.Handoff.StreamVisitorEvents)
 			r.Get("/conversations/{id}/approvals", deps.Approvals.ListVisitorApprovals)
+			r.Get("/conversations/{id}/csat", deps.Handoff.GetCSAT)
 			r.Post("/conversations/{id}/csat", deps.Handoff.SubmitCSAT)
 			r.Post("/approvals/{id}/decide", deps.Approvals.DecideVisitorConfirmation)
 			r.Get("/orders", deps.OpsPhase2.ListVisitorOrders)
@@ -244,6 +245,7 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Group(func(r chi.Router) {
 					r.Use(auth.RequireMinRole(auth.RoleOperator))
 					r.Post("/approvals/{id}/decide", deps.Approvals.DecideOperatorApproval)
+					r.Post("/approvals/{id}/retry-execution", deps.Approvals.RetryOperatorApprovalExecution)
 					r.Post("/conversations/{id}/claim", deps.Handoff.ClaimConversation)
 					r.Post("/conversations/{id}/reply", deps.Handoff.OperatorReply)
 					r.Post("/conversations/{id}/assist", deps.OpsPhase2.GenerateCopilotAssist)
@@ -261,6 +263,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/datasets/{id}/cases", deps.EvalStudio.CreateCase)
 					r.Delete("/evals/cases/{id}", deps.EvalStudio.DeleteCase)
 					r.Post("/evals/runs", deps.EvalStudio.RunExperiment)
+					r.Post("/evals/replay", deps.EvalStudio.ReplayConversation)
 					if deps.Phase4 != nil {
 						r.Post("/conversations/{id}/memories", deps.Phase4.AddConversationMemory)
 						r.Patch("/conversations/{id}/memory-state", deps.Phase4.UpdateVisitorMemoryState)

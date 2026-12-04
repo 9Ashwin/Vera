@@ -31,7 +31,7 @@ stateDiagram-v2
 ### 核心安全不变量
 
 1. **订单归属强制隔离**：所有只读与写工具从服务端校验后的 `TurnContext.BuyerExternalID` 读取当前买家身份，完全忽略模型传入的越权买家参数。
-2. **ADK `GuardrailPlugin` 两级审批硬拦截**：通过 `internal/adkruntime.NewGuardrailPlugin` 在模型与工具回调层拦截 Prompt Injection、去重只读查询、截断并脱敏工具输出；发起资金写操作前创建 `approvals` 记录并立即终止本轮推理，由 `Engine.RunStream` 补发配对完整的确认尾注与 `APPROVAL_REQUIRED` 事件，杜绝模型虚报“已退款成功”。
+2. **ADK `GuardrailPlugin` 两级审批与运行期护栏**：通过 `internal/adkruntime.NewGuardrailPlugin` 在模型与工具回调层拦截 Prompt Injection、去重只读查询、截断并脱敏工具输出；启用**工具返回 Hex 隔离包裹（Spotlighting）**、间接注入检测与金额上限检查；出站执行确定性合规链：**未核实退款完成断言实时拦截与自动转人工 → 客户敏感联系方式脱敏 → 敏感词规则（`block` / `mask` / `review`）**；迭代上限耗尽时主动输出提示并转人工；发起资金写操作前创建带 SLA 超时（`expires_at` + 后台巡检自动过期）的 `approvals` 记录并分离决策与执行状态（`execution_status`，支持仅对 `approved + failed` 人工点击「重试执行」）。
 3. **原子双键幂等账本（`tool_executions`）**：
    - 表级强制 `UNIQUE (workspace_id, idempotency_key)`，其中 `idempotency_key = <tool>:<order_id>:<sha256_prefix(conv_id|tool|order_id)>`。
    - 执行入口采用单条原子 SQL `ClaimToolExecution`（`INSERT ... ON CONFLICT (workspace_id, idempotency_key) DO NOTHING RETURNING ...`），彻底消除并发下的 Get-then-Insert 竞态重复打款。

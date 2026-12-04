@@ -21,6 +21,17 @@ SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, c
 FROM knowledge_docs
 WHERE id = $1 AND workspace_id = $2;
 
+-- name: GetKnowledgeDocBySlug :one
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
+FROM knowledge_docs
+WHERE workspace_id = $1 AND slug = $2;
+
+-- name: GetKnowledgeDocsByIDs :many
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
+FROM knowledge_docs
+WHERE workspace_id = $1
+  AND id = ANY($2::uuid[]);
+
 -- name: ListKnowledgeDocsByWorkspace :many
 SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
 FROM knowledge_docs
@@ -79,7 +90,7 @@ FROM knowledge_doc_revisions
 WHERE id = $1 AND workspace_id = $2;
 
 -- name: SearchKnowledgeChunksVector :many
-SELECT c.id, c.doc_id, c.title, d.slug, d.category, d.doc_kind, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
+SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
 WHERE c.workspace_id = $1
@@ -88,9 +99,29 @@ WHERE c.workspace_id = $1
 ORDER BY c.embedding <=> $2 ASC
 LIMIT $3;
 
+-- name: SearchKnowledgeChunksVectorScoped :many
+SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
+FROM knowledge_chunks c
+JOIN knowledge_docs d ON d.id = c.doc_id
+WHERE c.workspace_id = $1
+  AND c.embedding IS NOT NULL
+  AND (d.expires_at IS NULL OR d.expires_at > NOW())
+  AND (COALESCE(array_length($4::text[], 1), 0) = 0 OR d.category = ANY($4::text[]))
+ORDER BY c.embedding <=> $2 ASC
+LIMIT $3;
+
 -- name: ListKnowledgeChunksForFallback :many
-SELECT c.id, c.doc_id, c.title, d.slug, d.category, d.doc_kind, c.content
+SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
 WHERE c.workspace_id = $1
   AND (d.expires_at IS NULL OR d.expires_at > NOW());
+
+-- name: ListAdjacentKnowledgeChunks :many
+SELECT id, workspace_id, doc_id, chunk_index, title, content, created_at
+FROM knowledge_chunks
+WHERE doc_id = $1
+  AND workspace_id = $2
+  AND chunk_index >= $3
+  AND chunk_index <= $4
+ORDER BY chunk_index ASC;

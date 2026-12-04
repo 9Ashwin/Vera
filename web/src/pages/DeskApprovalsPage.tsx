@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { Check, X } from 'lucide-react'
+import { Check, RotateCcw, X } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import type { ApprovalRecord, Principal } from '@/lib/types'
@@ -50,6 +50,24 @@ export function DeskApprovalsPage() {
     }
   }
 
+  const handleRetryExecution = async (id: string) => {
+    setBusyId(id)
+    setNotice(null)
+    try {
+      const res = await deskApi.retryApprovalExecution(token, id)
+      if (res.approval?.execution_status === 'succeeded') {
+        setNotice(t('approvals.retrySuccess'))
+      } else {
+        setNotice(res.error_message || t('approvals.retryFailed'))
+      }
+      await refresh()
+    } catch (e: unknown) {
+      setNotice(e instanceof Error ? e.message : t('approvals.retryFailed'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)]">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--card)] px-4 sm:px-6">
@@ -62,6 +80,7 @@ export function DeskApprovalsPage() {
               { id: 'pending', label: t('approvals.filterPending') },
               { id: 'approved', label: t('approvals.filterApproved') },
               { id: 'rejected', label: t('approvals.filterRejected') },
+              { id: 'expired', label: t('approvals.filterExpired') },
               { id: '', label: t('approvals.filterAll') },
             ].map((item) => (
               <button
@@ -107,7 +126,7 @@ export function DeskApprovalsPage() {
                           'h-1.5 w-1.5 rounded-full',
                           app.status === 'approved'
                             ? 'bg-emerald-500'
-                            : app.status === 'rejected'
+                            : app.status === 'rejected' || app.status === 'expired'
                               ? 'bg-slate-400'
                               : 'bg-amber-500',
                         )}
@@ -121,8 +140,36 @@ export function DeskApprovalsPage() {
                       <span className="font-mono text-[var(--muted-foreground)]">{app.tool_name}</span>
                       <span className="text-[var(--muted-foreground)]/60">·</span>
                       <span className="text-[var(--muted-foreground)] tabular-nums">{formatTime(app.created_at)}</span>
+                      {app.status === 'pending' && app.expires_at && (
+                        <>
+                          <span className="text-[var(--muted-foreground)]/60">·</span>
+                          <span className="text-amber-700 tabular-nums">
+                            {t('approvals.expiresAt', { time: formatTime(app.expires_at) })}
+                          </span>
+                        </>
+                      )}
+                      {app.execution_status && (
+                        <>
+                          <span className="text-[var(--muted-foreground)]/60">·</span>
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 text-[11px] font-medium',
+                              app.execution_status === 'succeeded'
+                                ? 'bg-emerald-50 text-emerald-700'
+                                : app.execution_status === 'failed'
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : 'bg-amber-50 text-amber-700',
+                            )}
+                          >
+                            {t('approvals.execStatus', { status: app.execution_status })}
+                          </span>
+                        </>
+                      )}
                     </div>
                     <p className="text-[14px] font-medium text-[var(--foreground)]">{app.summary}</p>
+                    {app.execution_error && (
+                      <p className="text-[12px] text-rose-700">{app.execution_error}</p>
+                    )}
                   </div>
 
                   {app.status === 'pending' ? (
@@ -147,11 +194,26 @@ export function DeskApprovalsPage() {
                       </button>
                     </div>
                   ) : (
-                    <span className="shrink-0 text-[13px] text-[var(--muted-foreground)]">
-                      {app.status === 'approved'
-                        ? t('approvals.statusApproved')
-                        : t('approvals.statusRejected')}
-                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {app.status === 'approved' && app.execution_status === 'failed' && (
+                        <button
+                          type="button"
+                          disabled={busyId === app.id}
+                          onClick={() => void handleRetryExecution(app.id)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[12px] font-medium text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-40"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          {t('approvals.retryExecution')}
+                        </button>
+                      )}
+                      <span className="text-[13px] text-[var(--muted-foreground)]">
+                        {app.status === 'approved'
+                          ? t('approvals.statusApproved')
+                          : app.status === 'expired'
+                            ? t('approvals.statusExpired')
+                            : t('approvals.statusRejected')}
+                      </span>
+                    </div>
                   )}
                 </div>
               ))}

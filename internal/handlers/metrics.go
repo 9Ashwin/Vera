@@ -45,10 +45,28 @@ func (h *MetricsHandler) GetDeskMetrics(w http.ResponseWriter, r *http.Request) 
 	ticketStats, _ := h.queries.CountTicketStats(r.Context(), wsUUID)
 	feedbackStats, _ := h.queries.CountFeedbackStats(r.Context(), wsUUID)
 	fallbackHits, _ := h.queries.SumFallbackHits(r.Context(), wsUUID)
+	todayUsage, _ := h.queries.GetWorkspaceTodayUsage(r.Context(), wsUUID)
+	csatSummary, _ := h.queries.GetWorkspaceCSATSummary(r.Context(), wsUUID)
+	recentCSAT, _ := h.queries.ListRecentCSATSurveys(r.Context(), sqlc.ListRecentCSATSurveysParams{
+		WorkspaceID: wsUUID,
+		Limit:       20,
+	})
+	if recentCSAT == nil {
+		recentCSAT = []sqlc.CsatSurvey{}
+	}
 
-	var positiveRate float64
+	var positiveRate, cacheHitRate, csatResponseRate, csatPositiveRate float64
 	if feedbackStats.TotalFeedback > 0 {
 		positiveRate = float64(feedbackStats.PositiveFeedback) / float64(feedbackStats.TotalFeedback)
+	}
+	if summary.TotalRuns > 0 {
+		cacheHitRate = float64(summary.CacheHits) / float64(summary.TotalRuns)
+	}
+	if csatSummary.TotalInvited > 0 {
+		csatResponseRate = float64(csatSummary.TotalSubmitted) / float64(csatSummary.TotalInvited)
+	}
+	if csatSummary.TotalSubmitted > 0 {
+		csatPositiveRate = float64(csatSummary.Score4+csatSummary.Score5) / float64(csatSummary.TotalSubmitted)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -68,6 +86,28 @@ func (h *MetricsHandler) GetDeskMetrics(w http.ResponseWriter, r *http.Request) 
 			"total_tool_calls":        summary.TotalToolCalls,
 			"fallback_hits":           fallbackHits,
 			"feedback_positive_rate":  positiveRate,
+			"total_cost_usd":          summary.TotalCostUsd,
+			"today_tokens":            todayUsage.TodayTokens,
+			"today_cost_usd":          todayUsage.TodayCostUsd,
+			"today_runs":              todayUsage.TodayRuns,
+			"today_cache_hits":        todayUsage.TodayCacheHits,
+			"cache_hits":              summary.CacheHits,
+			"cache_hit_rate":          cacheHitRate,
+		},
+		"csat": map[string]any{
+			"invited":       csatSummary.TotalInvited,
+			"submitted":     csatSummary.TotalSubmitted,
+			"response_rate": csatResponseRate,
+			"avg_score":     csatSummary.AvgScore,
+			"positive_rate": csatPositiveRate,
+			"distribution": map[string]int64{
+				"1": csatSummary.Score1,
+				"2": csatSummary.Score2,
+				"3": csatSummary.Score3,
+				"4": csatSummary.Score4,
+				"5": csatSummary.Score5,
+			},
+			"recent": recentCSAT,
 		},
 		"tickets":     ticketStats,
 		"feedback":    feedbackStats,

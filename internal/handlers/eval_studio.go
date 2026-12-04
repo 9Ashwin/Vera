@@ -235,3 +235,33 @@ func (h *EvalStudioHandler) CompareRuns(w http.ResponseWriter, r *http.Request) 
 	}
 	writeJSON(w, http.StatusOK, diff)
 }
+
+func (h *EvalStudioHandler) ReplayConversation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		ConversationID       string `json:"conversation_id"`
+		CandidatePrompt      string `json:"candidate_prompt"`
+		CandidateProfileSlug string `json:"candidate_profile_slug"`
+		MaxTurns             int    `json:"max_turns"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	convID, err := uuid.Parse(req.ConversationID)
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_conversation_id", "valid conversation_id is required"))
+		return
+	}
+	res, err := h.svc.ReplayConversation(r.Context(), p.WorkspaceID, evalstudio.ReplayRequest{
+		ConversationID:       convID,
+		CandidatePrompt:      req.CandidatePrompt,
+		CandidateProfileSlug: req.CandidateProfileSlug,
+		MaxTurns:             req.MaxTurns,
+	})
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}

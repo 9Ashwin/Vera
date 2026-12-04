@@ -18,6 +18,11 @@ type RetrievedPolicy struct {
 	Text       string
 }
 
+// ScopedRetriever is an optional extension of Retriever supporting profile-scoped KB category filtering.
+type ScopedRetriever interface {
+	SearchScoped(ctx context.Context, workspaceID uuid.UUID, query string, topK int, categories []string) ([]SearchHit, error)
+}
+
 // RegisterProviders wires hybrid RAG retrieval into engine and returns embedded SOP skill slugs.
 // SOP playbooks themselves are served through ADK native skilltoolset + MergedSkillSource.
 func RegisterProviders(engine *assistant.Engine, retriever Retriever, defaultWorkspaceID uuid.UUID) []string {
@@ -32,7 +37,15 @@ func RegisterProviders(engine *assistant.Engine, retriever Retriever, defaultWor
 			effectiveQuery = DisambiguateFollowUpQuery(query, tc.RecentUserQuery)
 		}
 
-		hits, err := retriever.Search(ctx, wsID, effectiveQuery, 3)
+		var (
+			hits []SearchHit
+			err  error
+		)
+		if sr, ok := retriever.(ScopedRetriever); ok && hasTC && len(tc.KBCategories) > 0 {
+			hits, err = sr.SearchScoped(ctx, wsID, effectiveQuery, 3, tc.KBCategories)
+		} else {
+			hits, err = retriever.Search(ctx, wsID, effectiveQuery, 3)
+		}
 		if err != nil {
 			return "", err
 		}

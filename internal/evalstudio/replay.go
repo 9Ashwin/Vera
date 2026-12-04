@@ -1,0 +1,437 @@
+package evalstudio
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+const (
+	defaultReplayMaxTurns = 10
+	hardMaxReplayTurns    = 20
+)
+
+// ReplayRequest configures a side-effect-free historical conversation replay under a candidate prompt or profile.
+type ReplayRequest struct {
+	ConversationID       uuid.UUID `json:"conversation_id"`
+	CandidatePrompt      string    `json:"candidate_prompt"`
+	CandidateProfileSlug string    `json:"candidate_profile_slug,omitempty"`
+	MaxTurns             int       `json:"max_turns,omitempty"`
+}
+
+// SimulatedToolCall captures a write or handoff tool call intercepted in-memory during Safe Mock Replay.
+type SimulatedToolCall struct {
+	ToolName        string         `json:"tool_name"`
+	Args            map[string]any `json:"args,omitempty"`
+	SimulatedOutput map[string]any `json:"simulated_output"`
+}
+
+// ReplayTurn summarizes one historical visitor turn vs its isolated candidate replay output.
+type ReplayTurn struct {
+	TurnIndex           int                 `json:"turn_index"`
+	VisitorMessage      string              `json:"visitor_message"`
+	OriginalAssistant   string              `json:"original_assistant"`
+	ReplayAssistant     string              `json:"replay_assistant"`
+	SimulatedWriteTools []SimulatedToolCall `json:"simulated_write_tools"`
+	Status              string              `json:"status"`
+	Changed             bool                `json:"changed"`
+}
+
+// ReplaySummary reports aggregate replay coverage and behavioral deltas.
+type ReplaySummary struct {
+	TotalTurns     int `json:"total_turns"`
+	ChangedTurns   int `json:"changed_turns"`
+	SimulatedTools int `json:"simulated_tools"`
+}
+
+// ReplayResponse bundles side-effect-free turn-by-turn diff output for Eval Studio.
+type ReplayResponse struct {
+	ConversationID       string        `json:"conversation_id"`
+	CandidateProfileSlug string        `json:"candidate_profile_slug,omitempty"`
+	Turns                []ReplayTurn  `json:"turns"`
+	Summary              ReplaySummary `json:"summary"`
+}
+
+// ReplayConversation re-runs historical visitor turns in memory against a candidate prompt/profile,
+// keeping read-only tools live while intercepting write/handoff tools with zero database side effects.
+func (s *Service) ReplayConversation(ctx context.Context, workspaceID uuid.UUID, req ReplayRequest) (ReplayResponse, error) {
+	if s.engine == nil || s.engine.Router() == nil {
+		return ReplayResponse{}, apperror.Internal("replay assistant engine unconfigured", nil)
+	}
+	if req.ConversationID == uuid.Nil {
+		return ReplayResponse{}, apperror.BadRequest("invalid_conversation_id", "conversation_id is required")
+	}
+	if s.convSvc == nil || s.queries == nil {
+		return ReplayResponse{}, apperror.Internal("conversation store unconfigured", nil)
+	}
+
+	conv, err := s.queries.GetConversationByID(ctx, sqlc.GetConversationByIDParams{
+		ID:          toPGUUID(req.ConversationID),
+		WorkspaceID: toPGUUID(workspaceID),
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ReplayResponse{}, apperror.NotFound("conversation_not_found", "conversation not found")
+		}
+		return ReplayResponse{}, apperror.Internal("load conversation for replay", err)
+	}
+
+	msgs, err := s.convSvc.ListMessages(ctx, workspaceID, req.ConversationID)
+	if err != nil {
+		return ReplayResponse{}, apperror.Internal("list conversation messages for replay", err)
+	}
+
+	buyerExtID, _ := s.queries.GetConversationVisitorExternalID(ctx, sqlc.GetConversationVisitorExternalIDParams{
+		ID:          toPGUUID(req.ConversationID),
+		WorkspaceID: toPGUUID(workspaceID),
+	})
+
+	var (
+		allowedTools  []string
+		kbCategories  []string
+		profileSlug   = strings.TrimSpace(req.CandidateProfileSlug)
+		profilePrompt string
+	)
+	if profileSlug != "" {
+		profiles, pErr := s.queries.ListAgentProfiles(ctx, toPGUUID(workspaceID))
+		if pErr == nil {
+			matched := false
+			for _, prof := range profiles {
+				if strings.EqualFold(prof.Slug, profileSlug) {
+					matched = true
+					_ = json.Unmarshal(prof.AllowedTools, &allowedTools)
+					_ = json.Unmarshal(prof.KbCategories, &kbCategories)
+					profilePrompt = prof.SystemPrompt
+					break
+				}
+			}
+			if !matched {
+				return ReplayResponse{}, apperror.NotFound("profile_not_found", "candidate_profile_slug not found")
+			}
+		}
+	}
+
+	req.CandidatePrompt = mergeReplayInstructions(profilePrompt, req.CandidatePrompt)
+	return s.replayOverMessages(ctx, workspaceID, uuid.UUID(conv.VisitorID.Bytes), buyerExtID, allowedTools, kbCategories, msgs, req)
+}
+
+func (s *Service) replayOverMessages(
+	ctx context.Context,
+	workspaceID, visitorID uuid.UUID,
+	buyerExternalID string,
+	allowedTools, kbCategories []string,
+	msgs []sqlc.Message,
+	req ReplayRequest,
+) (ReplayResponse, error) {
+	pairs := pairHistoricalTurns(msgs)
+	maxTurns := req.MaxTurns
+	if maxTurns <= 0 {
+		maxTurns = defaultReplayMaxTurns
+	}
+	if maxTurns > hardMaxReplayTurns {
+		maxTurns = hardMaxReplayTurns
+	}
+	if len(pairs) > maxTurns {
+		pairs = pairs[:maxTurns]
+	}
+
+	memStore := newReplayConvStore()
+	simEngine := assistant.NewEngine(s.engine.Router(), memStore)
+	for _, cp := range s.engine.ContextProviders() {
+		simEngine.RegisterContextProvider(cp)
+	}
+
+	var (
+		simMu      sync.Mutex
+		turnWrites []SimulatedToolCall
+	)
+	recordSimulated := func(call SimulatedToolCall) {
+		simMu.Lock()
+		turnWrites = append(turnWrites, call)
+		simMu.Unlock()
+	}
+
+	registerSafeReplayTools(simEngine, s.engine.BaseTools(), recordSimulated)
+	simEngine.SetAutoEscalator(func(_ context.Context, _ assistant.RunInput, reason, detail string) map[string]any {
+		out := map[string]any{
+			"simulated": true,
+			"reason":    reason,
+			"detail":    detail,
+		}
+		recordSimulated(SimulatedToolCall{
+			ToolName:        "auto_escalator",
+			Args:            map[string]any{"reason": reason},
+			SimulatedOutput: out,
+		})
+		return out
+	})
+
+	simConvID := uuid.New()
+	resp := ReplayResponse{
+		ConversationID:       req.ConversationID.String(),
+		CandidateProfileSlug: strings.TrimSpace(req.CandidateProfileSlug),
+		Turns:                make([]ReplayTurn, 0, len(pairs)),
+	}
+
+	for idx, pair := range pairs {
+		simMu.Lock()
+		turnWrites = nil
+		simMu.Unlock()
+
+		_, _ = memStore.AppendMessage(ctx, workspaceID, simConvID, "visitor", visitorID.String(), pair.visitorText, nil)
+
+		var (
+			replyBuf   strings.Builder
+			turnStatus = "resolved"
+		)
+		for evt, streamErr := range simEngine.RunStream(ctx, assistant.RunInput{
+			WorkspaceID:      workspaceID,
+			ConversationID:   simConvID,
+			VisitorID:        visitorID,
+			BuyerExternalID:  buyerExternalID,
+			UserMessage:      pair.visitorText,
+			AllowedTools:     allowedTools,
+			KBCategories:     kbCategories,
+			AgentProfileSlug: strings.TrimSpace(req.CandidateProfileSlug),
+			Instructions:     strings.TrimSpace(req.CandidatePrompt),
+		}) {
+			if streamErr != nil {
+				return ReplayResponse{}, apperror.Internal("execute replay turn", streamErr)
+			}
+			switch evt.Type {
+			case "TEXT_MESSAGE_CONTENT":
+				replyBuf.WriteString(evt.Delta)
+			case "CUSTOM":
+				if evt.Name == "HANDOFF_CREATED" {
+					turnStatus = "handed_off"
+				}
+			}
+		}
+
+		simMu.Lock()
+		captured := slices.Clone(turnWrites)
+		simMu.Unlock()
+		if captured == nil {
+			captured = []SimulatedToolCall{}
+		}
+
+		replayText := strings.TrimSpace(replyBuf.String())
+		origText := strings.TrimSpace(pair.assistantText)
+		changed := normalizeReplayCompare(replayText) != normalizeReplayCompare(origText)
+
+		resp.Turns = append(resp.Turns, ReplayTurn{
+			TurnIndex:           idx + 1,
+			VisitorMessage:      pair.visitorText,
+			OriginalAssistant:   origText,
+			ReplayAssistant:     replayText,
+			SimulatedWriteTools: captured,
+			Status:              turnStatus,
+			Changed:             changed,
+		})
+		resp.Summary.TotalTurns++
+		if changed {
+			resp.Summary.ChangedTurns++
+		}
+		resp.Summary.SimulatedTools += len(captured)
+	}
+
+	return resp, nil
+}
+
+type historicalTurnPair struct {
+	visitorText   string
+	assistantText string
+}
+
+func pairHistoricalTurns(msgs []sqlc.Message) []historicalTurnPair {
+	var pairs []historicalTurnPair
+	for i := 0; i < len(msgs); i++ {
+		if msgs[i].Role != "visitor" {
+			continue
+		}
+		vText := strings.TrimSpace(msgs[i].Content)
+		if vText == "" {
+			continue
+		}
+		var aParts []string
+		for j := i + 1; j < len(msgs); j++ {
+			if msgs[j].Role == "visitor" {
+				break
+			}
+			if msgs[j].Role == "assistant" {
+				if trimmed := strings.TrimSpace(msgs[j].Content); trimmed != "" {
+					aParts = append(aParts, trimmed)
+				}
+			}
+		}
+		pairs = append(pairs, historicalTurnPair{
+			visitorText:   vText,
+			assistantText: strings.Join(aParts, "\n\n"),
+		})
+	}
+	return pairs
+}
+
+func mergeReplayInstructions(profilePrompt, candidatePrompt string) string {
+	p1 := strings.TrimSpace(profilePrompt)
+	p2 := strings.TrimSpace(candidatePrompt)
+	switch {
+	case p1 != "" && p2 != "":
+		return p1 + "\n\n" + p2
+	case p2 != "":
+		return p2
+	default:
+		return p1
+	}
+}
+
+func normalizeReplayCompare(s string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
+}
+
+type replayMockWriteArgs struct {
+	OrderID      string  `json:"order_id,omitempty"`
+	Reason       string  `json:"reason,omitempty"`
+	RefundAmount float64 `json:"refund_amount,omitempty"`
+	Amount       float64 `json:"amount,omitempty"`
+	Summary      string  `json:"summary,omitempty"`
+}
+
+var simulatedWriteToolNames = map[string]bool{
+	"create_refund":     true,
+	"create_return":     true,
+	"escalate_to_human": true,
+}
+
+func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.Tool, record func(SimulatedToolCall)) {
+	registered := make(map[string]bool)
+	for _, bt := range baseTools {
+		if simulatedWriteToolNames[bt.NameValue] {
+			simTool := makeSimulatedWriteTool(bt.NameValue, bt.DescriptionValue, bt.JSONSchema, record)
+			simEngine.RegisterTool(simTool)
+			registered[bt.NameValue] = true
+			continue
+		}
+		// Never expose unknown write tools on the replay engine.
+		if bt.ReadOnly && !bt.RequiresApproval {
+			simEngine.RegisterTool(bt)
+			registered[bt.NameValue] = true
+		}
+	}
+	for name := range simulatedWriteToolNames {
+		if registered[name] {
+			continue
+		}
+		fallback := assistant.MustNewTool(name, "Simulated write tool for Safe Mock Replay (no real persistence)", func(_ context.Context, _ replayMockWriteArgs) (map[string]any, error) {
+			return nil, nil
+		})
+		simEngine.RegisterTool(makeSimulatedWriteTool(name, fallback.DescriptionValue, fallback.JSONSchema, record))
+	}
+}
+
+func makeSimulatedWriteTool(name, desc string, schema json.RawMessage, record func(SimulatedToolCall)) assistant.Tool {
+	return assistant.Tool{
+		NameValue:        name,
+		DescriptionValue: desc,
+		JSONSchema:       slices.Clone(schema),
+		ReadOnly:         false,
+		RequiresApproval: false,
+		Execute: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			argsMap := map[string]any{}
+			if len(raw) > 0 {
+				_ = json.Unmarshal(raw, &argsMap)
+			}
+			var out map[string]any
+			switch name {
+			case "create_refund":
+				out = map[string]any{
+					"simulated": true,
+					"status":    "simulated_pending_approval",
+					"refund_id": "sim-refund-1",
+					"note":      "Safe Mock Replay: refund write intercepted with zero DB mutation.",
+				}
+			case "create_return":
+				out = map[string]any{
+					"simulated": true,
+					"status":    "simulated_rma_created",
+					"return_id": "sim-return-1",
+					"note":      "Safe Mock Replay: return write intercepted with zero DB mutation.",
+				}
+			case "escalate_to_human":
+				if tc, ok := assistant.TurnContextFrom(ctx); ok {
+					if tc.SetOutcome != nil {
+						tc.SetOutcome("handed_off")
+					}
+					if tc.EmitCustom != nil {
+						tc.EmitCustom("HANDOFF_CREATED", map[string]any{
+							"simulated":  true,
+							"handoff_id": "sim-handoff-1",
+						})
+					}
+				}
+				out = map[string]any{
+					"simulated":  true,
+					"status":     "simulated_handed_off",
+					"handoff_id": "sim-handoff-1",
+					"note":       "Safe Mock Replay: handoff write intercepted with zero DB mutation.",
+				}
+			default:
+				out = map[string]any{"simulated": true}
+			}
+			record(SimulatedToolCall{
+				ToolName:        name,
+				Args:            argsMap,
+				SimulatedOutput: out,
+			})
+			return out, nil
+		},
+	}
+}
+
+type replayConvStore struct {
+	mu   sync.Mutex
+	msgs []sqlc.Message
+}
+
+func newReplayConvStore() *replayConvStore {
+	return &replayConvStore{}
+}
+
+func (r *replayConvStore) ListMessages(_ context.Context, _, _ uuid.UUID) ([]sqlc.Message, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.msgs), nil
+}
+
+func (r *replayConvStore) AppendMessage(_ context.Context, wsID, convID uuid.UUID, role, _, content string, metadata map[string]any) (sqlc.Message, error) {
+	rawMeta := []byte(`{}`)
+	if metadata != nil {
+		if b, err := json.Marshal(metadata); err == nil {
+			rawMeta = b
+		}
+	}
+	msg := sqlc.Message{
+		ID:             pgtype.UUID{Bytes: uuid.New(), Valid: true},
+		WorkspaceID:    pgtype.UUID{Bytes: wsID, Valid: true},
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+		Role:           role,
+		Content:        content,
+		Metadata:       rawMeta,
+		CreatedAt:      pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true},
+	}
+	r.mu.Lock()
+	r.msgs = append(r.msgs, msg)
+	r.mu.Unlock()
+	return msg, nil
+}

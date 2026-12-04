@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
@@ -397,6 +398,11 @@ func (s *Service) Resolve(ctx context.Context, op auth.Principal, convID uuid.UU
 		Status:         "resolved",
 		ClaimedBy:      pgtype.UUID{Bytes: opID, Valid: true},
 	})
+	_, _ = s.queries.UpsertCSATInvite(ctx, sqlc.UpsertCSATInviteParams{
+		WorkspaceID:    pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+		VisitorID:      conv.VisitorID,
+	})
 	_, _ = s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, "system", "system",
 		"本次咨询已标记解决，感谢您的联系，欢迎点击评价本次服务。",
 		map[string]any{"event": "conversation_resolved", "note": note})
@@ -447,7 +453,56 @@ func (s *Service) GetLatestForConversation(ctx context.Context, workspaceID, con
 	return &pkg, nil
 }
 
-// RecordCSAT saves a Visitor 1-5 satisfaction score on a resolved conversation.
+// CSATStatusDTO represents persisted CSAT survey state for a visitor conversation.
+type CSATStatusDTO struct {
+	Invited     bool       `json:"invited"`
+	Submitted   bool       `json:"submitted"`
+	Score       *int       `json:"score,omitempty"`
+	Comment     string     `json:"comment,omitempty"`
+	InvitedAt   *time.Time `json:"invited_at,omitempty"`
+	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
+}
+
+// GetCSATStatus returns persisted CSAT survey status for a conversation owned by visitor.
+func (s *Service) GetCSATStatus(ctx context.Context, visitor auth.Principal, convID uuid.UUID) (CSATStatusDTO, error) {
+	conv, err := s.convSvc.Get(ctx, visitor.WorkspaceID, convID)
+	if err != nil {
+		return CSATStatusDTO{}, err
+	}
+	if uuid.UUID(conv.VisitorID.Bytes) != visitor.SubjectID {
+		return CSATStatusDTO{}, apperror.Forbidden("forbidden", "conversation belongs to another visitor")
+	}
+	row, err := s.queries.GetCSATSurveyByConversation(ctx, sqlc.GetCSATSurveyByConversationParams{
+		WorkspaceID:    pgtype.UUID{Bytes: visitor.WorkspaceID, Valid: true},
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return CSATStatusDTO{Invited: false, Submitted: false}, nil
+		}
+		return CSATStatusDTO{}, apperror.Internal("load csat status", err)
+	}
+	out := CSATStatusDTO{
+		Invited:   true,
+		Submitted: row.Status == "submitted" && row.Score.Valid,
+		Comment:   row.Comment,
+	}
+	if row.Score.Valid {
+		sc := int(row.Score.Int32)
+		out.Score = &sc
+	}
+	if row.InvitedAt.Valid {
+		ts := row.InvitedAt.Time
+		out.InvitedAt = &ts
+	}
+	if row.SubmittedAt.Valid {
+		ts := row.SubmittedAt.Time
+		out.SubmittedAt = &ts
+	}
+	return out, nil
+}
+
+// RecordCSAT persists a Visitor 1-5 satisfaction score on a resolved conversation.
 func (s *Service) RecordCSAT(ctx context.Context, visitor auth.Principal, convID uuid.UUID, score int, comment string) error {
 	if score < 1 || score > 5 {
 		return apperror.BadRequest("invalid_score", "CSAT score must be between 1 and 5")
@@ -459,9 +514,27 @@ func (s *Service) RecordCSAT(ctx context.Context, visitor auth.Principal, convID
 	if uuid.UUID(conv.VisitorID.Bytes) != visitor.SubjectID {
 		return apperror.Forbidden("forbidden", "conversation belongs to another visitor")
 	}
-	return s.authSvc.RecordAudit(ctx, visitor.WorkspaceID, "visitor", visitor.SubjectID.String(), "conversation.csat", "conversation", convID.String(), map[string]any{
-		"score":   score,
-		"comment": comment,
-		"status":  conv.Status,
-	})
+	cleanComment := strings.TrimSpace(comment)
+	if _, err := s.queries.SubmitCSATSurvey(ctx, sqlc.SubmitCSATSurveyParams{
+		WorkspaceID:    pgtype.UUID{Bytes: visitor.WorkspaceID, Valid: true},
+		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+		VisitorID:      conv.VisitorID,
+		Score:          pgtype.Int4{Int32: int32(score), Valid: true},
+		Comment:        cleanComment,
+	}); err != nil {
+		return apperror.Internal("persist csat survey", err)
+	}
+	if s.broker != nil {
+		payload := map[string]any{"score": score, "comment": cleanComment}
+		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "CSAT_SUBMITTED", Payload: payload})
+		_ = s.broker.PublishWorkspace(ctx, visitor.WorkspaceID, realtime.Event{Type: "CSAT_SUBMITTED", ConversationID: convID.String(), Payload: payload})
+	}
+	if s.authSvc != nil {
+		return s.authSvc.RecordAudit(ctx, visitor.WorkspaceID, "visitor", visitor.SubjectID.String(), "conversation.csat", "conversation", convID.String(), map[string]any{
+			"score":   score,
+			"comment": cleanComment,
+			"status":  conv.Status,
+		})
+	}
+	return nil
 }

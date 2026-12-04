@@ -28,6 +28,12 @@ type MCPServerConfig struct {
 	AuthHeader  string `json:"auth_header,omitempty"`
 }
 
+// SensitiveWordRule defines a configurable content-control keyword and disposition.
+type SensitiveWordRule struct {
+	Word   string `json:"word"`
+	Action string `json:"action"` // block | mask | review
+}
+
 // WorkspaceSettingsDTO is the clean product-facing settings payload (redacting raw API keys).
 type WorkspaceSettingsDTO struct {
 	WorkspaceID               string                        `json:"workspace_id"`
@@ -55,6 +61,13 @@ type WorkspaceSettingsDTO struct {
 	MemoryExtractDelaySeconds int32                         `json:"memory_extract_delay_seconds"`
 	MemoryVectorRecall        bool                          `json:"memory_vector_recall"`
 	MemoryInstructions        string                        `json:"memory_instructions"`
+	PIIMaskingEnabled         bool                          `json:"pii_masking_enabled"`
+	SensitiveWords            []SensitiveWordRule           `json:"sensitive_words"`
+	ApprovalTimeoutMinutes    int                           `json:"approval_timeout_minutes"`
+	SemanticCacheEnabled      bool                          `json:"semantic_cache_enabled"`
+	DailyTokenQuota           int64                         `json:"daily_token_quota"`
+	VisitorDailyTurnQuota     int                           `json:"visitor_daily_turn_quota"`
+	KBGeneration              int                           `json:"kb_generation"`
 	UpdatedAt                 time.Time                     `json:"updated_at"`
 }
 
@@ -84,6 +97,12 @@ type UpdateInput struct {
 	MemoryExtractDelaySeconds *int32                        `json:"memory_extract_delay_seconds,omitempty"`
 	MemoryVectorRecall        *bool                         `json:"memory_vector_recall,omitempty"`
 	MemoryInstructions        *string                       `json:"memory_instructions,omitempty"`
+	PIIMaskingEnabled         *bool                         `json:"pii_masking_enabled,omitempty"`
+	SensitiveWords            *[]SensitiveWordRule          `json:"sensitive_words,omitempty"`
+	ApprovalTimeoutMinutes    *int                          `json:"approval_timeout_minutes,omitempty"`
+	SemanticCacheEnabled      *bool                         `json:"semantic_cache_enabled,omitempty"`
+	DailyTokenQuota           *int64                        `json:"daily_token_quota,omitempty"`
+	VisitorDailyTurnQuota     *int                          `json:"visitor_daily_turn_quota,omitempty"`
 }
 
 // Service manages workspace settings, embed widget config, external tool connections, and multi-channel adapters.
@@ -142,6 +161,12 @@ func (s *Service) EnsureDefaults(ctx context.Context, workspaceID uuid.UUID, bra
 			MemoryExtractDelaySeconds: 60,
 			MemoryVectorRecall:        true,
 			MemoryInstructions:        "",
+			PiiMaskingEnabled:         true,
+			SensitiveWords:            json.RawMessage("[]"),
+			ApprovalTimeoutMinutes:    60,
+			SemanticCacheEnabled:      false,
+			DailyTokenQuota:           0,
+			VisitorDailyTurnQuota:     0,
 		})
 		if err != nil {
 			return fmt.Errorf("seed workspace settings: %w", err)
@@ -199,6 +224,12 @@ func (s *Service) EnsureEnglishGlobalDefaults(ctx context.Context, workspaceID u
 			MemoryExtractDelaySeconds: 60,
 			MemoryVectorRecall:        true,
 			MemoryInstructions:        "",
+			PiiMaskingEnabled:         true,
+			SensitiveWords:            json.RawMessage("[]"),
+			ApprovalTimeoutMinutes:    60,
+			SemanticCacheEnabled:      false,
+			DailyTokenQuota:           0,
+			VisitorDailyTurnQuota:     0,
 		})
 		if err != nil {
 			return err
@@ -294,8 +325,80 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 		memInstructions = truncateSettingRunes(strings.TrimSpace(existing.MemoryInstructions), 1000)
 	}
 
+	piiMasking := true
+	if existErr == nil {
+		piiMasking = existing.PiiMaskingEnabled
+	}
+	if in.PIIMaskingEnabled != nil {
+		piiMasking = *in.PIIMaskingEnabled
+	}
+
+	sensitiveWordsJSON := json.RawMessage("[]")
+	if existErr == nil && len(existing.SensitiveWords) > 0 {
+		sensitiveWordsJSON = existing.SensitiveWords
+	}
+	if in.SensitiveWords != nil {
+		cleaned := make([]SensitiveWordRule, 0, len(*in.SensitiveWords))
+		for _, r := range *in.SensitiveWords {
+			w := strings.TrimSpace(r.Word)
+			if w == "" {
+				continue
+			}
+			act := strings.ToLower(strings.TrimSpace(r.Action))
+			switch act {
+			case "block", "mask", "review":
+			default:
+				return WorkspaceSettingsDTO{}, apperror.BadRequest("invalid_sensitive_word_action", "sensitive word action must be block, mask, or review")
+			}
+			cleaned = append(cleaned, SensitiveWordRule{Word: w, Action: act})
+		}
+		sensitiveWordsJSON, _ = json.Marshal(cleaned)
+	}
+
+	approvalTimeout := int32(60)
+	if existErr == nil {
+		approvalTimeout = existing.ApprovalTimeoutMinutes
+	}
+	if in.ApprovalTimeoutMinutes != nil {
+		if *in.ApprovalTimeoutMinutes != 0 && (*in.ApprovalTimeoutMinutes < 5 || *in.ApprovalTimeoutMinutes > 10080) {
+			return WorkspaceSettingsDTO{}, apperror.BadRequest("invalid_approval_timeout", "approval_timeout_minutes must be 0 or between 5 and 10080")
+		}
+		approvalTimeout = int32(*in.ApprovalTimeoutMinutes)
+	}
+
+	semanticCache := false
+	if existErr == nil {
+		semanticCache = existing.SemanticCacheEnabled
+	}
+	if in.SemanticCacheEnabled != nil {
+		semanticCache = *in.SemanticCacheEnabled
+	}
+
+	dailyTokenQuota := int64(0)
+	if existErr == nil {
+		dailyTokenQuota = existing.DailyTokenQuota
+	}
+	if in.DailyTokenQuota != nil {
+		if *in.DailyTokenQuota < 0 {
+			return WorkspaceSettingsDTO{}, apperror.BadRequest("invalid_daily_token_quota", "daily_token_quota must be >= 0")
+		}
+		dailyTokenQuota = *in.DailyTokenQuota
+	}
+
+	visitorDailyTurnQuota := int32(0)
+	if existErr == nil {
+		visitorDailyTurnQuota = existing.VisitorDailyTurnQuota
+	}
+	if in.VisitorDailyTurnQuota != nil {
+		if *in.VisitorDailyTurnQuota < 0 {
+			return WorkspaceSettingsDTO{}, apperror.BadRequest("invalid_visitor_daily_turn_quota", "visitor_daily_turn_quota must be >= 0")
+		}
+		visitorDailyTurnQuota = int32(*in.VisitorDailyTurnQuota)
+	}
+
+	wsPG := pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true}
 	row, err := s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
-		WorkspaceID:               pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
+		WorkspaceID:               wsPG,
 		BrandName:                 cmp.Or(strings.TrimSpace(in.BrandName), "Vera 智能客服"),
 		PrimaryColor:              cmp.Or(strings.TrimSpace(in.PrimaryColor), "#4355E8"),
 		WelcomeMessage:            cmp.Or(strings.TrimSpace(in.WelcomeMessage), "您好！有什么可以帮您？"),
@@ -320,9 +423,20 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 		MemoryExtractDelaySeconds: memDelay,
 		MemoryVectorRecall:        memVectorRecall,
 		MemoryInstructions:        memInstructions,
+		PiiMaskingEnabled:         piiMasking,
+		SensitiveWords:            sensitiveWordsJSON,
+		ApprovalTimeoutMinutes:    approvalTimeout,
+		SemanticCacheEnabled:      semanticCache,
+		DailyTokenQuota:           dailyTokenQuota,
+		VisitorDailyTurnQuota:     visitorDailyTurnQuota,
 	})
 	if err != nil {
 		return WorkspaceSettingsDTO{}, apperror.Internal("update workspace settings", err)
+	}
+	if existErr == nil && strings.TrimSpace(in.SystemPrompt) != strings.TrimSpace(existing.SystemPrompt) {
+		if newGen, bErr := s.queries.BumpWorkspaceKBGeneration(ctx, wsPG); bErr == nil {
+			row.KbGeneration = newGen
+		}
 	}
 	if s.authSvc != nil {
 		_ = s.authSvc.RecordAudit(ctx, actor.WorkspaceID, string(actor.Kind), actor.SubjectID.String(), "settings.update", "workspace_settings", actor.WorkspaceID.String(), map[string]any{
@@ -501,6 +615,11 @@ func (s *Service) toDTO(row sqlc.WorkspaceSetting) WorkspaceSettingsDTO {
 	if servers == nil {
 		servers = []MCPServerConfig{}
 	}
+	var sensitiveWords []SensitiveWordRule
+	_ = json.Unmarshal(row.SensitiveWords, &sensitiveWords)
+	if sensitiveWords == nil {
+		sensitiveWords = []SensitiveWordRule{}
+	}
 	return WorkspaceSettingsDTO{
 		WorkspaceID:               uuid.UUID(row.WorkspaceID.Bytes).String(),
 		BrandName:                 row.BrandName,
@@ -527,6 +646,13 @@ func (s *Service) toDTO(row sqlc.WorkspaceSetting) WorkspaceSettingsDTO {
 		MemoryExtractDelaySeconds: min(max(row.MemoryExtractDelaySeconds, 0), 3600),
 		MemoryVectorRecall:        row.MemoryVectorRecall,
 		MemoryInstructions:        row.MemoryInstructions,
+		PIIMaskingEnabled:         row.PiiMaskingEnabled,
+		SensitiveWords:            sensitiveWords,
+		ApprovalTimeoutMinutes:    int(row.ApprovalTimeoutMinutes),
+		SemanticCacheEnabled:      row.SemanticCacheEnabled,
+		DailyTokenQuota:           row.DailyTokenQuota,
+		VisitorDailyTurnQuota:     int(row.VisitorDailyTurnQuota),
+		KBGeneration:              int(row.KbGeneration),
 		UpdatedAt:                 row.UpdatedAt.Time,
 	}
 }

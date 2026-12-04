@@ -286,7 +286,21 @@ export interface ApprovalRecord {
   decided_by_type: string
   decided_by_id: string
   decision_note: string
+  expires_at?: string | null
+  execution_status?: string
+  execution_error?: string
+  execution_attempts?: number
+  executed_at?: string | null
   created_at: string
+}
+
+export interface CSATStatusResponse {
+  invited: boolean
+  submitted: boolean
+  score?: number
+  comment?: string
+  invited_at?: string
+  submitted_at?: string
 }
 
 export interface HandoffPackage {
@@ -602,6 +616,28 @@ export interface MetricsResponse {
     total_tool_calls: number
     fallback_hits?: number
     feedback_positive_rate?: number
+    total_cost_usd?: number
+    today_tokens?: number
+    today_cost_usd?: number
+    today_runs?: number
+    today_cache_hits?: number
+    cache_hits?: number
+    cache_hit_rate?: number
+  }
+  csat?: {
+    invited: number
+    submitted: number
+    response_rate: number
+    avg_score: number
+    positive_rate: number
+    distribution: Record<string, number>
+    recent: Array<{
+      id: string
+      conversation_id: string
+      score: number | null
+      comment: string
+      submitted_at?: string | null
+    }>
   }
   tickets?: TicketStats
   feedback?: FeedbackStats
@@ -671,7 +707,46 @@ export interface WorkspaceSettings {
   memory_extract_delay_seconds?: number
   memory_vector_recall?: boolean
   memory_instructions?: string
+  pii_masking_enabled?: boolean
+  sensitive_words?: SensitiveWordRule[]
+  approval_timeout_minutes?: number
+  semantic_cache_enabled?: boolean
+  daily_token_quota?: number
+  visitor_daily_turn_quota?: number
+  kb_generation?: number
   updated_at: string
+}
+
+export interface SensitiveWordRule {
+  word: string
+  action: 'block' | 'mask' | 'review'
+}
+
+export interface EvalReplaySimulatedTool {
+  tool_name: string
+  args?: Record<string, unknown>
+  simulated_output: Record<string, unknown>
+}
+
+export interface EvalReplayTurn {
+  turn_index: number
+  visitor_message: string
+  original_assistant: string
+  replay_assistant: string
+  simulated_write_tools: EvalReplaySimulatedTool[]
+  status: string
+  changed: boolean
+}
+
+export interface EvalReplayResponse {
+  conversation_id: string
+  candidate_profile_slug?: string
+  turns: EvalReplayTurn[]
+  summary: {
+    total_turns: number
+    changed_turns: number
+    simulated_tools: number
+  }
 }
 
 export interface OperatorProfile {

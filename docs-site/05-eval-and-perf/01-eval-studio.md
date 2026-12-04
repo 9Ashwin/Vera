@@ -24,3 +24,9 @@ Vera 实现了**离线回归门禁 + 真实开源基准 + 线上差评自动回�
 | **Sierra `τ-bench` Retail（15 题）** | `REJECT` · 63.7 (`8/15`, 2 红线) | **`RETEST` · 83.7 (`11/15`, 0 红线)** | **+20.0 分，红线归零** |
 
 此外，CI 阶段零费用运行 `make eval` 执行 **22 场景 × 3 次独立 Rollout 的 `pass^3` 一致性门禁**，持续保持 **0 越权退款**。
+
+## 3. 安全无副作用历史会话回放（Safe Mock Replay）
+
+支持通过 `POST /api/v1/desk/evals/replay`（或在「服务质量评测 → 安全回放」及「运营指标」差评队列一键跳转）使用候选 System Prompt 或 `AgentProfile` 重跑真实历史多轮访客会话：
+- 只读工具（如 `query_order`、`query_shipping`、`search_knowledge`）实时核验，确保政策与订单依据真实可靠；
+- 写操作与转人工工具（`create_refund`、`create_return`、`escalate_to_human`）在隔离内存沙箱内拦截记录参数并返还模拟响应，**零数据库写入与零外部资金副作用**，逐轮展示新旧回复与拦截明细 Diff。

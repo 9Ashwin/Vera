@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -18,15 +19,16 @@ import (
 
 // SearchHit represents a ranked policy chunk returned by Retriever.
 type SearchHit struct {
-	ChunkID   uuid.UUID `json:"chunk_id"`
-	DocID     uuid.UUID `json:"doc_id"`
-	Title     string    `json:"title"`
-	Slug      string    `json:"slug"`
-	Category  string    `json:"category,omitempty"`
-	DocKind   string    `json:"doc_kind,omitempty"` // document | faq
-	Content   string    `json:"content"`
-	Score     float64   `json:"score"`
-	MatchType string    `json:"match_type,omitempty"` // hybrid | keyword | semantic | reranked
+	ChunkID    uuid.UUID `json:"chunk_id"`
+	DocID      uuid.UUID `json:"doc_id"`
+	ChunkIndex int       `json:"chunk_index,omitempty"`
+	Title      string    `json:"title"`
+	Slug       string    `json:"slug"`
+	Category   string    `json:"category,omitempty"`
+	DocKind    string    `json:"doc_kind,omitempty"` // document | faq
+	Content    string    `json:"content"`
+	Score      float64   `json:"score"`
+	MatchType  string    `json:"match_type,omitempty"` // hybrid | keyword | semantic | reranked
 }
 
 // Retriever is the pluggable knowledge search interface (Hybrid BM25 + pgvector RRF + optional Cross-Encoder Rerank).
@@ -106,6 +108,9 @@ func (s *Service) ReindexWorkspace(ctx context.Context, actor auth.Principal) (R
 			res.ChunksReindexed++
 		}
 		res.DocsReindexed++
+	}
+	if res.DocsReindexed > 0 {
+		s.bumpKBGeneration(ctx, actor.WorkspaceID)
 	}
 	if s.authSvc != nil {
 		_ = s.authSvc.RecordAudit(ctx, actor.WorkspaceID, string(actor.Kind), actor.SubjectID.String(), "knowledge.reindex", "workspace", actor.WorkspaceID.String(), map[string]any{
@@ -257,6 +262,9 @@ func (s *Service) upsertDocFullInternal(
 			return sqlc.KnowledgeDoc{}, apperror.Internal("insert knowledge chunk", err)
 		}
 	}
+	if source != "seed" {
+		s.bumpKBGeneration(ctx, workspaceID)
+	}
 	return doc, nil
 }
 
@@ -297,6 +305,7 @@ func (s *Service) UpdateChunk(ctx context.Context, actor auth.Principal, chunkID
 	if err != nil {
 		return sqlc.UpdateKnowledgeChunkContentRow{}, apperror.NotFound("chunk_not_found", "knowledge chunk not found")
 	}
+	s.bumpKBGeneration(ctx, actor.WorkspaceID)
 	return row, nil
 }
 
@@ -346,5 +355,15 @@ func (s *Service) DeleteDocument(ctx context.Context, actor auth.Principal, docI
 	if s.authSvc != nil {
 		_ = s.authSvc.RecordAudit(ctx, actor.WorkspaceID, string(actor.Kind), actor.SubjectID.String(), "knowledge.delete", "knowledge_doc", docID.String(), nil)
 	}
+	s.bumpKBGeneration(ctx, actor.WorkspaceID)
 	return nil
+}
+
+func (s *Service) bumpKBGeneration(ctx context.Context, workspaceID uuid.UUID) {
+	if s == nil || s.queries == nil || workspaceID == uuid.Nil {
+		return
+	}
+	if _, err := s.queries.BumpWorkspaceKBGeneration(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true}); err != nil {
+		slog.WarnContext(ctx, "bump workspace kb generation failed", "workspace_id", workspaceID, "error", err)
+	}
 }

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"sync"
+	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -19,6 +22,8 @@ import (
 // AutonomousRefundLimitCNY is the ceiling for Visitor self-Confirmation; amounts above require Operator Approval.
 const AutonomousRefundLimitCNY = 500.0
 
+const defaultApprovalTimeoutMinutes = 60
+
 // ApprovalKind distinguishes Visitor Confirmation vs Operator Approval (per GLOSSARY.md).
 type ApprovalKind string
 
@@ -30,19 +35,45 @@ const (
 // WriteExecutor executes an approved domain write tool.
 type WriteExecutor func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error)
 
-// ApprovalService coordinates two-tier write-action pausing and idempotent execution upon decision.
+// TimeoutReader returns the configured approval expiration SLA in minutes for a workspace (0 disables expiration).
+type TimeoutReader func(ctx context.Context, workspaceID uuid.UUID) int
+
+type approvalStore interface {
+	CreateApproval(ctx context.Context, arg sqlc.CreateApprovalParams) (sqlc.Approval, error)
+	DecideApproval(ctx context.Context, arg sqlc.DecideApprovalParams) (sqlc.Approval, error)
+	GetApprovalByID(ctx context.Context, arg sqlc.GetApprovalByIDParams) (sqlc.Approval, error)
+	ListApprovalsByWorkspace(ctx context.Context, arg sqlc.ListApprovalsByWorkspaceParams) ([]sqlc.Approval, error)
+	ListApprovalsByConversation(ctx context.Context, arg sqlc.ListApprovalsByConversationParams) ([]sqlc.Approval, error)
+	GetToolExecutionByIdempotencyKey(ctx context.Context, arg sqlc.GetToolExecutionByIdempotencyKeyParams) (sqlc.ToolExecution, error)
+	UpdateApprovalExecution(ctx context.Context, arg sqlc.UpdateApprovalExecutionParams) (sqlc.Approval, error)
+	ExpireOverdueApprovals(ctx context.Context) ([]sqlc.ExpireOverdueApprovalsRow, error)
+	ResetFailedToolExecution(ctx context.Context, arg sqlc.ResetFailedToolExecutionParams) (int64, error)
+}
+
+// ApprovalService coordinates two-tier write-action pausing, SLA timeout expiration, and idempotent execution/retry.
 type ApprovalService struct {
-	queries  *sqlc.Queries
-	ledger   *Service
-	convSvc  *conversation.Service
-	authSvc  *auth.Service
-	executor WriteExecutor
-	broker   *realtime.Broker
+	queries       *sqlc.Queries
+	store         approvalStore
+	ledger        *Service
+	convSvc       *conversation.Service
+	authSvc       *auth.Service
+	executor      WriteExecutor
+	broker        *realtime.Broker
+	timeoutReader TimeoutReader
+
+	sweeperMu     sync.Mutex
+	sweeperCancel context.CancelFunc
+	sweeperWG     sync.WaitGroup
 }
 
 // SetBroker attaches the real-time Pub/Sub broker so approval creations and decisions push live SSE updates.
 func (s *ApprovalService) SetBroker(b *realtime.Broker) {
 	s.broker = b
+}
+
+// SetTimeoutReader configures dynamic per-workspace approval expiration SLA lookups.
+func (s *ApprovalService) SetTimeoutReader(fn TimeoutReader) {
+	s.timeoutReader = fn
 }
 
 func NewApprovalService(
@@ -52,8 +83,29 @@ func NewApprovalService(
 	authSvc *auth.Service,
 	executor WriteExecutor,
 ) *ApprovalService {
+	var st approvalStore
+	if queries != nil {
+		st = queries
+	}
 	return &ApprovalService{
 		queries:  queries,
+		store:    st,
+		ledger:   ledgerSvc,
+		convSvc:  convSvc,
+		authSvc:  authSvc,
+		executor: executor,
+	}
+}
+
+func newApprovalServiceWithStore(
+	store approvalStore,
+	ledgerSvc *Service,
+	convSvc *conversation.Service,
+	authSvc *auth.Service,
+	executor WriteExecutor,
+) *ApprovalService {
+	return &ApprovalService{
+		store:    store,
 		ledger:   ledgerSvc,
 		convSvc:  convSvc,
 		authSvc:  authSvc,
@@ -76,7 +128,21 @@ func (s *ApprovalService) RequestApproval(
 		"idempotency_key":   BuildIdempotencyKey(convID, toolName, fmt.Sprint(args["order_id"])),
 	})
 
-	rec, err := s.queries.CreateApproval(ctx, sqlc.CreateApprovalParams{
+	timeoutMinutes := defaultApprovalTimeoutMinutes
+	if s.timeoutReader != nil {
+		if configured := s.timeoutReader(ctx, workspaceID); configured >= 0 {
+			timeoutMinutes = configured
+		}
+	}
+	var expiresAt pgtype.Timestamptz
+	if timeoutMinutes > 0 {
+		expiresAt = pgtype.Timestamptz{
+			Time:  time.Now().UTC().Add(time.Duration(timeoutMinutes) * time.Minute),
+			Valid: true,
+		}
+	}
+
+	rec, err := s.store.CreateApproval(ctx, sqlc.CreateApprovalParams{
 		WorkspaceID:       pgtype.UUID{Bytes: workspaceID, Valid: true},
 		ConversationID:    pgtype.UUID{Bytes: convID, Valid: true},
 		Kind:              string(kind),
@@ -85,13 +151,16 @@ func (s *ApprovalService) RequestApproval(
 		Arguments:         argsJSON,
 		Summary:           summary,
 		ContinuationState: contJSON,
+		ExpiresAt:         expiresAt,
 	})
 	if err != nil {
 		return sqlc.Approval{}, apperror.Internal("create approval", err)
 	}
 
-	if _, err := s.convSvc.UpdateStatus(ctx, workspaceID, convID, conversation.StatusAwaitingApproval, nil); err != nil {
-		return sqlc.Approval{}, err
+	if s.convSvc != nil {
+		if _, err := s.convSvc.UpdateStatus(ctx, workspaceID, convID, conversation.StatusAwaitingApproval, nil); err != nil {
+			return sqlc.Approval{}, err
+		}
 	}
 	if s.broker != nil {
 		payload := map[string]any{
@@ -99,6 +168,7 @@ func (s *ApprovalService) RequestApproval(
 			"kind":        string(kind),
 			"summary":     summary,
 			"status":      "pending",
+			"expires_at":  expiresAt.Time,
 		}
 		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "APPROVAL_CREATED", Payload: payload})
 		_ = s.broker.PublishWorkspace(ctx, workspaceID, realtime.Event{Type: "APPROVAL_CREATED", ConversationID: convID.String(), Payload: payload})
@@ -124,12 +194,14 @@ func (s *ApprovalService) DecideVisitorConfirmation(ctx context.Context, visitor
 		return DecisionOutcome{}, apperror.Forbidden("operator_approval_required", "this action exceeds autonomous limits and requires Operator Approval")
 	}
 
-	conv, err := s.convSvc.Get(ctx, visitor.WorkspaceID, uuid.UUID(rec.ConversationID.Bytes))
-	if err != nil {
-		return DecisionOutcome{}, err
-	}
-	if uuid.UUID(conv.VisitorID.Bytes) != visitor.SubjectID {
-		return DecisionOutcome{}, apperror.Forbidden("forbidden", "confirmation belongs to another visitor")
+	if s.convSvc != nil {
+		conv, err := s.convSvc.Get(ctx, visitor.WorkspaceID, uuid.UUID(rec.ConversationID.Bytes))
+		if err != nil {
+			return DecisionOutcome{}, err
+		}
+		if uuid.UUID(conv.VisitorID.Bytes) != visitor.SubjectID {
+			return DecisionOutcome{}, apperror.Forbidden("forbidden", "confirmation belongs to another visitor")
+		}
 	}
 
 	return s.decide(ctx, rec, "visitor", visitor.SubjectID.String(), approve, note, false)
@@ -156,14 +228,17 @@ func (s *ApprovalService) decide(
 	convID := uuid.UUID(rec.ConversationID.Bytes)
 	appID := uuid.UUID(rec.ID.Bytes)
 
-	// If already decided, return idempotent outcome without re-executing upstream side effects.
+	// If already decided (or expired), return idempotent outcome without re-executing upstream side effects.
 	if rec.Status != "pending" {
+		if rec.Status == "expired" {
+			return DecisionOutcome{}, apperror.Conflict("approval_expired", "approval request has expired")
+		}
 		var cont struct {
 			IdempotencyKey string `json:"idempotency_key"`
 		}
 		_ = json.Unmarshal(rec.ContinuationState, &cont)
 		if rec.Status == "approved" && cont.IdempotencyKey != "" {
-			if existing, err := s.queries.GetToolExecutionByIdempotencyKey(ctx, sqlc.GetToolExecutionByIdempotencyKeyParams{
+			if existing, err := s.store.GetToolExecutionByIdempotencyKey(ctx, sqlc.GetToolExecutionByIdempotencyKeyParams{
 				WorkspaceID:    rec.WorkspaceID,
 				IdempotencyKey: cont.IdempotencyKey,
 			}); err == nil {
@@ -183,7 +258,7 @@ func (s *ApprovalService) decide(
 		targetStatus = "approved"
 	}
 
-	decided, err := s.queries.DecideApproval(ctx, sqlc.DecideApprovalParams{
+	decided, err := s.store.DecideApproval(ctx, sqlc.DecideApprovalParams{
 		ID:            rec.ID,
 		WorkspaceID:   rec.WorkspaceID,
 		Status:        targetStatus,
@@ -206,69 +281,120 @@ func (s *ApprovalService) decide(
 		})
 	}
 
-	publishDecision := func(status string, uncertain bool) {
-		if s.broker == nil {
-			return
-		}
-		payload := map[string]any{
-			"approval_id": appID.String(),
-			"status":      status,
-			"note":        note,
-			"uncertain":   uncertain,
-		}
-		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "APPROVAL_DECIDED", Payload: payload})
-		_ = s.broker.PublishWorkspace(ctx, wsID, realtime.Event{Type: "APPROVAL_DECIDED", ConversationID: convID.String(), Payload: payload})
-	}
-
 	if !approve {
-		_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusAIHandling, nil)
-		_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
-			fmt.Sprintf("已取消本次操作（%s）。如需其他帮助请随时告诉我。", rec.Summary), nil)
-		publishDecision("rejected", false)
+		if s.convSvc != nil {
+			_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusAIHandling, nil)
+			_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
+				fmt.Sprintf("已取消本次操作（%s）。如需其他帮助请随时告诉我。", rec.Summary), nil)
+		}
+		s.publishDecision(ctx, wsID, convID, appID, "rejected", "", note, false)
 		return DecisionOutcome{Approval: decided}, nil
 	}
 
-	// Execute state-changing tool through the idempotency ledger.
+	return s.executeApprovalAction(ctx, decided, note)
+}
+
+// RetryExecution re-runs an approved write tool ONLY when its prior execution_status was "failed".
+func (s *ApprovalService) RetryExecution(ctx context.Context, op auth.Principal, approvalID uuid.UUID) (DecisionOutcome, error) {
+	rec, err := s.getApproval(ctx, op.WorkspaceID, approvalID)
+	if err != nil {
+		return DecisionOutcome{}, err
+	}
+	if rec.Status != "approved" || rec.ExecutionStatus != "failed" {
+		return DecisionOutcome{}, apperror.Conflict("retry_not_allowed", "only approved requests with failed execution can be retried")
+	}
+
 	var args map[string]any
 	_ = json.Unmarshal(rec.Arguments, &args)
+	var cont struct {
+		IdempotencyKey string `json:"idempotency_key"`
+	}
+	_ = json.Unmarshal(rec.ContinuationState, &cont)
+
+	wsID := uuid.UUID(rec.WorkspaceID.Bytes)
+	convID := uuid.UUID(rec.ConversationID.Bytes)
+	appID := uuid.UUID(rec.ID.Bytes)
+
+	idempKey := cont.IdempotencyKey
+	if idempKey == "" {
+		idempKey = BuildIdempotencyKey(convID, rec.ToolName, fmt.Sprint(args["order_id"]))
+	}
+	if _, err := s.store.ResetFailedToolExecution(ctx, sqlc.ResetFailedToolExecutionParams{
+		WorkspaceID:    rec.WorkspaceID,
+		IdempotencyKey: idempKey,
+	}); err != nil {
+		return DecisionOutcome{}, apperror.Internal("reset failed tool execution", err)
+	}
+
+	if s.authSvc != nil {
+		_ = s.authSvc.RecordAudit(ctx, wsID, "operator", op.SubjectID.String(), "approval.retry_execution", "approval", appID.String(), map[string]any{
+			"conversation_id": convID.String(),
+			"tool_name":       rec.ToolName,
+		})
+	}
+
+	return s.executeApprovalAction(ctx, rec, rec.DecisionNote)
+}
+
+func (s *ApprovalService) executeApprovalAction(ctx context.Context, decided sqlc.Approval, note string) (DecisionOutcome, error) {
+	wsID := uuid.UUID(decided.WorkspaceID.Bytes)
+	convID := uuid.UUID(decided.ConversationID.Bytes)
+	appID := uuid.UUID(decided.ID.Bytes)
+
+	var args map[string]any
+	_ = json.Unmarshal(decided.Arguments, &args)
 	var cont struct {
 		BuyerExternalID string `json:"buyer_external_id"`
 		IdempotencyKey  string `json:"idempotency_key"`
 	}
-	_ = json.Unmarshal(rec.ContinuationState, &cont)
+	_ = json.Unmarshal(decided.ContinuationState, &cont)
 
 	orderID := fmt.Sprint(args["order_id"])
 	idempKey := cont.IdempotencyKey
 	if idempKey == "" {
-		idempKey = BuildIdempotencyKey(convID, rec.ToolName, orderID)
+		idempKey = BuildIdempotencyKey(convID, decided.ToolName, orderID)
 	}
 
 	resJSON, execErr := s.ledger.ExecuteIdempotent(ctx, WriteRequest{
 		WorkspaceID:    wsID,
 		ConversationID: convID,
-		ToolCallID:     rec.ToolCallID,
+		ToolCallID:     decided.ToolCallID,
 		IdempotencyKey: idempKey,
-		ToolName:       rec.ToolName,
+		ToolName:       decided.ToolName,
 		Arguments:      args,
 	}, func(ctx context.Context) (any, error) {
 		if s.executor == nil {
-			return nil, fmt.Errorf("no write executor configured for %s", rec.ToolName)
+			return nil, fmt.Errorf("no write executor configured for %s", decided.ToolName)
 		}
-		return s.executor(ctx, rec.ToolName, cont.BuyerExternalID, args, idempKey)
+		return s.executor(ctx, decided.ToolName, cont.BuyerExternalID, args, idempKey)
 	})
 
 	if execErr != nil {
 		uncertain := errors.Is(execErr, ErrUncertainExecution)
+		execStatus := "failed"
 		if uncertain {
-			_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusHumanHandling, nil)
-			_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
-				"退款请求上游响应超时，为避免重复退款已禁止自动重试并转交人工核对单据状态。", map[string]any{"uncertain": true})
-		} else {
-			_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusAIHandling, nil)
-			_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
-				fmt.Sprintf("操作未能完成：%s", execErr.Error()), nil)
+			execStatus = "uncertain"
 		}
-		publishDecision("approved", uncertain)
+		if updated, uErr := s.store.UpdateApprovalExecution(ctx, sqlc.UpdateApprovalExecutionParams{
+			ID:              decided.ID,
+			WorkspaceID:     decided.WorkspaceID,
+			ExecutionStatus: execStatus,
+			ExecutionError:  execErr.Error(),
+		}); uErr == nil {
+			decided = updated
+		}
+		if s.convSvc != nil {
+			if uncertain {
+				_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusHumanHandling, nil)
+				_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
+					"退款请求上游响应超时，为避免重复退款已禁止自动重试并转交人工核对单据状态。", map[string]any{"uncertain": true})
+			} else {
+				_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusAIHandling, nil)
+				_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
+					fmt.Sprintf("操作未能完成：%s", execErr.Error()), nil)
+			}
+		}
+		s.publishDecision(ctx, wsID, convID, appID, "approved", execStatus, note, uncertain)
 		return DecisionOutcome{
 			Approval:     decided,
 			Uncertain:    uncertain,
@@ -276,11 +402,22 @@ func (s *ApprovalService) decide(
 		}, nil
 	}
 
-	_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusAIHandling, nil)
-	_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
-		fmt.Sprintf("已为您完成处理（%s）。执行结果：%s", rec.Summary, string(resJSON)),
-		map[string]any{"approval_id": appID.String(), "tool_name": rec.ToolName})
-	publishDecision("approved", false)
+	if updated, uErr := s.store.UpdateApprovalExecution(ctx, sqlc.UpdateApprovalExecutionParams{
+		ID:              decided.ID,
+		WorkspaceID:     decided.WorkspaceID,
+		ExecutionStatus: "succeeded",
+		ExecutionError:  "",
+	}); uErr == nil {
+		decided = updated
+	}
+
+	if s.convSvc != nil {
+		_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusAIHandling, nil)
+		_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
+			fmt.Sprintf("已为您完成处理（%s）。执行结果：%s", decided.Summary, string(resJSON)),
+			map[string]any{"approval_id": appID.String(), "tool_name": decided.ToolName})
+	}
+	s.publishDecision(ctx, wsID, convID, appID, "approved", "succeeded", note, false)
 
 	return DecisionOutcome{
 		Approval:        decided,
@@ -288,8 +425,97 @@ func (s *ApprovalService) decide(
 	}, nil
 }
 
+func (s *ApprovalService) publishDecision(ctx context.Context, wsID, convID, appID uuid.UUID, status, execStatus, note string, uncertain bool) {
+	if s.broker == nil {
+		return
+	}
+	payload := map[string]any{
+		"approval_id":      appID.String(),
+		"status":           status,
+		"execution_status": execStatus,
+		"note":             note,
+		"uncertain":        uncertain,
+	}
+	_ = s.broker.PublishConversation(ctx, convID, realtime.Event{Type: "APPROVAL_DECIDED", Payload: payload})
+	_ = s.broker.PublishWorkspace(ctx, wsID, realtime.Event{Type: "APPROVAL_DECIDED", ConversationID: convID.String(), Payload: payload})
+}
+
+// SweepExpiredApprovals expires overdue pending approvals across workspaces and notifies active conversations.
+func (s *ApprovalService) SweepExpiredApprovals(ctx context.Context) (int, error) {
+	if s.store == nil {
+		return 0, nil
+	}
+	rows, err := s.store.ExpireOverdueApprovals(ctx)
+	if err != nil {
+		return 0, apperror.Internal("expire overdue approvals", err)
+	}
+	for _, r := range rows {
+		wsID := uuid.UUID(r.WorkspaceID.Bytes)
+		convID := uuid.UUID(r.ConversationID.Bytes)
+		appID := uuid.UUID(r.ID.Bytes)
+		if s.convSvc != nil {
+			if conv, gErr := s.convSvc.Get(ctx, wsID, convID); gErr == nil && conv.Status == string(conversation.StatusAwaitingApproval) {
+				_, _ = s.convSvc.UpdateStatus(ctx, wsID, convID, conversation.StatusAIHandling, nil)
+				_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "assistant", "assistant",
+					fmt.Sprintf("该待处理操作（%s）因超时未确认已自动过期失效；如仍需办理，请重新说明或联系人工专员。", r.Summary),
+					map[string]any{"approval_id": appID.String(), "expired": true})
+			}
+		}
+		if s.authSvc != nil {
+			_ = s.authSvc.RecordAudit(ctx, wsID, "system", "approval-sweeper", "approval.expired", "approval", appID.String(), map[string]any{
+				"conversation_id": convID.String(),
+				"tool_name":       r.ToolName,
+			})
+		}
+		s.publishDecision(ctx, wsID, convID, appID, "expired", "", "approval_timeout_expired", false)
+	}
+	return len(rows), nil
+}
+
+// StartSweeper launches a background goroutine periodically expiring overdue approvals until StopSweeper or ctx cancellation.
+func (s *ApprovalService) StartSweeper(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Minute
+	}
+	s.sweeperMu.Lock()
+	defer s.sweeperMu.Unlock()
+	if s.sweeperCancel != nil {
+		return
+	}
+	sweepCtx, cancel := context.WithCancel(ctx)
+	s.sweeperCancel = cancel
+	s.sweeperWG.Add(1)
+	go func() {
+		defer s.sweeperWG.Done()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-sweepCtx.Done():
+				return
+			case <-ticker.C:
+				if _, err := s.SweepExpiredApprovals(sweepCtx); err != nil && sweepCtx.Err() == nil {
+					slog.WarnContext(sweepCtx, "sweep expired approvals failed", "error", err)
+				}
+			}
+		}
+	}()
+}
+
+// StopSweeper gracefully stops the background approval SLA timeout worker and waits for exit.
+func (s *ApprovalService) StopSweeper() {
+	s.sweeperMu.Lock()
+	cancel := s.sweeperCancel
+	s.sweeperCancel = nil
+	s.sweeperMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.sweeperWG.Wait()
+}
+
 func (s *ApprovalService) getApproval(ctx context.Context, workspaceID, approvalID uuid.UUID) (sqlc.Approval, error) {
-	rec, err := s.queries.GetApprovalByID(ctx, sqlc.GetApprovalByIDParams{
+	rec, err := s.store.GetApprovalByID(ctx, sqlc.GetApprovalByIDParams{
 		ID:          pgtype.UUID{Bytes: approvalID, Valid: true},
 		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
 	})
@@ -306,7 +532,7 @@ func (s *ApprovalService) ListByWorkspace(ctx context.Context, workspaceID uuid.
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	rows, err := s.queries.ListApprovalsByWorkspace(ctx, sqlc.ListApprovalsByWorkspaceParams{
+	rows, err := s.store.ListApprovalsByWorkspace(ctx, sqlc.ListApprovalsByWorkspaceParams{
 		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
 		Column2:     status,
 		Limit:       limit,
@@ -318,7 +544,7 @@ func (s *ApprovalService) ListByWorkspace(ctx context.Context, workspaceID uuid.
 }
 
 func (s *ApprovalService) ListByConversation(ctx context.Context, workspaceID, convID uuid.UUID) ([]sqlc.Approval, error) {
-	rows, err := s.queries.ListApprovalsByConversation(ctx, sqlc.ListApprovalsByConversationParams{
+	rows, err := s.store.ListApprovalsByConversation(ctx, sqlc.ListApprovalsByConversationParams{
 		WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
 		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
 	})

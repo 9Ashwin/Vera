@@ -104,6 +104,21 @@ func (h *ApprovalHandler) DecideOperatorApproval(w http.ResponseWriter, r *http.
 	writeJSON(w, http.StatusOK, out)
 }
 
+func (h *ApprovalHandler) RetryOperatorApprovalExecution(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	appID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid approval id"))
+		return
+	}
+	out, err := h.approvals.RetryExecution(r.Context(), p, appID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (h *ApprovalHandler) ListDeskToolExecutions(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	convID, err := uuid.Parse(chi.URLParam(r, "id"))

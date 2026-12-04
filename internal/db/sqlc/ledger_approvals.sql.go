@@ -56,20 +56,21 @@ func (q *Queries) ClaimToolExecution(ctx context.Context, arg ClaimToolExecution
 }
 
 const createApproval = `-- name: CreateApproval :one
-INSERT INTO approvals (workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state)
-VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8)
-RETURNING id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at
+INSERT INTO approvals (workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, expires_at)
+VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9)
+RETURNING id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at, expires_at, execution_status, execution_error, execution_attempts, executed_at
 `
 
 type CreateApprovalParams struct {
-	WorkspaceID       pgtype.UUID     `json:"workspace_id"`
-	ConversationID    pgtype.UUID     `json:"conversation_id"`
-	Kind              string          `json:"kind"`
-	ToolCallID        string          `json:"tool_call_id"`
-	ToolName          string          `json:"tool_name"`
-	Arguments         json.RawMessage `json:"arguments"`
-	Summary           string          `json:"summary"`
-	ContinuationState json.RawMessage `json:"continuation_state"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	ConversationID    pgtype.UUID        `json:"conversation_id"`
+	Kind              string             `json:"kind"`
+	ToolCallID        string             `json:"tool_call_id"`
+	ToolName          string             `json:"tool_name"`
+	Arguments         json.RawMessage    `json:"arguments"`
+	Summary           string             `json:"summary"`
+	ContinuationState json.RawMessage    `json:"continuation_state"`
+	ExpiresAt         pgtype.Timestamptz `json:"expires_at"`
 }
 
 func (q *Queries) CreateApproval(ctx context.Context, arg CreateApprovalParams) (Approval, error) {
@@ -82,6 +83,7 @@ func (q *Queries) CreateApproval(ctx context.Context, arg CreateApprovalParams) 
 		arg.Arguments,
 		arg.Summary,
 		arg.ContinuationState,
+		arg.ExpiresAt,
 	)
 	var i Approval
 	err := row.Scan(
@@ -101,6 +103,11 @@ func (q *Queries) CreateApproval(ctx context.Context, arg CreateApprovalParams) 
 		&i.DecidedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExpiresAt,
+		&i.ExecutionStatus,
+		&i.ExecutionError,
+		&i.ExecutionAttempts,
+		&i.ExecutedAt,
 	)
 	return i, err
 }
@@ -114,7 +121,7 @@ SET status = $3,
     decided_at = NOW(),
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2 AND status = 'pending'
-RETURNING id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at
+RETURNING id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at, expires_at, execution_status, execution_error, execution_attempts, executed_at
 `
 
 type DecideApprovalParams struct {
@@ -153,12 +160,70 @@ func (q *Queries) DecideApproval(ctx context.Context, arg DecideApprovalParams) 
 		&i.DecidedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExpiresAt,
+		&i.ExecutionStatus,
+		&i.ExecutionError,
+		&i.ExecutionAttempts,
+		&i.ExecutedAt,
 	)
 	return i, err
 }
 
+const expireOverdueApprovals = `-- name: ExpireOverdueApprovals :many
+UPDATE approvals
+SET status = 'expired',
+    decision_note = 'approval_timeout_expired',
+    decided_by_type = 'system',
+    decided_at = NOW(),
+    updated_at = NOW()
+WHERE status = 'pending'
+  AND expires_at IS NOT NULL
+  AND expires_at <= NOW()
+RETURNING id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, summary
+`
+
+type ExpireOverdueApprovalsRow struct {
+	ID             pgtype.UUID `json:"id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	Kind           string      `json:"kind"`
+	Status         string      `json:"status"`
+	ToolCallID     string      `json:"tool_call_id"`
+	ToolName       string      `json:"tool_name"`
+	Summary        string      `json:"summary"`
+}
+
+func (q *Queries) ExpireOverdueApprovals(ctx context.Context) ([]ExpireOverdueApprovalsRow, error) {
+	rows, err := q.db.Query(ctx, expireOverdueApprovals)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExpireOverdueApprovalsRow{}
+	for rows.Next() {
+		var i ExpireOverdueApprovalsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ConversationID,
+			&i.Kind,
+			&i.Status,
+			&i.ToolCallID,
+			&i.ToolName,
+			&i.Summary,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getApprovalByID = `-- name: GetApprovalByID :one
-SELECT id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at
+SELECT id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at, expires_at, execution_status, execution_error, execution_attempts, executed_at
 FROM approvals
 WHERE id = $1 AND workspace_id = $2
 `
@@ -188,6 +253,11 @@ func (q *Queries) GetApprovalByID(ctx context.Context, arg GetApprovalByIDParams
 		&i.DecidedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ExpiresAt,
+		&i.ExecutionStatus,
+		&i.ExecutionError,
+		&i.ExecutionAttempts,
+		&i.ExecutedAt,
 	)
 	return i, err
 }
@@ -224,7 +294,7 @@ func (q *Queries) GetToolExecutionByIdempotencyKey(ctx context.Context, arg GetT
 }
 
 const listApprovalsByConversation = `-- name: ListApprovalsByConversation :many
-SELECT id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at
+SELECT id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at, expires_at, execution_status, execution_error, execution_attempts, executed_at
 FROM approvals
 WHERE workspace_id = $1 AND conversation_id = $2
 ORDER BY created_at DESC
@@ -261,6 +331,11 @@ func (q *Queries) ListApprovalsByConversation(ctx context.Context, arg ListAppro
 			&i.DecidedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExpiresAt,
+			&i.ExecutionStatus,
+			&i.ExecutionError,
+			&i.ExecutionAttempts,
+			&i.ExecutedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -273,7 +348,7 @@ func (q *Queries) ListApprovalsByConversation(ctx context.Context, arg ListAppro
 }
 
 const listApprovalsByWorkspace = `-- name: ListApprovalsByWorkspace :many
-SELECT id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at
+SELECT id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at, expires_at, execution_status, execution_error, execution_attempts, executed_at
 FROM approvals
 WHERE workspace_id = $1
   AND ($2::text = '' OR status = $2)
@@ -313,6 +388,11 @@ func (q *Queries) ListApprovalsByWorkspace(ctx context.Context, arg ListApproval
 			&i.DecidedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ExpiresAt,
+			&i.ExecutionStatus,
+			&i.ExecutionError,
+			&i.ExecutionAttempts,
+			&i.ExecutedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -367,6 +447,78 @@ func (q *Queries) ListToolExecutionsByConversation(ctx context.Context, arg List
 		return nil, err
 	}
 	return items, nil
+}
+
+const resetFailedToolExecution = `-- name: ResetFailedToolExecution :execrows
+DELETE FROM tool_executions
+WHERE workspace_id = $1
+  AND idempotency_key = $2
+  AND status = 'failed'
+`
+
+type ResetFailedToolExecutionParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	IdempotencyKey string      `json:"idempotency_key"`
+}
+
+func (q *Queries) ResetFailedToolExecution(ctx context.Context, arg ResetFailedToolExecutionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resetFailedToolExecution, arg.WorkspaceID, arg.IdempotencyKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateApprovalExecution = `-- name: UpdateApprovalExecution :one
+UPDATE approvals
+SET execution_status = $3,
+    execution_error = $4,
+    execution_attempts = execution_attempts + 1,
+    executed_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1 AND workspace_id = $2
+RETURNING id, workspace_id, conversation_id, kind, status, tool_call_id, tool_name, arguments, summary, continuation_state, decided_by_type, decided_by_id, decision_note, decided_at, created_at, updated_at, expires_at, execution_status, execution_error, execution_attempts, executed_at
+`
+
+type UpdateApprovalExecutionParams struct {
+	ID              pgtype.UUID `json:"id"`
+	WorkspaceID     pgtype.UUID `json:"workspace_id"`
+	ExecutionStatus string      `json:"execution_status"`
+	ExecutionError  string      `json:"execution_error"`
+}
+
+func (q *Queries) UpdateApprovalExecution(ctx context.Context, arg UpdateApprovalExecutionParams) (Approval, error) {
+	row := q.db.QueryRow(ctx, updateApprovalExecution,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ExecutionStatus,
+		arg.ExecutionError,
+	)
+	var i Approval
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ConversationID,
+		&i.Kind,
+		&i.Status,
+		&i.ToolCallID,
+		&i.ToolName,
+		&i.Arguments,
+		&i.Summary,
+		&i.ContinuationState,
+		&i.DecidedByType,
+		&i.DecidedByID,
+		&i.DecisionNote,
+		&i.DecidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ExpiresAt,
+		&i.ExecutionStatus,
+		&i.ExecutionError,
+		&i.ExecutionAttempts,
+		&i.ExecutedAt,
+	)
+	return i, err
 }
 
 const updateToolExecution = `-- name: UpdateToolExecution :one

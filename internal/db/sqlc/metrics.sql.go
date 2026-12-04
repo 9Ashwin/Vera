@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countVisitorTodayRuns = `-- name: CountVisitorTodayRuns :one
+SELECT COUNT(*)::bigint AS today_turns
+FROM agent_runs
+WHERE workspace_id = $1
+  AND visitor_id = $2
+  AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC')
+`
+
+type CountVisitorTodayRunsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	VisitorID   pgtype.UUID `json:"visitor_id"`
+}
+
+func (q *Queries) CountVisitorTodayRuns(ctx context.Context, arg CountVisitorTodayRunsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countVisitorTodayRuns, arg.WorkspaceID, arg.VisitorID)
+	var today_turns int64
+	err := row.Scan(&today_turns)
+	return today_turns, err
+}
+
 const getWorkspaceMetricsSummary = `-- name: GetWorkspaceMetricsSummary :one
 SELECT
     COUNT(*)::bigint AS total_runs,
@@ -23,7 +43,9 @@ SELECT
     COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY ttft_ms) FILTER (WHERE ttft_ms > 0), 0)::float8 AS p95_ttft_ms,
     COALESCE(SUM(prompt_tokens), 0)::bigint AS total_prompt_tokens,
     COALESCE(SUM(completion_tokens), 0)::bigint AS total_completion_tokens,
-    COALESCE(SUM(tool_calls), 0)::bigint AS total_tool_calls
+    COALESCE(SUM(tool_calls), 0)::bigint AS total_tool_calls,
+    COALESCE(SUM(estimated_cost_usd), 0)::float8 AS total_cost_usd,
+    COUNT(*) FILTER (WHERE cache_hit = TRUE)::bigint AS cache_hits
 FROM agent_runs
 WHERE workspace_id = $1
 `
@@ -40,6 +62,8 @@ type GetWorkspaceMetricsSummaryRow struct {
 	TotalPromptTokens     int64   `json:"total_prompt_tokens"`
 	TotalCompletionTokens int64   `json:"total_completion_tokens"`
 	TotalToolCalls        int64   `json:"total_tool_calls"`
+	TotalCostUsd          float64 `json:"total_cost_usd"`
+	CacheHits             int64   `json:"cache_hits"`
 }
 
 func (q *Queries) GetWorkspaceMetricsSummary(ctx context.Context, workspaceID pgtype.UUID) (GetWorkspaceMetricsSummaryRow, error) {
@@ -57,6 +81,38 @@ func (q *Queries) GetWorkspaceMetricsSummary(ctx context.Context, workspaceID pg
 		&i.TotalPromptTokens,
 		&i.TotalCompletionTokens,
 		&i.TotalToolCalls,
+		&i.TotalCostUsd,
+		&i.CacheHits,
+	)
+	return i, err
+}
+
+const getWorkspaceTodayUsage = `-- name: GetWorkspaceTodayUsage :one
+SELECT
+    COALESCE(SUM(prompt_tokens + completion_tokens), 0)::bigint AS today_tokens,
+    COALESCE(SUM(estimated_cost_usd), 0)::float8 AS today_cost_usd,
+    COUNT(*) FILTER (WHERE cache_hit = TRUE)::bigint AS today_cache_hits,
+    COUNT(*)::bigint AS today_runs
+FROM agent_runs
+WHERE workspace_id = $1
+  AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC')
+`
+
+type GetWorkspaceTodayUsageRow struct {
+	TodayTokens    int64   `json:"today_tokens"`
+	TodayCostUsd   float64 `json:"today_cost_usd"`
+	TodayCacheHits int64   `json:"today_cache_hits"`
+	TodayRuns      int64   `json:"today_runs"`
+}
+
+func (q *Queries) GetWorkspaceTodayUsage(ctx context.Context, workspaceID pgtype.UUID) (GetWorkspaceTodayUsageRow, error) {
+	row := q.db.QueryRow(ctx, getWorkspaceTodayUsage, workspaceID)
+	var i GetWorkspaceTodayUsageRow
+	err := row.Scan(
+		&i.TodayTokens,
+		&i.TodayCostUsd,
+		&i.TodayCacheHits,
+		&i.TodayRuns,
 	)
 	return i, err
 }
@@ -64,10 +120,11 @@ func (q *Queries) GetWorkspaceMetricsSummary(ctx context.Context, workspaceID pg
 const insertAgentRun = `-- name: InsertAgentRun :one
 INSERT INTO agent_runs (
     workspace_id, conversation_id, model_slot, model_name,
-    prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id
+    prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id,
+    visitor_id, estimated_cost_usd, cache_hit
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING id, workspace_id, conversation_id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id, created_at
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+RETURNING id, workspace_id, conversation_id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id, visitor_id, estimated_cost_usd, cache_hit, created_at
 `
 
 type InsertAgentRunParams struct {
@@ -82,6 +139,9 @@ type InsertAgentRunParams struct {
 	ToolCalls        int32       `json:"tool_calls"`
 	Outcome          string      `json:"outcome"`
 	TraceID          string      `json:"trace_id"`
+	VisitorID        pgtype.UUID `json:"visitor_id"`
+	EstimatedCostUsd float64     `json:"estimated_cost_usd"`
+	CacheHit         bool        `json:"cache_hit"`
 }
 
 type InsertAgentRunRow struct {
@@ -97,6 +157,9 @@ type InsertAgentRunRow struct {
 	ToolCalls        int32              `json:"tool_calls"`
 	Outcome          string             `json:"outcome"`
 	TraceID          string             `json:"trace_id"`
+	VisitorID        pgtype.UUID        `json:"visitor_id"`
+	EstimatedCostUsd float64            `json:"estimated_cost_usd"`
+	CacheHit         bool               `json:"cache_hit"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -113,6 +176,9 @@ func (q *Queries) InsertAgentRun(ctx context.Context, arg InsertAgentRunParams) 
 		arg.ToolCalls,
 		arg.Outcome,
 		arg.TraceID,
+		arg.VisitorID,
+		arg.EstimatedCostUsd,
+		arg.CacheHit,
 	)
 	var i InsertAgentRunRow
 	err := row.Scan(
@@ -128,13 +194,16 @@ func (q *Queries) InsertAgentRun(ctx context.Context, arg InsertAgentRunParams) 
 		&i.ToolCalls,
 		&i.Outcome,
 		&i.TraceID,
+		&i.VisitorID,
+		&i.EstimatedCostUsd,
+		&i.CacheHit,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const listRecentAgentRuns = `-- name: ListRecentAgentRuns :many
-SELECT id, workspace_id, conversation_id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id, created_at
+SELECT id, workspace_id, conversation_id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, trace_id, visitor_id, estimated_cost_usd, cache_hit, created_at
 FROM agent_runs
 WHERE workspace_id = $1
 ORDER BY created_at DESC
@@ -159,6 +228,9 @@ type ListRecentAgentRunsRow struct {
 	ToolCalls        int32              `json:"tool_calls"`
 	Outcome          string             `json:"outcome"`
 	TraceID          string             `json:"trace_id"`
+	VisitorID        pgtype.UUID        `json:"visitor_id"`
+	EstimatedCostUsd float64            `json:"estimated_cost_usd"`
+	CacheHit         bool               `json:"cache_hit"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 }
 
@@ -184,6 +256,9 @@ func (q *Queries) ListRecentAgentRuns(ctx context.Context, arg ListRecentAgentRu
 			&i.ToolCalls,
 			&i.Outcome,
 			&i.TraceID,
+			&i.VisitorID,
+			&i.EstimatedCostUsd,
+			&i.CacheHit,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err

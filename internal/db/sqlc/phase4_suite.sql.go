@@ -29,6 +29,21 @@ func (q *Queries) AddOperatorWorkspace(ctx context.Context, arg AddOperatorWorks
 	return err
 }
 
+const bumpWorkspaceKBGeneration = `-- name: BumpWorkspaceKBGeneration :one
+UPDATE workspace_settings
+SET kb_generation = kb_generation + 1,
+    updated_at = NOW()
+WHERE workspace_id = $1
+RETURNING kb_generation
+`
+
+func (q *Queries) BumpWorkspaceKBGeneration(ctx context.Context, workspaceID pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, bumpWorkspaceKBGeneration, workspaceID)
+	var kb_generation int32
+	err := row.Scan(&kb_generation)
+	return kb_generation, err
+}
+
 const countTicketSLAScan = `-- name: CountTicketSLAScan :one
 SELECT
     COUNT(*) FILTER (WHERE status IN ('open', 'in_progress'))::bigint AS open_count,
@@ -346,7 +361,9 @@ SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
        llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
        working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-       memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions
+       memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
+       pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
+       kb_generation, daily_token_quota, visitor_daily_turn_quota
 FROM workspace_settings
 WHERE workspace_id = $1
 `
@@ -381,6 +398,13 @@ func (q *Queries) GetWorkspaceSettings(ctx context.Context, workspaceID pgtype.U
 		&i.MemoryExtractDelaySeconds,
 		&i.MemoryVectorRecall,
 		&i.MemoryInstructions,
+		&i.PiiMaskingEnabled,
+		&i.SensitiveWords,
+		&i.ApprovalTimeoutMinutes,
+		&i.SemanticCacheEnabled,
+		&i.KbGeneration,
+		&i.DailyTokenQuota,
+		&i.VisitorDailyTurnQuota,
 	)
 	return i, err
 }
@@ -874,8 +898,13 @@ INSERT INTO workspace_settings (
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
     llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
     working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-    memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, NOW())
+    memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
+    pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
+    daily_token_quota, visitor_daily_turn_quota, updated_at
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+    $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, NOW()
+)
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
     primary_color = EXCLUDED.primary_color,
@@ -901,12 +930,20 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     memory_extract_delay_seconds = EXCLUDED.memory_extract_delay_seconds,
     memory_vector_recall = EXCLUDED.memory_vector_recall,
     memory_instructions = EXCLUDED.memory_instructions,
+    pii_masking_enabled = EXCLUDED.pii_masking_enabled,
+    sensitive_words = EXCLUDED.sensitive_words,
+    approval_timeout_minutes = EXCLUDED.approval_timeout_minutes,
+    semantic_cache_enabled = EXCLUDED.semantic_cache_enabled,
+    daily_token_quota = EXCLUDED.daily_token_quota,
+    visitor_daily_turn_quota = EXCLUDED.visitor_daily_turn_quota,
     updated_at = NOW()
 RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
           llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
           working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-          memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions
+          memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
+          pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
+          kb_generation, daily_token_quota, visitor_daily_turn_quota
 `
 
 type UpsertWorkspaceSettingsParams struct {
@@ -935,6 +972,12 @@ type UpsertWorkspaceSettingsParams struct {
 	MemoryExtractDelaySeconds int32           `json:"memory_extract_delay_seconds"`
 	MemoryVectorRecall        bool            `json:"memory_vector_recall"`
 	MemoryInstructions        string          `json:"memory_instructions"`
+	PiiMaskingEnabled         bool            `json:"pii_masking_enabled"`
+	SensitiveWords            json.RawMessage `json:"sensitive_words"`
+	ApprovalTimeoutMinutes    int32           `json:"approval_timeout_minutes"`
+	SemanticCacheEnabled      bool            `json:"semantic_cache_enabled"`
+	DailyTokenQuota           int64           `json:"daily_token_quota"`
+	VisitorDailyTurnQuota     int32           `json:"visitor_daily_turn_quota"`
 }
 
 func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspaceSettingsParams) (WorkspaceSetting, error) {
@@ -964,6 +1007,12 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		arg.MemoryExtractDelaySeconds,
 		arg.MemoryVectorRecall,
 		arg.MemoryInstructions,
+		arg.PiiMaskingEnabled,
+		arg.SensitiveWords,
+		arg.ApprovalTimeoutMinutes,
+		arg.SemanticCacheEnabled,
+		arg.DailyTokenQuota,
+		arg.VisitorDailyTurnQuota,
 	)
 	var i WorkspaceSetting
 	err := row.Scan(
@@ -993,6 +1042,13 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		&i.MemoryExtractDelaySeconds,
 		&i.MemoryVectorRecall,
 		&i.MemoryInstructions,
+		&i.PiiMaskingEnabled,
+		&i.SensitiveWords,
+		&i.ApprovalTimeoutMinutes,
+		&i.SemanticCacheEnabled,
+		&i.KbGeneration,
+		&i.DailyTokenQuota,
+		&i.VisitorDailyTurnQuota,
 	)
 	return i, err
 }

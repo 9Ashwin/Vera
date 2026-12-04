@@ -21,6 +21,7 @@ import (
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/plugin"
 	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 	"google.golang.org/genai"
@@ -43,16 +44,44 @@ type toolCallMeta struct {
 	startedAt time.Time
 }
 
+type execResult struct {
+	text             string
+	reasoningText    string
+	toolSteps        []map[string]any
+	promptTokens     int
+	completionTokens int
+	toolCalls        int
+	exhaustedIters   bool
+	prematureRefund  bool
+	blocked          bool
+	sensitiveAction  string
+	sensitiveHits    []string
+}
+
+func shouldBufferOutbound(policy TurnGuardPolicy) bool {
+	if policy.PIIMaskingEnabled {
+		return true
+	}
+	for _, r := range policy.SensitiveWords {
+		action := strings.ToLower(strings.TrimSpace(r.Action))
+		if action == "" || action == "block" || action == "mask" {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Engine) executeWithModel(
 	ctx context.Context,
 	input RunInput,
+	policy TurnGuardPolicy,
 	llm model.LLM,
 	threadID, runID, msgID string,
 	drainCustom func() bool,
 	yield func(AGUIEvent, error) bool,
-) (fullText, reasoningText string, toolSteps []map[string]any, promptTokens, completionTokens, toolCalls int, err error) {
+) (execResult, error) {
 	if llm == nil {
-		return "", "", nil, 0, 0, 0, errors.New("assistant: model is nil")
+		return execResult{}, errors.New("assistant: model is nil")
 	}
 
 	instructions := defaultSystemInstructions
@@ -66,7 +95,7 @@ func (e *Engine) executeWithModel(
 
 	historyContents, histErr := e.loadConversationHistoryWithCompaction(ctx, input)
 	if histErr != nil {
-		return "", "", nil, 0, 0, 0, histErr
+		return execResult{}, histErr
 	}
 
 	allCtxProvs := make([]ContextProvider, 0, len(e.ctxProvs)+len(input.ContextProviders))
@@ -80,14 +109,14 @@ func (e *Engine) executeWithModel(
 		}
 		block, cpErr := cp(ctx, input.UserMessage)
 		if cpErr != nil {
-			return "", "", nil, 0, 0, 0, fmt.Errorf("context provider: %w", cpErr)
+			return execResult{}, fmt.Errorf("context provider: %w", cpErr)
 		}
 		if trimmed := strings.TrimSpace(block); trimmed != "" {
 			contextBlocks = append(contextBlocks, trimmed)
 		}
 	}
 	if drainCustom != nil && !drainCustom() {
-		return "", "", nil, 0, 0, 0, nil
+		return execResult{}, nil
 	}
 
 	activeTools := e.resolveTurnTools(input)
@@ -95,7 +124,7 @@ func (e *Engine) executeWithModel(
 	for _, t := range activeTools {
 		adapted, aErr := ToADKTool(t)
 		if aErr != nil {
-			return "", "", nil, 0, 0, 0, aErr
+			return execResult{}, aErr
 		}
 		adkTools = append(adkTools, adapted)
 	}
@@ -140,22 +169,38 @@ func (e *Engine) executeWithModel(
 		ApprovalGate:      e.approvalGate,
 	})
 	if agErr != nil {
-		return "", "", nil, 0, 0, 0, agErr
+		return execResult{}, agErr
 	}
 
+	var caps map[string]float64
+	if policy.RefundCapCNY > 0 {
+		caps = map[string]float64{
+			"amount":        policy.RefundCapCNY,
+			"refund_amount": policy.RefundCapCNY,
+		}
+	}
 	guardrailPlugin, gpErr := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
-		Name:               "vera_turn_guardrail",
-		MaxToolOutputChars: maxToolOutputRunes,
-		Redact:             redact.Redact,
+		Name:                   "vera_turn_guardrail",
+		MaxToolOutputChars:     maxToolOutputRunes,
+		Redact:                 redact.Redact,
+		EnableToolSpotlighting: true,
+		MaxNumericParamCaps:    caps,
+		OnIndirectInjectionDetected: func(cbCtx agent.Context, toolName, snippet string) {
+			maskedSnippet := MaskCustomerPII(snippet)
+			e.recordGuardAudit(cbCtx, input, "guardrail.indirect_injection_detected", map[string]any{
+				"tool_name": toolName,
+				"snippet":   maskedSnippet,
+			})
+		},
 	})
 	if gpErr != nil {
-		return "", "", nil, 0, 0, 0, gpErr
+		return execResult{}, gpErr
 	}
 
 	isGemini := e.router != nil && e.router.ProviderKind() == adkruntime.ProviderGemini
 	ctxPlugin, cpPluginErr := newContextInjectionPlugin(len(historyContents), contextBlocks, isGemini)
 	if cpPluginErr != nil {
-		return "", "", nil, 0, 0, 0, cpPluginErr
+		return execResult{}, cpPluginErr
 	}
 
 	userID := cmp.Or(strings.TrimSpace(input.BuyerExternalID), "visitor")
@@ -168,7 +213,7 @@ func (e *Engine) executeWithModel(
 		historyContents,
 	)
 	if sErr != nil {
-		return "", "", nil, 0, 0, 0, sErr
+		return execResult{}, sErr
 	}
 
 	adkRunner, rErr := runner.New(runner.Config{
@@ -180,20 +225,28 @@ func (e *Engine) executeWithModel(
 		},
 	})
 	if rErr != nil {
-		return "", "", nil, 0, 0, 0, fmt.Errorf("assistant: create ADK runner: %w", rErr)
+		return execResult{}, fmt.Errorf("assistant: create ADK runner: %w", rErr)
 	}
 
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 
+	bufferOutbound := shouldBufferOutbound(policy)
 	var (
-		sb                 strings.Builder
-		rsb                strings.Builder
-		startedText        bool
-		streamedTextInStep bool
-		aborted            bool
-		terminated         bool
-		activeCalls        = make(map[string]*toolCallMeta)
+		sb                      strings.Builder
+		rsb                     strings.Builder
+		toolSteps               []map[string]any
+		promptTokens            int
+		completionTokens        int
+		toolCalls               int
+		startedText             bool
+		streamedTextInStep      bool
+		aborted                 bool
+		terminated              bool
+		exhaustedIters          bool
+		prematureRefund         bool
+		verifiedRefundCompleted bool
+		activeCalls             = make(map[string]*toolCallMeta)
 	)
 
 	emitTextPart := func(p *genai.Part) bool {
@@ -216,6 +269,16 @@ func (e *Engine) executeWithModel(
 			}
 			return true
 		}
+		candidate := sb.String() + p.Text
+		if DetectPrematureRefundClaim(candidate, verifiedRefundCompleted) {
+			prematureRefund = true
+			cancelRun()
+			return false
+		}
+		sb.WriteString(p.Text)
+		if bufferOutbound {
+			return true
+		}
 		if !startedText {
 			startedText = true
 			if !yield(AGUIEvent{
@@ -231,7 +294,6 @@ func (e *Engine) executeWithModel(
 				return false
 			}
 		}
-		sb.WriteString(p.Text)
 		if !yield(AGUIEvent{
 			Type:      "TEXT_MESSAGE_CONTENT",
 			ThreadID:  threadID,
@@ -258,14 +320,17 @@ func (e *Engine) executeWithModel(
 			MaxLLMCalls:   maxToolIterations,
 		},
 	) {
+		if aborted || prematureRefund {
+			continue
+		}
 		if drainCustom != nil && !drainCustom() {
 			aborted = true
 			cancelRun()
-			break
+			continue
 		}
 		if evErr != nil {
 			if errors.Is(evErr, agent.ErrLLMCallsLimitExceeded) {
-				// Graceful stop after max tool iterations, matching prior loop bound.
+				exhaustedIters = true
 				break
 			}
 			runErr = evErr
@@ -297,8 +362,8 @@ func (e *Engine) executeWithModel(
 					break
 				}
 			}
-			if aborted {
-				break
+			if aborted || prematureRefund {
+				continue
 			}
 			continue
 		}
@@ -327,8 +392,8 @@ func (e *Engine) executeWithModel(
 					break
 				}
 			}
-			if aborted {
-				break
+			if aborted || prematureRefund {
+				continue
 			}
 		}
 		if !hasFuncResponses {
@@ -358,7 +423,7 @@ func (e *Engine) executeWithModel(
 				}
 			}
 			if aborted {
-				break
+				continue
 			}
 		}
 
@@ -368,6 +433,15 @@ func (e *Engine) executeWithModel(
 					continue
 				}
 				fr := p.FunctionResponse
+				if fr.Name == "query_order" && fr.Response != nil {
+					if status, ok := fr.Response["status"].(string); ok && strings.EqualFold(strings.TrimSpace(status), "refunded") {
+						verifiedRefundCompleted = true
+					} else if ord, ok := fr.Response["order"].(map[string]any); ok {
+						if status, ok := ord["status"].(string); ok && strings.EqualFold(strings.TrimSpace(status), "refunded") {
+							verifiedRefundCompleted = true
+						}
+					}
+				}
 				meta := activeCalls[fr.ID]
 				if meta == nil {
 					stepIdx := appendRunningToolStep(&toolSteps, fr.ID, fr.Name, "")
@@ -385,7 +459,7 @@ func (e *Engine) executeWithModel(
 				}
 			}
 			if aborted {
-				break
+				continue
 			}
 		}
 	}
@@ -394,18 +468,122 @@ func (e *Engine) executeWithModel(
 		_ = drainCustom()
 	}
 
+	res := execResult{
+		text:             sb.String(),
+		reasoningText:    rsb.String(),
+		toolSteps:        compactToolSteps(toolSteps),
+		promptTokens:     promptTokens,
+		completionTokens: completionTokens,
+		toolCalls:        toolCalls,
+		exhaustedIters:   exhaustedIters,
+		prematureRefund:  prematureRefund,
+	}
+
 	if aborted {
-		return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, nil
+		if startedText {
+			_ = yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_END",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Timestamp: time.Now().UnixMilli(),
+			}, nil)
+		}
+		return res, nil
 	}
 	if runErr != nil {
-		return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, runErr
+		if startedText {
+			_ = yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_END",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Timestamp: time.Now().UnixMilli(),
+			}, nil)
+		}
+		return res, runErr
 	}
 
-	if !terminated && strings.TrimSpace(sb.String()) == "" && toolCalls == 0 {
-		return "", rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, ErrEmptyModelResponse
+	if prematureRefund {
+		if startedText {
+			_ = yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_END",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Timestamp: time.Now().UnixMilli(),
+			}, nil)
+		} else {
+			res.text = ""
+		}
+		return res, nil
 	}
 
-	if startedText {
+	if !terminated && !exhaustedIters && strings.TrimSpace(res.text) == "" && toolCalls == 0 {
+		return execResult{}, ErrEmptyModelResponse
+	}
+
+	if strings.TrimSpace(res.text) != "" {
+		guarded := ApplyOutboundGuardChain(res.text, policy, verifiedRefundCompleted, isLikelyEnglishText(input.UserMessage))
+		res.text = guarded.Text
+		res.prematureRefund = res.prematureRefund || guarded.PrematureRefundClaim
+		res.blocked = guarded.Blocked
+		res.sensitiveAction = guarded.SensitiveAction
+		res.sensitiveHits = guarded.SensitiveHits
+		if res.blocked {
+			_ = yield(AGUIEvent{
+				Type:     "CUSTOM",
+				ThreadID: threadID,
+				RunID:    runID,
+				Name:     "CONTENT_BLOCKED",
+				Value: map[string]any{
+					"action": guarded.SensitiveAction,
+					"hits":   guarded.SensitiveHits,
+				},
+				Timestamp: time.Now().UnixMilli(),
+			}, nil)
+		}
+	}
+
+	if res.prematureRefund {
+		if startedText {
+			_ = yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_END",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Timestamp: time.Now().UnixMilli(),
+			}, nil)
+		}
+		return res, nil
+	}
+
+	if bufferOutbound && res.text != "" {
+		if yield(AGUIEvent{
+			Type:      "TEXT_MESSAGE_START",
+			ThreadID:  threadID,
+			RunID:     runID,
+			MessageID: msgID,
+			Role:      "assistant",
+			Timestamp: time.Now().UnixMilli(),
+		}, nil) {
+			_ = yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_CONTENT",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Delta:     res.text,
+				Timestamp: time.Now().UnixMilli(),
+			}, nil)
+			_ = yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_END",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Timestamp: time.Now().UnixMilli(),
+			}, nil)
+		}
+	} else if startedText {
 		_ = yield(AGUIEvent{
 			Type:      "TEXT_MESSAGE_END",
 			ThreadID:  threadID,
@@ -415,7 +593,7 @@ func (e *Engine) executeWithModel(
 		}, nil)
 	}
 
-	return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, nil
+	return res, nil
 }
 
 // newContextInjectionPlugin splices evaluated Vera ContextProvider blocks (RAG policies, skills catalog,
@@ -450,6 +628,15 @@ func newContextInjectionPlugin(historyLen int, contextBlocks []string, appendToS
 			}
 			req.Contents = slices.Insert(req.Contents, insertAt, ctxContents...)
 			return nil, nil
+		},
+		// Clone emitted session events so ADK's runner mutation (Actions.Compaction/Timestamp)
+		// never races with llmagent reading lastEvent.IsFinalResponse concurrently under SSE streaming.
+		OnEventCallback: func(_ agent.InvocationContext, ev *session.Event) (*session.Event, error) {
+			if ev == nil {
+				return nil, nil
+			}
+			cp := *ev
+			return &cp, nil
 		},
 	})
 }

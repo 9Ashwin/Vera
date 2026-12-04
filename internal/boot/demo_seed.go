@@ -13,6 +13,7 @@ import (
 	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/ledger"
+	"github.com/9Ashwin/vera/internal/modelcatalog"
 	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -401,10 +402,12 @@ func seedWorkspaceShowcase(ctx context.Context, app *App, wsID uuid.UUID, locale
 			ModelName:        r.modelName,
 			PromptTokens:     r.promptTok,
 			CompletionTokens: r.compTok,
+			EstimatedCostUsd: modelcatalog.EstimateCostUSD(r.modelName, int(r.promptTok), int(r.compTok)),
 			LatencyMs:        r.latencyMs,
 			TtftMs:           r.ttftMs,
 			ToolCalls:        r.toolCalls,
 			Outcome:          r.outcome,
+			CacheHit:         false,
 			TraceID:          "showcase-" + uuid.NewString()[:8],
 		})
 	}

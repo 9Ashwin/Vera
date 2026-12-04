@@ -31,6 +31,7 @@ import (
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/9Ashwin/vera/internal/memory"
+	"github.com/9Ashwin/vera/internal/modelcatalog"
 	"github.com/9Ashwin/vera/internal/opspro"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/redact"
@@ -288,14 +289,17 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		_, _ = queries.InsertAgentRun(obsCtx, sqlc.InsertAgentRunParams{
 			WorkspaceID:      pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
 			ConversationID:   pgtype.UUID{Bytes: in.ConversationID, Valid: true},
+			VisitorID:        pgtype.UUID{Bytes: in.VisitorID, Valid: in.VisitorID != uuid.Nil},
 			ModelSlot:        string(out.ModelSlot),
 			ModelName:        out.ModelName,
 			PromptTokens:     int32(out.PromptTokens),
 			CompletionTokens: int32(out.CompletionTokens),
+			EstimatedCostUsd: modelcatalog.EstimateCostUSD(out.ModelName, out.PromptTokens, out.CompletionTokens),
 			LatencyMs:        out.LatencyMs,
 			TtftMs:           out.TTFTMs,
 			ToolCalls:        int32(out.ToolCalls),
 			Outcome:          out.Status,
+			CacheHit:         out.CacheHit,
 			TraceID:          telemetry.TraceID(obsCtx),
 		})
 	})
@@ -333,10 +337,12 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	ecommerce.RegisterTools(engine, commerceProv, approvalSvc)
 	handoff.RegisterTool(engine, handoffSvc)
+	knowledge.RegisterTools(engine, knowledgeSvc)
 	_ = knowledge.RegisterProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
 	engine.RegisterContextProvider(memorySvc.NewContextProvider())
 	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
 	memorySvc.RegisterTool(engine)
+	wireRuntimeGuardsAndCache(engine, queries, settingsSvc, handoffSvc, authSvc, approvalSvc, embedder)
 
 	// Build ADK REST + AppInfo + A2A surface BEFORE initializing telemetry so ADK REST's
 	// SpanProcessor & LogProcessor are attached to Vera's single global OTel TracerProvider & LoggerProvider.
@@ -627,6 +633,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	memCtx, stopMemoryWorker := context.WithCancel(context.Background())
 	memorySvc.StartWorker(memCtx, 5*time.Second)
 
+	approvalSvc.StartSweeper(context.Background(), time.Minute)
+
 	reaperCtx, stopReaper := context.WithCancel(context.Background())
 	go func() {
 		if n, rErr := authSvc.CleanupExpiredSandboxes(reaperCtx); rErr == nil && n > 0 {
@@ -812,6 +820,9 @@ func (a *App) Close(ctx context.Context) error {
 	}
 	if a.AutomationService != nil {
 		a.AutomationService.Stop()
+	}
+	if a.ApprovalService != nil {
+		a.ApprovalService.StopSweeper()
 	}
 	if a.Redis != nil {
 		if err := a.Redis.Close(); err != nil && firstErr == nil {

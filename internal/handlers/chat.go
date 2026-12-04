@@ -565,6 +565,12 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			allowedTools = activeProfile.AllowedTools
 		}
 	}
+	var kbCategories []string
+	var profileSlug string
+	if activeProfile != nil {
+		kbCategories = activeProfile.KBCategories
+		profileSlug = activeProfile.Slug
+	}
 
 	runCtx := r.Context()
 	if h.runRegistry != nil {
@@ -576,14 +582,16 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 	for {
 		canceled := false
 		for evt, streamErr := range h.engine.RunStream(runCtx, assistant.RunInput{
-			WorkspaceID:     p.WorkspaceID,
-			ConversationID:  convID,
-			VisitorID:       p.SubjectID,
-			BuyerExternalID: p.ExternalID,
-			UserMessage:     currentPrompt,
-			Instructions:    customInstructions,
-			AllowedTools:    allowedTools,
-			MemoryEnabled:   &profileMemoryEnabled,
+			WorkspaceID:      p.WorkspaceID,
+			ConversationID:   convID,
+			VisitorID:        p.SubjectID,
+			BuyerExternalID:  p.ExternalID,
+			UserMessage:      currentPrompt,
+			Instructions:     customInstructions,
+			AllowedTools:     allowedTools,
+			KBCategories:     kbCategories,
+			AgentProfileSlug: profileSlug,
+			MemoryEnabled:    &profileMemoryEnabled,
 		}) {
 			if reason, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
 				canceled = true
