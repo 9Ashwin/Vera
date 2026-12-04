@@ -321,11 +321,17 @@ type OutboundMessage struct {
 	Metadata       map[string]any `json:"metadata,omitzero"`
 }
 
+// ReplySender is the minimal outbound delivery interface satisfied by both
+// HTTP Adapters and stateful WebSocket long-connection clients.
+type ReplySender interface {
+	Send(ctx context.Context, cfg ChannelConfig, msg OutboundMessage) error
+}
+
 // Adapter defines the uniform inbound parsing and outbound delivery contract for each IM/webhook platform.
 type Adapter interface {
+	ReplySender
 	Type() string
 	ParseWebhook(ctx context.Context, cfg ChannelConfig, headers http.Header, body []byte) (ParseResult, error)
-	Send(ctx context.Context, cfg ChannelConfig, msg OutboundMessage) error
 }
 
 // StreamSender is an optional capability implemented by adapters or long-connection transports

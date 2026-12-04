@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +60,16 @@ type IMTurnRequest struct {
 	AttachmentType string
 	ConversationID uuid.UUID
 	VisitorID      uuid.UUID
+	DebounceMs     int
+}
+
+// WebhookTurnResult captures the synchronous outcome of processing an HTTP channel webhook via IMManager.
+type WebhookTurnResult struct {
+	ConversationID   string
+	Reply            string
+	RoutedToOperator bool
+	Superseded       bool
+	OutboxID         string
 }
 
 // IMTurnResult summarizes an executed AI turn from IMTurnHandler.
@@ -91,15 +100,16 @@ type imSupervisorEntry struct {
 }
 
 type imQueuedJob struct {
-	ch        sqlc.Channel
-	cfg       ChannelConfig
-	msg       InboundMessage
-	sender    Adapter
-	streamer  StreamSender
-	dl        FileDownloader
-	session   imSessionScope
-	wsID      uuid.UUID
-	channelID uuid.UUID
+	ch          sqlc.Channel
+	cfg         ChannelConfig
+	msg         InboundMessage
+	sender      ReplySender
+	allowOutbox bool
+	streamer    StreamSender
+	dl          FileDownloader
+	session     imSessionScope
+	wsID        uuid.UUID
+	channelID   uuid.UUID
 }
 
 type imSessionScope struct {
@@ -436,7 +446,7 @@ func (m *IMManager) runSingleWSAttempt(ctx context.Context, entry *imSupervisorE
 			streamSender = ss
 		}
 		wsClient, err := NewFeishuLongConnClient(fa, cfg, func(inCtx context.Context, msg InboundMessage) {
-			m.enqueueInbound(inCtx, ch, cfg, msg, replyAdapter, streamSender, fileDL)
+			m.enqueueInbound(inCtx, ch, cfg, msg, replyAdapter, streamSender, fileDL, true)
 		})
 		if err != nil {
 			return err
@@ -448,18 +458,13 @@ func (m *IMManager) runSingleWSAttempt(ctx context.Context, entry *imSupervisorE
 		closeFn = wsClient.Close
 		startFn = wsClient.Start
 	} else if strings.EqualFold(ch.Kind, TypeWeCom) {
-		wsClient, err := NewWeComLongConnClient(cfg, func(inCtx context.Context, msg InboundMessage) {
-			m.enqueueInbound(inCtx, ch, cfg, msg, &wecomWSAdapterProxy{ws: nil}, nil, nil)
-		})
+		wsClient, err := NewWeComLongConnClient(cfg, nil)
 		if err != nil {
 			return err
 		}
-		streamSender = wsClient
-		fileDL = wsClient
-		proxy := &wecomWSAdapterProxy{ws: wsClient}
-		wsClient.onMsg = func(inCtx context.Context, msg InboundMessage) {
-			m.enqueueInbound(inCtx, ch, cfg, msg, proxy, wsClient, wsClient)
-		}
+		wsClient.SetOnMessage(func(inCtx context.Context, msg InboundMessage) {
+			m.enqueueInbound(inCtx, ch, cfg, msg, wsClient, wsClient, wsClient, false)
+		})
 		now := time.Now().UTC()
 		m.setStatus(chID, IMChannelRuntimeStatus{State: "connected", ConnectedAt: &now})
 		closeFn = wsClient.Close
@@ -478,29 +483,15 @@ func (m *IMManager) runSingleWSAttempt(ctx context.Context, entry *imSupervisorE
 	return startFn(ctx)
 }
 
-type wecomWSAdapterProxy struct {
-	ws *WeComLongConnClient
-}
-
-func (p *wecomWSAdapterProxy) Type() string { return TypeWeCom }
-func (p *wecomWSAdapterProxy) ParseWebhook(context.Context, ChannelConfig, http.Header, []byte) (ParseResult, error) {
-	return ParseResult{}, nil
-}
-func (p *wecomWSAdapterProxy) Send(ctx context.Context, cfg ChannelConfig, msg OutboundMessage) error {
-	if p.ws == nil {
-		return errors.New("wecom ws proxy not initialized")
-	}
-	return p.ws.Send(ctx, cfg, msg)
-}
-
 func (m *IMManager) enqueueInbound(
 	ctx context.Context,
 	ch sqlc.Channel,
 	cfg ChannelConfig,
 	msg InboundMessage,
-	sender Adapter,
+	sender ReplySender,
 	streamer StreamSender,
 	dl FileDownloader,
+	allowOutbox bool,
 ) {
 	chID := uuid.UUID(ch.ID.Bytes)
 	wsID := uuid.UUID(ch.WorkspaceID.Bytes)
@@ -522,27 +513,21 @@ func (m *IMManager) enqueueInbound(
 		if strings.HasPrefix(strings.ToLower(cfg.Locale), "en") {
 			target.Text = "You are sending messages too fast. Please wait a moment and try again."
 		}
-		m.sendReply(context.Background(), ch, uuid.Nil, cfg, sender, target)
+		m.sendReply(context.Background(), ch, uuid.Nil, cfg, sender, allowOutbox, target)
 		return
 	}
 
-	sessionMode := cmp.Or(cfg.SessionMode, "user")
-	var chatID, threadID string
-	if sessionMode == "thread" {
-		chatID = strings.TrimSpace(msg.ChatID)
-		threadID = cmp.Or(strings.TrimSpace(msg.ThreadID), strings.TrimSpace(msg.RootID), strings.TrimSpace(msg.MessageID))
-	}
-
 	job := imQueuedJob{
-		ch:        ch,
-		cfg:       cfg,
-		msg:       msg,
-		sender:    sender,
-		streamer:  streamer,
-		dl:        dl,
-		session:   imSessionScope{chatID: chatID, threadID: threadID, sessionMode: sessionMode},
-		wsID:      wsID,
-		channelID: chID,
+		ch:          ch,
+		cfg:         cfg,
+		msg:         msg,
+		sender:      sender,
+		allowOutbox: allowOutbox,
+		streamer:    streamer,
+		dl:          dl,
+		session:     buildSessionScope(cfg, msg),
+		wsID:        wsID,
+		channelID:   chID,
 	}
 
 	select {
@@ -554,7 +539,7 @@ func (m *IMManager) enqueueInbound(
 		if strings.HasPrefix(strings.ToLower(cfg.Locale), "en") {
 			target.Text = "Service queue is currently busy. Please retry shortly or type /human for an agent."
 		}
-		m.sendReply(context.Background(), ch, uuid.Nil, cfg, sender, target)
+		m.sendReply(context.Background(), ch, uuid.Nil, cfg, sender, allowOutbox, target)
 	}
 }
 
@@ -594,6 +579,108 @@ func (m *IMManager) runWorker(ctx context.Context) {
 	}
 }
 
+// HandleWebhookMessage executes an inbound webhook message through the unified IM conversation,
+// slash-command, attachment, debounce/preemption, and durable outbox pipeline.
+func (m *IMManager) HandleWebhookMessage(
+	ctx context.Context,
+	ch sqlc.Channel,
+	cfg ChannelConfig,
+	msg InboundMessage,
+) (WebhookTurnResult, error) {
+	if m.handler == nil {
+		return WebhookTurnResult{}, errors.New("im turn handler not configured")
+	}
+	chID := uuid.UUID(ch.ID.Bytes)
+	wsID := uuid.UUID(ch.WorkspaceID.Bytes)
+	if m.queries != nil {
+		_ = m.queries.TouchChannelEvent(ctx, ch.ID)
+	}
+
+	scope := buildSessionScope(cfg, msg)
+	isEN := strings.HasPrefix(strings.ToLower(cfg.Locale), "en")
+	extID := cmp.Or(strings.TrimSpace(msg.ExternalUserID), ch.Kind+"-user")
+	msg.ExternalUserID = extID
+
+	if cmd, _, ok := ParseCommand(msg.Text); ok {
+		reply, convID := m.executeSlashCommand(ctx, wsID, ch, cfg, scope, msg, cmd, isEN)
+		var obID string
+		if reply != "" {
+			outMsg := buildIMOutboundTarget(cfg, msg)
+			outMsg.Text = reply
+			outMsg.ContentType = "text"
+			obID = m.enqueueOutboxReply(ctx, ch, convID, outMsg)
+		}
+		return WebhookTurnResult{
+			ConversationID: convID.String(),
+			Reply:          reply,
+			OutboxID:       obID,
+		}, nil
+	}
+
+	displayName := cmp.Or(strings.TrimSpace(msg.ExternalUserName), ch.Kind+" "+extID)
+	convID, visitorID, isHumanHandling, err := m.handler.ResolveOrCreateConversation(
+		ctx, wsID, chID, ch.Kind, extID, displayName,
+		scope.chatID, scope.threadID, scope.sessionMode,
+	)
+	if err != nil {
+		return WebhookTurnResult{}, err
+	}
+	if isHumanHandling {
+		return WebhookTurnResult{
+			ConversationID:   convID.String(),
+			RoutedToOperator: true,
+		}, nil
+	}
+
+	var dl FileDownloader
+	if adapter, ok := m.registry.Get(ch.Kind); ok {
+		dl, _ = adapter.(FileDownloader)
+	}
+	attachData, attachName, attachType := m.downloadAttachmentIfAny(ctx, dl, chID, cfg, msg)
+
+	res, rErr := m.handler.RunStream(ctx, IMTurnRequest{
+		WorkspaceID:    wsID,
+		ChannelID:      chID,
+		ChannelKind:    ch.Kind,
+		Config:         cfg,
+		Message:        msg,
+		AttachmentData: attachData,
+		AttachmentName: attachName,
+		AttachmentType: attachType,
+		ConversationID: convID,
+		VisitorID:      visitorID,
+		DebounceMs:     extractDebounceMs(cfg),
+	}, nil)
+	if res.Superseded {
+		return WebhookTurnResult{
+			ConversationID: convID.String(),
+			Superseded:     true,
+		}, nil
+	}
+	if rErr != nil && strings.TrimSpace(res.Reply) == "" {
+		m.logger.Warn("im webhook run error", "channel_id", chID, "conversation_id", convID, "error", rErr)
+	}
+
+	replyText := strings.TrimSpace(res.Reply)
+	var outboxID string
+	if replyText != "" {
+		outboxID = m.enqueueOutboxReply(ctx, ch, convID, OutboundMessage{
+			ExternalUserID: extID,
+			Text:           replyText,
+			ContentType:    "text",
+			ReplyToEventID: cmp.Or(strings.TrimSpace(msg.MessageID), strings.TrimSpace(msg.ExternalEventID)),
+			Metadata: map[string]any{
+				"conversation_id": convID.String(),
+			},
+		})
+	}
+	return WebhookTurnResult{
+		ConversationID: convID.String(),
+		Reply:          replyText,
+		OutboxID:       outboxID,
+	}, nil
+}
+
 func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 	if m.handler == nil {
 		return
@@ -606,7 +693,9 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 	isEN := strings.HasPrefix(strings.ToLower(job.cfg.Locale), "en")
 
 	if cmd, _, ok := ParseCommand(job.msg.Text); ok {
-		m.handleSlashCommand(ctx, job, target, cmd, isEN)
+		reply, convID := m.executeSlashCommand(ctx, job.wsID, job.ch, job.cfg, job.session, job.msg, cmd, isEN)
+		target.Text = reply
+		m.sendReply(ctx, job.ch, convID, job.cfg, job.sender, job.allowOutbox, target)
 		return
 	}
 
@@ -624,18 +713,7 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 		return
 	}
 
-	var attachData []byte
-	var attachName, attachType string
-	if job.dl != nil && (job.msg.FileKey != "" || (job.msg.Extra != nil && job.msg.Extra["file_url"] != "")) {
-		if data, name, ct, dErr := job.dl.DownloadFile(ctx, job.cfg, job.msg); dErr == nil && len(data) > 0 {
-			attachData = data
-			attachName = name
-			attachType = ct
-		} else if dErr != nil {
-			m.logger.Warn("im attachment download failed", "channel_id", job.channelID, "error", dErr)
-		}
-	}
-
+	attachData, attachName, attachType := m.downloadAttachmentIfAny(ctx, job.dl, job.channelID, job.cfg, job.msg)
 	req := IMTurnRequest{
 		WorkspaceID:    job.wsID,
 		ChannelID:      job.channelID,
@@ -647,6 +725,7 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 		AttachmentType: attachType,
 		ConversationID: convID,
 		VisitorID:      visitorID,
+		DebounceMs:     extractDebounceMs(job.cfg),
 	}
 
 	if job.cfg.OutputMode != "full" && job.streamer != nil {
@@ -693,7 +772,7 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 			}
 			if eErr := job.streamer.EndStream(ctx, job.cfg, target, streamID, finalText); eErr != nil {
 				target.Text = finalText
-				m.sendReply(ctx, job.ch, convID, job.cfg, job.sender, target)
+				m.sendReply(ctx, job.ch, convID, job.cfg, job.sender, job.allowOutbox, target)
 			}
 			return
 		}
@@ -714,79 +793,115 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 		return
 	}
 	target.Text = reply
-	m.sendReply(ctx, job.ch, convID, job.cfg, job.sender, target)
+	m.sendReply(ctx, job.ch, convID, job.cfg, job.sender, job.allowOutbox, target)
 }
 
-func (m *IMManager) handleSlashCommand(ctx context.Context, job imQueuedJob, target OutboundMessage, cmd string, isEN bool) {
+func (m *IMManager) downloadAttachmentIfAny(
+	ctx context.Context,
+	dl FileDownloader,
+	channelID uuid.UUID,
+	cfg ChannelConfig,
+	msg InboundMessage,
+) ([]byte, string, string) {
+	if dl == nil || (msg.FileKey == "" && (msg.Extra == nil || msg.Extra["file_url"] == "")) {
+		return nil, "", ""
+	}
+	data, name, ct, err := dl.DownloadFile(ctx, cfg, msg)
+	if err != nil {
+		m.logger.Warn("im attachment download failed", "channel_id", channelID, "error", err)
+		return nil, "", ""
+	}
+	if len(data) == 0 {
+		return nil, "", ""
+	}
+	return data, name, ct
+}
+
+func (m *IMManager) executeSlashCommand(
+	ctx context.Context,
+	wsID uuid.UUID,
+	ch sqlc.Channel,
+	cfg ChannelConfig,
+	scope imSessionScope,
+	msg InboundMessage,
+	cmd string,
+	isEN bool,
+) (string, uuid.UUID) {
+	chID := uuid.UUID(ch.ID.Bytes)
 	switch cmd {
 	case CmdHelp:
-		target.Text = CommandHelpText(job.cfg.Locale)
+		return CommandHelpText(cfg.Locale), uuid.Nil
 	case CmdInfo:
-		modeLabel := cmp.Or(job.cfg.Mode, "webhook")
-		sessionLabel := cmp.Or(job.cfg.SessionMode, "user")
-		outLabel := cmp.Or(job.cfg.OutputMode, "stream")
+		modeLabel := cmp.Or(cfg.Mode, "webhook")
+		sessionLabel := cmp.Or(cfg.SessionMode, "user")
+		outLabel := cmp.Or(cfg.OutputMode, "stream")
 		if isEN {
-			target.Text = fmt.Sprintf("Channel: %s (%s)\nMode: %s | Output: %s | Session scope: %s\nUser: %s",
-				job.ch.Name, job.ch.Kind, modeLabel, outLabel, sessionLabel, job.msg.ExternalUserID)
-		} else {
-			target.Text = fmt.Sprintf("当前渠道：%s（%s）\n接入模式：%s ｜ 输出：%s ｜ 会话粒度：%s\n用户标识：%s",
-				job.ch.Name, job.ch.Kind, modeLabel, outLabel, sessionLabel, job.msg.ExternalUserID)
+			return fmt.Sprintf("Channel: %s (%s)\nMode: %s | Output: %s | Session scope: %s\nUser: %s",
+				ch.Name, ch.Kind, modeLabel, outLabel, sessionLabel, msg.ExternalUserID), uuid.Nil
 		}
+		return fmt.Sprintf("当前渠道：%s（%s）\n接入模式：%s ｜ 输出：%s ｜ 会话粒度：%s\n用户标识：%s",
+			ch.Name, ch.Kind, modeLabel, outLabel, sessionLabel, msg.ExternalUserID), uuid.Nil
 	case CmdClear:
-		if err := m.handler.ClearSession(ctx, job.wsID, job.channelID, job.msg.ExternalUserID, job.session.chatID, job.session.threadID); err != nil {
-			target.Text = "重置会话失败，请稍后重试。"
+		if err := m.handler.ClearSession(ctx, wsID, chID, msg.ExternalUserID, scope.chatID, scope.threadID); err != nil {
 			if isEN {
-				target.Text = "Failed to reset session. Please try again later."
+				return "Failed to reset session. Please try again later.", uuid.Nil
 			}
-		} else {
-			target.Text = "已开启新对话上下文，之前的对话不会影响接下来的提问。"
-			if isEN {
-				target.Text = "Started a fresh conversation context."
-			}
+			return "重置会话失败，请稍后重试。", uuid.Nil
 		}
+		if isEN {
+			return "Started a fresh conversation context.", uuid.Nil
+		}
+		return "已开启新对话上下文，之前的对话不会影响接下来的提问。", uuid.Nil
 	case CmdStop:
 		convID, _, _, err := m.handler.ResolveOrCreateConversation(
-			ctx, job.wsID, job.channelID, job.ch.Kind,
-			job.msg.ExternalUserID, job.msg.ExternalUserName,
-			job.session.chatID, job.session.threadID, job.session.sessionMode,
+			ctx, wsID, chID, ch.Kind,
+			msg.ExternalUserID, msg.ExternalUserName,
+			scope.chatID, scope.threadID, scope.sessionMode,
 		)
 		stopped := err == nil && m.handler.StopActiveRun(ctx, convID)
 		if stopped {
-			target.Text = "已停止当前生成。"
 			if isEN {
-				target.Text = "Stopped the current response."
+				return "Stopped the current response.", convID
 			}
-		} else {
-			target.Text = "当前没有正在进行中的回复。"
-			if isEN {
-				target.Text = "No active response is currently running."
-			}
+			return "已停止当前生成。", convID
 		}
+		if isEN {
+			return "No active response is currently running.", convID
+		}
+		return "当前没有正在进行中的回复。", convID
 	case CmdHuman:
 		convID, _, _, err := m.handler.ResolveOrCreateConversation(
-			ctx, job.wsID, job.channelID, job.ch.Kind,
-			job.msg.ExternalUserID, job.msg.ExternalUserName,
-			job.session.chatID, job.session.threadID, job.session.sessionMode,
+			ctx, wsID, chID, ch.Kind,
+			msg.ExternalUserID, msg.ExternalUserName,
+			scope.chatID, scope.threadID, scope.sessionMode,
 		)
 		if err == nil {
-			err = m.handler.EscalateToHuman(ctx, job.wsID, convID, job.msg.ExternalUserID, "im_slash_command_human")
+			err = m.handler.EscalateToHuman(ctx, wsID, convID, msg.ExternalUserID, "im_slash_command_human")
 		}
 		if err != nil {
-			target.Text = "转接人工客服失败，请稍后再试。"
 			if isEN {
-				target.Text = "Failed to escalate to a human agent. Please try again."
+				return "Failed to escalate to a human agent. Please try again.", convID
 			}
-		} else {
-			target.Text = "已为您转接人工客服，坐席收到通知后会尽快回复您。"
-			if isEN {
-				target.Text = "Transferred to human support. An agent will respond shortly."
-			}
+			return "转接人工客服失败，请稍后再试。", convID
 		}
+		if isEN {
+			return "Transferred to human support. An agent will respond shortly.", convID
+		}
+		return "已为您转接人工客服，坐席收到通知后会尽快回复您。", convID
+	default:
+		return "", uuid.Nil
 	}
-	m.sendReply(ctx, job.ch, uuid.Nil, job.cfg, job.sender, target)
 }
 
-func (m *IMManager) sendReply(ctx context.Context, ch sqlc.Channel, convID uuid.UUID, cfg ChannelConfig, sender Adapter, msg OutboundMessage) {
+func (m *IMManager) sendReply(
+	ctx context.Context,
+	ch sqlc.Channel,
+	convID uuid.UUID,
+	cfg ChannelConfig,
+	sender ReplySender,
+	allowOutbox bool,
+	msg OutboundMessage,
+) {
 	chID := uuid.UUID(ch.ID.Bytes)
 	if sender != nil {
 		if err := sender.Send(ctx, cfg, msg); err == nil {
@@ -796,27 +911,57 @@ func (m *IMManager) sendReply(ctx context.Context, ch sqlc.Channel, convID uuid.
 			return
 		}
 	}
-	// WeCom WS proxy replies use an ephemeral req_id bound to an active socket; do not enqueue HTTP retries.
-	if _, isWSProxy := sender.(*wecomWSAdapterProxy); isWSProxy {
+	if !allowOutbox {
 		return
 	}
-	if m.outbox != nil {
-		payload, pErr := MarshalOutboundPayload(msg)
-		if pErr != nil {
-			return
-		}
-		convPGID := pgtype.UUID{Bytes: convID, Valid: convID != uuid.Nil}
-		idem := fmt.Sprintf("im:%s:%s", chID.String(), cmp.Or(strings.TrimSpace(msg.ReplyToEventID), randomHex(8)))
-		_, _, _ = m.outbox.Enqueue(ctx, EnqueueInput{
-			WorkspaceID:    ch.WorkspaceID,
-			ChannelID:      ch.ID,
-			ConversationID: convPGID,
-			ChannelType:    ch.Kind,
-			ExternalUserID: msg.ExternalUserID,
-			IdempotencyKey: idem,
-			Payload:        payload,
-		})
+	m.enqueueOutboxReply(ctx, ch, convID, msg)
+}
+
+func (m *IMManager) enqueueOutboxReply(ctx context.Context, ch sqlc.Channel, convID uuid.UUID, msg OutboundMessage) string {
+	if m.outbox == nil || strings.TrimSpace(msg.Text) == "" {
+		return ""
 	}
+	payload, pErr := MarshalOutboundPayload(msg)
+	if pErr != nil {
+		return ""
+	}
+	chID := uuid.UUID(ch.ID.Bytes)
+	convPGID := pgtype.UUID{Bytes: convID, Valid: convID != uuid.Nil}
+	idem := fmt.Sprintf("im:%s:%s:%s", chID.String(), convID.String(), cmp.Or(strings.TrimSpace(msg.ReplyToEventID), randomHex(8)))
+	obRow, _, err := m.outbox.Enqueue(ctx, EnqueueInput{
+		WorkspaceID:    ch.WorkspaceID,
+		ChannelID:      ch.ID,
+		ConversationID: convPGID,
+		ChannelType:    NormalizeChannelType(ch.Kind),
+		ExternalUserID: msg.ExternalUserID,
+		IdempotencyKey: idem,
+		Payload:        payload,
+	})
+	if err == nil && obRow.ID.Valid {
+		return uuid.UUID(obRow.ID.Bytes).String()
+	}
+	return ""
+}
+
+func buildSessionScope(cfg ChannelConfig, msg InboundMessage) imSessionScope {
+	sessionMode := cmp.Or(cfg.SessionMode, "user")
+	var chatID, threadID string
+	if sessionMode == "thread" {
+		chatID = strings.TrimSpace(msg.ChatID)
+		threadID = cmp.Or(strings.TrimSpace(msg.ThreadID), strings.TrimSpace(msg.RootID), strings.TrimSpace(msg.MessageID))
+	}
+	return imSessionScope{chatID: chatID, threadID: threadID, sessionMode: sessionMode}
+}
+
+func extractDebounceMs(cfg ChannelConfig) int {
+	if cfg.Extra == nil {
+		return 0
+	}
+	n := parseInt64Any(cfg.Extra["debounce_ms"])
+	if n <= 0 {
+		return 0
+	}
+	return int(min(n, 5000))
 }
 
 func buildIMOutboundTarget(cfg ChannelConfig, msg InboundMessage) OutboundMessage {

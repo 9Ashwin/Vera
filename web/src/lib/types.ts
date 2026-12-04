@@ -1133,7 +1133,6 @@ export interface EmbedChannelPublicConfig {
 }
 
 export interface EmbedSessionCreateResponse {
-  id: string
   conversation_id: string
   sig: string
   visitor_id: string

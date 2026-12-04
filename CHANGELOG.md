@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Multi-Channel Web Embeds (`embed_channels`)**: Isolated multi-site embed channels managed in Desk Settings with canonical `/vera-widget.js` (`window.Vera` SDK), `/embed/:channelId` iframe entry, dual-token exchange (`vera_em_*` → `vera_ems_*`), CSP `frame-ancestors` policy endpoint, HMAC session signature rotation, per-channel/IP rate limits, dedicated Agent/Skill bindings, and SSRF-checked HMAC-signed webhooks.
+- **Operator Desk Embed Mode & Host SSO**: Frameless `/desk?embed=1` view for ERP/CRM embedding backed by single-use 60s SSO tickets (`/api/v1/auth/sso/ticket`, `/api/v1/auth/sso/exchange`), `DESK_SSO_SECRET`, `DESK_FRAME_ANCESTORS` CSP headers, and origin-verified `postMessage` navigation sync.
+- **Full Feishu / Lark & WeCom / WeCom KF Integration**: Bidirectional WebSocket long-connection and HTTP callback modes, `/help`/`/info`/`/clear`/`/stop`/`/human` slash commands, Feishu CardKit v1 streaming updates and thread/DM fallback, WeCom AI Bot WS streaming frames, Redis HA leader election, encrypted media downloads, burst `debounce_ms` preemption, and unified `IMManager` turn execution.
+- **Skill-Group Keyword Routing & Employee IM Auto-Dispatch**: Configurable `priority_weight`, `auto_route_keywords`, and fallback WeCom/Feishu assignees per skill group, agent `wecom_userid` / `feishu_open_id` profile binding, and `IMDispatcher` automatic WeCom KF handoff transfers, WeCom DMs, and Feishu interactive handoff cards.
+
+### Changed
+- **Single-Source Cleanup**: Consolidated standalone embed delivery onto canonical `internal/handlers/widgetsdk` (`/vera-widget.js`), removed redundant `/widget.js` routes and dual JSON response aliases, replaced adapter proxy glue with `channel.ReplySender` + `IMManager.HandleWebhookMessage`, and enforced widget single-source compliance via `TestSingleWidgetSDKSource`.
+
 ## [2.0.0] - 2026-12-04
 
 ### Added

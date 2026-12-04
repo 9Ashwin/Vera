@@ -533,9 +533,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
 	phase4Handler := handlers.NewPhase4Handler(
 		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,
-		knowledgeSvc, fallbackSvc, convSvc, engine, broker, cfg.VisitorAppURL,
+		knowledgeSvc, fallbackSvc, convSvc, cfg.VisitorAppURL,
 	)
-	phase4Handler.ConfigureRunRegistry(runRegistry)
 	phase4Handler.ConfigureChannels(channelReg, dedupStore, outboxSvc)
 	imBridge := &imTurnBridge{
 		queries:     queries,

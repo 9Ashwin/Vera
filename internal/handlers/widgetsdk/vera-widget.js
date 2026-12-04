@@ -1,5 +1,5 @@
 /**
- * Vera Embed Widget SDK — floating support launcher & iframe bridge.
+ * Vera Embed Widget SDK — canonical floating support launcher & iframe bridge.
  *
  * Secure Channel Mode (recommended):
  *   <script
@@ -72,7 +72,7 @@
 
   function deriveScriptBase(scriptEl) {
     if (scriptEl && scriptEl.src) {
-      return scriptEl.src.replace(/\/(vera-)?widget\.js.*$/, '');
+      return scriptEl.src.replace(/\/vera-widget\.js.*$/, '');
     }
     return global.location ? global.location.origin : '';
   }
@@ -82,29 +82,25 @@
       instance.destroy();
     }
 
-    var channelId = String(opts.channel || opts.channelId || '').trim();
-    var workspaceSlug = String(opts.workspace || '').trim();
+    var channelId = String(opts.channel || '').trim();
     var staticToken = String(opts.token || '').trim();
-    var tokenEndpoint = String(opts.tokenEndpoint || opts.token_endpoint || '').trim();
+    var tokenEndpoint = String(opts.tokenEndpoint || '').trim();
 
-    if (!channelId && !workspaceSlug) {
-      console.warn('[Vera] channel (or workspace) is required');
+    if (!channelId) {
+      console.warn('[Vera] channel is required');
       return null;
     }
-    if (channelId && !staticToken && !tokenEndpoint) {
+    if (!staticToken && !tokenEndpoint) {
       console.warn('[Vera] channel mode requires tokenEndpoint or token');
       return null;
     }
 
-    var baseUrl = String(opts.baseUrl || opts.base || '').replace(/\/$/, '');
+    var baseUrl = String(opts.baseUrl || '').replace(/\/$/, '');
     if (!baseUrl) {
       baseUrl = deriveScriptBase(opts.scriptEl || currentScriptEl);
     }
 
-    var embedUrl = channelId
-      ? baseUrl + '/embed/' + encodeURIComponent(channelId)
-      : (opts.embedUrl || (baseUrl + '/embed?workspace=' + encodeURIComponent(workspaceSlug || 'default')));
-
+    var embedUrl = baseUrl + '/embed/' + encodeURIComponent(channelId);
     var embedOrigin = baseUrl;
     try {
       embedOrigin = new URL(embedUrl, global.location ? global.location.href : undefined).origin;
@@ -113,7 +109,7 @@
     }
 
     var position = normalizePosition(opts.position);
-    var primaryColor = String(opts.primaryColor || opts.primary_color || DEFAULT_COLOR).trim() || DEFAULT_COLOR;
+    var primaryColor = String(opts.primaryColor || DEFAULT_COLOR).trim() || DEFAULT_COLOR;
     var title = String(opts.title || DEFAULT_TITLE).trim() || DEFAULT_TITLE;
     var panelWidth = Number(opts.width) > 0 ? Number(opts.width) : DEFAULT_WIDTH;
     var panelHeight = Number(opts.height) > 0 ? Number(opts.height) : DEFAULT_HEIGHT;
@@ -156,11 +152,10 @@
           return res.json();
         })
         .then(function (data) {
-          var d = data || {};
-          var inner = d.data || d;
-          var tok = inner.token || inner.session_token || '';
-          var expiresIn = inner.expiresIn || inner.expires_in || 0;
-          if (!tok) throw new Error('token endpoint returned empty token');
+          var inner = (data && data.data) ? data.data : (data || {});
+          var tok = String(inner.session_token || '').trim();
+          var expiresIn = inner.expires_in || 0;
+          if (!tok) throw new Error('token endpoint returned empty session_token');
           currentToken = tok;
           scheduleRefresh(expiresIn);
           return tok;
@@ -228,7 +223,7 @@
       hostOrigin = '';
     }
     var crossOriginEmbed = Boolean(hostOrigin && embedOrigin && hostOrigin !== embedOrigin);
-    var sandboxAttr = String(opts.sandbox || opts.sandboxMode || '').trim();
+    var sandboxAttr = String(opts.sandbox || '').trim();
     if (!sandboxAttr && opts.scriptEl) {
       sandboxAttr = String(opts.scriptEl.getAttribute('data-sandbox') || '').trim();
     }
@@ -260,7 +255,6 @@
     }
 
     function provideToken() {
-      if (!channelId) return;
       loadToken(false)
         .then(function (tok) {
           if (!tok || destroyed) return;
@@ -298,7 +292,7 @@
       if (ev.source !== iframe.contentWindow) return;
       if (!ev.origin || ev.origin === 'null' || ev.origin !== embedOrigin) return;
       if (!ev.data || ev.data.source !== EMBED_SOURCE) return;
-      if (channelId && ev.data.channel_id && ev.data.channel_id !== channelId) return;
+      if (ev.data.channel_id && ev.data.channel_id !== channelId) return;
 
       var evType = ev.data.event || ev.data.type || '';
       if (evType === 'bootstrap_request') {
@@ -413,39 +407,31 @@
     },
   };
 
-  function autoInitFromScript(el, defaults) {
-    if (!el && !defaults) return;
-    var ch = el ? el.getAttribute('data-channel') : '';
-    var tok = el ? el.getAttribute('data-token') : '';
-    var tokEp = el ? el.getAttribute('data-token-endpoint') : '';
-    var ws = (el && el.getAttribute('data-workspace')) || (defaults && defaults.workspace) || '';
-    if (!ch && !ws) return;
+  function autoInitFromScript(el) {
+    if (!el) return;
+    var ch = el.getAttribute('data-channel');
+    if (!ch) return;
     createWidget({
       channel: ch,
-      token: tok,
-      tokenEndpoint: tokEp,
-      workspace: ws,
-      embedUrl: defaults && defaults.embedUrl,
-      baseUrl: (el && el.getAttribute('data-base-url')) || (defaults && defaults.baseUrl) || '',
-      position: (el && el.getAttribute('data-position')) || (defaults && defaults.position) || DEFAULT_POSITION,
-      primaryColor: (el && el.getAttribute('data-primary-color')) || (defaults && defaults.primaryColor) || DEFAULT_COLOR,
-      title: (el && el.getAttribute('data-title')) || (defaults && defaults.title) || DEFAULT_TITLE,
-      width: (el && el.getAttribute('data-width')) || DEFAULT_WIDTH,
-      height: (el && el.getAttribute('data-height')) || DEFAULT_HEIGHT,
-      sandbox: el ? el.getAttribute('data-sandbox') : '',
+      token: el.getAttribute('data-token') || '',
+      tokenEndpoint: el.getAttribute('data-token-endpoint') || '',
+      baseUrl: el.getAttribute('data-base-url') || '',
+      position: el.getAttribute('data-position') || DEFAULT_POSITION,
+      primaryColor: el.getAttribute('data-primary-color') || DEFAULT_COLOR,
+      title: el.getAttribute('data-title') || DEFAULT_TITLE,
+      width: el.getAttribute('data-width') || DEFAULT_WIDTH,
+      height: el.getAttribute('data-height') || DEFAULT_HEIGHT,
+      sandbox: el.getAttribute('data-sandbox') || '',
       scriptEl: el,
     });
   }
 
-  var defaults = global.__VERA_WIDGET_DEFAULTS__ || null;
-  if (currentScriptEl && (currentScriptEl.getAttribute('data-channel') || currentScriptEl.getAttribute('data-workspace'))) {
-    autoInitFromScript(currentScriptEl, defaults);
-  } else if (defaults && (defaults.workspace || defaults.channel)) {
-    autoInitFromScript(currentScriptEl, defaults);
+  if (currentScriptEl && currentScriptEl.getAttribute('data-channel')) {
+    autoInitFromScript(currentScriptEl);
   } else {
     var attrScript = document.querySelector('script[data-channel]');
     if (attrScript) {
-      autoInitFromScript(attrScript, defaults);
+      autoInitFromScript(attrScript);
     }
   }
 })(window);

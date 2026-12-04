@@ -38,7 +38,7 @@ Vera 2.0 全面升级为 **开放画布对话界面（`@vera/ui`）**，采用�
 
 ### 1. 手机版 H5 客户端与官网悬浮挂件
 - 原生移动端开放画布 H5 客服交互体验，提供流式 Markdown 富文本回复、**极简 `WorkLogRow` 工具核验轨迹**、**在途回复即时停止生成与追问抢占**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
-- 提供一行嵌入脚本 `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>`，支持 `window.Vera.open()` / `sendProductCard(card)` / `requestHuman()` / `trackEvent(evt)` 等标准前端集成方法。
+- 提供一行嵌入脚本 `<script src="http://127.0.0.1:8088/vera-widget.js" data-channel="YOUR_CHANNEL_UUID" data-token-endpoint="https://your-host.example.com/api/vera-embed-token" defer></script>`，支持 `window.Vera.open()` / `sendProductCard(card)` / `requestHuman()` / `trackEvent(evt)` 等标准前端集成方法。
 
 | 手机 H5 客服咨询页 | 第三方商城内嵌悬浮挂件演示 |
 | :---: | :---: |
@@ -87,7 +87,7 @@ Vera 采用 **2 个独立 Go 服务 + 2 个独立前端** 的解耦多服务架�
 
 | 服务 | 默认端口 | 职责 |
 | --- | --- | --- |
-| **Vera 客服核心 API**（`cmd/vera`） | `:8088` | REST / AG-UI SSE 接口、**ADK-Go v2 (`google.golang.org/adk/v2` v2.9.0) 原生运行时**（PostgreSQL `session`/`artifact`/`memory` 服务）、单一全局 OTel + Langfuse 观测、`internal/runtimefence` 持久化围栏、`internal/redact` 密钥脱敏、`internal/modelcatalog` 模型目录、`internal/channel` 全渠道适配与可靠 PG `OutboxService`、原生 A2A v1（`/.well-known/agent-card.json`、`/api/v1/a2a/invoke`）、鉴权保护的 `/api/v1/adk/*`、`vera adk` CLI 启动器、ParadeDB + pgvector 混合知识检索与 `/widget.js` 挂件脚本 |
+| **Vera 客服核心 API**（`cmd/vera`） | `:8088` | REST / AG-UI SSE 接口、**ADK-Go v2 (`google.golang.org/adk/v2` v2.9.0) 原生运行时**（PostgreSQL `session`/`artifact`/`memory` 服务）、单一全局 OTel + Langfuse 观测、`internal/runtimefence` 持久化围栏、`internal/redact` 密钥脱敏、`internal/modelcatalog` 模型目录、`internal/channel` 全渠道适配与可靠 PG `OutboxService`、原生 A2A v1（`/.well-known/agent-card.json`、`/api/v1/a2a/invoke`）、鉴权保护的 `/api/v1/adk/*`、`vera adk` CLI 启动器、ParadeDB + pgvector 混合知识检索与 `/vera-widget.js` 挂件 SDK |
 | **独立参考电商业务后端**（`cmd/sample-commerce`） | `:8090` | 模块化分包实现（`examples/sample-commerce/`），独立 PostgreSQL `commerce` schema 持久化订单/物流/幂等退款流水，校验 `HMAC-SHA256` 5 分钟防重放签名，与客服核心彻底解耦 |
 | **客户端前端**（`VITE_APP_MODE=visitor`） | `:5173` | 开放画布手机版 H5 客服页（`/`）、无边框内嵌挂件页（`/embed`）、中英双旗舰店一键切换与商城悬浮挂件演示 |
 | **坐席工作台前端**（`VITE_APP_MODE=desk`） | `:5174` | 三栏开放画布接待台（含 `WorkLogRow` 工具轨、可点政策溯源、`⌘K` 命令面板）、ADK 运行时与出站控制台（`/desk/runtime`）、SLA 工单台、审批中心、知识库与知识挖掘、评测与智能质检、设置中心 |

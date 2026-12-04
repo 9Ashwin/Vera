@@ -5,9 +5,7 @@ import {
   ArrowUpRight,
   Bot,
   Camera,
-  Check,
   Compass,
-  Copy,
   Globe,
   MessageCircle,
   Play,
@@ -123,7 +121,6 @@ export function DeskSettingsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryTab])
   const [settings, setSettings] = useState<WorkspaceSettings | null>(null)
-  const [workspaceSlug, setWorkspaceSlug] = useState('default')
   const [apiKeyInput, setApiKeyInput] = useState('')
   const [promptsText, setPromptsText] = useState('')
 
@@ -145,7 +142,6 @@ export function DeskSettingsPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [modelProbe, setModelProbe] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingModel, setTestingModel] = useState(false)
-  const [copiedSnippet, setCopiedSnippet] = useState(false)
 
   // New Channel Form
   const [newChKind, setNewChKind] = useState<ChannelRecord['kind']>('feishu')
@@ -195,7 +191,6 @@ export function DeskSettingsPage() {
       deskApi.listSkillGroups(token).catch(() => [] as SkillGroup[]),
     ])
     setSettings(setRes.settings)
-    setWorkspaceSlug(setRes.workspace_slug || 'default')
     setPromptsText((setRes.settings.quick_prompts ?? []).join('\n'))
     setChannels(chList)
     setAutomations(autoList)
@@ -467,17 +462,6 @@ export function DeskSettingsPage() {
 
   const apiOrigin =
     typeof window !== 'undefined' ? window.location.origin.replace(':5174', ':8088') : 'http://127.0.0.1:8088'
-  const widgetSnippet = `<script src="${apiOrigin}/widget.js?workspace=${workspaceSlug}" async></script>`
-
-  const copyWidgetSnippet = async () => {
-    try {
-      await navigator.clipboard.writeText(widgetSnippet)
-      setCopiedSnippet(true)
-      setTimeout(() => setCopiedSnippet(false), 1600)
-    } catch {
-      // ignore
-    }
-  }
 
   const handleCreateAPIToolGroup = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1172,27 +1156,6 @@ export function DeskSettingsPage() {
                       className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-2.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
                     />
                   </div>
-                </div>
-
-                {/* Embed Snippet Box */}
-                <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--foreground)]">
-                      {t('settings.embedSnippetTitle')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void copyWidgetSnippet()}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:brightness-105"
-                    >
-                      {copiedSnippet ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                      {copiedSnippet ? t('common.copied') : t('settings.copyCode')}
-                    </button>
-                  </div>
-                  <pre className="mt-2 overflow-x-auto rounded-lg bg-[#0F172A] p-2.5 font-mono text-[11px] text-slate-100">
-                    {widgetSnippet}
-                  </pre>
-                  <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">{t('settings.embedApiHint')}</p>
                 </div>
               </section>
 

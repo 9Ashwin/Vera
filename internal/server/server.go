@@ -55,9 +55,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Method(http.MethodGet, "/.well-known/agent-card.json", deps.AgentCardHandler)
 	}
 
-	// Self-contained Embed Widget SDK scripts for external websites.
+	// Canonical Embed Widget SDK script for external websites.
 	if deps.Phase4 != nil {
-		r.Get("/widget.js", deps.Phase4.ServeWidgetJS)
 		r.Get("/vera-widget.js", deps.Phase4.ServeWidgetJS)
 	}
 

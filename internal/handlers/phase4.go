@@ -8,12 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
-	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
-	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/attachments"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/automation"
@@ -21,13 +18,12 @@ import (
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/fallback"
+	"github.com/9Ashwin/vera/internal/handlers/widgetsdk"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/memory"
-	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -43,9 +39,6 @@ type Phase4Handler struct {
 	knowledgeSvc     *knowledge.Service
 	fallbackSvc      *fallback.Service
 	convSvc          *conversation.Service
-	engine           *assistant.Engine
-	broker           *realtime.Broker
-	runRegistry      *realtime.RunRegistry
 	channelRegistry  *channel.Registry
 	dedupStore       *channel.DedupStore
 	outboxSvc        *channel.OutboxService
@@ -61,7 +54,7 @@ func (h *Phase4Handler) ConfigureChannels(reg *channel.Registry, dedup *channel.
 	h.outboxSvc = outbox
 }
 
-// ConfigureIMManager wires the live WebSocket supervisor manager so Desk channel views display status and hot-reload on config changes.
+// ConfigureIMManager wires the live IM supervisor & unified turn handler for webhook + WebSocket execution and status reporting.
 func (h *Phase4Handler) ConfigureIMManager(m *channel.IMManager) {
 	h.imManager = m
 }
@@ -69,12 +62,6 @@ func (h *Phase4Handler) ConfigureIMManager(m *channel.IMManager) {
 // SetOperatorOnlineHook registers an ACD queue-drain callback invoked when an operator becomes online.
 func (h *Phase4Handler) SetOperatorOnlineHook(fn func(workspaceID uuid.UUID)) {
 	h.onOperatorOnline = fn
-}
-
-// ConfigureRunRegistry wires active AI run tracking so external IM webhooks (e.g. Feishu)
-// preempt stale in-flight runs cleanly when visitors send burst follow-up messages.
-func (h *Phase4Handler) ConfigureRunRegistry(reg *realtime.RunRegistry) {
-	h.runRegistry = reg
 }
 
 func NewPhase4Handler(
@@ -87,8 +74,6 @@ func NewPhase4Handler(
 	knowledgeSvc *knowledge.Service,
 	fallbackSvc *fallback.Service,
 	convSvc *conversation.Service,
-	engine *assistant.Engine,
-	broker *realtime.Broker,
 	visitorAppURL string,
 ) *Phase4Handler {
 	return &Phase4Handler{
@@ -101,8 +86,6 @@ func NewPhase4Handler(
 		knowledgeSvc:  knowledgeSvc,
 		fallbackSvc:   fallbackSvc,
 		convSvc:       convSvc,
-		engine:        engine,
-		broker:        broker,
 		visitorAppURL: strings.TrimRight(cmp.Or(visitorAppURL, "http://127.0.0.1:5173"), "/"),
 	}
 }
@@ -190,240 +173,11 @@ func (h *Phase4Handler) GetPublicWidgetConfig(w http.ResponseWriter, r *http.Req
 	})
 }
 
-// ServeWidgetJS outputs a self-contained floating customer-support widget + window.Vera JS SDK.
-// Supports both legacy workspace query mode (/widget.js?workspace=...) and strict-origin
-// Embed Channel mode (/vera-widget.js with data-channel + data-token-endpoint / Vera.init).
-func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
-	chParam := strings.TrimSpace(r.URL.Query().Get("channel"))
-	rawWS := strings.TrimSpace(r.URL.Query().Get("workspace"))
-	slug := cmp.Or(rawWS, "default")
-	cfg, resolvedSlug, _ := h.settingsSvc.GetByWorkspaceSlug(r.Context(), slug)
-	color := cmp.Or(cfg.PrimaryColor, "#4355E8")
-	title := cmp.Or(cfg.BrandName, "Vera 智能客服")
-	pos := "bottom-right"
-	if cfg.WidgetPosition == "bottom-left" {
-		pos = "bottom-left"
-	}
-	baseURL := strings.TrimRight(h.visitorAppURL, "/")
-	embedURL := fmt.Sprintf("%s/embed?workspace=%s", baseURL, url.QueryEscape(resolvedSlug))
-	defaultsJSON, _ := json.Marshal(map[string]any{
-		"channel":      chParam,
-		"workspace":    resolvedSlug,
-		"baseUrl":      baseURL,
-		"embedUrl":     embedURL,
-		"position":     pos,
-		"primaryColor": color,
-		"title":        title,
-	})
-	if rawWS == "" && strings.Contains(r.URL.Path, "vera-widget.js") {
-		defaultsJSON = []byte("null")
-	}
-
-	script := fmt.Sprintf(`window.__VERA_WIDGET_DEFAULTS__ = %s;
-(function (global) {
-  'use strict';
-  var HOST_SOURCE = 'vera-host';
-  var EMBED_SOURCE = 'vera-embed';
-  var POSITIONS = ['bottom-right', 'bottom-left', 'top-right', 'top-left'];
-  var currentScriptEl = document.currentScript || null;
-  var instance = null;
-  var listeners = {};
-
-  function normalizePosition(p) { return POSITIONS.indexOf(p) >= 0 ? p : 'bottom-right'; }
-  function posCSS(p, kind) {
-    var horiz = p.indexOf('left') >= 0 ? 'left:24px' : 'right:24px';
-    var top = p.indexOf('top') >= 0;
-    return horiz + ';' + (kind === 'launcher' ? (top ? 'top:24px' : 'bottom:24px') : (top ? 'top:92px' : 'bottom:92px'));
-  }
-  function emit(ev, payload) {
-    (listeners[ev] || []).slice().forEach(function (fn) { try { fn(payload); } catch (_) {} });
-  }
-  function createWidget(opts) {
-    if (instance) instance.destroy();
-    var channelId = String(opts.channel || opts.channelId || '').trim();
-    var workspace = String(opts.workspace || '').trim();
-    var staticToken = String(opts.token || '').trim();
-    var tokenEndpoint = String(opts.tokenEndpoint || opts.token_endpoint || '').trim();
-    if (!channelId && !workspace) return null;
-    if (channelId && !staticToken && !tokenEndpoint) return null;
-
-    var baseUrl = String(opts.baseUrl || opts.base || '').replace(/\/$/, '');
-    if (!baseUrl && opts.scriptEl && opts.scriptEl.src) {
-      baseUrl = opts.scriptEl.src.replace(/\/(vera-)?widget\.js.*$/, '');
-    }
-    if (!baseUrl) baseUrl = global.location ? global.location.origin : '';
-
-    var embedUrl = channelId
-      ? baseUrl + '/embed/' + encodeURIComponent(channelId)
-      : (opts.embedUrl || (baseUrl + '/embed?workspace=' + encodeURIComponent(workspace || 'default')));
-    var embedOrigin = baseUrl;
-    try { embedOrigin = new URL(embedUrl, global.location ? global.location.href : undefined).origin; } catch (_) {}
-
-    var pos = normalizePosition(opts.position);
-    var color = String(opts.primaryColor || opts.primary_color || '#4355E8');
-    var title = String(opts.title || 'Vera Support');
-    var width = Number(opts.width) > 0 ? Number(opts.width) : 400;
-    var height = Number(opts.height) > 0 ? Number(opts.height) : 620;
-    var currentToken = staticToken || '', tokenInFlight = null, refreshTimer = null;
-    var destroyed = false, open = false, ready = false, queue = [], hostCtx = null;
-
-    function scheduleRefresh(sec) {
-      if (!tokenEndpoint || destroyed) return;
-      if (refreshTimer) clearTimeout(refreshTimer);
-      var ttl = Number(sec) > 0 ? Number(sec) : 1800;
-      refreshTimer = setTimeout(function () {
-        loadToken(true).then(function (tok) { if (tok && !destroyed) provideToken(); }).catch(function () {});
-      }, Math.max(Math.floor(ttl * 0.8), 30) * 1000);
-    }
-    function loadToken(force) {
-      if (staticToken) return Promise.resolve(staticToken);
-      if (!tokenEndpoint) return Promise.resolve('');
-      if (currentToken && !force) return Promise.resolve(currentToken);
-      if (tokenInFlight) return tokenInFlight;
-      tokenInFlight = fetch(tokenEndpoint, { method: 'GET', credentials: 'include', headers: { Accept: 'application/json' } })
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(function (d) {
-          var inner = (d && d.data) || d || {};
-          var tok = inner.token || inner.session_token || '';
-          if (!tok) throw new Error('missing token');
-          currentToken = tok;
-          scheduleRefresh(inner.expiresIn || inner.expires_in || 0);
-          return tok;
-        })
-        .finally(function () { tokenInFlight = null; });
-      return tokenInFlight;
-    }
-
-    var root = document.createElement('div');
-    root.id = 'vera-widget-root';
-    root.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,sans-serif;';
-    var panel = document.createElement('div');
-    panel.style.cssText = 'position:fixed;pointer-events:auto;display:none;width:' + width + 'px;height:' + height + 'px;max-width:calc(100vw - 32px);max-height:calc(100vh - 108px);border-radius:20px;overflow:hidden;box-shadow:0 20px 50px rgba(15,23,42,0.22);border:1px solid rgba(226,232,240,0.9);background:#fff;' + posCSS(pos, 'panel');
-    var iframe = document.createElement('iframe');
-    iframe.src = embedUrl;
-    iframe.title = title;
-    iframe.style.cssText = 'width:100%%;height:100%%;border:0;';
-    iframe.setAttribute('allow', 'clipboard-write');
-    var hostOrigin = '';
-    try { hostOrigin = global.location ? global.location.origin : ''; } catch (_) {}
-    var cross = Boolean(hostOrigin && embedOrigin && hostOrigin !== embedOrigin);
-    var sb = String(opts.sandbox || '').trim();
-    if (sb === 'true' || sb === '1' || (!sb && cross)) sb = 'allow-scripts allow-forms allow-popups allow-modals allow-same-origin';
-    if (sb && sb !== 'false' && sb !== '0') iframe.setAttribute('sandbox', sb);
-    panel.appendChild(iframe);
-
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.setAttribute('aria-label', title);
-    btn.style.cssText = 'position:fixed;pointer-events:auto;width:56px;height:56px;border-radius:999px;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:#fff;background:' + color + ';box-shadow:0 10px 28px rgba(15,23,42,0.24);transition:transform .16s ease;' + posCSS(pos, 'launcher');
-    btn.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
-    root.appendChild(panel);
-    root.appendChild(btn);
-    if (document.body) document.body.appendChild(root);
-    else document.addEventListener('DOMContentLoaded', function () { if (!destroyed && document.body) document.body.appendChild(root); }, { once: true });
-
-    function postStrict(msg) {
-      if (!iframe.contentWindow || !embedOrigin || embedOrigin === 'null') return;
-      iframe.contentWindow.postMessage(msg, embedOrigin);
-    }
-    function provideToken() {
-      if (!channelId) return;
-      loadToken(false).then(function (tok) {
-        if (tok && !destroyed) postStrict({ source: HOST_SOURCE, type: 'provide_token', token: tok, channel_id: channelId });
-      }).catch(function () {});
-    }
-    function sendOrQueue(msg) {
-      if (!ready || !iframe.contentWindow) { queue.push(msg); return; }
-      postStrict(msg);
-    }
-    function toggle(next) {
-      open = typeof next === 'boolean' ? next : !open;
-      panel.style.display = open ? 'block' : 'none';
-      emit(open ? 'open' : 'close', { open: open });
-    }
-    btn.onclick = function () { toggle(); };
-    function onMsg(ev) {
-      if (ev.source !== iframe.contentWindow) return;
-      if (!ev.origin || ev.origin === 'null' || ev.origin !== embedOrigin) return;
-      if (!ev.data || ev.data.source !== EMBED_SOURCE) return;
-      var t = ev.data.event || ev.data.type || '';
-      if (t === 'bootstrap_request') { provideToken(); if (hostCtx) postStrict({ source: HOST_SOURCE, type: 'set_context', payload: hostCtx }); return; }
-      if (t === 'ready') {
-        ready = true;
-        if (hostCtx) postStrict({ source: HOST_SOURCE, type: 'set_context', payload: hostCtx });
-        while (queue.length > 0) postStrict(queue.shift());
-        emit('ready', ev.data.payload || {});
-        return;
-      }
-      if (t) emit(t, ev.data.payload);
-    }
-    global.addEventListener('message', onMsg);
-    var api = {
-      open: function () { toggle(true); },
-      close: function () { toggle(false); },
-      toggle: function () { toggle(); },
-      destroy: function () {
-        if (destroyed) return; destroyed = true;
-        if (refreshTimer) clearTimeout(refreshTimer);
-        global.removeEventListener('message', onMsg);
-        if (root.parentNode) root.parentNode.removeChild(root);
-        if (instance === api) instance = null;
-      },
-      setContext: function (c) { if (c && typeof c === 'object') { hostCtx = c; sendOrQueue({ source: HOST_SOURCE, type: 'set_context', payload: c }); } },
-      openWithQuery: function (q) { var s = String(q || '').trim(); if (s) { toggle(true); sendOrQueue({ source: HOST_SOURCE, type: 'open_with_query', payload: { query: s } }); } },
-      setLocale: function (l) { var s = String(l || '').trim(); if (s) sendOrQueue({ source: HOST_SOURCE, type: 'set_locale', payload: { locale: s } }); },
-      sendProductCard: function (card) { toggle(true); sendOrQueue({ source: HOST_SOURCE, target: EMBED_SOURCE, action: 'sendProductCard', type: 'send_product_card', payload: card }); },
-      requestHuman: function () { toggle(true); sendOrQueue({ source: HOST_SOURCE, target: EMBED_SOURCE, action: 'requestHuman', type: 'request_human' }); },
-      trackEvent: function (e) { sendOrQueue({ source: HOST_SOURCE, target: EMBED_SOURCE, action: 'trackEvent', type: 'track_event', payload: e || {} }); }
-    };
-    instance = api;
-    return api;
-  }
-
-  global.Vera = {
-    __mounted: true,
-    init: function (o) { return createWidget(o || {}); },
-    open: function () { if (instance) instance.open(); },
-    close: function () { if (instance) instance.close(); },
-    toggle: function () { if (instance) instance.toggle(); },
-    destroy: function () { if (instance) instance.destroy(); },
-    setContext: function (c) { if (instance) instance.setContext(c); },
-    openWithQuery: function (q) { if (instance) instance.openWithQuery(q); },
-    setLocale: function (l) { if (instance) instance.setLocale(l); },
-    sendProductCard: function (c) { if (instance) instance.sendProductCard(c); },
-    requestHuman: function () { if (instance) instance.requestHuman(); },
-    trackEvent: function (e) { if (instance) instance.trackEvent(e); },
-    on: function (ev, cb) { if (typeof cb === 'function') { listeners[ev] = listeners[ev] || []; listeners[ev].push(cb); } },
-    off: function (ev, cb) { if (listeners[ev]) listeners[ev] = listeners[ev].filter(function (f) { return f !== cb; }); }
-  };
-
-  var d = global.__VERA_WIDGET_DEFAULTS__;
-  var el = currentScriptEl;
-  var attrCh = el && el.getAttribute('data-channel');
-  var attrTok = el && el.getAttribute('data-token');
-  var attrEp = el && el.getAttribute('data-token-endpoint');
-  if (attrCh && (attrTok || attrEp)) {
-    createWidget({
-      channel: attrCh,
-      token: attrTok,
-      tokenEndpoint: attrEp,
-      baseUrl: el.getAttribute('data-base-url') || '',
-      position: el.getAttribute('data-position') || 'bottom-right',
-      primaryColor: el.getAttribute('data-primary-color') || '#4355E8',
-      title: el.getAttribute('data-title') || 'Vera Support',
-      width: el.getAttribute('data-width') || 400,
-      height: el.getAttribute('data-height') || 620,
-      sandbox: el.getAttribute('data-sandbox') || '',
-      scriptEl: el
-    });
-  } else if (d && d.workspace) {
-    createWidget(Object.assign({}, d, { scriptEl: el }));
-  }
-})(window);`, string(defaultsJSON))
-
+// ServeWidgetJS serves the canonical standalone Vera Embed Widget SDK (/vera-widget.js).
+func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write([]byte(script))
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	_, _ = w.Write(widgetsdk.Script)
 }
 
 // --- 3. Workspace Settings Center ---
@@ -736,155 +490,27 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	wsID := uuid.UUID(ch.WorkspaceID.Bytes)
-	extID := cmp.Or(strings.TrimSpace(inMsg.ExternalUserID), ch.Kind+"-user-"+uuid.NewString()[:6])
-	displayName := cmp.Or(strings.TrimSpace(inMsg.ExternalUserName), channelKindLabel(ch.Kind)+"客户 "+extID)
-
-	visitor, err := h.queries.UpsertVisitor(r.Context(), sqlc.UpsertVisitorParams{
-		WorkspaceID: ch.WorkspaceID,
-		ExternalID:  extID,
-		DisplayName: displayName,
-		Metadata:    json.RawMessage(fmt.Sprintf(`{"channel":"%s","channel_name":"%s"}`, ch.Kind, ch.Name)),
-	})
-	if err != nil {
-		apperror.WriteHTTP(w, apperror.Internal("upsert channel visitor", err))
+	if h.imManager == nil {
+		apperror.WriteHTTP(w, apperror.Internal("im_manager_unavailable", errors.New("IM manager is not initialized")))
 		return
 	}
-	visitorID := uuid.UUID(visitor.ID.Bytes)
-
-	// Reuse latest open conversation for this channel visitor if any, else create a new one.
-	var convID uuid.UUID
-	existingConvs, _ := h.convSvc.ListByVisitor(r.Context(), wsID, visitorID, 1)
-	if len(existingConvs) > 0 && existingConvs[0].Status != "resolved" {
-		convID = uuid.UUID(existingConvs[0].ID.Bytes)
-	} else {
-		conv, err := h.convSvc.Create(r.Context(), wsID, visitorID, extID)
-		if err != nil {
-			apperror.WriteHTTP(w, err)
-			return
-		}
-		convID = uuid.UUID(conv.ID.Bytes)
-	}
-	_ = h.queries.UpdateConversationChannelKind(r.Context(), sqlc.UpdateConversationChannelKindParams{
-		ID:          pgtype.UUID{Bytes: convID, Valid: true},
-		ChannelKind: ch.Kind,
-	})
-	h.ensureWebhookIMSessionBinding(r.Context(), ch, chCfg, extID, inMsg, convID)
-	h.settingsSvc.TouchChannelEvent(r.Context(), chID)
-
-	msgMeta := map[string]any{
-		"channel_kind": ch.Kind,
-		"channel_name": ch.Name,
-	}
-	if inMsg.ExternalEventID != "" {
-		msgMeta["external_event_id"] = inMsg.ExternalEventID
-	}
-	_, err = h.convSvc.AppendMessage(r.Context(), wsID, convID, "visitor", visitorID.String(), msgText, msgMeta)
+	res, err := h.imManager.HandleWebhookMessage(r.Context(), ch, chCfg, inMsg)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	if h.memorySvc != nil {
-		go h.memorySvc.ExtractAndSave(context.Background(), wsID, visitorID, msgText)
-	}
-	if h.broker != nil {
-		_ = h.broker.PublishWorkspace(r.Context(), wsID, realtime.Event{
-			Type:           "VISITOR_MESSAGE",
-			ConversationID: convID.String(),
-			Payload: map[string]any{
-				"channel_kind": ch.Kind,
-				"content":      msgText,
-			},
-		})
-	}
-
-	// If a human operator already owns the conversation in Desk, do not let AI auto-reply on the IM channel.
-	if conv, cErr := h.convSvc.Get(r.Context(), wsID, convID); cErr == nil && conv.Status == string(conversation.StatusHumanHandling) {
+	if res.RoutedToOperator {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"conversation_id":    convID.String(),
+			"conversation_id":    res.ConversationID,
 			"channel_kind":       ch.Kind,
 			"routed_to_operator": true,
 			"reply":              "",
 		})
 		return
 	}
-
-	runID := uuid.NewString()
-	if h.runRegistry != nil {
-		h.runRegistry.Cancel(r.Context(), convID, "superseded_by_new_message")
-	}
-	lockToken := uuid.NewString()
-	if h.broker != nil {
-		acquired, lErr := acquireConvLockWithPreempt(r.Context(), h.broker, convID, lockToken, 60*time.Second, 1500*time.Millisecond)
-		if lErr == nil && !acquired {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"conversation_id": convID.String(),
-				"channel_kind":    ch.Kind,
-				"superseded":      true,
-				"reply":           "",
-			})
-			return
-		}
-		defer func() {
-			relCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = h.broker.ReleaseConvLock(relCtx, convID, lockToken)
-		}()
-	}
-
-	runCtx := r.Context()
-	if h.runRegistry != nil {
-		var cleanupRun func()
-		runCtx, cleanupRun = h.runRegistry.Register(r.Context(), convID, runID)
-		defer cleanupRun()
-	}
-
-	// Optional per-channel burst debounce (config.debounce_ms, e.g. 800ms for Feishu/WeCom):
-	// if another message arrives during the debounce window, this run is superseded cleanly
-	// so the latest message replies once over the full accumulated PG history.
-	if debounceMs := channelDebounceMs(ch.Config); debounceMs > 0 {
-		timer := time.NewTimer(time.Duration(debounceMs) * time.Millisecond)
-		select {
-		case <-runCtx.Done():
-			timer.Stop()
-			writeJSON(w, http.StatusOK, map[string]any{
-				"conversation_id": convID.String(),
-				"channel_kind":    ch.Kind,
-				"superseded":      true,
-				"reply":           "",
-			})
-			return
-		case <-timer.C:
-		}
-	}
-
-	var reply strings.Builder
-	for evt, sErr := range h.engine.RunStream(runCtx, assistant.RunInput{
-		WorkspaceID:     wsID,
-		ConversationID:  convID,
-		VisitorID:       visitorID,
-		BuyerExternalID: extID,
-		UserMessage:     msgText,
-	}) {
-		if _, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"conversation_id": convID.String(),
-				"channel_kind":    ch.Kind,
-				"superseded":      true,
-				"reply":           "",
-			})
-			return
-		}
-		if evt.Type == "TEXT_MESSAGE_CONTENT" {
-			reply.WriteString(evt.Delta)
-		}
-		if sErr != nil {
-			break
-		}
-	}
-	if _, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
+	if res.Superseded {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"conversation_id": convID.String(),
+			"conversation_id": res.ConversationID,
 			"channel_kind":    ch.Kind,
 			"superseded":      true,
 			"reply":           "",
@@ -892,134 +518,15 @@ func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	replyText := strings.TrimSpace(reply.String())
-	if h.broker != nil && replyText != "" {
-		pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = h.broker.PublishWorkspace(pubCtx, wsID, realtime.Event{
-			Type:           "ASSISTANT_MESSAGE",
-			ConversationID: convID.String(),
-			Payload: map[string]any{
-				"role":         "assistant",
-				"channel_kind": ch.Kind,
-				"run_id":       runID,
-				"timestamp":    time.Now().UnixMilli(),
-			},
-		})
-		cancel()
-	}
-
-	var outboxID string
-	if h.outboxSvc != nil && replyText != "" {
-		payloadJSON, mErr := channel.MarshalOutboundPayload(channel.OutboundMessage{
-			ExternalUserID: extID,
-			Text:           replyText,
-			ContentType:    "text",
-			ReplyToEventID: inMsg.ExternalEventID,
-			Metadata: map[string]any{
-				"conversation_id": convID.String(),
-				"run_id":          runID,
-			},
-		})
-		if mErr == nil {
-			idemSuffix := cmp.Or(strings.TrimSpace(inMsg.ExternalEventID), runID)
-			idemKey := fmt.Sprintf("channel-reply:%s:%s:%s", chID.String(), convID.String(), idemSuffix)
-			if obRow, _, obErr := h.outboxSvc.Enqueue(r.Context(), channel.EnqueueInput{
-				WorkspaceID:    ch.WorkspaceID,
-				ChannelID:      ch.ID,
-				ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
-				ChannelType:    channel.NormalizeChannelType(ch.Kind),
-				ExternalUserID: extID,
-				IdempotencyKey: idemKey,
-				Payload:        payloadJSON,
-			}); obErr == nil && obRow.ID.Valid {
-				outboxID = uuid.UUID(obRow.ID.Bytes).String()
-			}
-		}
-	}
-
 	resp := map[string]any{
-		"conversation_id": convID.String(),
+		"conversation_id": res.ConversationID,
 		"channel_kind":    ch.Kind,
-		"reply":           replyText,
+		"reply":           res.Reply,
 	}
-	if outboxID != "" {
-		resp["outbox_id"] = outboxID
+	if res.OutboxID != "" {
+		resp["outbox_id"] = res.OutboxID
 	}
 	writeJSON(w, http.StatusOK, resp)
-}
-
-func channelDebounceMs(rawConfig []byte) int {
-	if len(rawConfig) == 0 {
-		return 0
-	}
-	var cfg map[string]any
-	if err := json.Unmarshal(rawConfig, &cfg); err != nil {
-		return 0
-	}
-	v, ok := cfg["debounce_ms"].(float64)
-	if !ok || v <= 0 {
-		return 0
-	}
-	return min(int(v), 5000)
-}
-
-func (h *Phase4Handler) ensureWebhookIMSessionBinding(ctx context.Context, ch sqlc.Channel, cfg channel.ChannelConfig, extUserID string, inMsg channel.InboundMessage, convID uuid.UUID) {
-	if h.queries == nil {
-		return
-	}
-	var chatID, threadID string
-	if cfg.SessionMode == "thread" {
-		chatID = strings.TrimSpace(inMsg.ChatID)
-		threadID = cmp.Or(strings.TrimSpace(inMsg.ThreadID), strings.TrimSpace(inMsg.RootID), strings.TrimSpace(inMsg.MessageID))
-	}
-	sess, err := h.queries.GetActiveIMChannelSession(ctx, sqlc.GetActiveIMChannelSessionParams{
-		ChannelID:      ch.ID,
-		ExternalUserID: extUserID,
-		ChatID:         chatID,
-		ThreadID:       threadID,
-	})
-	if err == nil {
-		if uuid.UUID(sess.ConversationID.Bytes) == convID {
-			_ = h.queries.TouchIMChannelSession(ctx, sess.ID)
-			return
-		}
-		_, _ = h.queries.DeactivateIMChannelSession(ctx, sqlc.DeactivateIMChannelSessionParams{
-			ChannelID:      ch.ID,
-			ExternalUserID: extUserID,
-			ChatID:         chatID,
-			ThreadID:       threadID,
-		})
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return
-	}
-	_, _ = h.queries.CreateIMChannelSession(ctx, sqlc.CreateIMChannelSessionParams{
-		WorkspaceID:    ch.WorkspaceID,
-		ChannelID:      ch.ID,
-		Platform:       ch.Kind,
-		ExternalUserID: extUserID,
-		ChatID:         chatID,
-		ThreadID:       threadID,
-		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
-	})
-}
-
-func channelKindLabel(k string) string {
-	switch k {
-	case "wecom":
-		return "企业微信"
-	case "wecom_kf":
-		return "微信客服"
-	case "feishu":
-		return "飞书"
-	case "lark":
-		return "Lark"
-	case "wechat_mp":
-		return "微信公众号"
-	case "web_widget":
-		return "网站挂件"
-	default:
-		return "外部渠道"
-	}
 }
 
 // --- 5. Visitor Long-Term Memories ---

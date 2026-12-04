@@ -207,6 +207,13 @@ type weComWSMsgCallbackBody struct {
 	} `json:"quote"`
 }
 
+// SetOnMessage configures the inbound message callback invoked for decoded aibot_msg_callback frames.
+func (c *WeComLongConnClient) SetOnMessage(fn func(context.Context, InboundMessage)) {
+	c.connMu.Lock()
+	c.onMsg = fn
+	c.connMu.Unlock()
+}
+
 // Start connects to the WeCom AI Bot WebSocket endpoint, authenticates with aibot_subscribe,
 // maintains 30s heartbeats, and dispatches inbound aibot_msg_callback events until disconnected.
 func (c *WeComLongConnClient) Start(ctx context.Context) error {
@@ -311,8 +318,11 @@ func (c *WeComLongConnClient) Start(ctx context.Context) error {
 			continue
 		}
 		if frame.Cmd == "aibot_msg_callback" {
-			if msg, ok := c.parseCallbackFrame(frame, raw); ok && c.onMsg != nil {
-				c.onMsg(runCtx, msg)
+			c.connMu.RLock()
+			cb := c.onMsg
+			c.connMu.RUnlock()
+			if msg, ok := c.parseCallbackFrame(frame, raw); ok && cb != nil {
+				cb(runCtx, msg)
 			}
 		}
 	}

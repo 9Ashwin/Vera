@@ -40,10 +40,6 @@ export default defineConfig({
         target: apiTarget,
         changeOrigin: true,
       },
-      '/widget.js': {
-        target: apiTarget,
-        changeOrigin: true,
-      },
       '/vera-widget.js': {
         target: apiTarget,
         changeOrigin: true,

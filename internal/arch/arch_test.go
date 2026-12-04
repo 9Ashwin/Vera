@@ -6,6 +6,7 @@
 package arch
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -409,5 +410,26 @@ func TestNoDirectSQLInV2ServicePackages(t *testing.T) {
 				return true
 			})
 		}
+	}
+}
+
+// TestSingleWidgetSDKSource ensures vera-widget.js has a single canonical source
+// embedded in internal/handlers/widgetsdk without duplicate public JS or inline HTML/JS copies.
+func TestSingleWidgetSDKSource(t *testing.T) {
+	root := repoRoot(t)
+	canonical := filepath.Join(root, "internal", "handlers", "widgetsdk", "vera-widget.js")
+	if _, err := os.Stat(canonical); err != nil {
+		t.Fatalf("missing canonical widget SDK at %s: %v", canonical, err)
+	}
+	duplicate := filepath.Join(root, "web", "public", "vera-widget.js")
+	if _, err := os.Stat(duplicate); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("duplicate widget SDK at %s must not exist (single source is internal/handlers/widgetsdk/vera-widget.js)", duplicate)
+	}
+	phase4Data, err := os.ReadFile(filepath.Join(root, "internal", "handlers", "phase4.go"))
+	if err != nil {
+		t.Fatalf("read phase4.go: %v", err)
+	}
+	if strings.Contains(string(phase4Data), "__VERA_WIDGET_DEFAULTS__") {
+		t.Fatal("phase4.go must not inline duplicate widget SDK JS; serve widgetsdk.Script")
 	}
 }

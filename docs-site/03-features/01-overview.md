@@ -8,7 +8,7 @@ Vera 2.0 提供**访客端（H5 / 嵌入式挂件）**与**坐席端（Operator 
 
 ![访客端 H5 对话与卡片](/screenshots/visitor-h5.png)
 
-也可通过一行 `<script src="/widget.js">` 嵌入任意电商独立站：
+也可通过一行 `<script src="/vera-widget.js" data-channel="..." data-token-endpoint="...">` 嵌入任意电商独立站：
 
 ![嵌入式客服挂件](/screenshots/storefront-widget.png)
 

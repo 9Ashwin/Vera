@@ -315,7 +315,6 @@ func (h *EmbedChannelHandler) ExchangeSessionToken(w http.ResponseWriter, r *htt
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"session_token": tok,
-		"token":         tok,
 		"expires_in":    ttlSec,
 	})
 }
@@ -391,7 +390,6 @@ func (h *EmbedChannelHandler) CreateSession(w http.ResponseWriter, r *http.Reque
 
 	sig := embedchannel.SignSession(ch.PublishToken, chID, convID)
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"id":               convID.String(),
 		"conversation_id":  convID.String(),
 		"sig":              sig,
 		"visitor_id":       extVisitorID,

@@ -38,7 +38,7 @@ Vera 2.0 introduces an **open-canvas conversational interface (`@vera/ui`)** fea
 
 ### 1. Mobile H5 Customer Portal &amp; Embeddable Storefront Widget
 - Open-canvas mobile H5 customer experience with streaming rich Markdown, compact **`WorkLogRow` tool traces**, **instant Stop-Generating cancellation &amp; follow-up preemption**, **structured UI cards** (Order Card, Logistics Timeline Card with anomaly highlights &amp; quick actions, and interactive After-Sales Options Card), image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
-- Drop-in `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>` floating widget with `window.Vera` JS SDK (`open()`, `close()`, `sendProductCard(card)`, `requestHuman()`, `trackEvent(evt)`, `on('satisfaction' | 'handoff', cb)`).
+- Drop-in `<script src="http://127.0.0.1:8088/vera-widget.js" data-channel="YOUR_CHANNEL_UUID" data-token-endpoint="https://your-host.example.com/api/vera-embed-token" defer></script>` floating widget with `window.Vera` JS SDK (`open()`, `close()`, `sendProductCard(card)`, `requestHuman()`, `trackEvent(evt)`, `on('satisfaction' | 'handoff', cb)`).
 
 | Mobile H5 Customer Support (Global EN) | Storefront Floating Widget Preview |
 | :---: | :---: |
@@ -87,7 +87,7 @@ Vera uses a **decoupled multi-service architecture** with four independent deplo
 
 | Service | Default Port | Responsibility |
 | --- | --- | --- |
-| **Go API Server** (`cmd/vera`) | `:8088` | Pure REST + AG-UI SSE API, **ADK-Go v2 (`google.golang.org/adk/v2` v2.9.0) native runtime** (PostgreSQL `session.Service`, `artifact.Service`, `memory.Service`), single-provider OTel + Langfuse telemetry, `internal/runtimefence` persistence fence, `internal/redact` secret scrubber, `internal/modelcatalog`, `internal/channel` + durable PG `OutboxService`, native A2A v1 (`/.well-known/agent-card.json`, `/api/v1/a2a/invoke`), auth-gated `/api/v1/adk/*`, `vera adk` CLI, ParadeDB BM25 + pgvector hybrid retrieval, Redis locks/events, `/widget.js` SDK |
+| **Go API Server** (`cmd/vera`) | `:8088` | Pure REST + AG-UI SSE API, **ADK-Go v2 (`google.golang.org/adk/v2` v2.9.0) native runtime** (PostgreSQL `session.Service`, `artifact.Service`, `memory.Service`), single-provider OTel + Langfuse telemetry, `internal/runtimefence` persistence fence, `internal/redact` secret scrubber, `internal/modelcatalog`, `internal/channel` + durable PG `OutboxService`, native A2A v1 (`/.well-known/agent-card.json`, `/api/v1/a2a/invoke`), auth-gated `/api/v1/adk/*`, `vera adk` CLI, ParadeDB BM25 + pgvector hybrid retrieval, Redis locks/events, `/vera-widget.js` SDK |
 | **Reference Commerce API** (`cmd/sample-commerce`) | `:8090` | Modular PostgreSQL-backed reference e-commerce microservice (`examples/sample-commerce/`, `commerce` schema) with 5-min anti-replay `HMAC-SHA256` verification and idempotent refunds |
 | **Customer Portal Frontend** (`VITE_APP_MODE=visitor`) | `:5173` | Open-canvas Mobile H5 customer chat (`/`), frameless embed iframe (`/embed`), dual-store switcher (`CN` / `Global EN`), and storefront widget simulator |
 | **Operator Desk Frontend** (`VITE_APP_MODE=desk`) | `:5174` | Open-canvas 3-column workbench (`WorkLogRow` traces, frosted composer), ADK Runtime &amp; Channels Control Plane (`/desk/runtime`), SLA ticket desk, approval queue, knowledge base &amp; mining, eval studio, Auto-QA metrics, and settings center |

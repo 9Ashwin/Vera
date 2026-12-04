@@ -98,7 +98,7 @@ func (b *imTurnBridge) ResolveOrCreateConversation(
 		ID:          conv.ID,
 		ChannelKind: kind,
 	})
-	_, _ = b.queries.CreateIMChannelSession(ctx, sqlc.CreateIMChannelSessionParams{
+	_, err = b.queries.CreateIMChannelSession(ctx, sqlc.CreateIMChannelSessionParams{
 		WorkspaceID:    wsPG,
 		ChannelID:      chPG,
 		Platform:       kind,
@@ -107,6 +107,20 @@ func (b *imTurnBridge) ResolveOrCreateConversation(
 		ThreadID:       threadID,
 		ConversationID: conv.ID,
 	})
+	if err != nil {
+		// If a concurrent first message won the unique active session insert, reuse its conversation.
+		if existing, gErr := b.queries.GetActiveIMChannelSession(ctx, sqlc.GetActiveIMChannelSessionParams{
+			ChannelID:      chPG,
+			ExternalUserID: extUser,
+			ChatID:         chatID,
+			ThreadID:       threadID,
+		}); gErr == nil {
+			existingConvID := uuid.UUID(existing.ConversationID.Bytes)
+			if eConv, cErr := b.convSvc.Get(ctx, wsID, existingConvID); cErr == nil {
+				return existingConvID, uuid.UUID(eConv.VisitorID.Bytes), eConv.Status == string(conversation.StatusHumanHandling), nil
+			}
+		}
+	}
 	return convID, visitorID, false, nil
 }
 
@@ -214,6 +228,16 @@ func (b *imTurnBridge) RunStream(ctx context.Context, req channel.IMTurnRequest,
 		var cleanup func()
 		runCtx, cleanup = b.runRegistry.Register(ctx, req.ConversationID, runID)
 		defer cleanup()
+	}
+
+	if req.DebounceMs > 0 {
+		timer := time.NewTimer(time.Duration(req.DebounceMs) * time.Millisecond)
+		select {
+		case <-runCtx.Done():
+			timer.Stop()
+			return channel.IMTurnResult{Superseded: true}, nil
+		case <-timer.C:
+		}
 	}
 
 	var instructions string

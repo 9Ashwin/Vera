@@ -782,12 +782,12 @@ func TestEmbedChannelsDeskSSOAndIMRoutingIntegration(t *testing.T) {
 			t.Fatalf("POST /api/v1/embed/{id}/sessions = %d %s", sessRec.Code, sessRec.Body.String())
 		}
 		var sessResp struct {
-			ID  string `json:"id"`
-			Sig string `json:"sig"`
+			ConversationID string `json:"conversation_id"`
+			Sig            string `json:"sig"`
 		}
 		_ = json.Unmarshal(sessRec.Body.Bytes(), &sessResp)
-		if sessResp.ID == "" || sessResp.Sig == "" {
-			t.Fatalf("missing session id/sig: %s", sessRec.Body.String())
+		if sessResp.ConversationID == "" || sessResp.Sig == "" {
+			t.Fatalf("missing session conversation_id/sig: %s", sessRec.Body.String())
 		}
 		t.Cleanup(func() {
 			_, _ = app.Pool.Exec(context.Background(), `DELETE FROM visitors WHERE external_id = $1`, "embed-buyer-"+suffix)
@@ -798,14 +798,14 @@ func TestEmbedChannelsDeskSSOAndIMRoutingIntegration(t *testing.T) {
 			"Origin":          "https://shop.example.com",
 			"X-Embed-Session": sessResp.Sig,
 		}
-		msgRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ID+"/messages", map[string]any{
+		msgRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ConversationID+"/messages", map[string]any{
 			"content": "请问什么时候能发货？",
 		}, msgHdr)
 		if msgRec.Code != http.StatusOK || !strings.Contains(msgRec.Header().Get("Content-Type"), "text/event-stream") {
 			t.Fatalf("POST embed message = %d (%s) %s", msgRec.Code, msgRec.Header().Get("Content-Type"), msgRec.Body.String())
 		}
 
-		listRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ID+"/messages", nil, msgHdr)
+		listRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ConversationID+"/messages", nil, msgHdr)
 		if listRec.Code != http.StatusOK {
 			t.Fatalf("GET embed messages = %d %s", listRec.Code, listRec.Body.String())
 		}
@@ -815,7 +815,7 @@ func TestEmbedChannelsDeskSSOAndIMRoutingIntegration(t *testing.T) {
 		if rotRec.Code != http.StatusOK {
 			t.Fatalf("POST rotate-token = %d %s", rotRec.Code, rotRec.Body.String())
 		}
-		revokedRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ID+"/messages", nil, msgHdr)
+		revokedRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/embed/"+chDTO.ID+"/sessions/"+sessResp.ConversationID+"/messages", nil, msgHdr)
 		if revokedRec.Code != http.StatusUnauthorized {
 			t.Fatalf("expected 401 after rotate-token revoked X-Embed-Session, got %d", revokedRec.Code)
 		}

@@ -4,7 +4,7 @@ Vera 的架构目标是不绑定任何特定商城、IM 平台或智能体调用
 
 ## 1. 生产级多渠道网页嵌入（`/vera-widget.js` 与 `embed_channels`）
 
-除面向快速演示的传统工作区级挂件（`/widget.js?workspace=<slug>`）外，Vera 提供可隔离多站点/多业务的 **`embed_channels`** 生产级嵌入能力，可在坐席工作台 **「设置 → 渠道与挂件 → 网页嵌入渠道」** 管理。
+Vera 通过 **`embed_channels`** 提供可隔离多站点/多业务的网页嵌入能力，可在坐席工作台 **「设置 → 渠道与挂件 → 网页嵌入渠道」** 管理，并统一通过单一规范脚本 `/vera-widget.js` 与 `window.Vera` JS SDK 接入。
 
 ### 安全模型与核心特性
 
@@ -17,7 +17,7 @@ Vera 的架构目标是不绑定任何特定商城、IM 平台或智能体调用
    - 每次创建嵌入式访客会话后，服务端基于渠道发布密钥签发 `X-Embed-Session` HMAC 签名；管理员点击 **轮换令牌**（`POST /api/v1/desk/embed-channels/{channelId}/rotate-token`）后，旧会话签名与在途会话立即失效。
 3. **三层限流、独立智能体绑定与事件 Webhook**：
    - 支持按单渠道配置单 IP 分钟级限流与渠道日级总量配额；
-   - 支持直接绑定特定 **Agent Profile** 与默认 **Skill Group**，为售前咨询、售后退换或VIP 专席提供差异化提示词与工具白名单；
+   - 支持直接绑定特定 **Agent Profile** 与默认 **Skill Group**，为售前咨询、售后退换或 VIP 专席提供差异化提示词与工具白名单；
    - 支持配置带 SSRF 校验的异步 HTTPS 事件 Webhook（支持可选 `X-Vera-Webhook-Signature` HMAC-SHA256 签名），实时推送 `message_sent`、`message_received`、`handoff_created`、`approval_requested` 事件。
 
 ### 生产嵌入代码（安全换取模式）
@@ -25,29 +25,33 @@ Vera 的架构目标是不绑定任何特定商城、IM 平台或智能体调用
 ```html
 <script
   src="https://your-vera-api.example.com/vera-widget.js"
-  data-channel-id="YOUR_EMBED_CHANNEL_UUID"
+  data-channel="YOUR_EMBED_CHANNEL_UUID"
+  data-token-endpoint="https://your-host.example.com/api/vera-embed-token"
   data-position="bottom-right"
-  async
+  defer
 ></script>
 <script>
-  // 宿主系统从自家后端拿到短期 vera_ems_ 令牌后注入挂件
-  window.VeraEmbed?.setToken('vera_ems_...')
-  window.VeraEmbed?.setVisitor('buyer-10086', { order_id: 'ORD-20260401' })
+  // 宿主后端代理调用 POST /api/v1/embed/{channelId}/exchange 返回 { session_token, expires_in }
+  window.Vera?.setContext({ buyer_external_id: 'buyer-10086', order_id: 'ORD-20260401' })
 </script>
 ```
 
-挂件点击后在安全 iframe 中加载轻量单入口页面 `/embed/{channelId}`（构建产物 `embed.html`，通过同源 `postMessage` 原点校验握手传递 `vera_ems_` 令牌，绝不向任意 `'*'` 目标广播敏感凭据）。
+挂件点击后在安全 iframe 中加载轻量单入口页面 `/embed/{channelId}`（构建产物 `embed.html`，通过精确 Origin 的 `postMessage` 握手传递 `vera_ems_` 令牌，绝不向 `'*'` 广播敏感凭据）。
 
-### 编程式联动（兼容 `/widget.js`）
+### 编程式联动（`window.Vera` JS SDK）
 
-第三方商城可在“联系客服”按钮上调用挂件暴露的全局方法，直接带着订单号或商品卡片打开对话：
+第三方商城可在“联系客服”按钮或订单页调用 `window.Vera` 暴露的全局方法，直接携带订单上下文或商品卡片发起对话：
 
 ```js
-window.VeraWidget?.open({
-  buyerExternalId: 'buyer-alice',
-  orderId: 'ORD-10086',
-  prompt: '帮我查看这笔订单的退货条件',
+window.Vera?.init({
+  channel: 'YOUR_EMBED_CHANNEL_UUID',
+  tokenEndpoint: 'https://your-host.example.com/api/vera-embed-token',
+  position: 'bottom-right',
 })
+window.Vera?.setContext({ buyer_external_id: 'buyer-alice', order_id: 'ORD-10086' })
+window.Vera?.openWithQuery('帮我查看这笔订单的退货条件')
+window.Vera?.sendProductCard({ title: 'Vera 智能网关', sku: 'VG-100', price: '¥599' })
+window.Vera?.requestHuman()
 ```
 
 ### 坐席台内一键侧滑联调
