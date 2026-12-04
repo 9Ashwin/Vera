@@ -198,16 +198,17 @@ func (d *IMDispatcher) deliverFeishuApprovalToChannel(
 		if ev.EventType == "created" {
 			mentions = notifyCfg.MentionIDs
 		}
-		groupCard := buildFeishuApprovalCard(ev, d.deskAppURL, mentions, visitorName)
 		if notifyCfg.WebhookURL != "" {
-			if err := adapter.SendWebhookCard(ctx, notifyCfg.WebhookURL, notifyCfg.WebhookSecret, groupCard); err != nil {
+			webhookCard := buildFeishuApprovalCard(ev, d.deskAppURL, mentions, visitorName, false)
+			if err := adapter.SendWebhookCard(ctx, notifyCfg.WebhookURL, notifyCfg.WebhookSecret, webhookCard); err != nil {
 				errs = append(errs, fmt.Errorf("webhook: %w", err))
 			} else {
 				delivered = append(delivered, "webhook")
 			}
 		}
 		if notifyCfg.ChatID != "" {
-			if err := adapter.SendInteractiveCard(ctx, cfg, "chat_id", notifyCfg.ChatID, groupCard); err != nil {
+			chatCard := buildFeishuApprovalCard(ev, d.deskAppURL, mentions, visitorName, true)
+			if err := adapter.SendInteractiveCard(ctx, cfg, "chat_id", notifyCfg.ChatID, chatCard); err != nil {
 				errs = append(errs, fmt.Errorf("chat(%s): %w", notifyCfg.ChatID, err))
 			} else {
 				delivered = append(delivered, "chat:"+notifyCfg.ChatID)
@@ -217,7 +218,7 @@ func (d *IMDispatcher) deliverFeishuApprovalToChannel(
 
 	if len(notifyCfg.NotifyOpenIDs) > 0 {
 		// Direct 1-on-1 DMs already target the individual recipient and do not need @mentions.
-		dmCard := buildFeishuApprovalCard(ev, d.deskAppURL, nil, visitorName)
+		dmCard := buildFeishuApprovalCard(ev, d.deskAppURL, nil, visitorName, true)
 		for _, openID := range notifyCfg.NotifyOpenIDs {
 			if err := adapter.SendInteractiveCard(ctx, cfg, "open_id", openID, dmCard); err != nil {
 				errs = append(errs, fmt.Errorf("dm(%s): %w", openID, err))
@@ -242,7 +243,7 @@ func (d *IMDispatcher) recordApprovalAudit(ctx context.Context, ev ApprovalNotif
 	_ = d.authSvc.RecordAudit(ctx, ev.WorkspaceID, "system", actorID, action, "approval", resID, meta)
 }
 
-func buildFeishuApprovalCard(ev ApprovalNotifyEvent, deskAppURL string, mentionIDs []string, visitorName string) map[string]any {
+func buildFeishuApprovalCard(ev ApprovalNotifyEvent, deskAppURL string, mentionIDs []string, visitorName string, interactive bool) map[string]any {
 	template, headerTitle := approvalCardHeader(ev)
 
 	var lines []string
@@ -302,19 +303,78 @@ func buildFeishuApprovalCard(ev ApprovalNotifyEvent, deskAppURL string, mentionI
 		},
 	}
 
+	var actions []any
+	if interactive && ev.EventType == "created" {
+		if ev.ApprovalID != uuid.Nil {
+			actions = append(actions,
+				feishuInteractiveButton(
+					"✅ 批准并执行",
+					"primary",
+					map[string]any{
+						"vera_action":  "approval_decide",
+						"approval_id":  ev.ApprovalID.String(),
+						"workspace_id": ev.WorkspaceID.String(),
+						"decision":     "approve",
+					},
+					"确认批准并执行？",
+					"确认后将立即执行该笔售后写操作（如发起退款），请核对订单号与金额。",
+				),
+				feishuInteractiveButton(
+					"❌ 驳回申请",
+					"danger",
+					map[string]any{
+						"vera_action":  "approval_decide",
+						"approval_id":  ev.ApprovalID.String(),
+						"workspace_id": ev.WorkspaceID.String(),
+						"decision":     "reject",
+					},
+					"确认驳回该审批？",
+					"驳回后本次操作将被取消并同步通知访客。",
+				),
+			)
+		} else {
+			actions = append(actions,
+				feishuInteractiveButton(
+					"✅ 批准并执行（演练）",
+					"primary",
+					map[string]any{
+						"vera_action":  "approval_test_decide",
+						"workspace_id": ev.WorkspaceID.String(),
+						"decision":     "approve",
+					},
+					"确认执行演练批准？",
+					"当前为测试演练卡片，点击后仅验证长连接回调与权限校验，不会产生真实退款单。",
+				),
+				feishuInteractiveButton(
+					"❌ 驳回（演练）",
+					"danger",
+					map[string]any{
+						"vera_action":  "approval_test_decide",
+						"workspace_id": ev.WorkspaceID.String(),
+						"decision":     "reject",
+					},
+					"确认执行演练驳回？",
+					"当前为测试演练卡片，点击后将演示原地刷新卡片为已驳回状态。",
+				),
+			)
+		}
+	}
+
 	baseURL := strings.TrimRight(strings.TrimSpace(deskAppURL), "/")
 	if baseURL != "" {
-		actions := []any{
-			map[string]any{
-				"tag": "button",
-				"text": map[string]any{
-					"tag":     "plain_text",
-					"content": "前往审批台处理",
-				},
-				"type": "primary",
-				"url":  baseURL + "/desk/approvals",
-			},
+		deskBtnType := "primary"
+		if len(actions) > 0 {
+			deskBtnType = "default"
 		}
+		actions = append(actions, map[string]any{
+			"tag": "button",
+			"text": map[string]any{
+				"tag":     "plain_text",
+				"content": "前往审批台处理",
+			},
+			"type": deskBtnType,
+			"url":  baseURL + "/desk/approvals",
+		})
 		if ev.ConversationID != uuid.Nil {
 			actions = append(actions, map[string]any{
 				"tag": "button",
@@ -326,6 +386,8 @@ func buildFeishuApprovalCard(ev ApprovalNotifyEvent, deskAppURL string, mentionI
 				"url":  baseURL + "/desk?conversation=" + ev.ConversationID.String(),
 			})
 		}
+	}
+	if len(actions) > 0 {
 		elements = append(elements,
 			map[string]any{"tag": "hr"},
 			map[string]any{
@@ -351,9 +413,34 @@ func buildFeishuApprovalCard(ev ApprovalNotifyEvent, deskAppURL string, mentionI
 	}
 }
 
+func feishuInteractiveButton(label, btnType string, value map[string]any, confirmTitle, confirmText string) map[string]any {
+	return map[string]any{
+		"tag": "button",
+		"text": map[string]any{
+			"tag":     "plain_text",
+			"content": label,
+		},
+		"type":  btnType,
+		"value": value,
+		"confirm": map[string]any{
+			"title": map[string]any{
+				"tag":     "plain_text",
+				"content": confirmTitle,
+			},
+			"text": map[string]any{
+				"tag":     "plain_text",
+				"content": confirmText,
+			},
+		},
+	}
+}
+
 func approvalCardHeader(ev ApprovalNotifyEvent) (template, title string) {
 	if ev.EventType != "decided" {
 		return "orange", "🔔 待人工审批 · Vera"
+	}
+	if ev.Status == "expired" {
+		return "grey", "⏱ 审批已超时过期 · Vera"
 	}
 	if ev.Status == "rejected" {
 		return "grey", "❌ 审批已驳回 · Vera"
@@ -382,6 +469,9 @@ func approvalToolLabel(toolName string) string {
 }
 
 func approvalOutcomeLabel(ev ApprovalNotifyEvent) string {
+	if ev.Status == "expired" {
+		return "已超时过期"
+	}
 	if ev.Status == "rejected" {
 		return "已驳回"
 	}
@@ -444,7 +534,8 @@ func parseSafeFeishuIDList(raw any, allowAll bool) []string {
 	seen := make(map[string]struct{}, len(candidates))
 	out := make([]string, 0, len(candidates))
 	for _, rawID := range candidates {
-		id := strings.TrimSpace(rawID)
+		id := strings.TrimPrefix(strings.TrimSpace(rawID), "@")
+		id = strings.TrimSpace(id)
 		if id == "" || !feishuSafeIDTokenRegexp.MatchString(id) {
 			continue
 		}

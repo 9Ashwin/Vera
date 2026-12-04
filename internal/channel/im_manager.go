@@ -130,9 +130,10 @@ type IMManager struct {
 	kfSyncStore  kfSyncStore
 	sceneParams  map[string]string
 
-	supMu       sync.Mutex
-	supervisors map[uuid.UUID]*imSupervisorEntry
-	statuses    map[uuid.UUID]IMChannelRuntimeStatus
+	supMu             sync.Mutex
+	supervisors       map[uuid.UUID]*imSupervisorEntry
+	statuses          map[uuid.UUID]IMChannelRuntimeStatus
+	cardActionHandler FeishuCardActionHandler
 }
 
 // NewIMManager constructs an IM long-connection and turn-execution supervisor.
@@ -428,7 +429,8 @@ func (m *IMManager) runSingleWSAttempt(ctx context.Context, entry *imSupervisorE
 		if err != nil {
 			return err
 		}
-		wsClient.client.SetOnReady(func() {
+		wsClient.SetCardActionHandler(m.makeFeishuCardActionAdapter(ch, cfg))
+		wsClient.SetOnReady(func() {
 			now := time.Now().UTC()
 			m.setStatus(chID, IMChannelRuntimeStatus{State: "connected", ConnectedAt: &now})
 		})

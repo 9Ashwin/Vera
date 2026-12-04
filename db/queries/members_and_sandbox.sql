@@ -176,3 +176,26 @@ WHERE id = $1;
 SELECT COUNT(*)::int AS count
 FROM agent_runs
 WHERE workspace_id = $1;
+
+-- name: FindWorkspaceMemberByFeishuOpenID :one
+SELECT
+    o.id,
+    o.email,
+    o.name,
+    o.is_active,
+    ow.role,
+    o.feishu_open_id
+FROM operator_workspaces ow
+JOIN operators o ON o.id = ow.operator_id
+WHERE ow.workspace_id = $1 AND o.feishu_open_id = $2
+ORDER BY
+    o.is_active ASC,
+    CASE ow.role
+        WHEN 'viewer' THEN 1
+        WHEN 'operator' THEN 2
+        WHEN 'admin' THEN 3
+        WHEN 'owner' THEN 4
+        ELSE 0
+    END ASC,
+    ow.created_at ASC
+LIMIT 1;

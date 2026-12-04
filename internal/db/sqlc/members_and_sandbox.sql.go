@@ -226,6 +226,58 @@ func (q *Queries) FindOperatorByEmailAnyWorkspace(ctx context.Context, lower str
 	return i, err
 }
 
+const findWorkspaceMemberByFeishuOpenID = `-- name: FindWorkspaceMemberByFeishuOpenID :one
+SELECT
+    o.id,
+    o.email,
+    o.name,
+    o.is_active,
+    ow.role,
+    o.feishu_open_id
+FROM operator_workspaces ow
+JOIN operators o ON o.id = ow.operator_id
+WHERE ow.workspace_id = $1 AND o.feishu_open_id = $2
+ORDER BY
+    o.is_active ASC,
+    CASE ow.role
+        WHEN 'viewer' THEN 1
+        WHEN 'operator' THEN 2
+        WHEN 'admin' THEN 3
+        WHEN 'owner' THEN 4
+        ELSE 0
+    END ASC,
+    ow.created_at ASC
+LIMIT 1
+`
+
+type FindWorkspaceMemberByFeishuOpenIDParams struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	FeishuOpenID string      `json:"feishu_open_id"`
+}
+
+type FindWorkspaceMemberByFeishuOpenIDRow struct {
+	ID           pgtype.UUID `json:"id"`
+	Email        string      `json:"email"`
+	Name         string      `json:"name"`
+	IsActive     bool        `json:"is_active"`
+	Role         string      `json:"role"`
+	FeishuOpenID string      `json:"feishu_open_id"`
+}
+
+func (q *Queries) FindWorkspaceMemberByFeishuOpenID(ctx context.Context, arg FindWorkspaceMemberByFeishuOpenIDParams) (FindWorkspaceMemberByFeishuOpenIDRow, error) {
+	row := q.db.QueryRow(ctx, findWorkspaceMemberByFeishuOpenID, arg.WorkspaceID, arg.FeishuOpenID)
+	var i FindWorkspaceMemberByFeishuOpenIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.IsActive,
+		&i.Role,
+		&i.FeishuOpenID,
+	)
+	return i, err
+}
+
 const getOperatorSecurityState = `-- name: GetOperatorSecurityState :one
 SELECT id, is_active, token_version
 FROM operators

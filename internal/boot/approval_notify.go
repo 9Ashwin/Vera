@@ -3,12 +3,24 @@ package boot
 import (
 	"context"
 
+	"github.com/9Ashwin/vera/internal/auth"
+	"github.com/9Ashwin/vera/internal/channel"
+	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handlers"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/9Ashwin/vera/internal/opspro"
+	"github.com/google/uuid"
 )
 
-func wireApprovalNotifications(approvalSvc *ledger.ApprovalService, imDispatcher *opspro.IMDispatcher, phase4Handler *handlers.Phase4Handler) {
+func wireApprovalNotifications(
+	approvalSvc *ledger.ApprovalService,
+	imDispatcher *opspro.IMDispatcher,
+	phase4Handler *handlers.Phase4Handler,
+	imManager *channel.IMManager,
+	queries *sqlc.Queries,
+	authSvc *auth.Service,
+	deskAppURL string,
+) {
 	if approvalSvc != nil && imDispatcher != nil {
 		approvalSvc.SetNotifier(func(ctx context.Context, ev ledger.ApprovalEvent) {
 			imDispatcher.NotifyApproval(ctx, opspro.ApprovalNotifyEvent{
@@ -34,5 +46,24 @@ func wireApprovalNotifications(approvalSvc *ledger.ApprovalService, imDispatcher
 	}
 	if phase4Handler != nil && imDispatcher != nil {
 		phase4Handler.SetApprovalNotifyTester(imDispatcher.SendTestApprovalCard)
+	}
+	if imManager != nil && approvalSvc != nil && queries != nil {
+		cardHandler := opspro.NewFeishuApprovalCardHandler(
+			queries,
+			authSvc,
+			func(ctx context.Context, op auth.Principal, approvalID uuid.UUID, approve bool, note string) (opspro.ApprovalCardDecisionResult, error) {
+				out, err := approvalSvc.DecideOperatorApproval(ctx, op, approvalID, approve, note)
+				if err != nil {
+					return opspro.ApprovalCardDecisionResult{}, err
+				}
+				return opspro.ApprovalCardDecisionResult{
+					Approval:     out.Approval,
+					Uncertain:    out.Uncertain,
+					ErrorMessage: out.ErrorMessage,
+				}, nil
+			},
+			deskAppURL,
+		)
+		imManager.SetCardActionHandler(cardHandler.Handle)
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher/callback"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 )
@@ -15,13 +16,17 @@ import (
 // FeishuLongConnClient manages a Feishu/Lark Open Platform WebSocket long connection
 // using the official SDK and forwards normalized im.message.receive_v1 events.
 type FeishuLongConnClient struct {
-	adapter *FeishuAdapter
-	cfg     ChannelConfig
-	client  *larkws.Client
-	onMsg   func(context.Context, InboundMessage)
+	adapter      *FeishuAdapter
+	cfg          ChannelConfig
+	client       *larkws.Client
+	startClient  func(context.Context) error
+	onMsg        func(context.Context, InboundMessage)
+	onCardAction func(context.Context, *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error)
 
-	mu     sync.Mutex
-	cancel context.CancelFunc
+	mu      sync.Mutex
+	closeMu sync.Mutex
+	closed  bool
+	cancel  context.CancelFunc
 }
 
 // NewFeishuLongConnClient constructs a WebSocket client for Feishu or Lark.
@@ -45,7 +50,14 @@ func NewFeishuLongConnClient(adapter *FeishuAdapter, cfg ChannelConfig, onMessag
 		}).
 		OnP2MessageReadV1(func(context.Context, *larkim.P2MessageReadV1) error {
 			return nil
-		})
+		}).
+		OnP2ChatMemberBotAddedV1(func(context.Context, *larkim.P2ChatMemberBotAddedV1) error {
+			return nil
+		}).
+		OnP2ChatAccessEventBotP2pChatEnteredV1(func(context.Context, *larkim.P2ChatAccessEventBotP2pChatEnteredV1) error {
+			return nil
+		}).
+		OnP2CardActionTrigger(c.handleCardAction)
 
 	c.client = larkws.NewClient(
 		cfg.AppID,
@@ -55,6 +67,7 @@ func NewFeishuLongConnClient(adapter *FeishuAdapter, cfg ChannelConfig, onMessag
 		larkws.WithAutoReconnect(false),
 		larkws.WithLogLevel(larkcore.LogLevelError),
 	)
+	c.startClient = c.client.Start
 	return c, nil
 }
 
@@ -62,24 +75,96 @@ func NewFeishuLongConnClient(adapter *FeishuAdapter, cfg ChannelConfig, onMessag
 func (c *FeishuLongConnClient) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		cancel()
+		return context.Canceled
+	}
 	c.cancel = cancel
+	runner := c.startClient
+	if runner == nil && c.client != nil {
+		runner = c.client.Start
+	}
 	c.mu.Unlock()
 	defer cancel()
 
-	return c.client.Start(runCtx)
+	if runner == nil {
+		return errors.New("feishu ws client is unconfigured")
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- runner(runCtx)
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-runCtx.Done():
+		c.closeClient()
+		return runCtx.Err()
+	}
 }
 
 // Close terminates the active WebSocket connection and stops receiving events.
 func (c *FeishuLongConnClient) Close() {
 	c.mu.Lock()
+	c.closed = true
 	cancel := c.cancel
 	c.mu.Unlock()
 	if cancel != nil {
 		cancel()
 	}
+	c.closeClient()
+}
+
+// SetOnReady registers a callback invoked when the WebSocket handshake succeeds,
+// tearing down late connections automatically if Close already ran.
+func (c *FeishuLongConnClient) SetOnReady(fn func()) {
+	if c == nil || c.client == nil {
+		return
+	}
+	c.client.SetOnReady(func() {
+		if c.isClosed() {
+			c.closeClient()
+			return
+		}
+		if fn != nil {
+			fn()
+		}
+	})
+}
+
+func (c *FeishuLongConnClient) isClosed() bool {
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	return closed
+}
+
+func (c *FeishuLongConnClient) closeClient() {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
 	if c.client != nil {
 		c.client.Close()
 	}
+}
+
+// SetCardActionHandler registers a callback invoked on interactive card button actions (card.action.trigger).
+func (c *FeishuLongConnClient) SetCardActionHandler(fn func(context.Context, *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error)) {
+	c.mu.Lock()
+	c.onCardAction = fn
+	c.mu.Unlock()
+}
+
+func (c *FeishuLongConnClient) handleCardAction(ctx context.Context, event *callback.CardActionTriggerEvent) (*callback.CardActionTriggerResponse, error) {
+	c.mu.Lock()
+	fn := c.onCardAction
+	c.mu.Unlock()
+	if fn == nil {
+		return &callback.CardActionTriggerResponse{}, nil
+	}
+	return fn(ctx, event)
 }
 
 func (c *FeishuLongConnClient) handleSDKEvent(ctx context.Context, event *larkim.P2MessageReceiveV1) error {

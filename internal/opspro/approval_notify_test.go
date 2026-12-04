@@ -66,7 +66,7 @@ func TestNotifyApprovalWebhookChatIDAndDirectDM(t *testing.T) {
 		"approval_webhook_secret":   "wh-secret",
 		"approval_chat_id":          "oc_group_1",
 		"approval_notify_open_ids":  "ou_dm_1, all, ou_dm_2, <bad>, ou_dm_1",
-		"approval_mention_open_ids": []string{"ou_alice", "ALL", "ou_alice"},
+		"approval_mention_open_ids": []string{"ou_alice", "@ALL", "ou_alice"},
 	})
 	silentCfg, _ := json.Marshal(map[string]any{
 		"app_id":       "cli_silent",
@@ -146,15 +146,21 @@ func TestNotifyApprovalWebhookChatIDAndDirectDM(t *testing.T) {
 			t.Fatalf("expected webhook card to contain %q, got %s", want, whCardStr)
 		}
 	}
+	if strings.Contains(whCardStr, `"vera_action"`) {
+		t.Fatalf("webhook card must not contain interactive callback buttons, got %s", whCardStr)
+	}
 	chatDecoded := decodeCardJSONString(t, chatCardContent)
-	if !strings.Contains(chatDecoded, "<at id=ou_alice></at>") {
-		t.Fatalf("expected chat_id card to contain group mentions, got %s", chatDecoded)
+	for _, want := range []string{"<at id=ou_alice></at>", `"vera_action":"approval_decide"`, `"confirm":{"text":{"content":`} {
+		if !strings.Contains(chatDecoded, want) {
+			t.Fatalf("expected chat_id card to contain %q, got %s", want, chatDecoded)
+		}
 	}
 	if len(dmBodies) != 2 || dmBodies["ou_dm_1"] == "" || dmBodies["ou_dm_2"] == "" {
 		t.Fatalf("expected exactly 2 DM deliveries (ou_dm_1, ou_dm_2), got %+v", dmBodies)
 	}
-	if strings.Contains(decodeCardJSONString(t, dmBodies["ou_dm_1"]), "<at id=") {
-		t.Fatalf("DM card must omit @mentions, got %s", dmBodies["ou_dm_1"])
+	dmDecoded := decodeCardJSONString(t, dmBodies["ou_dm_1"])
+	if strings.Contains(dmDecoded, "<at id=") || !strings.Contains(dmDecoded, `"vera_action":"approval_decide"`) {
+		t.Fatalf("DM card must omit @mentions and include interactive approval buttons, got %s", dmDecoded)
 	}
 
 	// 2. Decided events (approved+succeeded, rejected, uncertain) omit @mentions and reflect outcome template.

@@ -171,8 +171,13 @@ window.Vera?.requestHuman()
    - **应用机器人推送审批群**：配置 `approval_chat_id`（目标群 `oc_...`，需自建应用凭证），适用于已有固定值班群或启用了飞书 WebSocket 长连接无公网回调的部署环境；
    - **群自定义机器人 Webhook**：配置 `approval_webhook_url` 及可选 `approval_webhook_secret`（启用后自动按 `<timestamp>\n<secret>` 计算 HMAC-SHA256 Base64 `sign`），无需自建应用凭证即可推群；
    - **群消息 `@` 提醒人**：配置 `approval_mention_open_ids`（OpenID 列表或 `all`），仅在新建待审批的**群消息**卡片中插入 `<at id=...></at>`，个人私聊与审批完结回执不重复 `@`。
-3. **一键测试与审计留痕**：
-   - 管理员可在渠道配置卡片点击 **「发送测试审批卡」**，或调用 `POST /api/v1/desk/channels/{id}/test-approval-notify` 同步发送演练卡片验证个人私聊或群聊连通性；每次投递均记录审计日志（`im.approval_notified` / `im.approval_test_sent`）。
+3. **卡片内一键审批、演练测试与审计留痕**：
+   - **自建应用卡片直接批准 / 驳回（免公网回调）**：通过 **「免拉群直推私聊（`open_id`）」** 或 **「应用机器人推群（`chat_id`）」** 下发的审批卡自带 **「✅ 批准并执行」** 与 **「❌ 驳回申请」** 交互按钮（附飞书原生二次确认弹窗）。审批完成或驳回后原地替换卡片状态并弹出 Toast（注：群自定义 Webhook 协议不支持回传交互，保留跳转工作台按钮）。
+   - **飞书开放平台回调配置**：在飞书应用管理台 **「事件与回调 → 回调配置」** 选择 **「使用长连接接收回调」**，订阅 **`card.action.trigger`（卡片回传交互）** 并发布版本即可生效。
+   - **操作人权限强校验**：点击卡片的飞书用户必须满足其一（跨工作区操作与 `viewer` 只读角色硬拒绝，且 `@all` 通配符永不赋权）：
+     - 在 Vera 工作台个人资料绑定了对应 `feishu_open_id` 且角色为 `operator` / `admin` / `owner`；
+     - 或其个人 `open_id` 被管理员显式列入该飞书渠道的 `approval_notify_open_ids` / `approval_mention_open_ids`。
+   - **一键连通性验证**：管理员可在渠道配置卡片点击 **「发送测试审批卡」**（或调用 `POST /api/v1/desk/channels/{id}/test-approval-notify`），测试演练卡同样可点击验证回调与权限且**不会产生真实退款单**；所有投递、演练与审批回传均写入审计日志（`im.approval_notified` / `im.approval_test_sent` / `im.approval_card_action` / `im.approval_card_denied`）。
 
 ## 5. A2A v1、ADK REST 与 `vera adk` CLI 接入
 
