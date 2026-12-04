@@ -1,15 +1,15 @@
 # 配置详解与公网部署指南
 
-Vera 通过 `.env` 文件和环境变量完成全部运行时配置，且对所有外部 AI 与观测服务采用**默认关闭、按需启用**的渐进式设计：不配置任何第三方 Key 即可完成本地启动、界面浏览与离线测试。
+Vera 通过 `.env` 文件和环境变量完成全部运行时配置，且对所有外部 AI 与观测服务采用**默认关闭、按需启用**的渐进式设计：不配置任何第三方 Key 即可完成本地启动、界面浏览与离线测试。所有配置的密钥会在启动阶段自动注册到 `internal/redact`，防止凭据泄露至 `slog` 日志或工具输出。
 
 ## 1. 零依赖与渐进式能力矩阵
 
 | 配置档位 | 需要配置的 Key | 可用能力 |
 | --- | --- | --- |
-| **零 Key 演示模式** | 无需任何 Key | 完整双端 UI、知识库上传与 ParadeDB 中文 BM25 检索、结构化 FAQ、工单/审批/团队 RBAC/审计日志、离线测试 |
-| **标准对话模式** | `LLM_BASE_URL` + `LLM_API_KEY` + `LLM_PRIMARY_MODEL` | 全链路流式对话、工具调用、两级审批、Copilot 草拟、Auto-QA 与 Eval Studio |
+| **零 Key 演示模式** | 无需任何 Key | 完整 Light/Dark 双端 UI、`/desk/runtime` 控制台、知识库上传与 ParadeDB 中文 BM25 检索、结构化 FAQ、工单/审批/团队 RBAC/审计日志、离线测试 |
+| **标准对话模式** | `LLM_PROVIDER` + `LLM_API_KEY` + `LLM_PRIMARY_MODEL`（OpenAI 兼容可配 `LLM_BASE_URL`） | ADK-Go v2 全链路流式对话、工具调用、两级审批、Copilot 草拟、Auto-QA 与 Eval Studio |
 | **混合检索增强模式** | 额外配置 `LLM_EMBEDDING_MODEL`（可选 `LLM_RERANK_MODEL`） | 启用 `pgvector` 向量语义召回 + BM25 RRF 融合 + Cross-Encoder 精排（Redis 缓存嵌入结果） |
-| **可观测性联动模式** | 额外配置 `LANGFUSE_*` 或 `OTEL_EXPORTER_OTLP_ENDPOINT` | 每次对话与评测自动上报 OpenTelemetry GenAI Trace 与 Dataset Run |
+| **可观测性联动模式** | 额外配置 `LANGFUSE_*` 或 `OTEL_EXPORTER_OTLP_ENDPOINT` | 经单一全局 `adk/v2/telemetry` Provider 自动上报 OpenTelemetry GenAI Trace、Log 与 Langfuse Dataset Run |
 
 ## 2. 完整环境变量参考
 
@@ -19,12 +19,12 @@ Vera 通过 `.env` 文件和环境变量完成全部运行时配置，且对所�
 | --- | --- | --- |
 | `APP_ADDR` | `:8088` | Go API 监听地址 |
 | `APP_ENV` | `development` | 运行环境标识（`development` / `production`） |
-| `AUTO_MIGRATE` | `true` | 启动时自动执行幂等 SQL 迁移 |
+| `AUTO_MIGRATE` | `true` | 启动时自动执行幂等 SQL 迁移（含 `000015_adk_runtime_and_channel_outbox`） |
 | `SEED_DEMO_DATA` | `false` | 仅在全新空库上幂等写入中英双语演示对话、工单、审批与评测集 |
 | `VISITOR_APP_URL` | `http://127.0.0.1:5173` | 坐席端“访客端预览”跳转或内嵌使用的访客端地址 |
 | `DB_HOST` / `DB_PORT` | `127.0.0.1` / `5433` | PostgreSQL 17（ParadeDB + `pgvector`）地址 |
 | `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `vera` / `vera` / `vera` | 数据库凭据与库名 |
-| `REDIS_ADDR` / `REDIS_PASSWORD` | `127.0.0.1:6380` / 空 | Redis 7 地址（用于分布式锁、SSE 断线续传、Embedding 缓存与限流） |
+| `REDIS_ADDR` / `REDIS_PASSWORD` | `127.0.0.1:6380` / 空 | Redis 7 地址（用于分布式锁、在途运行抢占、SSE 断线续传、Embedding 缓存与限流） |
 
 ### 认证、初始化管理员与登录安全
 
@@ -51,16 +51,21 @@ Vera 通过 `.env` 文件和环境变量完成全部运行时配置，且对所�
 | `VISITOR_MSG_RATE_LIMIT_MIN` / `VISITOR_MSG_RATE_LIMIT_DAY` | `30` / `200` | 访客端单 IP 每分钟/每天发消息限流（设 `0` 可关闭） |
 | `VISITOR_UPLOAD_RATE_LIMIT_HOUR` | `20` | 访客端单 IP 每小时上传图片凭证限流 |
 
-### 模型路由、混合检索与外部服务
+### ADK 模型路由、混合检索与外部服务
 
 | 变量名 | 默认值 | 说明 |
 | --- | --- | --- |
-| `LLM_BASE_URL` / `LLM_API_KEY` | OpenAI 默认 / 空 | 主对话模型（兼容 OpenAI / DashScope / DeepSeek / Ollama / vLLM 等） |
-| `LLM_PRIMARY_MODEL` / `LLM_FAST_MODEL` / `LLM_FALLBACK_MODEL` | `gpt-4o-mini` / 同主模型 / 空 | 主模型、快速模型与熔断降级备用模型 |
+| `LLM_PROVIDER` | `openai_completions` | ADK 原生模型连接器类型：支持 `openai_completions`、`openai_responses`、`anthropic`、`gemini` |
+| `LLM_BASE_URL` / `LLM_API_KEY` | OpenAI 默认 / 空 | 主对话模型接口地址与密钥（兼容 OpenAI / DashScope / DeepSeek / Ollama / vLLM / Anthropic / Gemini 等） |
+| `LLM_PRIMARY_MODEL` / `LLM_FAST_MODEL` / `LLM_FALLBACK_MODEL` | `gpt-4o-mini` / 同主模型 / 空 | `ResilientRouter` 主模型、快速模型与熔断降级备用模型（SDK 重试显式置 0，由路由器即时切换） |
+| `LLM_VISION_MODEL` | 继承主模型 | 多模态破损/面单图片视觉核验模型 |
 | `LLM_EMBED_BASE_URL` / `LLM_EMBED_API_KEY` / `LLM_EMBEDDING_MODEL` | 继承主模型 / 空 | 独立向量模型（默认空，即关闭向量检索仅用 BM25）；推荐使用 `BAAI/bge-m3` |
 | `LLM_RERANK_BASE_URL` / `LLM_RERANK_API_KEY` / `LLM_RERANK_MODEL` | 继承向量模型 / 空 | 二阶段 Cross-Encoder 重排模型（默认空）；推荐使用 `BAAI/bge-reranker-v2-m3` |
 | `COMMERCE_API_URL` / `COMMERCE_HMAC_SECRET` | 空 / 开发密钥 | 外部电商微服务地址与 HMAC-SHA256 签名密钥；留空自动使用内置内存演示订单 |
+| `OTEL_SERVICE_NAME` / `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_HEADERS` | `vera` / 空 / 空 | 单一全局 `adk/v2/telemetry` OTLP 导出配置 |
 | `LANGFUSE_BASE_URL` / `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` | 空 | 全部留空时默认关闭外部上报，仅记录本地追踪与指标 |
+
+> **自动密钥脱敏（`internal/redact`）**：`LLM_API_KEY`、`JWT_SECRET`、`VISITOR_TOKEN_SECRET`、`COMMERCE_HMAC_SECRET`、`LANGFUSE_SECRET_KEY` 及各渠道密钥在运行期都会由脱敏注册表自动遮盖，不会以明文落入结构化日志或 ADK 工具响应。
 
 ## 3. 生产与公网部署清单
 

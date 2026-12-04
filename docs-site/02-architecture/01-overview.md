@@ -1,42 +1,68 @@
 # 总体架构与工程边界
 
-Vera 采用**前后端彻底解耦、领域包高内聚、安全护栏确定性前置**的微服务友好架构，智能体运行时基于轻量强类型的 **Twilight SDK（`github.com/felinics/twilight`）** 与自控多步循环构建，不引入黑盒重型编排框架。
+Vera 2.0 采用**前后端彻底解耦、领域包高内聚、安全护栏确定性前置**的微服务友好架构，智能体运行时完全原生构建于 **`google.golang.org/adk/v2`（`v2.9.0`）** 之上，以 PostgreSQL 承载会话/产物/记忆/围栏/出站全链路状态，并通过 `internal/arch` AST 测试机械守卫分层与安全红线。
 
 ```mermaid
 flowchart LR
-    Visitor["访客端 H5 / Embed Widget (:5173)"] --> API["Vera Go API (:8088)"]
-    Desk["坐席工作台 React (:5174)"] --> API
-    API --> Guard["前置安全护栏 & RBAC / 限流"]
-    Guard --> Engine["Assistant Engine<br/>(Twilight SDK + 显式 Step Loop)"]
+    Visitor["访客端 H5 / Embed Widget (:5173)"] --> API["Vera Go API (:8088)<br/>REST · AG-UI SSE · /api/v1/adk/* · A2A v1"]
+    Desk["坐席工作台 React (:5174)<br/>Workbench · /desk/runtime"] --> API
+    IM["飞书 / 企微 / 微信客服 / 公众号 / Webhook"] --> Channel["internal/channel<br/>去重 · 防抖 · PG Outbox"]
+    Channel --> API
+    API --> Guard["RBAC · 限流 · GuardrailPlugin<br/>RuntimeFence · Secret Redact"]
+    Guard --> Engine["ADK-Go v2 原生运行时<br/>internal/adkruntime + internal/assistant"]
     Engine --> RAG["两阶段混合 RAG<br/>BM25 + pgvector + Redis Cache + Rerank"]
-    Engine --> Gate["ToolMiddleware 两级审批<br/>& 原子幂等账本"]
+    Engine --> Gate["两级资金审批拦截<br/>& 原子双键幂等账本"]
     Gate --> Commerce["参考电商微服务 sample-commerce (:8090)<br/>HMAC-SHA256"]
-    API --> PG[("PostgreSQL 17<br/>ParadeDB + pgvector")]
-    API --> Redis[("Redis 7<br/>SSE 续传 + 向量缓存 + 会话锁")]
-    Engine --> OTLP["OpenTelemetry / Langfuse Cloud"]
+    Engine --> PG[("PostgreSQL 17<br/>ParadeDB + pgvector<br/>Session / Artifact / Memory / Outbox / Fence")]
+    API --> Redis[("Redis 7<br/>RunRegistry 抢占 + SSE 续传 + 向量缓存 + 会话锁")]
+    Engine --> OTLP["单一全局 adk/v2/telemetry<br/>OpenTelemetry / Langfuse Cloud"]
 ```
 
-## Assistant 运行时分层设计（`internal/assistant/`）
+## ADK-Go v2 原生运行时与领域包分层
 
-Vera 将模型协议适配与业务控制面明确解耦：**Twilight SDK** 负责多 Provider 适配、类型安全流式事件（`sdk.StreamPart`）、泛型 Tool Schema 推导（`sdk.NewToolDefinition[T]`）与思考链元数据（`ReasoningParts` / `ProviderMetadata`）；**显式 Go 控制面**负责步数熔断、工具中间件审批拦截、按需 SOP 技能加载与 AG-UI SSE 转译：
+Vera 2.0 将 ADK 协议适配、持久化存储与客服业务编排划分为清晰的无环分层（由 [`internal/arch/arch_test.go`](https://github.com/9Ashwin/Vera/blob/main/internal/arch/arch_test.go) 在每次 `go test` 时通过 Go AST 机械校验）：
+
+### 1. ADK 运行时核心（`internal/adkruntime/`）
 
 | 文件 | 职责边界 |
 | --- | --- |
-| `router.go` | 多 Provider 工厂（`LLM_PROVIDER` 支持 `openai_completions` / `openai_responses` / `anthropic` / `google`）与 `primary` / `fast` / `fallback` 30s 熔断路由 |
-| `loop.go` | 显式多步 Agent Loop（`maxToolIterations = 5`）：按指针类型 switch 消费 `sdk.StreamPart`，附加 `sdk.WithClientRequestID` 与 OTel 子 Span；基于 `*sdk.APIError`（`sdk.KindOf` / `RetryAfter()`）在未吐字前精准退避重试瞬时 429/超时（401 绝不重试，有备选模型时 5xx 立即切换）；内置 `textLoopSentinel` 复读机熔断、`ErrEmptyModelResponse` 空回复兜底、并行只读工具批次（`wg.Go` + 按原序回填）及原样 `ReasoningParts` + `ProviderMetadata` + `replayArguments` 回放 |
-| `tools.go` | 泛型 `MustNewTool[T, R]`、`ToolMiddleware` 洋葱链（含 `call.Terminate = true` 提前终止）、线程安全只读去重缓存、`truncateToolText`（4000 rune 工具输出 / 600 rune 错误截断保护）与 `ContextProvider` |
-| `history.go` | 消费方窄接口 `ConversationStore`（`ListMessages` / `AppendMessage`），加载 PostgreSQL 历史并做 `[]rune` 安全截断与 20 条滑动窗口压缩 |
-| `engine.go` | `Engine.RunStream`（`iter.Seq2`）编排前置护栏、primary→fallback 自动故障转移、确定性降级链与配对完整的 AG-UI SSE 输出 |
+| `model.go` | `NewProviderModel` 与 `ResilientRouter`：原生适配 `openai_completions`、`openai_responses`、`anthropic`、`gemini`，显式关闭底层 SDK 重试（`0`），由路由器执行 `primary` / `fast` / `fallback` 30s 熔断故障转移 |
+| `agent_factory.go` | 声明式构造主客服智能体、坐席只读 Copilot（`NewCopilotAgent`）与 Eval Studio 语义裁判（`NewJudgeAgent`），注入白名单工具集与 `MergedSkillSource` |
+| `guardrail_plugin.go` | ADK 原生 `NewGuardrailPlugin`：前置 Prompt Injection 拦截、只读工具结果去重、工具输出 4000 rune 截断与脱敏、以及写操作两级审批硬终止 |
+| `session_service.go` | PostgreSQL 原生 `PGSessionService`（实现 ADK `session.Service`，迁移 `000015`），完整持久化会话状态与事件轨迹 |
+| `artifact_service.go` | PostgreSQL 原生 `PGArtifactService`（实现 ADK `artifact.Service`），管理多模态附件与结构化工具产物版本 |
+| `memory_service.go` | PostgreSQL 原生 `PGMemoryService`（实现 ADK `memory.Service`），桥接分层治理的跨会话访客长期记忆 |
+| `skill_source.go` | `MergedSkillSource`：融合二进制内嵌默认 SOP 与数据库热编辑 `workspace_skills`，按技能组动态加载 |
+
+### 2. 对话编排与业务辅助层（`internal/assistant/`）
+
+| 文件 | 职责边界 |
+| --- | --- |
+| `engine.go` | `Engine.RunStream`（`iter.Seq2`）编排会话锁、持久化围栏校验、ADK Runner 执行、确定性降级链与配对完整的 AG-UI SSE 输出 |
+| `loop.go` | 流式事件翻译、工具调用与思考链轨迹记录、`textLoopSentinel` 复读机熔断与 `RICH_CARD` 结构化卡片封装 |
+| `tools.go` | 客服白名单工具装配（订单/物流/退款/退货/转人工/结构化卡片）、订单归属强校验与两级审批衔接 |
+| `history.go` | 消费方窄接口 `ConversationStore`，加载 PostgreSQL 历史（过滤内部备注与 `context_cleared` 边界前消息）并做 `[]rune` 安全滑动窗口裁剪 |
 | `formatting.go` | 提示注入规则检测、当前日期上下文、工具摘要压缩与 SSE 帧序列化 |
-| `copilot.go` / `judge.go` | 坐席 Copilot 推荐回复与 Eval Studio 语义裁判，统一经 `streamAndCollect` + `sdk.ResponseFormatJSONObject` 执行 |
+| `copilot.go` / `judge.go` | 坐席 Copilot 推荐回复与 Eval Studio 语义裁判入口，复用 ADK 原生智能体与结构化 JSON 输出 |
+
+### 3. Vera 2.0 基础治理与全渠道基础设施
+
+| 包路径 | 职责边界 |
+| --- | --- |
+| `internal/runtimefence/` | PostgreSQL 持久化围栏（`FenceService`）：基于代际令牌校验，拦截已被新追问抢占、人工接管（tombstone）、上下文重置或已删除会话的延迟脏写 |
+| `internal/redact/` | 集中式运行期密钥脱敏注册表与 `slog.Handler` 包装器，自动遮盖 API Key、JWT/HMAC 密钥与渠道凭据 |
+| `internal/modelcatalog/` | 精选模型能力目录（`GET /api/v1/desk/models/catalog`），向 `/desk/runtime` 输出可用模型与当前活跃路由槽位状态 |
+| `internal/channel/` | 飞书、企微、企微客服、微信公众号与通用 Webhook 统一适配器，支持入站去重、连发防抖与 PostgreSQL 持久 `OutboxService`（指数退避 + 死信一键重试） |
+| `internal/telemetry/` | 独占通过 `adk/v2/telemetry` 的 `SetGlobalOtelProviders()` 注册全局 TracerProvider 与 LoggerProvider，统一服务 Vera、Langfuse OTLP 与 ADK 调试面 |
+| `internal/arch/` | AST 静态架构测试：机械强制零已退役运行时依赖、单一全局 OTel Provider、客服核心零 `os/exec`/`syscall`、严格包分层以及 v2 服务包零手写 SQL |
 
 ## 核心设计决策（ADR 摘要）
 
-1. **纯 API 后端与双前端解耦**：Go 二进制不内嵌前端静态产物，访客端（`dist-visitor`）与坐席端（`dist-desk`）可独立部署至 CDN / Nginx。
-2. **显式装配与局部窄接口**：通过 `internal/boot/boot.go` 编译期显式装配依赖，不引入反射 DI 容器；对核心高逻辑密度包在消费方边界定义窄接口（如 `ledger.ledgerStore`、`assistant.ConversationStore`、`knowledge.Retriever`、`ecommerce.Provider`），兼顾离线 `-race` 单测与真 PostgreSQL 集成测试。
+1. **纯 API 后端与双前端解耦**：Go 二进制不内嵌前端静态产物，访客端（`dist-visitor`）与坐席端（`dist-desk`）可独立部署至 CDN / Nginx；同一 `vera` 二进制额外内置 `vera adk`（`console` / `web`）开发调试 CLI。
+2. **标准协议开放且默认鉴权保护**：公开发布 A2A v1 发现卡（`GET /.well-known/agent-card.json`），同时将 A2A JSON-RPC（`/api/v1/a2a/invoke`）与 ADK REST / AppInfo（`/api/v1/adk/*`）统一置于坐席 JWT / 工作区 API Key 鉴权中间件之后。
 3. **声明式多智能体，严禁客户侧代码/Shell 沙箱**：
    - 每个店铺与技能组（`general` / `pre_sales` / `after_sales` / `vip`）可绑定独立的 `AgentProfile`（提示词、知识分类、可热编辑 SOP、`allowed_tools` 白名单、`handoff_triggers`）。
    - `pre-sales-advisor` 仅允许 `query_order` 与 `escalate_to_human`，物理隔离写资金工具。
-   - 外部系统只读查询通过声明式 HTTP API Tool Group 接入，资金/状态写入必须过两级审批与原子幂等账本。
-4. **所有业务 SQL 由 `sqlc` 生成**：通过 `scripts/check-sqlc-guard.sh` 在 `make lint` 与 CI 中静态拦截未授权手写 SQL，保障类型安全与零 SQL 注入。
-5. **多租户工作空间隔离**：所有核心表均以 `workspace_id` 强隔离，支持同账号多店铺切换及公网一键隔离体验空间（Sandbox）。
+   - `internal/arch` AST 测试在每次 CI 运行时阻止任何面向客端的支持包引入 `os/exec`（仅保留 `internal/knowledge/parser.go` 固定 `pdftotext` 回退例外）或 `syscall`。
+4. **所有业务 SQL 由 `sqlc` 生成且迁移不可变**：通过 `scripts/check-sqlc-guard.sh` 与 `internal/arch` 双重拦截未授权手写 SQL；已发布迁移 `000001_`..`000015_` 严禁原地修改。
+5. **多租户工作空间隔离**：所有核心表（含 ADK 会话/产物/记忆与渠道出站队列）均以 `workspace_id` 强隔离，支持同账号多店铺切换及公网一键隔离体验空间（Sandbox）。

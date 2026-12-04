@@ -11,11 +11,11 @@ export default withMermaid({
 
   head: [
     ['meta', { name: 'theme-color', content: '#17253d' }],
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/vera-mascot.svg' }],
+    ['link', { rel: 'icon', type: 'image/png', href: '/icons/vera-icon.png' }],
   ],
 
   themeConfig: {
-    logo: '/vera-mascot.svg',
+    logo: '/icons/vera-icon.png',
     siteTitle: 'Vera',
     nav: [
       { text: '快速开始', link: '/01-getting-started/01-introduction' },

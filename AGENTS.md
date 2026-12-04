@@ -1,16 +1,16 @@
 # Vera
 
-AI-first transactional customer support desk with a decoupled Go API backend, an independent reference commerce backend (`sample-commerce`), a Mobile H5 / Embed Widget customer portal, and a 3-column Operator Desk.
+AI-first transactional customer support desk powered by a native **ADK-Go v2** backend (`cmd/vera`), an independent reference commerce microservice (`sample-commerce`), a Mobile H5 / Embed Widget customer portal, and a T3 Code-inspired 3-column Operator Desk with native Light & True-Black Dark themes.
 
 ## Architecture & Boundaries
 
 | Layer | Path | Port | Ownership |
 | --- | --- | --- | --- |
-| **Pure Go API** | `cmd/vera`, `internal/` | `:8088` | REST/SSE API, Twilight SDK explicit assistant runtime, declarative Agent Profiles & editable workspace SOP playbooks, ParadeDB BM25 + `pgvector` hybrid retrieval, Redis locks/pub-sub, `/widget.js` SDK, multimodal uploads, background automations, OTLP/Langfuse tracing |
+| **Pure Go API** | `cmd/vera`, `internal/` | `:8088` | REST/AG-UI SSE API, **ADK-Go v2 (`google.golang.org/adk/v2`) native runtime** (`internal/adkruntime`: PG `session`/`artifact`/`memory` services, `ResilientRouter`, `GuardrailPlugin`, `MergedSkillSource`), single-provider OTel/Langfuse telemetry (`internal/telemetry`), runtime secret redaction (`internal/redact`), curated model catalog (`internal/modelcatalog`), PostgreSQL persistence fence (`internal/runtimefence`), omnichannel adapters & durable PG outbox (`internal/channel`), A2A v1 (`/.well-known/agent-card.json`, `/api/v1/a2a/*`) & auth-gated `/api/v1/adk/*` REST surfaces, `vera adk` CLI (`console` + `web`), declarative Agent Profiles & editable workspace SOP playbooks, ParadeDB BM25 + `pgvector` hybrid retrieval, Redis locks/pub-sub, `/widget.js` SDK, multimodal uploads, background automations |
 | **Reference Commerce API** | `cmd/sample-commerce`, `examples/sample-commerce/` | `:8090` | Standalone PostgreSQL-backed reference OMS/after-sales service (`model/`, `middleware/`, `store/`, `orders/`, `aftersales/`, `catalog/`, `db/`, `sqlc/`) called strictly over HMAC-SHA256 signed HTTP |
-| **Customer Portal** | `web/` (`VITE_APP_MODE=visitor`) | `:5173` | Mobile H5 customer chat (`/`), frameless iframe embed (`/embed`), storefront widget demo. **No Desk links or internal jargon.** |
-| **Operator Desk** | `web/` (`VITE_APP_MODE=desk`) | `:5174` | 3-column workbench, SLA tickets, two-tier approvals, hybrid KB & editable SOP playbooks, eval studio, Auto-QA metrics, declarative Agent Profiles, settings & channel center |
-| **UI Design System** | `packages/ui/` (`@vera/ui`) | Shared | Visual tokens (`src/tokens.css`), reusable React primitives, hooks, and [`DESIGN.md`](packages/ui/DESIGN.md) density contract |
+| **Customer Portal** | `web/` (`VITE_APP_MODE=visitor`) | `:5173` | Open-canvas Mobile H5 customer chat (`/`), frameless iframe embed (`/embed`), floating frosted composer, compact `WorkLogRow` traces, Light & True-Black Dark support, storefront widget demo. **No Desk links or internal jargon.** |
+| **Operator Desk** | `web/` (`VITE_APP_MODE=desk`) | `:5174` | T3 Code-inspired 3-column open-canvas workbench (`WorkLogRow` traces, frosted composer, Light & True-Black Dark), **ADK Runtime & Channels Control Plane (`/desk/runtime`)**, SLA tickets, two-tier approvals, hybrid KB & editable SOP playbooks, eval studio, Auto-QA metrics, declarative Agent Profiles, settings & channel center |
+| **UI Design System** | `packages/ui/` (`@vera/ui`) | Shared | T3 Code Light (`oklch(99.2% 0 0)` / `#FAFAFA` / `oklch(0.488 0.217 264)`) & True-Black OLED Dark (`#000000`) tokens (`src/tokens.css`), frosted glass utilities (`.surface-glass`, `.composer-glass`, `.topbar-scroll-fade`, `.live-tool-shine`), Firefly-class `vera-icon.png`, reusable React primitives, hooks, and [`DESIGN.md`](packages/ui/DESIGN.md) |
 | **Database & SQL** | `db/migrations/`, `db/queries/` | PG `:5433` | `golang-migrate` SQL migrations + `sqlc` generated types in `internal/db/sqlc/` and `examples/sample-commerce/sqlc/` (**never hand-edit generated files**) |
 | **Bilingual Templates** | `internal/i18n/locales/`, `web/src/i18n/locales/` | Shared | Backend seed/runtime templates (`en.json`, `zh.json`) and frontend UI catalogs (`en.json`, `zh.json`) |
 | **Test & Eval Fixtures** | `testdata/` | Shared | Desensitized bilingual e-commerce policy handbooks (`testdata/policies/`) and Eval Studio regression datasets (`testdata/evals/*.json`) |
@@ -31,7 +31,7 @@ make dev-commerce  # Independent reference commerce microservice on :8090
 make dev-visitor   # Mobile H5 & embed widget frontend on :5173
 make dev-desk      # Operator Desk console on :5174
 make build         # Build versioned Go binaries + dist-visitor + dist-desk
-make test          # go vet ./... && go test -race ./...
+make test          # go vet ./... && go test -race ./... (includes internal/arch AST guards)
 make eval          # 22-scenario deterministic agent trajectory eval suite
 make release       # Package cross-platform release tarballs + SHA256SUMS.txt
 ```
@@ -42,18 +42,20 @@ make release       # Package cross-platform release tarballs + SHA256SUMS.txt
 - **SQL, `sqlc` & Immutable Migrations**:
   - Define every application query in `db/queries/*.sql` (or `examples/sample-commerce/db/queries/*.sql`) and run `make sqlc`. Never write raw `SELECT`/`INSERT`/`UPDATE`/`DELETE` strings in Go service packages (only extension operators that `sqlc` cannot parse, such as ParadeDB `|||` / `pdb.score`, may be exempted with `// sqlc:ignore <reason>`).
   - Append new columns at the end of `SELECT`/`RETURNING` lists in exact table column order so `sqlc` reuses table structs cleanly.
-  - **Never modify already-released migrations** (`000001_`..`000014_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
-- **Transactional Safety, SSRF Guard & Zero Code/Shell Sandbox (Non-Negotiable)**:
-  - Customer-facing support agents run strictly on declarative **Agent Profiles** (`agent_profiles`) with an explicit safe tool allowlist (`read_only` + `approval_guarded` + `handoff`), whitelisted structured UI cards (`order`, `logistics_timeline`, `after_sales_options`), and editable **Workspace SOP Playbooks** (`workspace_skills`). **Never add arbitrary shell/code execution sandboxes to the support core.**
+  - **Never modify already-released migrations** (`000001_`..`000015_`). Always add a new numbered `.up.sql` / `.down.sql` pair.
+- **Transactional Safety, Runtime Fence, Secret Redaction & Zero Code/Shell Sandbox (Non-Negotiable)**:
+  - Customer-facing support agents run strictly on declarative **Agent Profiles** (`agent_profiles`) with an explicit safe tool allowlist (`read_only` + `approval_guarded` + `handoff`), whitelisted structured UI cards (`order`, `logistics_timeline`, `after_sales_options`), and editable **Workspace SOP Playbooks** (`workspace_skills`). **Never add arbitrary shell/code execution sandboxes to the support core** (enforced mechanically by `internal/arch`).
   - All monetary/state write tools (`create_refund`, `create_return`) MUST pass through buyer ownership verification, PostgreSQL double-key `tool_executions` idempotency ledger (`uncertain` strictly blocks auto-retry), and two-tier write gates (`<= ¥500` Visitor Confirmation vs. `> ¥500` Operator Approval).
+  - Assistant persistence writes MUST honor `internal/runtimefence` (guarding against preempted, tombstoned, context-cleared, or deleted runs), and all configured credentials MUST stay registered with `internal/redact` so structured `slog` logs and ADK tool outputs never leak secrets.
+  - Global OpenTelemetry TracerProvider / LoggerProvider registration MUST happen exclusively via `adk/v2/telemetry`'s `SetGlobalOtelProviders()` (enforced mechanically by `internal/arch`).
   - Website URL knowledge imports (`POST /api/v1/desk/knowledge/import-url`) MUST preserve `ValidatePublicURL` + dial-time/redirect SSRF blocking of private, loopback, CGNAT, and cloud-metadata IP ranges.
-  - Operator internal notes (`metadata.visibility == "internal"`) MUST remain excluded from LLM prompt history and visitor API responses; non-destructive context clearance barriers (`metadata.event == "context_cleared"`) MUST bound AI prompt history without deleting archived messages; active AI streams MUST register with `realtime.RunRegistry` so visitor stop or human handoff cancels in-flight runs immediately.
+  - Operator internal notes (`metadata.visibility == "internal"`) MUST remain excluded from LLM prompt history and visitor API responses; non-destructive context clearance barriers (`metadata.event == "context_cleared"`) MUST bound AI prompt history without deleting archived messages; active AI streams MUST register with `realtime.RunRegistry` so visitor stop, rapid follow-up preemption, or human handoff cancels in-flight runs immediately.
 - **Bilingual i18n (Backend + Frontend)**:
   - Never hardcode Chinese-only seed text in Go services; add bilingual templates to `internal/i18n/locales/{en,zh}.json` and select via workspace locale.
   - Keep `web/src/i18n/locales/en.json` and `zh.json` in exact 1:1 key & placeholder parity. New Desk views and migrated pages must have zero hardcoded CJK strings outside locale files.
 - **Knowledge Retrieval**: Keep ParadeDB `pdb.jieba` BM25 minimum relevance filtering (`>= 6.0`) and `pgvector` cosine threshold (`>= 0.48`) calibrated so out-of-scope queries return zero hits and trigger `antiHallucinationNotice`.
 - **Multimodal Vision & Reasoning Models**: Leave sufficient token budget (`max_tokens >= 1500`, `reasoning_effort: "low"`) when calling reasoning-capable models for structured JSON or image summaries so reasoning tokens never starve `content`.
-- **UI Design Contract & Product Copy**: Read [`packages/ui/DESIGN.md`](packages/ui/DESIGN.md) before editing `web/src/pages/` or `packages/ui/src/`. Keep `#FAFAFA` chrome + `#FFFFFF` canvas, hairline dividers, single primary CTA per view, and **never leak internal infrastructure terms** (`ParadeDB`, `BM25`, `jieba`, `pgvector`, `OTLP`, `Redis`, `Twilight`, `Badcase`, `Hard Gate`, `Slug`) into customer-facing copy.
+- **UI Design Contract & Product Copy**: Read [`packages/ui/DESIGN.md`](packages/ui/DESIGN.md) before editing `web/src/pages/` or `packages/ui/src/`. Follow the T3 Code Light (`oklch(99.2% 0 0)` canvas, `#FAFAFA` sidebar, `oklch(0.488 0.217 264)` Royal Indigo primary) + True-Black `#000000` OLED Dark token contract, open-canvas prose, floating frosted-glass composer (`.composer-glass`), compact `WorkLogRow` execution traces, Firefly-class `vera-icon.png` brand mark, hairline dividers, single primary CTA per view, and **never leak internal infrastructure terms** (`ParadeDB`, `BM25`, `jieba`, `pgvector`, `OTLP`, `Redis`, `Badcase`, `Hard Gate`, `Slug`) into customer-facing copy.
 - **Branching, Releases & Changelog Discipline**:
   - Develop directly on `main` unless a separate feature branch is explicitly requested.
   - Every user-facing feature batch pushed to `main` MUST update `CHANGELOG.md` (either under `## [Unreleased]` while iterating, or under a dated `## [X.Y.Z] - YYYY-MM-DD` section when cutting a release — never push multiple feature commits while leaving `[Unreleased]` blank/stale).
@@ -65,7 +67,7 @@ make release       # Package cross-platform release tarballs + SHA256SUMS.txt
 
 For any change affecting API behavior, UI, or localization:
 1. Rebuild and restart the affected local services (`bin/vera`, `bin/sample-commerce`, Vite dev servers) and verify `/healthz` reports the current build commit.
-2. Open the running UI in Chromium in **both English (`global-flagship`) and Chinese (`default`)** modes, exercise the changed flow, and confirm zero console/page errors and zero stray untranslated copy.
+2. Open the running UI in Chromium in **both English (`global-flagship`) and Chinese (`default`)** modes (and verify both Light & Dark themes where applicable), exercise the changed flow, and confirm zero console/page errors and zero stray untranslated copy.
 3. Capture and visually inspect fresh screenshots whenever updating README visuals or fixing UI defects.
 
 ## Rules & Mechanical Enforcement
@@ -73,7 +75,8 @@ For any change affecting API behavior, UI, or localization:
 | Rule | Enforced By |
 | --- | --- |
 | Go formatting, vet, staticcheck, errcheck, unused & ineffassign | `make lint-go` (`golangci-lint run ./...` via [`.golangci.yml`](.golangci.yml)) + CI |
-| Zero hand-written SQL in Go services (all DML/SELECT via `sqlc`) | `make lint-go` ([`scripts/check-sqlc-guard.sh`](scripts/check-sqlc-guard.sh)) + CI |
+| Zero hand-written SQL in Go services (all DML/SELECT via `sqlc`) | `make lint-go` ([`scripts/check-sqlc-guard.sh`](scripts/check-sqlc-guard.sh)) + `internal/arch` + CI |
+| AST architecture boundaries, single OTel provider, zero retired runtime imports & zero shell/syscall in support core | `go test -race ./internal/arch/...` ([`internal/arch/arch_test.go`](internal/arch/arch_test.go)) via `make test` + CI |
 | Frontend ESLint (React Hooks purity, unused vars, TS rules) | `make lint-web` (`pnpm lint` via [`web/eslint.config.js`](web/eslint.config.js)) + CI |
 | Frontend i18n key/placeholder parity & zero CJK regressions in locked pages | `make lint-web` (`pnpm check:i18n` via [`web/scripts/check-i18n.mjs`](web/scripts/check-i18n.mjs)) + CI |
 | Backend bilingual templates completeness (`en.json` & `zh.json`) | `go test -race ./internal/i18n/...` (`make test`) |

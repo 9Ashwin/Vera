@@ -1,6 +1,6 @@
-# 挂件嵌入、多渠道与外部电商系统接入
+# 挂件嵌入、多渠道、A2A/ADK 与外部电商系统接入
 
-Vera 的架构目标是不绑定任何特定商城或 IM 平台：访客入口、消息渠道与交易系统全部通过标准化 HTTP 协议解耦接入。
+Vera 的架构目标是不绑定任何特定商城、IM 平台或智能体调用方：访客入口、消息渠道、跨智能体协议与交易系统全部通过标准化 HTTP 协议解耦接入。
 
 ## 1. 一行代码嵌入网站客服挂件（`/widget.js`）
 
@@ -34,9 +34,9 @@ window.VeraWidget?.open({
 
 登录坐席工作台后，点击页面右上角 **「访客端预览」** 即可在当前标签页右侧滑出 390px 移动端模拟窗，直接对着当前店铺发消息、上传破损图片、触发退款审批或转人工，与左侧坐席工作台实时同屏联调，无需来回切换浏览器标签。
 
-## 2. 飞书 / 企微 / 自定义 Webhook 渠道接入
+## 2. 飞书 / 企微 / 微信客服 / 公众号 / 自定义 Webhook 渠道接入
 
-在 **「设置 → 渠道与挂件」** 中新建渠道（支持 `feishu`、`wecom`、`wechat_mp`、`webhook`），系统会自动生成专属入站回调地址与签名密钥：
+在 **「设置 → 渠道与挂件」** 中新建渠道（`internal/channel` 统一支持 `feishu`、`wecom`、`wecom_kf`、`wechat_mp`、`webhook`），系统会自动生成专属入站回调地址与签名密钥：
 
 ```text
 POST /api/v1/channels/{channel_id}/webhook
@@ -52,9 +52,29 @@ POST /api/v1/channels/{channel_id}/webhook
 }
 ```
 
-渠道处理器会自动完成访客身份映射、会话路由、AI 回答或转人工分流，并在渠道列表实时记录最近一次入站时间。你也可以在设置页直接点击「模拟入站消息」完成端到端联调。
+Vera 2.0 渠道链路内置 4 项生产可靠性保障：
+1. **入站去重与连发防抖**：按外部消息 ID 幂等去重；配置 `config.debounce_ms` 后可自动合并客户连发消息，并抢占取消在途旧 Run，合并生成一条完整回复。
+2. **人工接管短路**：当会话处于人工坐席处理中时，渠道入站自动短路至人工队列（`routed_to_operator`），绝不触发 AI 抢答。
+3. **PostgreSQL 持久化出站队列（Durable Outbox）**：所有出站回复落盘 `channel_outbox` 表，由后台 Worker 指数退避重试，避免 IM 接口临时超时导致消息丢失。
+4. **死信可观测与一键重投**：超出最大重试次数的消息进入 `dead` 状态，可在坐席台 **`/desk/runtime`** 或调用 `POST /api/v1/desk/channels/outbox/{id}/retry` 一键重投。
 
-## 3. 外部电商系统接入（`CommerceProvider` + HMAC-SHA256）
+## 3. A2A v1、ADK REST 与 `vera adk` CLI 接入
+
+Vera 2.0 原生兼容 **Agent2Agent (A2A) v1** 与 **ADK-Go v2** 标准接口：
+
+- **公开 Agent 发现卡**：`GET /.well-known/agent-card.json` 返回标准 A2A Agent Card，指向规范调用地址 `/api/v1/a2a/invoke`。
+- **鉴权 A2A JSON-RPC**：向 `POST /api/v1/a2a/invoke` 发送标准 A2A 请求，需携带坐席 JWT（`Authorization: Bearer <token>`）或工作区 API Key（`X-API-Key: rdk_...`）。
+- **鉴权 ADK REST / AppInfo**：`/api/v1/adk/list-apps`、`/api/v1/adk/apps/vera/app-info` 及全部 `/api/v1/adk/*` 接口均受同等鉴权保护，方便企业内部平台或调试工具直接检查会话、产物与智能体配置。
+- **内置 `vera adk` 通用 CLI**：
+  ```bash
+  # 在终端直接与 PostgreSQL 持久化的 Vera ADK 智能体对话
+  ./bin/vera adk console
+
+  # 启动内置 ADK Web UI + API + A2A + AppInfo 调试服务（默认 -write-timeout 10m）
+  ./bin/vera adk web api webui a2a appinfo
+  ```
+
+## 4. 外部电商系统接入（`CommerceProvider` + HMAC-SHA256）
 
 Vera 核心服务不直接持有业务订单表，而是通过 `internal/ecommerce.Provider` 接口访问外部电商微服务（参考实现见 `cmd/sample-commerce` 与 `examples/sample-commerce/`）。
 

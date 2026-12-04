@@ -1,10 +1,10 @@
 # 产品全景与界面导览
 
-Vera 提供**访客端（H5 / 嵌入式挂件）**与**坐席端（Operator Desk）**两套独立构建的现代化界面，采用低密度黑白灰视觉体系，支持中英双语实时切换。
+Vera 2.0 提供**访客端（H5 / 嵌入式挂件）**与**坐席端（Operator Desk）**两套独立构建的现代化界面，全面采用 **T3 Code 风格的开放画布与毛玻璃视觉体系（`@vera/ui`）**：原生支持 **极简浅色（Light）与 OLED 纯黑深色（True-Black Dark `#000`）一键切换**、无框流式正文、悬浮毛玻璃输入框（`.composer-glass`）、极简 `WorkLogRow` 工具执行轨与中英双语实时切换。
 
 ## 1. 访客端对话、结构化卡片与多模态核验
 
-访客可直接选择订单卡片、上传破损/面单照片进行视觉识别、实时查看 AI 核验进度并在生成中随时点击「停止生成」；系统自动渲染**订单卡、物流异常时间线卡、可选售后方案卡**（带一键动作按钮），限额内可一键确认退款申请：
+访客在极简开放画布中直接选择订单卡片、上传破损/面单照片进行视觉识别，通过紧凑的 `WorkLogRow` 实时查看 AI 核验轨迹（支持在生成中随时点击「停止生成」或直接追问抢占旧回复）；系统自动渲染**订单卡、物流异常时间线卡、可选售后方案卡**（带一键动作按钮），限额内可一键确认退款申请：
 
 ![访客端 H5 对话与卡片](/screenshots/visitor-h5.png)
 
@@ -14,18 +14,27 @@ Vera 提供**访客端（H5 / 嵌入式挂件）**与**坐席端（Operator Desk
 
 ## 2. 坐席人机协同工作台、一键宏与智能派单
 
-左栏按状态过滤会话并展示延后提醒徽标；中栏呈现完整对话流、工具轨迹、结构化卡片、内部备注（严格与 AI 上下文隔离），顶栏集成**一键宏（Macros）**、**会话延后提醒（Snooze）**与标签管理，输入框支持 **`/` 快捷短语补全**；右栏聚合访客 CRM 订单、分层治理长期记忆与快捷工单创建，并支持按在线状态、技能组与并发容量进行事件驱动 **ACD 自动派单**：
+左栏按状态过滤会话并展示延后提醒徽标；中栏以开放画布呈现完整对话流、`WorkLogRow` 工具轨迹、结构化卡片与内部备注（严格与 AI 上下文隔离），顶栏采用毛玻璃滚动渐隐（`.surface-glass` + `.topbar-scroll-fade`）并集成**一键宏（Macros）**、**会话延后提醒（Snooze）**与标签管理，悬浮毛玻璃输入框支持 **`/` 快捷短语补全**；右栏聚合访客 CRM 订单、实时情绪/意图洞察、分层治理长期记忆与快捷工单创建，并支持按在线状态、技能组与并发容量进行事件驱动 **ACD 自动派单**：
 
 ![坐席人机协同工作台](/screenshots/desk-workbench.png)
 
-## 3. 知识库、网页 URL 抓取、结构化 FAQ 与 SOP Playbooks
+## 3. ADK 运行时与渠道出站控制台（`/desk/runtime`）
 
-支持多格式上传（PDF/DOCX/XLSX/CSV/MD）、**公网帮助页 URL 抓取入库（内置 SSRF 防护）**、结构化 FAQ（标准问+相似问+失效日期+命中统计）、分块微调、版本回滚、线上知识挖掘一键采纳，以及热编辑工作空间 SOP：
+Vera 2.0 新增专属运维控制面 `/desk/runtime`，一屏观测 **ADK-Go v2 原生运行时**状态：
+- **Model Catalog 与路由槽位**：查看精选模型目录及当前生效的 `primary` / `fast` / `fallback` 提供商与模型连接状态（支持 OpenAI Completions/Responses、Anthropic 与 Gemini）。
+- **ADK / A2A 协议发现面**：核验 `GET /.well-known/agent-card.json`、`/api/v1/a2a/invoke` 及鉴权 `/api/v1/adk/*` 运行时端点状态。
+- **全渠道持久化出站队列（Durable Outbox）**：实时筛选飞书 / 企微 / 微信客服 / 公众号 / Webhook 的待发、成功与死信（`dead`）消息，支持一键重投死信条目。
+
+![ADK 运行时与渠道出站控制台](/screenshots/desk-runtime.png)
+
+## 4. 知识库、网页 URL 抓取、结构化 FAQ 与 SOP Playbooks
+
+支持多格式上传（PDF/DOCX/XLSX/CSV/MD）、**公网帮助页 URL 抓取入库（内置 SSRF 防护）**、结构化 FAQ（标准问+相似问+失效日期+命中统计）、分块微调、版本回滚、线上知识挖掘一键采纳，以及热编辑工作空间 SOP（经 `MergedSkillSource` 实时注入 ADK 智能体）：
 
 ![知识库与检索测试](/screenshots/desk-knowledge.png)
 
-## 4. 服务质量评测（Eval Studio）
+## 5. 服务质量评测（Eval Studio）
 
-内置 91 题多语回归集，支持 Markdown 渲染实测回复、硬门禁判定、4 维 LLM 裁判评语与同集版本 A/B Diff：
+内置 91 题多语回归集，支持 Markdown 渲染实测回复、确定性硬门禁判定、ADK 语义裁判 4 维评语、同集版本 A/B Diff 与单一全局 OTel Provider 驱动的 Langfuse Cloud 全链路同步：
 
 ![Eval Studio 评测中心](/screenshots/desk-evals.png)
