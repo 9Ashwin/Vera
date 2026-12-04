@@ -6,7 +6,7 @@
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
   <p><strong>An open-source AI customer support desk &amp; after-sales workflow framework (Vera 2.0 · ADK-Go v2 Native)</strong><br/>
-  Bringing policy retrieval, order lookup, approval guardrails, durable omnichannel delivery, and human handoff into one Light &amp; True-Black Dark open-canvas workspace — Go API + Mobile H5 / Widget + 3-Column Operator Desk</p>
+  Bringing policy retrieval, order lookup, approval guardrails, durable omnichannel delivery, and human handoff into one open-canvas workspace — Go API + Mobile H5 / Widget + 3-Column Operator Desk</p>
   <p>
     <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-18181B?style=flat-square" alt="Release v2.0.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
@@ -21,10 +21,10 @@
   </p>
 </div>
 
-<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera 2.0 — 48s 1080p Product Walkthrough" width="100%" /></a></p>
+<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera 2.0 — 69s 1080p Product Walkthrough" width="100%" /></a></p>
 
 <p align="center">
-  <sub>▲ <strong>48s Live Full-Stack Walkthrough (1080p with audio)</strong>: Vera 2.0 ADK-Go v2 native runtime · Light &amp; True-Black Dark open-canvas workbench · Hybrid RAG citations &amp; two-tier refund guardrails · ADK Runtime &amp; Channels Control Plane<br/>
+  <sub>▲ <strong>69s Live Full-Stack Walkthrough (1080p with audio)</strong>: Vera 2.0 ADK-Go v2 native runtime · Live order &amp; logistics tool verification · Two-tier refund guardrails · Human handoff &amp; internal-note isolation · ADK Runtime &amp; Channels Control Plane<br/>
   ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>Docs HD Player</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.0.0/vera-promo-v2.mp4"><strong>Download 1080p MP4</strong></a></sub>
 </p>
 
@@ -34,10 +34,10 @@
 
 ## Product Showcase
 
-Vera 2.0 introduces an **open-canvas frosted-glass design system (`@vera/ui`)** with native **Light (`oklch(99.2% 0 0)`) and True-Black OLED Dark (`#000000`)** themes, unboxed prose replies, floating frosted composers (`.composer-glass`), compact `WorkLogRow` execution traces, and a luminous layered Vera squircle brand icon.
+Vera 2.0 introduces an **open-canvas conversational interface (`@vera/ui`)** featuring unboxed prose replies, floating frosted composers (`.composer-glass`), compact `WorkLogRow` execution traces, and the dedicated `/desk/runtime` control plane.
 
 ### 1. Mobile H5 Customer Portal &amp; Embeddable Storefront Widget
-- Open-canvas mobile H5 customer experience (Light &amp; True-Black Dark) with streaming rich Markdown, compact **`WorkLogRow` tool traces**, **instant Stop-Generating cancellation &amp; follow-up preemption**, **structured UI cards** (Order Card, Logistics Timeline Card with anomaly highlights &amp; quick actions, and interactive After-Sales Options Card), image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
+- Open-canvas mobile H5 customer experience with streaming rich Markdown, compact **`WorkLogRow` tool traces**, **instant Stop-Generating cancellation &amp; follow-up preemption**, **structured UI cards** (Order Card, Logistics Timeline Card with anomaly highlights &amp; quick actions, and interactive After-Sales Options Card), image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
 - Drop-in `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>` floating widget with `window.Vera` JS SDK (`open()`, `close()`, `sendProductCard(card)`, `requestHuman()`, `trackEvent(evt)`, `on('satisfaction' | 'handoff', cb)`).
 
 | Mobile H5 Customer Support (Global EN) | Storefront Floating Widget Preview |
@@ -89,7 +89,7 @@ Vera uses a **decoupled multi-service architecture** with four independent deplo
 | --- | --- | --- |
 | **Go API Server** (`cmd/vera`) | `:8088` | Pure REST + AG-UI SSE API, **ADK-Go v2 (`google.golang.org/adk/v2` v2.9.0) native runtime** (PostgreSQL `session.Service`, `artifact.Service`, `memory.Service`), single-provider OTel + Langfuse telemetry, `internal/runtimefence` persistence fence, `internal/redact` secret scrubber, `internal/modelcatalog`, `internal/channel` + durable PG `OutboxService`, native A2A v1 (`/.well-known/agent-card.json`, `/api/v1/a2a/invoke`), auth-gated `/api/v1/adk/*`, `vera adk` CLI, ParadeDB BM25 + pgvector hybrid retrieval, Redis locks/events, `/widget.js` SDK |
 | **Reference Commerce API** (`cmd/sample-commerce`) | `:8090` | Modular PostgreSQL-backed reference e-commerce microservice (`examples/sample-commerce/`, `commerce` schema) with 5-min anti-replay `HMAC-SHA256` verification and idempotent refunds |
-| **Customer Portal Frontend** (`VITE_APP_MODE=visitor`) | `:5173` | Light &amp; True-Black Dark open-canvas Mobile H5 customer chat (`/`), frameless embed iframe (`/embed`), dual-store switcher (`CN` / `Global EN`), and storefront widget simulator |
+| **Customer Portal Frontend** (`VITE_APP_MODE=visitor`) | `:5173` | Open-canvas Mobile H5 customer chat (`/`), frameless embed iframe (`/embed`), dual-store switcher (`CN` / `Global EN`), and storefront widget simulator |
 | **Operator Desk Frontend** (`VITE_APP_MODE=desk`) | `:5174` | Open-canvas 3-column workbench (`WorkLogRow` traces, frosted composer), ADK Runtime &amp; Channels Control Plane (`/desk/runtime`), SLA ticket desk, approval queue, knowledge base &amp; mining, eval studio, Auto-QA metrics, and settings center |
 
 ### Key Engineering Highlights

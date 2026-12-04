@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Vera
   text: 开源的 AI 智能客服与售后工作台框架
-  tagline: Vera 2.0 基于 ADK-Go v2 原生运行时、PostgreSQL (ParadeDB / pgvector)、Redis 与 React 19，把混合 RAG 知识库、订单核验、两级退款审批、全渠道可靠触达与人工协同整合在 Light / True-Black Dark 开放画布工作台中
+  tagline: Vera 2.0 基于 ADK-Go v2 原生运行时、PostgreSQL (ParadeDB / pgvector)、Redis 与 React 19，把混合 RAG 知识库、订单核验、两级退款审批、全渠道可靠触达与人工协同整合在同一套开放画布工作台中
   actions:
     - theme: brand
       text: 5 分钟快速开始
@@ -19,8 +19,8 @@ hero:
 features:
   - title: ADK-Go v2 原生运行时与全量 PG 持久化
     details: 基于 google.golang.org/adk/v2 (v2.9.0) 构建主对话、Copilot 与裁判智能体，配套 PostgreSQL 原生 Session / Artifact / Memory 服务、单一全局 OTel + Langfuse 观测、原生 A2A v1、鉴权 /api/v1/adk/* 接口与内置 vera adk CLI。
-  - title: 双主题开放画布 & 运行时控制台
-    details: 全面升级为极简浅色与 OLED 纯黑深色（#000）开放画布界面，支持悬浮毛玻璃输入框、紧凑 WorkLogRow 工具执行轨与 /desk/runtime 控制台（模型目录路由观测 + 渠道出站队列死信重试）。
+  - title: 开放画布坐席协同 & 运行时控制台
+    details: 三栏坐席工作台同屏呈现对话、订单与客户记忆，支持一键人工接管、内部备注与 AI 上下文严格隔离、紧凑 WorkLogRow 工具核验轨，以及 /desk/runtime 控制台（模型熔断路由观测 + 渠道出站队列死信重试）。
   - title: 双阶段混合 RAG（实测 Recall@3 100%）
     details: 并行 ParadeDB 中文分词 BM25 + pgvector 向量召回 + Redis 向量缓存 + 可选 Cross-Encoder 重排（BAAI/bge-reranker-v2-m3），支持多格式文件与 SSRF 安全网页 URL 导入、结构化 FAQ、分块微调与历史回滚。
   - title: 两级资金审批、持久化围栏与密钥自动脱敏
@@ -40,8 +40,8 @@ const posterSrc = withBase('/media/vera-promo-poster.jpg')
 <div id="promo-video" class="vera-video-showcase">
   <div class="vera-video-head">
     <span class="vera-video-badge">VERA 2.0 · 1080P LIVE DEMO</span>
-    <h2>48 秒实录：Vera 2.0 ADK 原生运行时与双主题工作台演示</h2>
-    <p>涵盖 Light / True-Black Dark 双主题开放画布界面、混合 RAG 流式问答与政策溯源、订单工具调用与两级退款护栏、三栏坐席接管与切回 AI 双端同步，以及 /desk/runtime 运行时控制台与 91 题评测闭环。</p>
+    <h2>69 秒实录：Vera 2.0 ADK 原生运行时与全链路售后演示</h2>
+    <p>涵盖真实订单与顺丰物流工具核验、政策溯源与两级退款确认护栏、三栏坐席一键接管与内部备注隔离、/desk/runtime 多模型熔断与渠道出站死信重试，以及在线 SOP 与 22 项评测门禁。</p>
   </div>
   <div class="vera-video-frame">
     <video

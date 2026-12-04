@@ -82,7 +82,7 @@ GOTOOLCHAIN=auto go run ./cmd/vera adk web api webui a2a appinfo
 
 - **坐席工作台**：`http://127.0.0.1:5174/desk`
   - 默认演示账号：`admin@vera.local` / `vera-admin-123`
-  - 顶栏支持一键切换 **极简浅色（Light）与纯黑深色（True-Black Dark）** 及 **中/英双语**。
+  - 顶栏支持一键切换 **中/英双语** 与双旗舰店铺工作空间。
   - 导航栏进入 **`/desk/runtime`** 可实时查看 ADK 运行时模型目录、A2A/ADK 发现端点与全渠道出站队列。
   - 或在登录页直接点击 **「一键创建独立体验空间」**，即时分配独立隔离 Workspace 并自动打开 4 步交互式新手向导。
 - **访客端 H5**：`http://127.0.0.1:5173/`

@@ -6,7 +6,7 @@
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
   <p><strong>开源的 AI 智能客服与售后工作台框架（Vera 2.0 · ADK-Go v2 原生运行时）</strong><br/>
-  面向电商与售后业务场景，把知识库检索、订单查询、退款审批、全渠道可靠触达与人工协同整合在同一套 Light / True-Black Dark 开放画布工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
+  面向电商与售后业务场景，把知识库检索、订单查询、退款审批、全渠道可靠触达与人工协同整合在同一套开放画布工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
     <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-18181B?style=flat-square" alt="Release v2.0.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
@@ -21,10 +21,10 @@
   </p>
 </div>
 
-<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera 2.0 — 48s 1080p Product Walkthrough" width="100%" /></a></p>
+<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera 2.0 — 69s 1080p Product Walkthrough" width="100%" /></a></p>
 
 <p align="center">
-  <sub>▲ <strong>48 秒全链路实录演示（1080p 有声）</strong>：Vera 2.0 ADK-Go v2 原生运行时 · Light / True-Black Dark 开放画布工作台 · 混合 RAG 流式溯源与两级退款护栏 · ADK 运行时与渠道出站控制台<br/>
+  <sub>▲ <strong>69 秒全链路实录演示（1080p 有声）</strong>：Vera 2.0 ADK-Go v2 原生运行时 · 实时订单与物流工具溯源 · 两级退款确认护栏 · 人工接管与内部备注隔离 · ADK 运行时与渠道出站控制台<br/>
   ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>文档站高清播放 (Docs HD Player)</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.0.0/vera-promo-v2.mp4"><strong>下载 1080p MP4 (Download 1080p MP4)</strong></a></sub>
 </p>
 
@@ -34,10 +34,10 @@
 
 ## 产品界面预览
 
-Vera 2.0 全面升级为 **开放画布与毛玻璃视觉体系（`@vera/ui`）**，原生支持 **极简浅色（Light）与 OLED 纯黑深色（True-Black Dark `#000`）双主题**，采用无框流式正文、悬浮毛玻璃输入框（`.composer-glass`）、极简工具执行轨（`WorkLogRow`）与发光立体方圆品牌徽标。
+Vera 2.0 全面升级为 **开放画布对话界面（`@vera/ui`）**，采用无框流式正文、悬浮毛玻璃输入框（`.composer-glass`）、紧凑工具核验轨（`WorkLogRow`）与全新 `/desk/runtime` 运行时控制面。
 
 ### 1. 手机版 H5 客户端与官网悬浮挂件
-- 原生移动端开放画布 H5 客服交互体验（支持浅色 / 纯黑深色自适应），提供流式 Markdown 富文本回复、**极简 `WorkLogRow` 工具核验轨迹**、**在途回复即时停止生成与追问抢占**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
+- 原生移动端开放画布 H5 客服交互体验，提供流式 Markdown 富文本回复、**极简 `WorkLogRow` 工具核验轨迹**、**在途回复即时停止生成与追问抢占**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
 - 提供一行嵌入脚本 `<script src="http://127.0.0.1:8088/widget.js?workspace=default" async></script>`，支持 `window.Vera.open()` / `sendProductCard(card)` / `requestHuman()` / `trackEvent(evt)` 等标准前端集成方法。
 
 | 手机 H5 客服咨询页 | 第三方商城内嵌悬浮挂件演示 |
@@ -89,7 +89,7 @@ Vera 采用 **2 个独立 Go 服务 + 2 个独立前端** 的解耦多服务架�
 | --- | --- | --- |
 | **Vera 客服核心 API**（`cmd/vera`） | `:8088` | REST / AG-UI SSE 接口、**ADK-Go v2 (`google.golang.org/adk/v2` v2.9.0) 原生运行时**（PostgreSQL `session`/`artifact`/`memory` 服务）、单一全局 OTel + Langfuse 观测、`internal/runtimefence` 持久化围栏、`internal/redact` 密钥脱敏、`internal/modelcatalog` 模型目录、`internal/channel` 全渠道适配与可靠 PG `OutboxService`、原生 A2A v1（`/.well-known/agent-card.json`、`/api/v1/a2a/invoke`）、鉴权保护的 `/api/v1/adk/*`、`vera adk` CLI 启动器、ParadeDB + pgvector 混合知识检索与 `/widget.js` 挂件脚本 |
 | **独立参考电商业务后端**（`cmd/sample-commerce`） | `:8090` | 模块化分包实现（`examples/sample-commerce/`），独立 PostgreSQL `commerce` schema 持久化订单/物流/幂等退款流水，校验 `HMAC-SHA256` 5 分钟防重放签名，与客服核心彻底解耦 |
-| **客户端前端**（`VITE_APP_MODE=visitor`） | `:5173` | Light / True-Black Dark 开放画布手机版 H5 客服页（`/`）、无边框内嵌挂件页（`/embed`）、中英双旗舰店一键切换与商城悬浮挂件演示 |
+| **客户端前端**（`VITE_APP_MODE=visitor`） | `:5173` | 开放画布手机版 H5 客服页（`/`）、无边框内嵌挂件页（`/embed`）、中英双旗舰店一键切换与商城悬浮挂件演示 |
 | **坐席工作台前端**（`VITE_APP_MODE=desk`） | `:5174` | 三栏开放画布接待台（含 `WorkLogRow` 工具轨、可点政策溯源、`⌘K` 命令面板）、ADK 运行时与出站控制台（`/desk/runtime`）、SLA 工单台、审批中心、知识库与知识挖掘、评测与智能质检、设置中心 |
 
 ### 核心工程亮点

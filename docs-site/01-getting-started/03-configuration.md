@@ -6,7 +6,7 @@ Vera 通过 `.env` 文件和环境变量完成全部运行时配置，且对所�
 
 | 配置档位 | 需要配置的 Key | 可用能力 |
 | --- | --- | --- |
-| **零 Key 演示模式** | 无需任何 Key | 完整 Light/Dark 双端 UI、`/desk/runtime` 控制台、知识库上传与 ParadeDB 中文 BM25 检索、结构化 FAQ、工单/审批/团队 RBAC/审计日志、离线测试 |
+| **零 Key 演示模式** | 无需任何 Key | 完整访客端与坐席端双端 UI、`/desk/runtime` 控制台、知识库上传与 ParadeDB 中文 BM25 检索、结构化 FAQ、工单/审批/团队 RBAC/审计日志、离线测试 |
 | **标准对话模式** | `LLM_PROVIDER` + `LLM_API_KEY` + `LLM_PRIMARY_MODEL`（OpenAI 兼容可配 `LLM_BASE_URL`） | ADK-Go v2 全链路流式对话、工具调用、两级审批、Copilot 草拟、Auto-QA 与 Eval Studio |
 | **混合检索增强模式** | 额外配置 `LLM_EMBEDDING_MODEL`（可选 `LLM_RERANK_MODEL`） | 启用 `pgvector` 向量语义召回 + BM25 RRF 融合 + Cross-Encoder 精排（Redis 缓存嵌入结果） |
 | **可观测性联动模式** | 额外配置 `LANGFUSE_*` 或 `OTEL_EXPORTER_OTLP_ENDPOINT` | 经单一全局 `adk/v2/telemetry` Provider 自动上报 OpenTelemetry GenAI Trace、Log 与 Langfuse Dataset Run |
