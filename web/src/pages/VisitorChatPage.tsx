@@ -1172,7 +1172,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               </div>
             )}
 
-            {/* T3-Style Docked Confirmation / Approval Row */}
+            {/* Docked Confirmation / Approval Row */}
             {visibleApprovals.map((app) => {
               const isPending = app.status === 'pending'
               const isApproved = app.status === 'approved'
@@ -1372,7 +1372,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
             </div>
           </form>
 
-          {/* Whisper-Quiet T3 ContextStrip below Composer */}
+          {/* Whisper-Quiet ContextStrip below Composer */}
           {!embedMode && (
             <div className="mt-1.5 flex items-center justify-between gap-3 px-2 text-[11.5px] text-[var(--muted-foreground)]">
               <div className="flex min-w-0 items-center gap-1.5 truncate">
@@ -1907,7 +1907,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       {/* Main Content */}
       {viewMode === 'chat' ? (
         <main className="flex h-[calc(100dvh-52px)] min-h-0 w-full overflow-hidden">
-          {/* Desktop Quiet T3 Sidebar */}
+          {/* Desktop Quiet Sidebar */}
           <aside className="hidden w-[252px] shrink-0 flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] lg:flex">
             <div className="p-2.5">
               <button
@@ -1985,7 +1985,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           {conversationStage}
         </main>
       ) : (
-        /* Editorial Storefront Mode on Clean T3 Canvas */
+        /* Editorial Storefront Mode on Open Canvas */
         <main className="relative flex-1 overflow-y-auto bg-[var(--background)]">
           <section className="w-full border-b border-[var(--border)] px-4 py-10 sm:px-8 sm:py-14">
             <div className="mx-auto max-w-5xl">

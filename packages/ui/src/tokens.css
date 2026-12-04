@@ -1,7 +1,7 @@
 :root {
   color-scheme: light;
 
-  /* Authentic T3 Code Light Palette (Zinc-25 canvas, Zinc-50 sidebar, Crisp Royal Indigo primary) */
+  /* Vera Light Palette (Zinc-25 canvas, Zinc-50 sidebar, Crisp Royal Indigo primary) */
   --radius: 0.5rem;
   --background: oklch(99.2% 0 0);
   --foreground: #18181b;
@@ -86,7 +86,7 @@
   --vera-density-row-py: 0.875rem;
   --vera-density-row-px: 1rem;
 
-  /* Legacy aliases mapped to T3 Code semantic tokens */
+  /* Legacy aliases mapped to core semantic tokens */
   --vera-surface-canvas: var(--background);
   --vera-surface-sheet: var(--card);
   --vera-surface-chrome: var(--sidebar);
@@ -122,7 +122,7 @@
 html.dark {
   color-scheme: dark;
 
-  /* Authentic T3 Code True-Black OLED Dark Palette */
+  /* Vera True-Black OLED Dark Palette */
   --background: #000000;
   --foreground: #f5f5f5;
   --card: color-mix(in srgb, #0a0a0a 97%, #ffffff);
@@ -228,7 +228,7 @@ html.dark {
   }
 }
 
-/* T3 Code signature glass utilities */
+/* Signature frosted-glass utilities */
 .surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));

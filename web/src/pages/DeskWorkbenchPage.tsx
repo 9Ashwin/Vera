@@ -433,7 +433,7 @@ export function DeskWorkbenchPage() {
 
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
-      {/* Col 1: Quiet T3 Conversation List */}
+      {/* Col 1: Quiet Conversation List */}
       <section
         className={cn(
           'min-h-0 w-full shrink-0 flex-col overflow-hidden border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] lg:flex lg:w-[272px]',
@@ -554,7 +554,7 @@ export function DeskWorkbenchPage() {
         </div>
       </section>
 
-      {/* Col 2: Authentic T3 Code Open-Canvas Conversation Stage */}
+      {/* Col 2: Open-Canvas Conversation Stage */}
       <section
         className={cn(
           'min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)] lg:flex',
@@ -1029,7 +1029,7 @@ export function DeskWorkbenchPage() {
                       )
                     }
 
-                    // AI Assistant Reply — T3 Code open-canvas prose + borderless WorkLog
+                    // AI Assistant Reply — open-canvas prose + borderless WorkLog
                     return (
                       <div key={m.id} className="space-y-4">
                         {dayDividerEl}

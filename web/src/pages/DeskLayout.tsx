@@ -630,7 +630,7 @@ export function DeskLayout() {
         </div>
       )}
 
-      {/* Desktop Authentic T3 Code Collapsible Sidebar (240px <-> 60px) */}
+      {/* Desktop Collapsible Sidebar (240px <-> 60px) */}
       <nav
         className={cn(
           'relative hidden shrink-0 flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] text-[var(--sidebar-foreground)] transition-[width] duration-150 ease-out md:flex',

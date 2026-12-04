@@ -1,10 +1,10 @@
 # `@vera/ui` Design System
 
-A T3 Code-inspired open-canvas, frosted-glass React 19 + Tailwind CSS v4 design system powering both **Vera Operator Desk** and **Vera Customer Portal** with first-class **Light** and **True-Black OLED Dark** themes.
+An open-canvas, frosted-glass React 19 + Tailwind CSS v4 design system powering both **Vera Operator Desk** and **Vera Customer Portal** with first-class **Light** and **True-Black OLED Dark** themes.
 
 ## Design Principles
 
-1. **T3 Code Open-Canvas & Dual-Theme Precision**:
+1. **Open-Canvas & Dual-Theme Precision**:
    - **Light Mode (`:root`)**: Zinc-25 open canvas (`--background: oklch(99.2% 0 0)`), crisp white cards (`#FFFFFF`), Zinc-50 sidebar (`#FAFAFA`), hairline borders (`#E4E4E7`), and Royal Indigo primary accent (`--primary: oklch(0.488 0.217 264)` / `#4355E8`).
    - **True-Black OLED Dark Mode (`html.dark`)**: True-black canvas (`--background: #000000`), elevated obsidian surfaces (`--sidebar: #0F0F10`, `--card: color-mix(in srgb, #0a0a0a 97%, #ffffff)`), subtle white hairline borders (`rgba(255, 255, 255, 0.08)`), and lifted Royal Indigo accent (`--primary: oklch(0.571 0.21 264)` / `#5B6EF5`).
 2. **Sparsely Applied Semantic Color**: Royal Indigo is reserved for primary actions, active navigation focus, and links; emerald (`--success`), amber (`--warning`), and red (`--error`) are strictly scoped to status dots, SLA alerts, approval states, and destructive confirmations.
@@ -16,7 +16,7 @@ A T3 Code-inspired open-canvas, frosted-glass React 19 + Tailwind CSS v4 design 
    - `.live-tool-shine`: Subtle moving text shimmer (`@keyframes live-tool-shine`, disabled under `prefers-reduced-motion: reduce`) indicating active streaming or tool calls.
    - `.vera-glass-popover` / `.vera-glass-dialog` / `.vera-backdrop`: Unified frosted floating layers for popovers, dropdowns, dialogs, and the `⌘K` Command Palette with `Escape` and outside-click dismissal.
 5. **Brand Identity, Density & Accessibility**:
-   - Luminous Firefly-class Vera V squircle icon (`web/public/icons/vera-icon.png`) paired with clean system sans (`--vera-font-sans`) and monospace (`--vera-font-mono`) typography.
+   - Luminous layered Vera V squircle icon (`web/public/icons/vera-icon.png`) paired with clean system sans (`--vera-font-sans`) and monospace (`--vera-font-mono`) typography.
    - Built-in `[data-density="compact"]` token scaling, keyboard navigation (`↑↓`, `↵`, `Esc`), `prefers-reduced-motion` safety, and semantic ARIA attributes (`role="dialog"`, `role="switch"`, `role="tablist"`, `role="menu"`).
 6. **Language-Agnostic Primitives**: All interactive labels default to neutral English and accept props so host apps supply localized copy via `@/i18n`.
 
@@ -30,7 +30,7 @@ A T3 Code-inspired open-canvas, frosted-glass React 19 + Tailwind CSS v4 design 
 | **Conversation** | `--message-surface`, `--chat-content-max-width` | `color-mix(#e4e4e7 55%, #f4f4f5)`, `46rem` | `color-mix(#0a0a0a 92%, #fff)`, `46rem` |
 | **Glass & Motion** | `--glass-blur`, `--vera-motion-fast`, `--vera-motion-ease` | `12px`, `140ms`, `cubic-bezier(0.32, 0.72, 0, 1)` | `16px`, `140ms`, `cubic-bezier(0.32, 0.72, 0, 1)` |
 
-> Legacy `--vera-*` CSS custom properties remain mapped to the T3 Code semantic tokens inside `src/tokens.css` so shared primitives stay consistent across themes.
+> Legacy `--vera-*` CSS custom properties remain mapped to the core semantic tokens inside `src/tokens.css` so shared primitives stay consistent across themes.
 
 ## Package Structure
 
@@ -41,7 +41,7 @@ packages/ui/
 └── src/
     ├── index.ts            # Main barrel export
     ├── cn.ts               # cn() Tailwind class merger + formatTime()
-    ├── tokens.css          # T3 Code Light & True-Black Dark tokens, glass & shimmer utilities, density scale
+    ├── tokens.css          # Dual Light & True-Black OLED Dark tokens, glass & shimmer utilities, density scale
     ├── hooks/
     │   ├── useEscapeKey.ts
     │   ├── useClickOutside.ts

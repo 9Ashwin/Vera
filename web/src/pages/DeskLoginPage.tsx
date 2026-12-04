@@ -148,7 +148,7 @@ export function DeskLoginPage() {
         </div>
       </header>
 
-      {/* Centered T3 Code Gallery Auth Stage */}
+      {/* Centered Open-Canvas Auth Stage */}
       <main className="flex flex-1 flex-col items-center justify-center px-5 pb-14 pt-4">
         <div className="w-full max-w-[400px]">
           {/* Brand Icon + Display Title */}

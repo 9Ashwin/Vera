@@ -34,7 +34,7 @@
 
 ## 产品界面预览
 
-Vera 2.0 全面升级为 **T3 Code 风格的开放画布与毛玻璃视觉体系**，原生支持 **极简浅色（Light）与 OLED 纯黑深色（True-Black Dark `#000`）双主题**，采用无框流式正文、悬浮毛玻璃输入框（`.composer-glass`）、极简工具执行轨（`WorkLogRow`）与 Firefly 质感发光品牌徽标。
+Vera 2.0 全面升级为 **开放画布与毛玻璃视觉体系（`@vera/ui`）**，原生支持 **极简浅色（Light）与 OLED 纯黑深色（True-Black Dark `#000`）双主题**，采用无框流式正文、悬浮毛玻璃输入框（`.composer-glass`）、极简工具执行轨（`WorkLogRow`）与发光立体方圆品牌徽标。
 
 ### 1. 手机版 H5 客户端与官网悬浮挂件
 - 原生移动端开放画布 H5 客服交互体验（支持浅色 / 纯黑深色自适应），提供流式 Markdown 富文本回复、**极简 `WorkLogRow` 工具核验轨迹**、**在途回复即时停止生成与追问抢占**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
@@ -90,7 +90,7 @@ Vera 采用 **2 个独立 Go 服务 + 2 个独立前端** 的解耦多服务架�
 | **Vera 客服核心 API**（`cmd/vera`） | `:8088` | REST / AG-UI SSE 接口、**ADK-Go v2 (`google.golang.org/adk/v2` v2.9.0) 原生运行时**（PostgreSQL `session`/`artifact`/`memory` 服务）、单一全局 OTel + Langfuse 观测、`internal/runtimefence` 持久化围栏、`internal/redact` 密钥脱敏、`internal/modelcatalog` 模型目录、`internal/channel` 全渠道适配与可靠 PG `OutboxService`、原生 A2A v1（`/.well-known/agent-card.json`、`/api/v1/a2a/invoke`）、鉴权保护的 `/api/v1/adk/*`、`vera adk` CLI 启动器、ParadeDB + pgvector 混合知识检索与 `/widget.js` 挂件脚本 |
 | **独立参考电商业务后端**（`cmd/sample-commerce`） | `:8090` | 模块化分包实现（`examples/sample-commerce/`），独立 PostgreSQL `commerce` schema 持久化订单/物流/幂等退款流水，校验 `HMAC-SHA256` 5 分钟防重放签名，与客服核心彻底解耦 |
 | **客户端前端**（`VITE_APP_MODE=visitor`） | `:5173` | Light / True-Black Dark 开放画布手机版 H5 客服页（`/`）、无边框内嵌挂件页（`/embed`）、中英双旗舰店一键切换与商城悬浮挂件演示 |
-| **坐席工作台前端**（`VITE_APP_MODE=desk`） | `:5174` | T3 Code 风格三栏开放画布接待台（含 `WorkLogRow` 工具轨、可点政策溯源、`⌘K` 命令面板）、ADK 运行时与出站控制台（`/desk/runtime`）、SLA 工单台、审批中心、知识库与知识挖掘、评测与智能质检、设置中心 |
+| **坐席工作台前端**（`VITE_APP_MODE=desk`） | `:5174` | 三栏开放画布接待台（含 `WorkLogRow` 工具轨、可点政策溯源、`⌘K` 命令面板）、ADK 运行时与出站控制台（`/desk/runtime`）、SLA 工单台、审批中心、知识库与知识挖掘、评测与智能质检、设置中心 |
 
 ### 核心工程亮点
 - **ADK-Go v2 原生运行时与全量 PG 持久化**：基于 `google.golang.org/adk/v2`（`v2.9.0`）构建主对话智能体、坐席 Copilot 与 Eval 语义裁判，配套 PostgreSQL 原生 `session.Service` / `artifact.Service` / `memory.Service`（迁移 `000015`）及 `MergedSkillSource` 技能源；同一二进制内置 `vera adk console` 与 `vera adk web` CLI，原生暴露 A2A v1 发现卡（`GET /.well-known/agent-card.json`）、鉴权 A2A JSON-RPC（`/api/v1/a2a/invoke`）与鉴权 `/api/v1/adk/*` REST 接口。

@@ -219,7 +219,7 @@ function stepIcon(name: string) {
   return Wrench
 }
 
-/** T3 Code borderless WorkLogRow disclosure for assistant verification steps. */
+/** Borderless WorkLogRow disclosure for assistant verification steps. */
 export function AssistantWorkLog({
   toolSteps,
   reasoning,

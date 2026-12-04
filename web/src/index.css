@@ -24,7 +24,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* T3 Code crisp minimal scrollbars (light & dark aware) */
+/* Crisp minimal scrollbars (light & dark aware) */
 ::-webkit-scrollbar {
   width: var(--app-scrollbar-width);
   height: var(--app-scrollbar-width);
