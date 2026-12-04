@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
+	"path"
 	"strings"
 	"time"
 
@@ -12,8 +14,10 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/knowledge"
+	rootskills "github.com/9Ashwin/vera/skills"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 )
 
 // ToolDescriptor describes one safe, declarative tool selectable in an Agent Profile.
@@ -162,7 +166,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			SystemPrompt:          cat.DefaultConcierge.Prompt,
 			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "create_refund", "create_return", "escalate_to_human"},
 			KBCategories:          []string{},
-			SkillSlugs:            []string{"refund-policy", "shipping-delay", "damaged-item-claim"},
+			SkillSlugs:            []string{"return-refund", "shipping-issue", "invoice"},
 			HandoffTriggers:       generalTriggers,
 			MaxTurnsBeforeHandoff: 12,
 			IsDefault:             true,
@@ -188,7 +192,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			SystemPrompt:          cat.AfterSales.Prompt,
 			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "create_refund", "create_return", "escalate_to_human"},
 			KBCategories:          []string{"Returns & Refunds", "Claims & Replacements"},
-			SkillSlugs:            []string{"refund-policy", "damaged-item-claim"},
+			SkillSlugs:            []string{"return-refund", "shipping-issue"},
 			HandoffTriggers:       afterTriggers,
 			MaxTurnsBeforeHandoff: 8,
 			IsDefault:             false,
@@ -201,7 +205,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			SystemPrompt:          cat.VIPConcierge.Prompt,
 			AllowedTools:          []string{"query_order", "query_shipping", "present_after_sales_options", "create_refund", "create_return", "escalate_to_human"},
 			KBCategories:          []string{},
-			SkillSlugs:            []string{"refund-policy", "shipping-delay", "damaged-item-claim"},
+			SkillSlugs:            []string{"return-refund", "shipping-issue", "invoice"},
 			HandoffTriggers:       vipTriggers,
 			MaxTurnsBeforeHandoff: 5,
 			IsDefault:             false,
@@ -372,12 +376,18 @@ func MatchesHandoffTrigger(p *AgentProfile, userText string) (string, bool) {
 func (s *Service) EnsureDefaultWorkspaceSkills(ctx context.Context, workspaceID uuid.UUID) error {
 	wsID := toPGUUID(workspaceID)
 	for _, emb := range knowledge.ListEmbeddedSkills() {
+		content := "## " + emb.Name + "\n\n" + emb.Description
+		if raw, err := fs.ReadFile(rootskills.FS, path.Join(emb.Name, "SKILL.md")); err == nil {
+			if _, body, pErr := skill.ParseBytes(raw); pErr == nil && strings.TrimSpace(body) != "" {
+				content = strings.TrimSpace(body)
+			}
+		}
 		if err := s.q.SeedWorkspaceSkill(ctx, sqlc.SeedWorkspaceSkillParams{
 			WorkspaceID: wsID,
 			Slug:        emb.Name,
 			Name:        emb.Name,
 			Description: emb.Description,
-			Content:     "## " + emb.Name + "\n\n" + emb.Description,
+			Content:     content,
 			Enabled:     true,
 			UpdatedBy:   "system",
 		}); err != nil {
@@ -445,34 +455,4 @@ func (s *Service) DeleteWorkspaceSkill(ctx context.Context, workspaceID, skillID
 		return apperror.NotFound("skill_not_found", "workspace skill not found")
 	}
 	return nil
-}
-
-// BuildActiveSkillsPrompt composes enabled workspace SOP skills bound to the resolved Agent Profile.
-func (s *Service) BuildActiveSkillsPrompt(ctx context.Context, workspaceID uuid.UUID, allowedSlugs []string) string {
-	skills, err := s.ListWorkspaceSkills(ctx, workspaceID)
-	if err != nil || len(skills) == 0 {
-		return ""
-	}
-	allow := make(map[string]bool, len(allowedSlugs))
-	for _, sl := range allowedSlugs {
-		allow[strings.ToLower(strings.TrimSpace(sl))] = true
-	}
-	var sb strings.Builder
-	for _, sk := range skills {
-		if !sk.Enabled {
-			continue
-		}
-		if len(allow) > 0 && !allow[strings.ToLower(sk.Slug)] {
-			continue
-		}
-		sb.WriteString("\n### SOP Skill: ")
-		sb.WriteString(sk.Name)
-		sb.WriteString("\n")
-		sb.WriteString(truncateRunes(sk.Content, 800))
-		sb.WriteString("\n")
-	}
-	if sb.Len() == 0 {
-		return ""
-	}
-	return "\n[Active Workspace SOP Playbooks]" + sb.String()
 }

@@ -21,6 +21,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 )
 
 // ModelSlot identifies a logical model routing role.
@@ -58,7 +60,6 @@ type RunInput struct {
 	Tools            []Tool
 	AllowedTools     []string
 	ContextProviders []ContextProvider
-	ToolMiddlewares  []ToolMiddleware
 	Instructions     string
 }
 
@@ -94,15 +95,17 @@ type FallbackHandler func(ctx context.Context, input RunInput, cause error) (Fal
 
 // Engine orchestrates the ADK-Go v2 Assistant runner, ResilientRouter, runtime fence, conversation history, and AG-UI event streaming.
 type Engine struct {
-	router          *adkruntime.ResilientRouter
-	convSvc         ConversationStore
-	fenceSvc        *runtimefence.Service
-	baseTools       []Tool
-	ctxProvs        []ContextProvider
-	toolMWs         []ToolMiddleware
-	observer        RunObserver
-	fallbackHandler FallbackHandler
-	retryBaseDelay  time.Duration
+	router             *adkruntime.ResilientRouter
+	convSvc            ConversationStore
+	fenceSvc           *runtimefence.Service
+	baseTools          []Tool
+	ctxProvs           []ContextProvider
+	approvalGate       adkruntime.ApprovalGate
+	skillSourceFactory func(workspaceID uuid.UUID) skill.Source
+	wsAPIToolsProvider func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
+	observer           RunObserver
+	fallbackHandler    FallbackHandler
+	retryBaseDelay     time.Duration
 }
 
 // NewEngine creates an ADK-Go v2 Assistant Engine over router and convSvc.
@@ -141,11 +144,6 @@ func (e *Engine) BaseTools() []Tool {
 	return slices.Clone(e.baseTools)
 }
 
-// ToolMiddlewares returns a shallow clone of all registered base tool middlewares.
-func (e *Engine) ToolMiddlewares() []ToolMiddleware {
-	return slices.Clone(e.toolMWs)
-}
-
 // DefaultSystemPrompt returns Vera's canonical customer-support system instructions.
 func DefaultSystemPrompt() string {
 	return defaultSystemInstructions
@@ -156,14 +154,31 @@ func (e *Engine) RegisterTool(t Tool) {
 	e.baseTools = append(e.baseTools, t)
 }
 
-// RegisterContextProvider adds a ContextProvider (e.g. RAG policy retrieval, SOP skills, visitor memory).
+// RegisterContextProvider adds a ContextProvider (e.g. RAG policy retrieval, visitor memory).
 func (e *Engine) RegisterContextProvider(cp ContextProvider) {
 	e.ctxProvs = append(e.ctxProvs, cp)
 }
 
-// RegisterToolMiddleware adds a ToolMiddleware (e.g. sequencing guardrails, two-tier approval, handoff pause).
-func (e *Engine) RegisterToolMiddleware(mw ToolMiddleware) {
-	e.toolMWs = append(e.toolMWs, mw)
+// SetApprovalGate wires the single authoritative ADK BeforeToolCallback gate used for write-tool
+// ownership verification and two-tier approval pause.
+func (e *Engine) SetApprovalGate(gate adkruntime.ApprovalGate) {
+	e.approvalGate = gate
+}
+
+// ApprovalGate returns the configured ADK ApprovalGate (nil if unset).
+func (e *Engine) ApprovalGate() adkruntime.ApprovalGate {
+	return e.approvalGate
+}
+
+// SetSkillSourceFactory configures a per-workspace ADK skill.Source builder for skilltoolset.
+func (e *Engine) SetSkillSourceFactory(fn func(workspaceID uuid.UUID) skill.Source) {
+	e.skillSourceFactory = fn
+}
+
+// SetWorkspaceAPIToolsProvider configures a loader for enabled no-code HTTP workspace API tools
+// gated behind ADK toolsearch.
+func (e *Engine) SetWorkspaceAPIToolsProvider(fn func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)) {
+	e.wsAPIToolsProvider = fn
 }
 
 // SetObserver sets the post-run observer for metrics recording.

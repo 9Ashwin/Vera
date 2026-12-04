@@ -190,7 +190,8 @@ type escalateToolInput struct {
 	SuggestedNextStep string   `json:"suggested_next_step" jsonschema:"Recommended action for the human Operator"`
 }
 
-// RegisterTool registers the escalate_to_human tool and termination middleware.
+// RegisterTool registers the escalate_to_human tool. Termination via SkipSummarization
+// is handled centrally by adkruntime.BuildSupportAgent's AfterToolCallback.
 func RegisterTool(engine *assistant.Engine, svc *Service) {
 	escalateTool := assistant.MustNewTool(
 		"escalate_to_human",
@@ -232,18 +233,6 @@ func RegisterTool(engine *assistant.Engine, svc *Service) {
 	)
 
 	engine.RegisterTool(escalateTool)
-	engine.RegisterToolMiddleware(func(
-		next assistant.ToolHandler,
-		ctx context.Context,
-		call *assistant.ToolInvocationContext,
-	) (any, error) {
-		res, err := next(ctx, call)
-		if call.Tool.Name() == "escalate_to_human" && err == nil {
-			// Immediately halt the tool loop without an extra LLM round-trip.
-			call.Terminate = true
-		}
-		return res, err
-	})
 }
 
 // Claim assigns a Conversation to the calling Operator and switches it to human_handling.

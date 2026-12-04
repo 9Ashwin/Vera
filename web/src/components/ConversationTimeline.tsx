@@ -124,6 +124,18 @@ const TOOL_COPY: Record<string, ToolCopy> = {
     zhActive: '正在核对售后规程',
     enActive: 'Consulting support SOP',
   },
+  list_skills: {
+    zh: '浏览可用处理规程',
+    en: 'Browsed support SOPs',
+    zhActive: '正在浏览可用处理规程',
+    enActive: 'Browsing support SOPs',
+  },
+  load_skill_resource: {
+    zh: '查阅规程参考资料',
+    en: 'Read SOP reference',
+    zhActive: '正在查阅规程参考资料',
+    enActive: 'Reading SOP reference',
+  },
   search_knowledge: {
     zh: '检索官方售后政策',
     en: 'Searched support policies',
@@ -155,6 +167,8 @@ export function getToolStepLabel(
   return locale === 'en' ? 'Checked store record' : '核验业务信息'
 }
 
+const INTERNAL_SKILL_TOOLS = new Set(['load_skill', 'list_skills', 'load_skill_resource'])
+
 export function normalizeToolSteps(
   raw?: ToolStepMeta[],
   hideInternal = false,
@@ -165,7 +179,7 @@ export function normalizeToolSteps(
   for (const s of raw) {
     if (!s) continue
     const key = (s.name || s.tool || '').trim()
-    if (hideInternal && (s.internal || key === 'load_skill')) continue
+    if (hideInternal && (s.internal || INTERNAL_SKILL_TOOLS.has(key))) continue
     const sig = `${key}|${s.target ?? ''}|${s.summary ?? ''}`
     if (seen.has(sig)) continue
     seen.add(sig)

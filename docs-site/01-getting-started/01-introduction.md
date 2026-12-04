@@ -20,6 +20,6 @@ Vera 2.0 用一套**前后端完全解耦、零重型外部依赖（仅 PostgreS
 | --- | --- | --- |
 | **ADK-Go v2 原生运行时** | `google.golang.org/adk/v2` v2.9.0 + PostgreSQL 原生 `session`/`artifact`/`memory` + `ResilientRouter`（OpenAI / Anthropic / Gemini）+ 单一全局 OTel/Langfuse + A2A v1 + `/api/v1/adk/*` + `vera adk` CLI | `internal/arch` AST 边界守卫 + 集成回归全绿 |
 | **双阶段混合 RAG** | 并行 BM25 + `pgvector` (`BAAI/bge-m3`) + Redis 向量缓存 + Cross-Encoder 重排 (`BAAI/bge-reranker-v2-m3`) + SSRF 安全 URL 导入 + 结构化 FAQ + 过期失效与命中统计 | 口语 16 题消融 Recall@1 `43.8% → 87.5%`，Recall@3 `56.2% → 100.0%` |
-| **多智能体、护栏与持久化围栏** | 4 套内置声明式角色（零代码/Shell 沙箱）、热编辑 SOP、`GuardrailPlugin` 前置注入拦截、`¥500` 两级审批、双键幂等账本、`internal/runtimefence` 防脏写、`internal/redact` 自动脱敏 | 离线 `22/22` 轨迹 + `pass^3` 一致性门禁，**0 越权退款** |
+| **多角色智能体配置、护栏与持久化围栏** | 4 套内置声明式角色（零代码/Shell 沙箱）、热编辑 SOP、`GuardrailPlugin` 前置注入拦截、`¥500` 两级审批、双键幂等账本、`internal/runtimefence` 防脏写、`internal/redact` 自动脱敏 | 离线 `22/22` 轨迹 + `pass^3` 一致性门禁，**0 越权退款** |
 | **全渠道触达与人机协同工作台** | 开放画布访客端 H5/Widget 与三栏坐席端（含人工接管与内部备注隔离、`/desk/runtime` 控制台、一键宏、延后提醒、事件驱动 ACD）+ 统一全渠道适配与 PostgreSQL 持久 Outbox 死信重试 | Playwright E2E + 中英双语 100% 校验 |
 | **质量评测与性能压测** | 91 题回归集（含真实 Bitext 27K 与 Sierra `τ-bench`）+ ADK 语义裁判 + Langfuse Cloud OTLP + 差评回流飞轮 + `ttft_ms` 观测 + `make bench` SSE 并发压测 | ZH-30 `92.4 (PROMOTE)`，Bitext-30 `86.4 (PROMOTE)`，SSE Goodput `100%` |

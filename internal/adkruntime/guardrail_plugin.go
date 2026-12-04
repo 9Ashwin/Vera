@@ -447,7 +447,7 @@ func (g *guardrailState) afterTool(ctx agent.Context, t tool.Tool, args, result 
 	sanitized := g.sanitizeMap(result)
 
 	if t != nil && g.isReadOnly(t) {
-		if _, isDedup := sanitized["already_fetched"]; !isDedup {
+		if _, isDedup := sanitized["already_fetched"]; !isDedup && !hasEncodedToolError(sanitized) {
 			if invID := ctx.InvocationID(); invID != "" {
 				key := t.Name() + ":" + NormalizeToolArgs(args)
 				g.mu.Lock()

@@ -1,6 +1,7 @@
 package adkruntime
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -862,6 +863,55 @@ func BuildPromptContents(rows []sqlc.Message, opts PromptHistoryOptions) []*gena
 		}
 	}
 	return out
+}
+
+// NewProjectedTurnSession creates an ephemeral in-memory ADK session.Service pre-seeded with
+// projected PostgreSQL conversation turns.
+//
+// Intentional ADK Session Boundary in Vera v2:
+//   - Main customer-support turns (/chat SSE, omnichannel webhooks, Eval Studio) treat Vera's
+//     PostgreSQL `messages` table + `internal/runtimefence` as the single source of truth so
+//     rapid follow-up preemption, operator replies, private internal-note isolation, and
+//     non-destructive `context_cleared` barriers compose without split-brain dual writes.
+//     Each turn executes ADK against this lightweight projected session.
+//   - Protocol-native surfaces (/api/v1/adk/* REST, /api/v1/a2a/invoke, `vera adk` CLI)
+//     use PGSessionService (`adk_sessions` / `adk_events`) directly.
+func NewProjectedTurnSession(
+	ctx context.Context,
+	appName, userID, sessionID, agentName string,
+	history []*genai.Content,
+) (session.Service, session.Session, error) {
+	resolvedApp := cmp.Or(strings.TrimSpace(appName), DefaultAppName)
+	resolvedUser := cmp.Or(strings.TrimSpace(userID), "visitor")
+	resolvedAgent := cmp.Or(strings.TrimSpace(agentName), "vera_support_agent")
+
+	sessSvc := session.InMemoryService()
+	created, err := sessSvc.Create(ctx, &session.CreateRequest{
+		AppName:   resolvedApp,
+		UserID:    resolvedUser,
+		SessionID: strings.TrimSpace(sessionID),
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("adkruntime: create projected turn session: %w", err)
+	}
+
+	for i, content := range history {
+		if content == nil {
+			continue
+		}
+		ev := session.NewEvent(ctx, fmt.Sprintf("hist-%d", i))
+		ev.Content = content
+		if content.Role == genai.RoleModel {
+			ev.Author = resolvedAgent
+		} else {
+			ev.Author = "user"
+		}
+		if err := sessSvc.AppendEvent(ctx, created.Session, ev); err != nil {
+			return nil, nil, fmt.Errorf("adkruntime: seed projected history event %d: %w", i, err)
+		}
+	}
+
+	return sessSvc, created.Session, nil
 }
 
 func isInternalNoteMeta(rawMeta []byte) bool {

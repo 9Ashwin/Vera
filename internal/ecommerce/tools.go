@@ -2,12 +2,13 @@ package ecommerce
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/google/uuid"
+	"google.golang.org/adk/v2/agent"
 )
 
 type queryOrderInput struct {
@@ -31,7 +32,7 @@ type presentOptionsInput struct {
 	Options  []AfterSalesOption `json:"options,omitempty" jsonschema:"Optional custom list of after-sales resolution options"`
 }
 
-// RegisterTools registers read and write e-commerce tools plus the sequencing & two-tier approval middleware on engine.
+// RegisterTools registers read and write e-commerce tools plus the sequencing & two-tier ADK ApprovalGate on engine.
 func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.ApprovalService) {
 	queryOrderTool := assistant.MustNewTool(
 		"query_order",
@@ -91,7 +92,7 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 		"create_refund",
 		"Request a refund for a delivered order. Always requires Confirmation (<= 500 CNY) or Operator Approval (> 500 CNY).",
 		func(_ context.Context, in refundInput) (map[string]any, error) {
-			// Intercepted by sequencingAndApprovalMiddleware before execution.
+			// Intercepted by ADK ApprovalGate BeforeToolCallback before execution.
 			return map[string]any{"status": "intercepted", "order_id": in.OrderID}, nil
 		},
 	)
@@ -108,41 +109,44 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 		engine.RegisterTool(t)
 	}
 
-	engine.RegisterToolMiddleware(sequencingAndApprovalMiddleware(ecom, approvals))
+	engine.SetApprovalGate(newApprovalGate(ecom, approvals))
 }
 
-func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalService) assistant.ToolMiddleware {
-	return func(next assistant.ToolHandler, ctx context.Context, call *assistant.ToolInvocationContext) (any, error) {
-		toolName := call.Tool.Name()
+func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntime.ApprovalGate {
+	return func(ctx agent.Context, toolName string, args map[string]any) (adkruntime.ApprovalDecision, error) {
 		if toolName != "create_refund" && toolName != "create_return" {
-			return next(ctx, call)
+			return adkruntime.ApprovalDecision{Action: adkruntime.ApprovalActionAllow}, nil
 		}
 
 		tc, ok := assistant.TurnContextFrom(ctx)
 		if !ok {
-			return nil, fmt.Errorf("missing turn context for write tool %s", toolName)
+			return adkruntime.ApprovalDecision{}, fmt.Errorf("missing turn context for write tool %s", toolName)
 		}
 
-		var args map[string]any
-		if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
-			return nil, fmt.Errorf("parse write tool arguments: %w", err)
+		orderID := ""
+		if v, exists := args["order_id"]; exists && v != nil {
+			orderID = fmt.Sprint(v)
 		}
-		orderID := fmt.Sprint(args["order_id"])
-		reason := fmt.Sprint(args["reason"])
+		reason := ""
+		if v, exists := args["reason"]; exists && v != nil {
+			reason = fmt.Sprint(v)
+		}
 
 		// Sequencing guardrail: verify order exists and belongs to the current Visitor BEFORE requesting approval.
 		ord, err := ecom.QueryOrder(ctx, tc.BuyerExternalID, orderID)
 		if err != nil {
-			return map[string]any{
-				"blocked": true,
-				"error":   err.Error(),
+			return adkruntime.ApprovalDecision{
+				Action:  adkruntime.ApprovalActionDeny,
+				Message: err.Error(),
 			}, nil
 		}
 
 		kind := ledger.KindConfirmation
+		action := adkruntime.ApprovalActionConfirm
 		summary := fmt.Sprintf("申请退款/退货：订单 %s（%s，金额 ¥%.2f，原因：%s）", ord.OrderID, ord.ItemName, ord.AmountCNY, reason)
 		if ord.AmountCNY > ledger.AutonomousRefundLimitCNY {
 			kind = ledger.KindApproval
+			action = adkruntime.ApprovalActionPendingApproval
 			summary = fmt.Sprintf("超限额人工审批（>¥%.0f）：订单 %s（%s，金额 ¥%.2f，原因：%s）",
 				ledger.AutonomousRefundLimitCNY, ord.OrderID, ord.ItemName, ord.AmountCNY, reason)
 		}
@@ -152,14 +156,14 @@ func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalSe
 			tc.WorkspaceID,
 			tc.ConversationID,
 			kind,
-			call.CallID,
+			ctx.FunctionCallID(),
 			toolName,
 			summary,
 			args,
 			tc.BuyerExternalID,
 		)
 		if err != nil {
-			return nil, err
+			return adkruntime.ApprovalDecision{}, err
 		}
 
 		appID := uuid.UUID(rec.ID.Bytes).String()
@@ -179,13 +183,12 @@ func sequencingAndApprovalMiddleware(ecom Provider, approvals *ledger.ApprovalSe
 			})
 		}
 
-		// Pause the tool loop immediately without executing the side effect yet.
-		call.Terminate = true
-		return map[string]any{
-			"status":      "awaiting_approval",
-			"approval_id": appID,
-			"kind":        string(kind),
-			"summary":     summary,
+		return adkruntime.ApprovalDecision{
+			Action:     action,
+			ApprovalID: appID,
+			Kind:       string(kind),
+			Summary:    summary,
+			Message:    summary,
 		}, nil
 	}
 }

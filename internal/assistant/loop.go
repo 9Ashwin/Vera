@@ -12,19 +12,17 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/redact"
-	"github.com/openai/openai-go/v3"
+	"github.com/google/uuid"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
-	"google.golang.org/adk/v2/model/anthropicmodel"
 	"google.golang.org/adk/v2/plugin"
 	"google.golang.org/adk/v2/runner"
-	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 	"google.golang.org/genai"
 )
 
@@ -92,40 +90,29 @@ func (e *Engine) executeWithModel(
 		return "", "", nil, 0, 0, 0, nil
 	}
 
-	// Track per-tool execution outcomes safely across concurrent ADK parallel tool goroutines.
-	var (
-		outcomeMu    sync.Mutex
-		toolOutcomes = make(map[string]struct {
-			res        any
-			terminated bool
-			err        error
-		})
-		terminated bool
-	)
-
-	allMWs := make([]ToolMiddleware, 0, len(e.toolMWs)+len(input.ToolMiddlewares))
-	allMWs = append(allMWs, e.toolMWs...)
-	allMWs = append(allMWs, input.ToolMiddlewares...)
-
 	activeTools := e.resolveTurnTools(input)
 	adkTools := make([]tool.Tool, 0, len(activeTools))
 	for _, t := range activeTools {
-		adapted, aErr := ToADKTool(t, allMWs, func(callID string, res any, term bool, tErr error) {
-			outcomeMu.Lock()
-			toolOutcomes[callID] = struct {
-				res        any
-				terminated bool
-				err        error
-			}{res: res, terminated: term, err: tErr}
-			if term {
-				terminated = true
-			}
-			outcomeMu.Unlock()
-		})
+		adapted, aErr := ToADKTool(t)
 		if aErr != nil {
 			return "", "", nil, 0, 0, 0, aErr
 		}
 		adkTools = append(adkTools, adapted)
+	}
+
+	var skillSrc skill.Source
+	if e.skillSourceFactory != nil && input.WorkspaceID != uuid.Nil {
+		skillSrc = e.skillSourceFactory(input.WorkspaceID)
+	}
+	var wsAPITools []tool.Tool
+	if e.wsAPIToolsProvider != nil && input.WorkspaceID != uuid.Nil {
+		loadedTools, wErr := e.wsAPIToolsProvider(ctx, input.WorkspaceID)
+		if wErr != nil {
+			slog.WarnContext(ctx, "load workspace api tools failed",
+				"workspace_id", input.WorkspaceID.String(), "error", wErr)
+		} else {
+			wsAPITools = loadedTools
+		}
 	}
 
 	hasFallback := e.router != nil && e.router.FallbackModel() != nil && llm.Name() != e.router.FallbackModel().Name()
@@ -141,12 +128,16 @@ func (e *Engine) executeWithModel(
 	}
 
 	supportAgent, agErr := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
-		Name:         "vera_support_agent",
-		Description:  "Vera e-commerce customer support agent",
-		Model:        wrappedModel,
-		SystemPrompt: instructions,
-		Tools:        adkTools,
-		AllowedTools: input.AllowedTools,
+		Name:              "vera_support_agent",
+		Description:       "Vera e-commerce customer support agent",
+		Model:             wrappedModel,
+		SystemPrompt:      instructions,
+		Tools:             adkTools,
+		AllowedTools:      input.AllowedTools,
+		SkillSource:       skillSrc,
+		WorkspaceAPITools: wsAPITools,
+		EnableToolSearch:  len(wsAPITools) > 0,
+		ApprovalGate:      e.approvalGate,
 	})
 	if agErr != nil {
 		return "", "", nil, 0, 0, 0, agErr
@@ -167,32 +158,17 @@ func (e *Engine) executeWithModel(
 		return "", "", nil, 0, 0, 0, cpPluginErr
 	}
 
-	sessSvc := session.InMemoryService()
 	userID := cmp.Or(strings.TrimSpace(input.BuyerExternalID), "visitor")
-	sessResp, sErr := sessSvc.Create(ctx, &session.CreateRequest{
-		AppName:   adkruntime.DefaultAppName,
-		UserID:    userID,
-		SessionID: runID,
-	})
+	sessSvc, turnSess, sErr := adkruntime.NewProjectedTurnSession(
+		ctx,
+		adkruntime.DefaultAppName,
+		userID,
+		runID,
+		supportAgent.Name(),
+		historyContents,
+	)
 	if sErr != nil {
-		return "", "", nil, 0, 0, 0, fmt.Errorf("assistant: create turn session: %w", sErr)
-	}
-
-	// Pre-seed projected PostgreSQL conversation history into the turn session.
-	for i, content := range historyContents {
-		if content == nil {
-			continue
-		}
-		ev := session.NewEvent(ctx, fmt.Sprintf("hist-%d", i))
-		ev.Content = content
-		if content.Role == genai.RoleModel {
-			ev.Author = supportAgent.Name()
-		} else {
-			ev.Author = "user"
-		}
-		if aErr := sessSvc.AppendEvent(ctx, sessResp.Session, ev); aErr != nil {
-			return "", "", nil, 0, 0, 0, fmt.Errorf("assistant: seed history event: %w", aErr)
-		}
+		return "", "", nil, 0, 0, 0, sErr
 	}
 
 	adkRunner, rErr := runner.New(runner.Config{
@@ -216,8 +192,7 @@ func (e *Engine) executeWithModel(
 		startedText        bool
 		streamedTextInStep bool
 		aborted            bool
-		loopHalted         bool
-		sentinel           = newTextLoopSentinel()
+		terminated         bool
 		activeCalls        = make(map[string]*toolCallMeta)
 	)
 
@@ -240,16 +215,6 @@ func (e *Engine) executeWithModel(
 				return false
 			}
 			return true
-		}
-		if strings.Contains(p.Text, "<｜DSML｜") || strings.Contains(p.Text, "</｜DSML｜") {
-			return true
-		}
-		if sentinel.Observe(p.Text) {
-			slog.WarnContext(ctx, "assistant text repetition loop detected, halting stream",
-				"run_id", runID, "model", llm.Name())
-			loopHalted = true
-			cancelRun()
-			return false
 		}
 		if !startedText {
 			startedText = true
@@ -286,7 +251,7 @@ func (e *Engine) executeWithModel(
 	for ev, evErr := range adkRunner.Run(
 		runCtx,
 		userID,
-		sessResp.Session.ID(),
+		turnSess.ID(),
 		genai.NewContentFromText(input.UserMessage, genai.RoleUser),
 		agent.RunConfig{
 			StreamingMode: agent.StreamingModeSSE,
@@ -299,9 +264,6 @@ func (e *Engine) executeWithModel(
 			break
 		}
 		if evErr != nil {
-			if loopHalted {
-				break
-			}
 			if errors.Is(evErr, agent.ErrLLMCallsLimitExceeded) {
 				// Graceful stop after max tool iterations, matching prior loop bound.
 				break
@@ -311,6 +273,9 @@ func (e *Engine) executeWithModel(
 		}
 		if ev == nil {
 			continue
+		}
+		if ev.Actions.SkipSummarization {
+			terminated = true
 		}
 		if ev.UsageMetadata != nil && !ev.Partial {
 			promptTokens += int(ev.UsageMetadata.PromptTokenCount)
@@ -332,7 +297,7 @@ func (e *Engine) executeWithModel(
 					break
 				}
 			}
-			if aborted || loopHalted {
+			if aborted {
 				break
 			}
 			continue
@@ -362,7 +327,7 @@ func (e *Engine) executeWithModel(
 					break
 				}
 			}
-			if aborted || loopHalted {
+			if aborted {
 				break
 			}
 		}
@@ -412,17 +377,7 @@ func (e *Engine) executeWithModel(
 						startedAt: time.Now(),
 					}
 				}
-				outcomeMu.Lock()
-				recorded, hasRec := toolOutcomes[fr.ID]
-				outcomeMu.Unlock()
-
-				var resVal any = fr.Response
-				var toolErr error
-				if hasRec {
-					resVal = recorded.res
-					toolErr = recorded.err
-				}
-				endVal := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, resVal, toolErr)
+				endVal := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, fr.Response, nil)
 				if !yieldToolEnd(fr.ID, endVal, threadID, runID, yield) {
 					aborted = true
 					cancelRun()
@@ -446,11 +401,7 @@ func (e *Engine) executeWithModel(
 		return sb.String(), rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, runErr
 	}
 
-	outcomeMu.Lock()
-	wasTerminated := terminated
-	outcomeMu.Unlock()
-
-	if !wasTerminated && !loopHalted && strings.TrimSpace(sb.String()) == "" && toolCalls == 0 {
+	if !terminated && strings.TrimSpace(sb.String()) == "" && toolCalls == 0 {
 		return "", rsb.String(), compactToolSteps(toolSteps), promptTokens, completionTokens, toolCalls, ErrEmptyModelResponse
 	}
 
@@ -559,7 +510,7 @@ func classifyTransientModelError(ctx context.Context, err error, baseDelay time.
 	if err == nil || errors.Is(err, context.Canceled) || (ctx != nil && errors.Is(ctx.Err(), context.Canceled)) {
 		return 0, false
 	}
-	if statusCode, ok := extractHTTPStatusCode(err); ok {
+	if statusCode, ok := adkruntime.ExtractHTTPStatusCode(err); ok {
 		switch {
 		case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || statusCode == http.StatusBadRequest:
 			return 0, false
@@ -595,28 +546,12 @@ func isFailoverEligible(ctx context.Context, err error) bool {
 	if errors.Is(err, ErrEmptyModelResponse) {
 		return true
 	}
-	if statusCode, ok := extractHTTPStatusCode(err); ok {
+	if statusCode, ok := adkruntime.ExtractHTTPStatusCode(err); ok {
 		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || statusCode == http.StatusBadRequest {
 			return false
 		}
 	}
 	return adkruntime.IsTransientModelError(ctx, err)
-}
-
-func extractHTTPStatusCode(err error) (int, bool) {
-	if oaiErr, ok := errors.AsType[*openai.Error](err); ok && oaiErr != nil {
-		return oaiErr.StatusCode, true
-	}
-	if antErr, ok := errors.AsType[*anthropicmodel.APIError](err); ok && antErr != nil {
-		return antErr.StatusCode, true
-	}
-	if gErr, ok := errors.AsType[genai.APIError](err); ok && gErr.Code > 0 {
-		return gErr.Code, true
-	}
-	if gErrPtr, ok := errors.AsType[*genai.APIError](err); ok && gErrPtr != nil && gErrPtr.Code > 0 {
-		return gErrPtr.Code, true
-	}
-	return 0, false
 }
 
 func sleepWithContext(ctx context.Context, d time.Duration) error {
@@ -642,7 +577,7 @@ func appendRunningToolStep(toolSteps *[]map[string]any, callID, toolName, target
 	if target != "" {
 		stepRecord["target"] = target
 	}
-	if toolName == "load_skill" {
+	if toolName == "load_skill" || toolName == "list_skills" || toolName == "load_skill_resource" {
 		stepRecord["internal"] = true
 	}
 	idx := len(*toolSteps)
@@ -689,50 +624,6 @@ func yieldToolEnd(callID string, endVal map[string]any, threadID, runID string, 
 		Value:      endVal,
 		Timestamp:  time.Now().UnixMilli(),
 	}, nil)
-}
-
-// textLoopSentinel detects degenerate repetition loops in streamed assistant text
-// (e.g. a small model endlessly repeating the same phrase until max_tokens).
-type textLoopSentinel struct {
-	buf []rune
-}
-
-func newTextLoopSentinel() *textLoopSentinel {
-	return &textLoopSentinel{buf: make([]rune, 0, 512)}
-}
-
-func (s *textLoopSentinel) Observe(delta string) bool {
-	s.buf = append(s.buf, []rune(delta)...)
-	const maxWindow = 512
-	if len(s.buf) > maxWindow {
-		s.buf = s.buf[len(s.buf)-maxWindow:]
-	}
-	const minPeriod = 12
-	const maxPeriod = 64
-	const minRepeats = 6
-
-	n := len(s.buf)
-	if n < minPeriod*minRepeats {
-		return false
-	}
-	for period := minPeriod; period <= maxPeriod && period*minRepeats <= n; period++ {
-		unit := string(s.buf[n-period:])
-		if strings.TrimSpace(unit) == "" {
-			continue
-		}
-		matched := 1
-		for k := 2; k <= minRepeats; k++ {
-			seg := string(s.buf[n-k*period : n-(k-1)*period])
-			if seg != unit {
-				break
-			}
-			matched++
-		}
-		if matched >= minRepeats {
-			return true
-		}
-	}
-	return false
 }
 
 func (e *Engine) resolveTurnTools(input RunInput) []Tool {

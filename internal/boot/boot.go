@@ -53,6 +53,7 @@ import (
 	"google.golang.org/adk/v2/server/adka2a/v2"
 	"google.golang.org/adk/v2/server/adkrest"
 	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 )
 
 // Options allows tests to tune runtime knobs like rate limits or custom LLM HTTP client.
@@ -327,54 +328,63 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}
 
 	defaultWSID := authSvc.DefaultWorkspaceID()
+	workspaceSkillProvider := adkruntime.WorkspaceSkillProviderFunc(func(sCtx context.Context, rawWSID string) ([]adkruntime.SkillRecord, error) {
+		wsID := defaultWSID
+		if parsed, pErr := uuid.Parse(strings.TrimSpace(rawWSID)); pErr == nil {
+			wsID = parsed
+		}
+		skills, lErr := opsProSvc.ListWorkspaceSkills(sCtx, wsID)
+		if lErr != nil {
+			return nil, lErr
+		}
+		records := make([]adkruntime.SkillRecord, 0, len(skills))
+		for _, s := range skills {
+			records = append(records, adkruntime.SkillRecord{
+				Slug:        s.Slug,
+				Name:        s.Name,
+				Description: s.Description,
+				Content:     s.Content,
+				Enabled:     s.Enabled,
+			})
+		}
+		return records, nil
+	})
+	engine.SetSkillSourceFactory(func(wsID uuid.UUID) skill.Source {
+		return adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{
+			EmbeddedFS:  rootskills.FS,
+			WorkspaceID: wsID.String(),
+			Provider:    workspaceSkillProvider,
+		})
+	})
+	engine.SetWorkspaceAPIToolsProvider(opsProSvc.BuildWorkspaceADKTools)
+
 	skillSource := adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{
 		EmbeddedFS:  rootskills.FS,
 		WorkspaceID: defaultWSID.String(),
-		Provider: adkruntime.WorkspaceSkillProviderFunc(func(sCtx context.Context, rawWSID string) ([]adkruntime.SkillRecord, error) {
-			wsID := defaultWSID
-			if parsed, pErr := uuid.Parse(strings.TrimSpace(rawWSID)); pErr == nil {
-				wsID = parsed
-			}
-			skills, lErr := opsProSvc.ListWorkspaceSkills(sCtx, wsID)
-			if lErr != nil {
-				return nil, lErr
-			}
-			records := make([]adkruntime.SkillRecord, 0, len(skills))
-			for _, s := range skills {
-				records = append(records, adkruntime.SkillRecord{
-					Slug:        s.Slug,
-					Name:        s.Name,
-					Description: s.Description,
-					Content:     s.Content,
-					Enabled:     s.Enabled,
-				})
-			}
-			return records, nil
-		}),
+		Provider:    workspaceSkillProvider,
 	})
 
 	adkTools := make([]tool.Tool, 0, len(engine.BaseTools()))
-	baseMWs := engine.ToolMiddlewares()
 	for _, t := range engine.BaseTools() {
-		// Native ADK skilltoolset registers load_skill, list_skills, and load_skill_resource.
-		if t.Name() == "load_skill" {
-			continue
-		}
-		adapted, aErr := assistant.ToADKTool(t, baseMWs, nil)
+		adapted, aErr := assistant.ToADKTool(t)
 		if aErr != nil {
 			cleanupOnErr()
 			return nil, fmt.Errorf("adapt tool %q for ADK surface: %w", t.Name(), aErr)
 		}
 		adkTools = append(adkTools, adapted)
 	}
+	defaultWSAPITools, _ := opsProSvc.BuildWorkspaceADKTools(ctx, defaultWSID)
 
 	rootADKAgent, err := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
-		Name:         "vera_support_agent",
-		Description:  "Vera e-commerce customer support agent powered by ADK-Go v2",
-		Model:        resilientRouter,
-		SystemPrompt: assistant.DefaultSystemPrompt(),
-		Tools:        adkTools,
-		SkillSource:  skillSource,
+		Name:              "vera_support_agent",
+		Description:       "Vera e-commerce customer support agent powered by ADK-Go v2",
+		Model:             resilientRouter,
+		SystemPrompt:      assistant.DefaultSystemPrompt(),
+		Tools:             adkTools,
+		SkillSource:       skillSource,
+		WorkspaceAPITools: defaultWSAPITools,
+		EnableToolSearch:  len(defaultWSAPITools) > 0,
+		ApprovalGate:      engine.ApprovalGate(),
 	})
 	if err != nil {
 		cleanupOnErr()

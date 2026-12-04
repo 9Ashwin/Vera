@@ -3,13 +3,9 @@ package knowledge
 import (
 	"context"
 	"fmt"
-	"io/fs"
-	"path"
-	"sort"
 	"strings"
 
 	"github.com/9Ashwin/vera/internal/assistant"
-	rootskills "github.com/9Ashwin/vera/skills"
 	"github.com/google/uuid"
 )
 
@@ -22,11 +18,8 @@ type RetrievedPolicy struct {
 	Text       string
 }
 
-type loadSkillInput struct {
-	Name string `json:"name" jsonschema:"Skill name such as return-refund, shipping-issue, or invoice"`
-}
-
-// RegisterProviders wires hybrid RAG retrieval and embedded Operating Procedure skills into engine.
+// RegisterProviders wires hybrid RAG retrieval into engine and returns embedded SOP skill slugs.
+// SOP playbooks themselves are served through ADK native skilltoolset + MergedSkillSource.
 func RegisterProviders(engine *assistant.Engine, retriever Retriever, defaultWorkspaceID uuid.UUID) []string {
 	engine.RegisterContextProvider(func(ctx context.Context, query string) (string, error) {
 		wsID := defaultWorkspaceID
@@ -82,60 +75,12 @@ func RegisterProviders(engine *assistant.Engine, retriever Retriever, defaultWor
 		return FormatRetrievedPolicies(results), nil
 	})
 
-	embeddedSkills, skillNames := loadEmbeddedSkillDocs()
-	if len(skillNames) > 0 {
-		skillsCatalog := formatSkillsCatalog(ListEmbeddedSkills())
-		engine.RegisterContextProvider(func(_ context.Context, _ string) (string, error) {
-			return skillsCatalog, nil
-		})
-		engine.RegisterTool(assistant.MustNewTool(
-			"load_skill",
-			"Read an official embedded Operating Procedure playbook (return-refund, shipping-issue, invoice) for detailed step-by-step handling guidance.",
-			func(_ context.Context, in loadSkillInput) (map[string]any, error) {
-				name := strings.TrimSpace(in.Name)
-				body, ok := embeddedSkills[name]
-				if !ok {
-					return nil, fmt.Errorf("unknown skill %q (available: %s)", name, strings.Join(skillNames, ", "))
-				}
-				return map[string]any{
-					"name":    name,
-					"content": body,
-				}, nil
-			},
-		))
+	embedded := ListEmbeddedSkills()
+	skillNames := make([]string, 0, len(embedded))
+	for _, s := range embedded {
+		skillNames = append(skillNames, s.Name)
 	}
-
 	return skillNames
-}
-
-func loadEmbeddedSkillDocs() (map[string]string, []string) {
-	matches, err := fs.Glob(rootskills.FS, "*/SKILL.md")
-	if err != nil || len(matches) == 0 {
-		return nil, nil
-	}
-	sort.Strings(matches)
-	docs := make(map[string]string, len(matches))
-	names := make([]string, 0, len(matches))
-	for _, p := range matches {
-		b, readErr := fs.ReadFile(rootskills.FS, p)
-		if readErr != nil {
-			continue
-		}
-		name := path.Dir(p)
-		docs[name] = strings.TrimSpace(string(b))
-		names = append(names, name)
-	}
-	return docs, names
-}
-
-func formatSkillsCatalog(summaries []SkillSummary) string {
-	var sb strings.Builder
-	sb.WriteString("## Official Operating Procedure Playbooks (Skills)\n")
-	sb.WriteString("Call load_skill(name) whenever you need the detailed step-by-step SOP for a case:\n")
-	for _, s := range summaries {
-		fmt.Fprintf(&sb, "- %s: %s\n", s.Name, s.Description)
-	}
-	return sb.String()
 }
 
 // SkillSummary is returned to the Operator Desk to display loaded Operating Procedures.

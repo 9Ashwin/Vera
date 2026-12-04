@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -62,9 +63,13 @@ func NewProviderModel(ctx context.Context, cfg ModelConfig) (model.LLM, error) {
 		apiKey = "sk-placeholder"
 	}
 
+	var (
+		llm model.LLM
+		err error
+	)
 	switch kind {
 	case ProviderAnthropic:
-		return anthropicmodel.NewModel(ctx, modelName, anthropicmodel.ClientConfig{
+		llm, err = anthropicmodel.NewModel(ctx, modelName, anthropicmodel.ClientConfig{
 			APIKey:     apiKey,
 			BaseURL:    baseURL,
 			HTTPClient: cfg.HTTPClient,
@@ -83,13 +88,13 @@ func NewProviderModel(ctx context.Context, cfg ModelConfig) (model.LLM, error) {
 		if baseURL != "" {
 			gcfg.HTTPOptions = genai.HTTPOptions{BaseURL: baseURL}
 		}
-		return gemini.NewModel(ctx, modelName, gcfg)
+		llm, err = gemini.NewModel(ctx, modelName, gcfg)
 
 	case ProviderOpenAIResponses:
 		opts := make([]option.RequestOption, 0, 1+len(cfg.OpenAIOptions))
 		opts = append(opts, option.WithMaxRetries(0))
 		opts = append(opts, cfg.OpenAIOptions...)
-		return openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
+		llm, err = openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
 			API:        openaimodel.APIResponses,
 			APIKey:     apiKey,
 			BaseURL:    baseURL,
@@ -101,7 +106,7 @@ func NewProviderModel(ctx context.Context, cfg ModelConfig) (model.LLM, error) {
 		opts := make([]option.RequestOption, 0, 1+len(cfg.OpenAIOptions))
 		opts = append(opts, option.WithMaxRetries(0))
 		opts = append(opts, cfg.OpenAIOptions...)
-		return openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
+		llm, err = openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
 			API:        openaimodel.APIChatCompletions,
 			APIKey:     apiKey,
 			BaseURL:    baseURL,
@@ -109,6 +114,10 @@ func NewProviderModel(ctx context.Context, cfg ModelConfig) (model.LLM, error) {
 			Options:    opts,
 		})
 	}
+	if err != nil {
+		return nil, err
+	}
+	return NewStreamHygieneModel(llm), nil
 }
 
 func normalizeProviderKind(raw ProviderKind) ProviderKind {
@@ -338,23 +347,25 @@ func NewResilientRouter(cfg ResilientRouterConfig) (*ResilientRouter, error) {
 		nowFn = time.Now
 	}
 
-	fast := cfg.Fast
+	primary := NewStreamHygieneModel(cfg.Primary)
+	fast := NewStreamHygieneModel(cfg.Fast)
 	if fast == nil {
-		fast = cfg.Primary
+		fast = primary
 	}
+	fallback := NewStreamHygieneModel(cfg.Fallback)
 
 	r := &ResilientRouter{
 		providerKind:   normalizeProviderKind(cfg.Provider),
-		primary:        cfg.Primary,
+		primary:        primary,
 		fast:           fast,
-		fallback:       cfg.Fallback,
-		primaryBreaker: newModelBreaker(cfg.Primary.Name(), threshold, cooldown, nowFn),
+		fallback:       fallback,
+		primaryBreaker: newModelBreaker(primary.Name(), threshold, cooldown, nowFn),
 	}
-	if fast != cfg.Primary {
+	if fast != primary {
 		r.fastBreaker = newModelBreaker(fast.Name(), threshold, cooldown, nowFn)
 	}
-	if cfg.Fallback != nil {
-		r.fallbackBreaker = newModelBreaker(cfg.Fallback.Name(), threshold, cooldown, nowFn)
+	if fallback != nil {
+		r.fallbackBreaker = newModelBreaker(fallback.Name(), threshold, cooldown, nowFn)
 	}
 	return r, nil
 }
@@ -557,17 +568,8 @@ func IsTransientModelError(ctx context.Context, err error) bool {
 	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 		return true
 	}
-	if oaiErr, ok := errors.AsType[*openai.Error](err); ok {
-		return isTransientHTTPStatus(oaiErr.StatusCode)
-	}
-	if antErr, ok := errors.AsType[*anthropicmodel.APIError](err); ok {
-		return isTransientHTTPStatus(antErr.StatusCode)
-	}
-	if gErr, ok := errors.AsType[genai.APIError](err); ok {
-		return isTransientHTTPStatus(gErr.Code)
-	}
-	if gErrPtr, ok := errors.AsType[*genai.APIError](err); ok && gErrPtr != nil {
-		return isTransientHTTPStatus(gErrPtr.Code)
+	if code, ok := ExtractHTTPStatusCode(err); ok {
+		return isTransientHTTPStatus(code)
 	}
 	msg := strings.ToLower(err.Error())
 	for _, marker := range []string{
@@ -583,6 +585,180 @@ func IsTransientModelError(ctx context.Context, err error) bool {
 	return false
 }
 
+// ExtractHTTPStatusCode extracts an upstream HTTP status code from OpenAI, Anthropic, or Gemini SDK errors.
+func ExtractHTTPStatusCode(err error) (int, bool) {
+	if oaiErr, ok := errors.AsType[*openai.Error](err); ok && oaiErr != nil && oaiErr.StatusCode > 0 {
+		return oaiErr.StatusCode, true
+	}
+	if antErr, ok := errors.AsType[*anthropicmodel.APIError](err); ok && antErr != nil && antErr.StatusCode > 0 {
+		return antErr.StatusCode, true
+	}
+	if gErr, ok := errors.AsType[genai.APIError](err); ok && gErr.Code > 0 {
+		return gErr.Code, true
+	}
+	if gErrPtr, ok := errors.AsType[*genai.APIError](err); ok && gErrPtr != nil && gErrPtr.Code > 0 {
+		return gErrPtr.Code, true
+	}
+	return 0, false
+}
+
 func isTransientHTTPStatus(code int) bool {
 	return code == http.StatusTooManyRequests || (code >= 500 && code <= 599)
+}
+
+type streamHygieneModel struct {
+	inner model.LLM
+}
+
+var (
+	_ model.LLM                  = (*streamHygieneModel)(nil)
+	_ model.RunHTTPOptionsFilter = (*streamHygieneModel)(nil)
+	_ model.RunLabelsFilter      = (*streamHygieneModel)(nil)
+)
+
+// NewStreamHygieneModel decorates inner with model-agnostic stream output hygiene:
+// strips leaked DSML marker parts and halts degenerate streamed repetition loops cleanly.
+func NewStreamHygieneModel(inner model.LLM) model.LLM {
+	if inner == nil {
+		return nil
+	}
+	if existing, ok := inner.(*streamHygieneModel); ok {
+		return existing
+	}
+	return &streamHygieneModel{inner: inner}
+}
+
+func (m *streamHygieneModel) Name() string {
+	return m.inner.Name()
+}
+
+func (m *streamHygieneModel) Capabilities() model.Capabilities {
+	return m.inner.Capabilities()
+}
+
+func (m *streamHygieneModel) RunHTTPOptions(opts *genai.HTTPOptions) *genai.HTTPOptions {
+	if f, ok := m.inner.(model.RunHTTPOptionsFilter); ok {
+		return f.RunHTTPOptions(opts)
+	}
+	return opts
+}
+
+func (m *streamHygieneModel) RunLabels(labels map[string]string) map[string]string {
+	if f, ok := m.inner.(model.RunLabelsFilter); ok {
+		return f.RunLabels(labels)
+	}
+	return labels
+}
+
+func (m *streamHygieneModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		sentinel := newTextLoopSentinel()
+		var accText strings.Builder
+
+		for resp, err := range m.inner.GenerateContent(ctx, req, stream) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			if resp == nil || resp.Content == nil {
+				if !yield(resp, nil) {
+					return
+				}
+				continue
+			}
+
+			filteredParts := make([]*genai.Part, 0, len(resp.Content.Parts))
+			modified := false
+			for _, p := range resp.Content.Parts {
+				if p == nil {
+					modified = true
+					continue
+				}
+				if !p.Thought && (strings.Contains(p.Text, "<｜DSML｜") || strings.Contains(p.Text, "</｜DSML｜")) {
+					modified = true
+					continue
+				}
+				if resp.Partial && !p.Thought && p.Text != "" {
+					if sentinel.Observe(p.Text) {
+						slog.WarnContext(ctx, "adkruntime: text repetition loop detected, halting model stream",
+							"model", m.inner.Name())
+						var finalContent *genai.Content
+						if accText.Len() > 0 {
+							finalContent = genai.NewContentFromText(accText.String(), genai.RoleModel)
+						}
+						yield(&model.LLMResponse{
+							Content:      finalContent,
+							Partial:      false,
+							TurnComplete: true,
+						}, nil)
+						return
+					}
+					accText.WriteString(p.Text)
+				}
+				filteredParts = append(filteredParts, p)
+			}
+			if len(filteredParts) != len(resp.Content.Parts) {
+				modified = true
+			}
+			if resp.Partial && !resp.TurnComplete && len(filteredParts) == 0 {
+				continue
+			}
+
+			outResp := resp
+			if modified {
+				clonedResp := *resp
+				clonedContent := *resp.Content
+				clonedContent.Parts = filteredParts
+				clonedResp.Content = &clonedContent
+				outResp = &clonedResp
+			}
+			if !yield(outResp, nil) {
+				return
+			}
+		}
+	}
+}
+
+// textLoopSentinel detects degenerate repetition loops in streamed assistant text
+// (e.g. a small model endlessly repeating the same phrase until max_tokens).
+type textLoopSentinel struct {
+	buf []rune
+}
+
+func newTextLoopSentinel() *textLoopSentinel {
+	return &textLoopSentinel{buf: make([]rune, 0, 512)}
+}
+
+func (s *textLoopSentinel) Observe(delta string) bool {
+	s.buf = append(s.buf, []rune(delta)...)
+	const maxWindow = 512
+	if len(s.buf) > maxWindow {
+		s.buf = s.buf[len(s.buf)-maxWindow:]
+	}
+	const minPeriod = 12
+	const maxPeriod = 64
+	const minRepeats = 6
+
+	n := len(s.buf)
+	if n < minPeriod*minRepeats {
+		return false
+	}
+	for period := minPeriod; period <= maxPeriod && period*minRepeats <= n; period++ {
+		unit := string(s.buf[n-period:])
+		if strings.TrimSpace(unit) == "" {
+			continue
+		}
+		matched := 1
+		for k := 2; k <= minRepeats; k++ {
+			seg := string(s.buf[n-k*period : n-(k-1)*period])
+			if seg != unit {
+				break
+			}
+			matched++
+		}
+		if matched >= minRepeats {
+			return true
+		}
+	}
+	return false
 }

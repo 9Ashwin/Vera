@@ -3,12 +3,21 @@ package handoff
 import (
 	"context"
 	"errors"
+	"iter"
+	"sync/atomic"
 	"testing"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/google/uuid"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/genai"
 )
 
 func TestIsExplicitHumanRequest(t *testing.T) {
@@ -61,56 +70,150 @@ func TestSendOperatorReplyValidation(t *testing.T) {
 	}
 }
 
-func TestTerminationMiddlewareBehavior(t *testing.T) {
-	escalateTool := assistant.MustNewTool("escalate_to_human", "test stub", func(_ context.Context, _ struct{}) (string, error) {
-		return "ok", nil
-	})
-	otherTool := assistant.MustNewTool("query_order", "test stub", func(_ context.Context, _ struct{}) (string, error) {
-		return "ok", nil
-	})
+type scriptedHandoffLLM struct {
+	calls atomic.Int32
+	steps []func(context.Context, *model.LLMRequest) (*model.LLMResponse, error)
+}
 
-	mw := func(
-		next assistant.ToolHandler,
-		ctx context.Context,
-		call *assistant.ToolInvocationContext,
-	) (any, error) {
-		res, err := next(ctx, call)
-		if call.Tool.Name() == "escalate_to_human" && err == nil {
-			call.Terminate = true
+func (m *scriptedHandoffLLM) Name() string                     { return "handoff-unit-llm" }
+func (m *scriptedHandoffLLM) Capabilities() model.Capabilities { return model.Capabilities{} }
+func (m *scriptedHandoffLLM) GenerateContent(ctx context.Context, req *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		idx := int(m.calls.Add(1)) - 1
+		if idx >= len(m.steps) {
+			yield(&model.LLMResponse{Content: genai.NewContentFromText("done", genai.RoleModel), TurnComplete: true}, nil)
+			return
 		}
-		return res, err
+		resp, err := m.steps[idx](ctx, req)
+		yield(resp, err)
+	}
+}
+
+func runHandoffAgentTurn(t *testing.T, ag agent.Agent, prompt string) []*session.Event {
+	t.Helper()
+	sessSvc := session.InMemoryService()
+	created, err := sessSvc.Create(t.Context(), &session.CreateRequest{
+		AppName: adkruntime.DefaultAppName,
+		UserID:  "visitor-1",
+	})
+	if err != nil {
+		t.Fatalf("Create session: %v", err)
+	}
+	r, err := runner.New(runner.Config{
+		AppName:        adkruntime.DefaultAppName,
+		Agent:          ag,
+		SessionService: sessSvc,
+	})
+	if err != nil {
+		t.Fatalf("runner.New: %v", err)
+	}
+	var events []*session.Event
+	for ev, rErr := range r.Run(t.Context(), "visitor-1", created.Session.ID(), genai.NewContentFromText(prompt, genai.RoleUser), agent.RunConfig{}) {
+		if rErr != nil {
+			t.Fatalf("runner.Run error: %v", rErr)
+		}
+		events = append(events, ev)
+	}
+	return events
+}
+
+func TestHandoffADKTermination(t *testing.T) {
+	ctx := t.Context()
+
+	// 1. RegisterTool registers escalate_to_human and encoded tool error must NOT set SkipSummarization.
+	engine := assistant.NewEngine(nil, nil)
+	RegisterTool(engine, nil)
+	baseTools := engine.BaseTools()
+	if len(baseTools) != 1 || baseTools[0].Name() != "escalate_to_human" {
+		t.Fatalf("expected RegisterTool to register escalate_to_human, got %+v", baseTools)
+	}
+	registeredADKTool, err := assistant.ToADKTool(baseTools[0])
+	if err != nil {
+		t.Fatalf("ToADKTool(escalate_to_human): %v", err)
 	}
 
-	// 1. Successful escalate_to_human sets Terminate=true.
-	call := &assistant.ToolInvocationContext{Tool: escalateTool}
-	if _, err := mw(func(context.Context, *assistant.ToolInvocationContext) (any, error) {
-		return map[string]any{"status": "handed_off"}, nil
-	}, context.Background(), call); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	errFlowLLM := &scriptedHandoffLLM{
+		steps: []func(context.Context, *model.LLMRequest) (*model.LLMResponse, error){
+			func(context.Context, *model.LLMRequest) (*model.LLMResponse, error) {
+				return &model.LLMResponse{
+					Content: &genai.Content{
+						Role: genai.RoleModel,
+						Parts: []*genai.Part{
+							{FunctionCall: &genai.FunctionCall{ID: "fc-err", Name: "escalate_to_human", Args: map[string]any{"reason": "visitor_request"}}},
+						},
+					},
+					TurnComplete: true,
+				}, nil
+			},
+			func(context.Context, *model.LLMRequest) (*model.LLMResponse, error) {
+				return &model.LLMResponse{
+					Content:      genai.NewContentFromText("Unable to escalate right now.", genai.RoleModel),
+					TurnComplete: true,
+				}, nil
+			},
+		},
 	}
-	if !call.Terminate {
-		t.Fatalf("expected Terminate=true after successful escalate_to_human")
+	errAgent, err := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
+		Model: errFlowLLM,
+		Tools: []tool.Tool{registeredADKTool},
+	})
+	if err != nil {
+		t.Fatalf("BuildSupportAgent(error case): %v", err)
+	}
+	errEvents := runHandoffAgentTurn(t, errAgent, "please connect human")
+	if errFlowLLM.calls.Load() != 2 {
+		t.Fatalf("expected 2 LLM calls when escalate_to_human returns error, got %d", errFlowLLM.calls.Load())
+	}
+	for _, ev := range errEvents {
+		if ev.Actions.SkipSummarization {
+			t.Fatal("expected SkipSummarization=false when escalate_to_human errors")
+		}
 	}
 
-	// 2. Failed escalate_to_human does NOT terminate early.
-	callErr := &assistant.ToolInvocationContext{Tool: escalateTool}
-	if _, err := mw(func(context.Context, *assistant.ToolInvocationContext) (any, error) {
-		return nil, errors.New("db write failed")
-	}, context.Background(), callErr); err == nil {
-		t.Fatalf("expected error to propagate")
+	// 2. Successful escalate_to_human triggers ADK AfterToolCallback SkipSummarization=true after 1 LLM call.
+	okTool, err := assistant.ToADKTool(assistant.MustNewTool("escalate_to_human", "Transfer", func(context.Context, escalateToolInput) (map[string]any, error) {
+		return map[string]any{"status": "handed_off", "handoff_package_id": "hp-1"}, nil
+	}))
+	if err != nil {
+		t.Fatalf("ToADKTool(okTool): %v", err)
 	}
-	if callErr.Terminate {
-		t.Fatalf("expected Terminate=false when escalate_to_human errors")
+	okFlowLLM := &scriptedHandoffLLM{
+		steps: []func(context.Context, *model.LLMRequest) (*model.LLMResponse, error){
+			func(context.Context, *model.LLMRequest) (*model.LLMResponse, error) {
+				return &model.LLMResponse{
+					Content: &genai.Content{
+						Role: genai.RoleModel,
+						Parts: []*genai.Part{
+							{FunctionCall: &genai.FunctionCall{ID: "fc-ok", Name: "escalate_to_human", Args: map[string]any{"reason": "visitor_request"}}},
+						},
+					},
+					TurnComplete: true,
+				}, nil
+			},
+			func(context.Context, *model.LLMRequest) (*model.LLMResponse, error) {
+				t.Fatal("SkipSummarization=true should halt runner without a 2nd LLM turn")
+				return nil, nil
+			},
+		},
 	}
-
-	// 3. Non-handoff tool does NOT set Terminate=true.
-	callOther := &assistant.ToolInvocationContext{Tool: otherTool}
-	if _, err := mw(func(context.Context, *assistant.ToolInvocationContext) (any, error) {
-		return map[string]any{"order_id": "ORD-10086"}, nil
-	}, context.Background(), callOther); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	okAgent, err := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
+		Model: okFlowLLM,
+		Tools: []tool.Tool{okTool},
+	})
+	if err != nil {
+		t.Fatalf("BuildSupportAgent(success case): %v", err)
 	}
-	if callOther.Terminate {
-		t.Fatalf("expected Terminate=false for non-handoff tool")
+	okEvents := runHandoffAgentTurn(t, okAgent, "please connect human")
+	if okFlowLLM.calls.Load() != 1 {
+		t.Fatalf("expected 1 LLM call on handoff success, got %d", okFlowLLM.calls.Load())
+	}
+	sawSkip := false
+	for _, ev := range okEvents {
+		if ev.Actions.SkipSummarization {
+			sawSkip = true
+		}
+	}
+	if !sawSkip {
+		t.Fatal("expected SkipSummarization=true after successful escalate_to_human")
 	}
 }

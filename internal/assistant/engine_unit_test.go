@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3"
+	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 )
@@ -132,63 +134,114 @@ func TestResilientRouterCircuitBreakerAndSlots(t *testing.T) {
 	}
 }
 
-func TestPerTurnReadToolDedupMiddleware(t *testing.T) {
-	mw := perTurnReadToolDedupMiddleware()
-	queryTool := MustNewTool("query_order", "read", func(context.Context, struct{}) (string, error) { return "", nil })
-	writeTool := MustNewTool("create_refund", "write", func(context.Context, struct{}) (string, error) { return "", nil })
+func TestGuardrailPluginReadToolDedupInEngine(t *testing.T) {
+	type orderArgs struct {
+		OrderID string `json:"order_id"`
+	}
+	var readCalls, errCalls, writeCalls atomic.Int32
+	var sawDedup atomic.Bool
 
-	calls := 0
-	next := func(context.Context, *ToolInvocationContext) (any, error) {
-		calls++
-		return map[string]any{"order_id": "ORD-10086", "amount_cny": 199.0}, nil
+	queryOrder := MustNewTool("query_order", "read", func(_ context.Context, in orderArgs) (map[string]any, error) {
+		if in.OrderID == "ORD-ERR" {
+			errCalls.Add(1)
+			return nil, errors.New("upstream timeout")
+		}
+		readCalls.Add(1)
+		return map[string]any{"order_id": in.OrderID, "amount_cny": 199.0}, nil
+	})
+	createRefund := MustNewTool("create_refund", "write", func(_ context.Context, in orderArgs) (map[string]any, error) {
+		writeCalls.Add(1)
+		return map[string]any{"order_id": in.OrderID, "status": "ok"}, nil
+	})
+
+	primary := &fakeADKModel{
+		name: "dedup-engine-llm",
+		steps: []fakeADKStep{
+			// 1. First query_order ORD-10086
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{{
+					Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+						{FunctionCall: &genai.FunctionCall{ID: "c1", Name: "query_order", Args: map[string]any{"order_id": "ORD-10086"}}},
+					}},
+					TurnComplete: true,
+				}}, nil
+			},
+			// 2. Duplicate query_order ORD-10086 + distinct ORD-10087
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{{
+					Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+						{FunctionCall: &genai.FunctionCall{ID: "c2", Name: "query_order", Args: map[string]any{"order_id": "ORD-10086"}}},
+						{FunctionCall: &genai.FunctionCall{ID: "c3", Name: "query_order", Args: map[string]any{"order_id": "ORD-10087"}}},
+					}},
+					TurnComplete: true,
+				}}, nil
+			},
+			// 3. Verify dedup response observed, plus run identical write calls (must NOT dedup)
+			func(req *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				for _, c := range req.Contents {
+					for _, p := range c.Parts {
+						if p != nil && p.FunctionResponse != nil && p.FunctionResponse.ID == "c2" {
+							if already, _ := p.FunctionResponse.Response["already_fetched"].(bool); already {
+								sawDedup.Store(true)
+							}
+						}
+					}
+				}
+				return []*model.LLMResponse{{
+					Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+						{FunctionCall: &genai.FunctionCall{ID: "w1", Name: "create_refund", Args: map[string]any{"order_id": "ORD-10086"}}},
+						{FunctionCall: &genai.FunctionCall{ID: "w2", Name: "create_refund", Args: map[string]any{"order_id": "ORD-10086"}}},
+					}},
+					TurnComplete: true,
+				}}, nil
+			},
+			// 4. First failing read tool call (must not be cached for subsequent retry)
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{{
+					Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+						{FunctionCall: &genai.FunctionCall{ID: "e1", Name: "query_order", Args: map[string]any{"order_id": "ORD-ERR"}}},
+					}},
+					TurnComplete: true,
+				}}, nil
+			},
+			// 5. Retry identical failing read tool call sequentially in next step
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{{
+					Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+						{FunctionCall: &genai.FunctionCall{ID: "e2", Name: "query_order", Args: map[string]any{"order_id": "ORD-ERR"}}},
+					}},
+					TurnComplete: true,
+				}}, nil
+			},
+			// 6. Finish
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{{
+					Content:      genai.NewContentFromText("done", genai.RoleModel),
+					TurnComplete: true,
+				}}, nil
+			},
+		},
 	}
 
-	// First call executes next.
-	c1 := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-10086"}`}
-	res1, err := mw(next, t.Context(), c1)
-	if err != nil || calls != 1 {
-		t.Fatalf("first read call: err=%v calls=%d", err, calls)
-	}
-	if _, dedup := res1.(map[string]any)["already_fetched"]; dedup {
-		t.Fatalf("first call must not be marked already_fetched")
-	}
+	engine := NewEngine(mustTestRouter(t, primary, nil, nil), nil)
+	engine.RegisterTool(queryOrder)
+	engine.RegisterTool(createRefund)
 
-	// Identical second call is deduped without invoking next.
-	c2 := &ToolInvocationContext{Tool: queryTool, Arguments: ` {"order_id":"ORD-10086"} `}
-	res2, err := mw(next, t.Context(), c2)
-	if err != nil || calls != 1 {
-		t.Fatalf("duplicate read call: err=%v calls=%d (want 1)", err, calls)
+	for _, err := range engine.RunStream(t.Context(), RunInput{
+		WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "check dedup",
+	}) {
+		if err != nil {
+			t.Fatalf("RunStream unexpected error: %v", err)
+		}
 	}
-	m2, _ := res2.(map[string]any)
-	if already, _ := m2["already_fetched"].(bool); !already {
-		t.Fatalf("expected already_fetched=true on duplicate call, got %+v", res2)
+	if readCalls.Load() != 2 || !sawDedup.Load() {
+		t.Fatalf("readCalls=%d (want 2) sawDedup=%v (want true)", readCalls.Load(), sawDedup.Load())
 	}
-
-	// Different arguments bypass cache.
-	c3 := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-10087"}`}
-	if _, err := mw(next, t.Context(), c3); err != nil || calls != 2 {
-		t.Fatalf("distinct args call: err=%v calls=%d (want 2)", err, calls)
+	if writeCalls.Load() != 2 {
+		t.Fatalf("writeCalls=%d (want 2; writes must not be deduped)", writeCalls.Load())
 	}
-
-	// Write tool is never deduped.
-	w1 := &ToolInvocationContext{Tool: writeTool, Arguments: `{"order_id":"ORD-10086"}`}
-	_, _ = mw(next, t.Context(), w1)
-	_, _ = mw(next, t.Context(), w1)
-	if calls != 4 {
-		t.Fatalf("write tool calls = %d, want 4", calls)
-	}
-
-	// Failed read tool call is not cached.
-	errCalls := 0
-	failNext := func(context.Context, *ToolInvocationContext) (any, error) {
-		errCalls++
-		return nil, errors.New("upstream timeout")
-	}
-	cErr := &ToolInvocationContext{Tool: queryTool, Arguments: `{"order_id":"ORD-ERR"}`}
-	_, _ = mw(failNext, t.Context(), cErr)
-	_, _ = mw(failNext, t.Context(), cErr)
-	if errCalls != 2 {
-		t.Fatalf("errored read calls = %d, want 2 (must not cache errors)", errCalls)
+	if errCalls.Load() != 2 {
+		t.Fatalf("errCalls=%d (want 2; errored calls must not be cached)", errCalls.Load())
 	}
 }
 
@@ -372,8 +425,8 @@ func TestADKLoopEarlyTerminationOnApprovalMiddleware(t *testing.T) {
 	engine.RegisterTool(MustNewTool("create_refund", "Refund", func(_ context.Context, _ refundArgs) (map[string]any, error) {
 		return map[string]any{"status": "should_not_run"}, nil
 	}))
-	engine.RegisterToolMiddleware(func(next ToolHandler, ctx context.Context, call *ToolInvocationContext) (any, error) {
-		if call.Tool.Name() == "create_refund" {
+	engine.SetApprovalGate(func(ctx agent.Context, toolName string, _ map[string]any) (adkruntime.ApprovalDecision, error) {
+		if toolName == "create_refund" {
 			tc, _ := TurnContextFrom(ctx)
 			tc.SetOutcome("awaiting_approval")
 			tc.EmitCustom("APPROVAL_REQUIRED", map[string]any{
@@ -382,10 +435,14 @@ func TestADKLoopEarlyTerminationOnApprovalMiddleware(t *testing.T) {
 				"tool_name":  "create_refund",
 				"amount_cny": 1299.0,
 			})
-			call.Terminate = true
-			return map[string]any{"status": "awaiting_approval"}, nil
+			return adkruntime.ApprovalDecision{
+				Action:     adkruntime.ApprovalActionPendingApproval,
+				ApprovalID: "appr-unit-1",
+				Kind:       "approval",
+				Summary:    "Refund ORD-10087",
+			}, nil
 		}
-		return next(ctx, call)
+		return adkruntime.ApprovalDecision{Action: adkruntime.ApprovalActionAllow}, nil
 	})
 
 	var text strings.Builder
@@ -794,17 +851,39 @@ func TestEmptyModelResponseTriggersFallback(t *testing.T) {
 }
 
 func TestTextLoopSentinelHaltsRepetition(t *testing.T) {
-	s := newTextLoopSentinel()
 	phrase := "请稍等我正在为您核实订单信息，"
-	halted := false
-	for range 8 {
-		if s.Observe(phrase) {
-			halted = true
-			break
+	primary := &fakeADKModel{
+		name: "looping-m",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				resps := make([]*model.LLMResponse, 0, 8)
+				for range 8 {
+					resps = append(resps, &model.LLMResponse{
+						Content: genai.NewContentFromText(phrase, genai.RoleModel),
+						Partial: true,
+					})
+				}
+				return resps, nil
+			},
+		},
+	}
+
+	engine := NewEngine(mustTestRouter(t, primary, nil, nil), nil)
+	var contentEvents int
+	var out strings.Builder
+	for ev, err := range engine.RunStream(t.Context(), RunInput{
+		WorkspaceID: uuid.New(), ConversationID: uuid.New(), UserMessage: "帮我查一下订单",
+	}) {
+		if err != nil {
+			t.Fatalf("RunStream unexpected error: %v", err)
+		}
+		if ev.Type == "TEXT_MESSAGE_CONTENT" {
+			contentEvents++
+			out.WriteString(ev.Delta)
 		}
 	}
-	if !halted {
-		t.Fatalf("expected textLoopSentinel to halt repeated phrase")
+	if contentEvents != 5 || strings.Count(out.String(), phrase) != 5 {
+		t.Fatalf("expected StreamHygieneModel to halt on 6th repetition after 5 emits; events=%d text=%q", contentEvents, out.String())
 	}
 }
 

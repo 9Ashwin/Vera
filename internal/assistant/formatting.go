@@ -63,6 +63,9 @@ func summarizeToolResult(toolName, target string, res any, toolErr error) (strin
 	if m == nil {
 		return target, false
 	}
+	if errStr, ok := m["error"].(string); ok && strings.TrimSpace(errStr) != "" && m["blocked"] != true {
+		return "查询异常", false
+	}
 	if dedup, _ := m["already_fetched"].(bool); dedup {
 		return "", true
 	}

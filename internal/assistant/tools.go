@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/redact"
@@ -79,59 +78,13 @@ func MustNewTool[T any, R any](name, description string, fn func(context.Context
 	}
 }
 
-// ToolInvocationContext carries per-call metadata through the ToolMiddleware chain.
-// Setting Terminate=true halts the ADK agent loop immediately via SkipSummarization.
-type ToolInvocationContext struct {
-	CallID    string
-	Tool      Tool
-	Arguments string
-	RawArgs   json.RawMessage
-	Terminate bool
-}
-
-// ToolHandler executes a single tool invocation.
-type ToolHandler func(ctx context.Context, call *ToolInvocationContext) (any, error)
-
-// ToolMiddleware intercepts tool calls for deduplication, guardrails, approval pauses, or handoff termination.
-type ToolMiddleware func(next ToolHandler, ctx context.Context, call *ToolInvocationContext) (any, error)
-
-// ContextProvider dynamically injects a context block (e.g. RAG policies, SOP skills, visitor memory)
+// ContextProvider dynamically injects a context block (e.g. RAG policies, visitor memory)
 // before the model starts a turn. Returning an empty string omits the block.
 type ContextProvider func(ctx context.Context, userQuery string) (string, error)
 
 func isReadOnlyTool(name string) bool {
-	return name == "query_order" || name == "query_shipping" || name == "load_skill"
-}
-
-// perTurnReadToolDedupMiddleware prevents models from looping on identical read-only tool calls in a single turn.
-// The cache is guarded by a mutex so parallel read-only tool batches can safely execute concurrently.
-func perTurnReadToolDedupMiddleware() ToolMiddleware {
-	var mu sync.Mutex
-	cache := make(map[string]any)
-	return func(next ToolHandler, ctx context.Context, call *ToolInvocationContext) (any, error) {
-		name := call.Tool.Name()
-		if !isReadOnlyTool(name) && !call.Tool.ReadOnly {
-			return next(ctx, call)
-		}
-		key := name + ":" + strings.TrimSpace(call.Arguments)
-		mu.Lock()
-		prev, ok := cache[key]
-		mu.Unlock()
-		if ok {
-			return map[string]any{
-				"already_fetched": true,
-				"notice":          "该只读工具本轮已查询完毕，请直接使用以下已有数据用中文回答客户或执行下一步动作，严禁重复调用。",
-				"data":            prev,
-			}, nil
-		}
-		res, err := next(ctx, call)
-		if err == nil {
-			mu.Lock()
-			cache[key] = res
-			mu.Unlock()
-		}
-		return res, err
-	}
+	return name == "query_order" || name == "query_shipping" ||
+		name == "load_skill" || name == "list_skills" || name == "load_skill_resource"
 }
 
 // encodeToolOutput normalizes, redacts, and truncates tool outputs into ADK map[string]any payloads.
@@ -178,12 +131,8 @@ func truncateToolText(s string, maxRunes int) string {
 	return adkruntime.TruncateToolOutput(s, maxRunes)
 }
 
-// ToADKTool adapts a Vera Tool (with optional middlewares and lifecycle observer) into a native ADK tool.Tool.
-func ToADKTool(
-	t Tool,
-	mws []ToolMiddleware,
-	onOutcome func(callID string, res any, terminated bool, err error),
-) (tool.Tool, error) {
+// ToADKTool adapts a Vera Tool into a native ADK tool.Tool.
+func ToADKTool(t Tool) (tool.Tool, error) {
 	if adkruntime.IsForbiddenToolName(t.Name()) {
 		return nil, fmt.Errorf("%w: %q", adkruntime.ErrForbiddenTool, t.Name())
 	}
@@ -202,21 +151,17 @@ func ToADKTool(
 	}
 	return &veraADKTool{
 		tool: t,
-		mws:  mws,
 		decl: &genai.FunctionDeclaration{
 			Name:                 t.Name(),
 			Description:          t.Description(),
 			ParametersJsonSchema: schemaMap,
 		},
-		onOutcome: onOutcome,
 	}, nil
 }
 
 type veraADKTool struct {
-	tool      Tool
-	mws       []ToolMiddleware
-	decl      *genai.FunctionDeclaration
-	onOutcome func(callID string, res any, terminated bool, err error)
+	tool Tool
+	decl *genai.FunctionDeclaration
 }
 
 var (
@@ -270,32 +215,7 @@ func (a *veraADKTool) Run(ctx agent.Context, args any) (map[string]any, error) {
 		rawArgs = b
 	}
 
-	callID := ctx.FunctionCallID()
-	call := &ToolInvocationContext{
-		CallID:    callID,
-		Tool:      a.tool,
-		Arguments: string(rawArgs),
-		RawArgs:   rawArgs,
-	}
-
-	handler := func(hctx context.Context, c *ToolInvocationContext) (any, error) {
-		return c.Tool.Execute(hctx, c.RawArgs)
-	}
-	for i := len(a.mws) - 1; i >= 0; i-- {
-		mw := a.mws[i]
-		next := handler
-		handler = func(hctx context.Context, c *ToolInvocationContext) (any, error) {
-			return mw(next, hctx, c)
-		}
-	}
-
-	res, err := handler(ctx, call)
-	if a.onOutcome != nil {
-		a.onOutcome(callID, res, call.Terminate, err)
-	}
-	if call.Terminate {
-		ctx.Actions().SkipSummarization = true
-	}
+	res, err := a.tool.Execute(ctx, rawArgs)
 	encoded, _ := encodeToolOutput(res, err)
 	return encoded, nil
 }

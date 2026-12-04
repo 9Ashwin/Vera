@@ -424,19 +424,18 @@ func TestGuardrailPlugin_InjectionStage1Stage2DedupTruncationRedactionAndShellBl
 func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t *testing.T) {
 	ctx := t.Context()
 
-	// 1. Two-tier HITL intercept: Tier 1 Confirmation & Tier 2 Approval must NOT execute mutation,
-	//    and must set SkipSummarization so no extra LLM turn runs.
+	// 1. Two-tier ApprovalGate intercept: Tier 1 Confirmation & Tier 2 Approval must NOT execute mutation,
+	//    must return status="awaiting_approval", and must set SkipSummarization so no extra LLM turn runs.
 	for _, tc := range []struct {
-		name       string
-		action     adkruntime.ApprovalAction
-		wantStatus string
+		name     string
+		action   adkruntime.ApprovalAction
+		wantKind string
 	}{
-		{name: "tier1_confirmation", action: adkruntime.ApprovalActionConfirm, wantStatus: "confirmation_required"},
-		{name: "tier2_approval", action: adkruntime.ApprovalActionPendingApproval, wantStatus: "approval_pending"},
+		{name: "tier1_confirmation", action: adkruntime.ApprovalActionConfirm, wantKind: "confirmation"},
+		{name: "tier2_approval", action: adkruntime.ApprovalActionPendingApproval, wantKind: "approval"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var mutated atomic.Bool
-			var hookFired atomic.Bool
 
 			refundSpec := adkruntime.ToolSpec{
 				Name:             "create_refund",
@@ -483,14 +482,6 @@ func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t 
 					}
 					return adkruntime.ApprovalDecision{Action: adkruntime.ApprovalActionAllow}, nil
 				},
-				Hooks: adkruntime.RuntimeHooks{
-					OnConfirmationRequired: func(_ agent.Context, _, _ string, _ adkruntime.ApprovalDecision) {
-						hookFired.Store(true)
-					},
-					OnApprovalPending: func(_ agent.Context, _, _ string, _ adkruntime.ApprovalDecision) {
-						hookFired.Store(true)
-					},
-				},
 			})
 			if err != nil {
 				t.Fatalf("BuildSupportAgent: %v", err)
@@ -500,9 +491,6 @@ func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t 
 			if mutated.Load() {
 				t.Fatal("mutating tool executed despite HITL intercept")
 			}
-			if !hookFired.Load() {
-				t.Fatal("expected HITL hook to fire")
-			}
 			if fakeLLM.callIndex.Load() != 1 {
 				t.Fatalf("expected exactly 1 LLM call (SkipSummarization), got %d", fakeLLM.callIndex.Load())
 			}
@@ -511,20 +499,87 @@ func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t 
 			for _, ev := range events {
 				if ev.Actions.SkipSummarization {
 					for fr := range ev.FunctionResponses() {
-						if fr.Response["status"] == tc.wantStatus && fr.Response["approval_id"] == "appr-123" {
+						if fr.Response["status"] == "awaiting_approval" &&
+							fr.Response["kind"] == tc.wantKind &&
+							fr.Response["approval_id"] == "appr-123" {
 							foundStatus = true
 						}
 					}
 				}
 			}
 			if !foundStatus {
-				t.Fatalf("expected function response event with SkipSummarization and status=%q", tc.wantStatus)
+				t.Fatalf("expected function response event with SkipSummarization, status=awaiting_approval, and kind=%q", tc.wantKind)
 			}
 		})
 	}
 
-	// 2. escalate_to_human sets SkipSummarization and fires OnHandoff without hallucinating another turn.
-	var handoffFired atomic.Bool
+	// 1b. ApprovalActionDeny returns blocked: true WITHOUT SkipSummarization so the model can reply gracefully.
+	t.Run("deny_does_not_terminate", func(t *testing.T) {
+		var mutated atomic.Bool
+		var observedBlocked bool
+		denyLLM := &scriptedLLM{
+			name: "deny-llm",
+			steps: []func(context.Context, *model.LLMRequest) (*model.LLMResponse, error){
+				func(_ context.Context, _ *model.LLMRequest) (*model.LLMResponse, error) {
+					return &model.LLMResponse{
+						Content: &genai.Content{
+							Role: genai.RoleModel,
+							Parts: []*genai.Part{
+								{FunctionCall: &genai.FunctionCall{ID: "fc-deny", Name: "create_refund", Args: map[string]any{"order_id": "ORD-OTHER"}}},
+							},
+						},
+						TurnComplete: true,
+					}, nil
+				},
+				func(_ context.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
+					for _, c := range req.Contents {
+						for _, p := range c.Parts {
+							if p != nil && p.FunctionResponse != nil {
+								if blocked, _ := p.FunctionResponse.Response["blocked"].(bool); blocked {
+									observedBlocked = true
+								}
+							}
+						}
+					}
+					return &model.LLMResponse{
+						Content:      genai.NewContentFromText("Sorry, that order belongs to another account.", genai.RoleModel),
+						TurnComplete: true,
+					}, nil
+				},
+			},
+		}
+		denyAgent, err := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
+			Model: denyLLM,
+			ToolSpecs: []adkruntime.ToolSpec{{
+				Name: "create_refund",
+				Execute: func(_ context.Context, _ json.RawMessage) (string, error) {
+					mutated.Store(true)
+					return `{}`, nil
+				},
+			}},
+			ApprovalGate: func(_ agent.Context, _ string, _ map[string]any) (adkruntime.ApprovalDecision, error) {
+				return adkruntime.ApprovalDecision{
+					Action:  adkruntime.ApprovalActionDeny,
+					Message: "order belongs to another visitor",
+				}, nil
+			},
+		})
+		if err != nil {
+			t.Fatalf("BuildSupportAgent deny: %v", err)
+		}
+		events := runSingleTurn(t, denyAgent, nil, "refund ORD-OTHER")
+		if mutated.Load() || !observedBlocked || denyLLM.callIndex.Load() != 2 {
+			t.Fatalf("expected blocked=true without SkipSummarization and 2nd LLM reply; mutated=%v observedBlocked=%v calls=%d",
+				mutated.Load(), observedBlocked, denyLLM.callIndex.Load())
+		}
+		for _, ev := range events {
+			if ev.Actions.SkipSummarization {
+				t.Fatal("ApprovalActionDeny must NOT set SkipSummarization")
+			}
+		}
+	})
+
+	// 2. escalate_to_human sets SkipSummarization on success, and does NOT set it on encoded {"error": ...}.
 	handoffLLM := &scriptedLLM{
 		name: "handoff-llm",
 		steps: []func(context.Context, *model.LLMRequest) (*model.LLMResponse, error){
@@ -558,23 +613,66 @@ func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t 
 				},
 			},
 		},
-		Hooks: adkruntime.RuntimeHooks{
-			OnHandoff: func(_ agent.Context, _, toolName string, res map[string]any) {
-				if toolName == "escalate_to_human" && res["handoff_id"] == "ho-99" {
-					handoffFired.Store(true)
-				}
-			},
-		},
 	})
 	if err != nil {
 		t.Fatalf("BuildSupportAgent handoff: %v", err)
 	}
-	runSingleTurn(t, handoffAgent, nil, "transfer me to a human")
-	if !handoffFired.Load() {
-		t.Fatal("expected OnHandoff hook to fire")
-	}
+	handoffEvents := runSingleTurn(t, handoffAgent, nil, "transfer me to a human")
 	if handoffLLM.callIndex.Load() != 1 {
 		t.Fatalf("expected 1 LLM call on handoff, got %d", handoffLLM.callIndex.Load())
+	}
+	sawHandoffSkip := false
+	for _, ev := range handoffEvents {
+		if ev.Actions.SkipSummarization {
+			sawHandoffSkip = true
+		}
+	}
+	if !sawHandoffSkip {
+		t.Fatal("expected escalate_to_human success to set SkipSummarization=true")
+	}
+
+	handoffErrLLM := &scriptedLLM{
+		name: "handoff-err-llm",
+		steps: []func(context.Context, *model.LLMRequest) (*model.LLMResponse, error){
+			func(_ context.Context, _ *model.LLMRequest) (*model.LLMResponse, error) {
+				return &model.LLMResponse{
+					Content: &genai.Content{
+						Role: genai.RoleModel,
+						Parts: []*genai.Part{
+							{FunctionCall: &genai.FunctionCall{ID: "fc-esc-err", Name: "escalate_to_human", Args: map[string]any{"reason": "err"}}},
+						},
+					},
+					TurnComplete: true,
+				}, nil
+			},
+			func(_ context.Context, _ *model.LLMRequest) (*model.LLMResponse, error) {
+				return &model.LLMResponse{
+					Content:      genai.NewContentFromText("Please try again shortly.", genai.RoleModel),
+					TurnComplete: true,
+				}, nil
+			},
+		},
+	}
+	handoffErrAgent, err := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
+		Model: handoffErrLLM,
+		ToolSpecs: []adkruntime.ToolSpec{{
+			Name: "escalate_to_human",
+			Execute: func(_ context.Context, _ json.RawMessage) (string, error) {
+				return `{"error":"db unavailable"}`, nil
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("BuildSupportAgent handoff err: %v", err)
+	}
+	errEvents := runSingleTurn(t, handoffErrAgent, nil, "transfer me to a human")
+	if handoffErrLLM.callIndex.Load() != 2 {
+		t.Fatalf("expected 2 LLM calls when escalate_to_human returns encoded error, got %d", handoffErrLLM.callIndex.Load())
+	}
+	for _, ev := range errEvents {
+		if ev.Actions.SkipSummarization {
+			t.Fatal("escalate_to_human must NOT set SkipSummarization when result contains error")
+		}
 	}
 
 	// 3. Copilot & Judge ModeSingleTurn agents accept JSON prompts with literal braces cleanly.
@@ -639,7 +737,7 @@ func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t 
 		t.Fatal("expected error loading unknown app")
 	}
 
-	// 5. Workspace API tools gated behind ADK toolsearch (search_tools advertised up front).
+	// 5. Workspace API tools gated behind ADK toolsearch & read-only profile filtering.
 	apiTool, err := adkruntime.NewToolAdapter(adkruntime.ToolSpec{
 		Name:        "crm_lookup_vip",
 		Description: "Look up VIP membership tier in workspace CRM",
@@ -648,6 +746,15 @@ func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t 
 	})
 	if err != nil {
 		t.Fatalf("NewToolAdapter crm_lookup_vip: %v", err)
+	}
+	mutatingAPITool, err := adkruntime.NewToolAdapter(adkruntime.ToolSpec{
+		Name:        "crm_write_note",
+		Description: "Write a customer note into CRM",
+		ReadOnly:    false,
+		Execute:     func(context.Context, json.RawMessage) (string, error) { return `{"ok":true}`, nil },
+	})
+	if err != nil {
+		t.Fatalf("NewToolAdapter crm_write_note: %v", err)
 	}
 	var seenSearchTools bool
 	searchCheckLLM := &scriptedLLM{
@@ -658,6 +765,31 @@ func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t 
 					seenSearchTools = true
 				}
 				return &model.LLMResponse{
+					Content: &genai.Content{
+						Role: genai.RoleModel,
+						Parts: []*genai.Part{
+							{FunctionCall: &genai.FunctionCall{ID: "fc-search", Name: "search_tools", Args: map[string]any{"query": "crm"}}},
+						},
+					},
+					TurnComplete: true,
+				}, nil
+			},
+			func(_ context.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
+				// On read-only profile (no create_refund/create_return), only crm_lookup_vip should be returned, not crm_write_note.
+				for _, c := range req.Contents {
+					for _, p := range c.Parts {
+						if p != nil && p.FunctionResponse != nil {
+							raw, _ := json.Marshal(p.FunctionResponse.Response)
+							if !strings.Contains(string(raw), "crm_lookup_vip") {
+								t.Fatalf("expected search_tools result to surface read-only crm_lookup_vip, got: %s", raw)
+							}
+							if strings.Contains(string(raw), "crm_write_note") {
+								t.Fatalf("read-only profile must exclude mutating crm_write_note from toolsearch, got: %s", raw)
+							}
+						}
+					}
+				}
+				return &model.LLMResponse{
 					Content:      genai.NewContentFromText("ok", genai.RoleModel),
 					TurnComplete: true,
 				}, nil
@@ -666,7 +798,8 @@ func TestAgentFactory_HITLConfirmationApprovalHandoffCopilotJudgeAndAppLoader(t 
 	}
 	searchAgent, err := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
 		Model:             searchCheckLLM,
-		WorkspaceAPITools: []tool.Tool{apiTool},
+		AllowedTools:      []string{"query_order", "escalate_to_human"},
+		WorkspaceAPITools: []tool.Tool{apiTool, mutatingAPITool},
 		EnableToolSearch:  true,
 	})
 	if err != nil {

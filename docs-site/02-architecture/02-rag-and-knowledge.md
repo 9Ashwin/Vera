@@ -22,9 +22,9 @@ flowchart TD
 
 ## 关键工程特性
 
-1. **显式上下文注入与渐进式 SOP 技能（`internal/knowledge/rag_context.go`）**：
-   - 通过 `RegisterProviders` 注册 RAG `assistant.ContextProvider`、内嵌 `skills/*/SKILL.md` 目录摘要 `ContextProvider` 与按需读取工具 `load_skill`（基于 `assistant.MustNewTool`）。
-   - 每轮仅在系统消息中注入轻量技能名称与简介；仅当问题命中退换货、物流异常或开票等流程时，模型才按需调用 `load_skill` 拉取完整 SOP，显著节省上下文 Token。
+1. **显式上下文注入与渐进式 SOP 技能（`internal/knowledge/rag_context.go` + `internal/adkruntime/skill_source.go`）**：
+   - 通过 `RegisterProviders` 注册混合 RAG `assistant.ContextProvider`；内嵌与工作空间可编辑 `SKILL.md` Playbooks 则统一经由 `MergedSkillSource` 接入 ADK 原生 `skilltoolset`（自动向模型声明轻量目录摘要并注册 `list_skills` / `load_skill` / `load_skill_resource`）。
+   - 每轮仅在系统指令中附带轻量技能列表（`<available_skills>`）；仅当问题命中退换货、物流异常或开票等流程时，模型才按需调用 `load_skill` 拉取完整 SOP，显著节省上下文 Token。
    - 结合 `internal/memory/service.go` 的 `NewContextProvider()`，跨会话访客画像按需注入而无需侵入核心模型循环。
 2. **双引擎中文 PDF、多格式文档与公网 URL 抓取解析**：
    - 支持上传 **PDF / DOCX / XLSX / CSV / Markdown / TXT**，并支持通过 `POST /api/v1/desk/knowledge/import-url` 直接抓取公网帮助中心或政策网页自动清洗转 Markdown 入库。

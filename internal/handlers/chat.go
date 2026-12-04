@@ -563,11 +563,6 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		if len(activeProfile.AllowedTools) > 0 {
 			allowedTools = activeProfile.AllowedTools
 		}
-		if h.opsProSvc != nil {
-			if skillsBlock := h.opsProSvc.BuildActiveSkillsPrompt(r.Context(), p.WorkspaceID, activeProfile.SkillSlugs); skillsBlock != "" {
-				customInstructions += skillsBlock
-			}
-		}
 	}
 
 	runCtx := r.Context()

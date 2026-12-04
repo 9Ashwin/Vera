@@ -2,6 +2,7 @@ package opspro
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -16,10 +17,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/adk/v2/tool"
 )
 
 // ListAPIToolGroups lists declarative no-code HTTP API tool groups configured for workspaceID.
@@ -260,4 +263,75 @@ func (s *Service) TestAPITool(ctx context.Context, workspaceID, groupID uuid.UUI
 		RequestURL: targetURL,
 		Response:   string(raw),
 	}, nil
+}
+
+// BuildWorkspaceADKTools converts all enabled workspace HTTP API Tool Groups into native ADK
+// tool.Tool instances backed by s.TestAPITool so they can be registered via ADK toolsearch.
+func (s *Service) BuildWorkspaceADKTools(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error) {
+	groups, err := s.ListAPIToolGroups(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []tool.Tool
+	seen := make(map[string]bool)
+	for _, g := range groups {
+		if !g.Enabled {
+			continue
+		}
+		groupUUID, pErr := uuid.Parse(g.ID)
+		if pErr != nil {
+			continue
+		}
+		for _, spec := range g.Tools {
+			toolName := strings.TrimSpace(spec.Name)
+			if toolName == "" || seen[toolName] || adkruntime.IsForbiddenToolName(toolName) {
+				continue
+			}
+			seen[toolName] = true
+
+			var rawSchema json.RawMessage
+			if len(spec.InputSchema) > 0 {
+				rawSchema, _ = json.Marshal(spec.InputSchema)
+			}
+
+			method := spec.Method
+			endpointPath := spec.Path
+			desc := cmp.Or(strings.TrimSpace(spec.Description), toolName)
+			readOnly := spec.ReadOnly
+
+			adapted, aErr := adkruntime.NewToolAdapter(adkruntime.ToolSpec{
+				Name:             toolName,
+				Description:      desc,
+				JSONSchema:       rawSchema,
+				ReadOnly:         readOnly,
+				RequiresApproval: false,
+				Execute: func(execCtx context.Context, rawArgs json.RawMessage) (string, error) {
+					var params map[string]any
+					if len(rawArgs) > 0 {
+						if jErr := json.Unmarshal(rawArgs, &params); jErr != nil {
+							return "", fmt.Errorf("invalid arguments for workspace api tool %s: %w", toolName, jErr)
+						}
+					}
+					res, tErr := s.TestAPITool(execCtx, workspaceID, groupUUID, method, endpointPath, params)
+					if tErr != nil {
+						res = APIToolTestResult{
+							OK:          false,
+							ErrorDetail: tErr.Error(),
+						}
+					}
+					encoded, mErr := json.Marshal(res)
+					if mErr != nil {
+						return "", mErr
+					}
+					return string(encoded), nil
+				},
+			})
+			if aErr != nil {
+				return nil, aErr
+			}
+			out = append(out, adapted)
+		}
+	}
+	return out, nil
 }

@@ -460,7 +460,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
                   call_id: evt.toolCallId ?? String(prev.length),
                   name: evt.toolCallName,
                   target,
-                  internal: evt.toolCallName === 'load_skill',
+                  internal:
+                    evt.toolCallName === 'load_skill' ||
+                    evt.toolCallName === 'list_skills' ||
+                    evt.toolCallName === 'load_skill_resource',
                   status: 'running',
                 },
               ])

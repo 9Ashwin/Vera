@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -478,4 +481,163 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 		}
 		_ = time.Now()
 	})
+}
+
+func TestV2MainChatUnifiedSkillToolsetAndToolSearch(t *testing.T) {
+	ctx := t.Context()
+
+	var (
+		capMu         sync.Mutex
+		capturedMsgs  string
+		capturedTools []string
+	)
+	captureLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model    string `json:"model"`
+			Messages []struct {
+				Role    string `json:"role"`
+				Content any    `json:"content"`
+			} `json:"messages"`
+			Tools []struct {
+				Type     string `json:"type"`
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		var msgBuf strings.Builder
+		for _, m := range req.Messages {
+			fmt.Fprintf(&msgBuf, "[%s] %v\n", m.Role, m.Content)
+		}
+		toolNames := make([]string, 0, len(req.Tools))
+		for _, tl := range req.Tools {
+			if tl.Function.Name != "" {
+				toolNames = append(toolNames, tl.Function.Name)
+			}
+		}
+		capMu.Lock()
+		capturedMsgs = msgBuf.String()
+		capturedTools = toolNames
+		capMu.Unlock()
+
+		w.Header().Set("Content-Type", "text/event-stream")
+		c1 := mustJSON(map[string]any{
+			"id": "u1", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
+			"choices": []map[string]any{{"index": 0, "delta": map[string]any{"role": "assistant", "content": "已查询会员保修政策。"}, "finish_reason": nil}},
+		})
+		c2 := mustJSON(map[string]any{
+			"id": "u1", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
+			"choices": []map[string]any{{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
+		})
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: [DONE]\n\n", c1, c2)
+	}))
+	t.Cleanup(captureLLM.Close)
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	requireInfra(t, cfg)
+	cfg.LLMBaseURL = captureLLM.URL + "/v1"
+	cfg.LLMAPIKey = "test-key"
+	cfg.LLMPrimaryModel = "unified-chat-model"
+	cfg.LLMFastModel = ""
+	cfg.LLMFallbackModel = ""
+	cfg.LLMEmbedModel = ""
+	cfg.LLMRerankModel = ""
+
+	app, err := boot.New(ctx, cfg)
+	if err != nil {
+		t.Fatalf("boot.New: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+	_ = app.Redis.Del(ctx, "rl:visitor_token:127.0.0.1").Err()
+
+	ts := httptest.NewServer(app.Handler)
+	t.Cleanup(ts.Close)
+
+	adminToken := loginPhase2Admin(t, app.Handler)
+	deskHdr := map[string]string{"Authorization": "Bearer " + adminToken}
+	suffix := uuid.NewString()[:8]
+
+	// 1. Upsert a dynamic workspace SOP skill and register cleanup.
+	skillSlug := "warranty-e2e-" + suffix
+	skillRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/workspace-skills", map[string]any{
+		"slug":        skillSlug,
+		"name":        "Extended Warranty E2E",
+		"description": "Verify extended hardware warranty eligibility in E2E test",
+		"content":     "Step 1: Confirm purchase date within 365 days.",
+	}, deskHdr)
+	if skillRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/desk/workspace-skills = %d %s", skillRec.Code, skillRec.Body.String())
+	}
+	var createdSkill struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(skillRec.Body.Bytes(), &createdSkill)
+	t.Cleanup(func() {
+		if id, err := uuid.Parse(createdSkill.ID); err == nil {
+			_, _ = app.Pool.Exec(context.Background(), `DELETE FROM workspace_skills WHERE id = $1`, pgtype.UUID{Bytes: id, Valid: true})
+		}
+	})
+
+	// 2. Upsert an enabled workspace HTTP API tool group and register cleanup.
+	toolName := "crm_vip_tier_" + suffix
+	groupRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/api-tool-groups", map[string]any{
+		"name":        "CRM E2E Group " + suffix,
+		"base_url":    "http://127.0.0.1:9999",
+		"auth_kind":   "none",
+		"description": "Workspace CRM lookup",
+		"tools": []map[string]any{
+			{
+				"name":        toolName,
+				"method":      "GET",
+				"path":        "/vip",
+				"description": "Look up VIP membership tier",
+				"read_only":   true,
+			},
+		},
+	}, deskHdr)
+	if groupRec.Code != http.StatusCreated && groupRec.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/desk/api-tool-groups = %d %s", groupRec.Code, groupRec.Body.String())
+	}
+	var createdGroup struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(groupRec.Body.Bytes(), &createdGroup)
+	t.Cleanup(func() {
+		if id, err := uuid.Parse(createdGroup.ID); err == nil {
+			_, _ = app.Pool.Exec(context.Background(), `DELETE FROM api_tool_groups WHERE id = $1`, pgtype.UUID{Bytes: id, Valid: true})
+		}
+	})
+
+	// 3. Issue temporary visitor token & run main /chat SSE turn.
+	visExt := "v2-unified-visitor-" + suffix
+	visTok := issueVisitorToken(t, ts.URL, visExt)
+	t.Cleanup(func() {
+		_, _ = app.Pool.Exec(context.Background(), `DELETE FROM visitors WHERE external_id = $1`, visExt)
+	})
+	convID := createVisitorConv(t, ts.URL, visTok.Token)
+	_ = sendMessageAndReadSSE(t, ts.URL, visTok.Token, convID, "请问我的延保怎么查？")
+
+	capMu.Lock()
+	msgs := capturedMsgs
+	tools := slices.Clone(capturedTools)
+	capMu.Unlock()
+
+	for _, want := range []string{"<available_skills>", skillSlug} {
+		if !strings.Contains(msgs, want) {
+			t.Fatalf("expected main /chat LLM messages to contain %q via ADK skilltoolset; got:\n%s", want, msgs)
+		}
+	}
+	for _, wantTool := range []string{"list_skills", "load_skill", "load_skill_resource", "search_tools"} {
+		if !slices.Contains(tools, wantTool) {
+			t.Fatalf("expected main /chat declared tools to include %q, got %v", wantTool, tools)
+		}
+	}
+	if slices.Contains(tools, toolName) {
+		t.Fatalf("expected workspace API tool %q to be gated behind search_tools rather than declared up front, got %v", toolName, tools)
+	}
 }

@@ -221,21 +221,8 @@ type ApprovalDecision struct {
 	Payload    map[string]any
 }
 
-// OwnershipChecker validates buyer/workspace ownership before executing a tool call.
-type OwnershipChecker func(ctx agent.Context, toolName string, args map[string]any) error
-
 // ApprovalGate evaluates two-tier HITL requirements before executing a tool call.
 type ApprovalGate func(ctx agent.Context, toolName string, args map[string]any) (ApprovalDecision, error)
-
-// RuntimeHooks exposes structured lifecycle callbacks so Wave 2 can map ADK events directly
-// onto Vera's AGUIEvent SSE protocol (tool_call, tool_result, confirmation_required, approval_pending, handoff).
-type RuntimeHooks struct {
-	OnToolCall             func(ctx agent.Context, callID, toolName string, args map[string]any)
-	OnToolResult           func(ctx agent.Context, callID, toolName string, result map[string]any, err error)
-	OnConfirmationRequired func(ctx agent.Context, callID, toolName string, decision ApprovalDecision)
-	OnApprovalPending      func(ctx agent.Context, callID, toolName string, decision ApprovalDecision)
-	OnHandoff              func(ctx agent.Context, callID, toolName string, result map[string]any)
-}
 
 // SupportAgentConfig configures declarative construction of Vera's customer-service LLM agent.
 type SupportAgentConfig struct {
@@ -252,9 +239,7 @@ type SupportAgentConfig struct {
 	EnableToolSearch      bool
 	ToolSearchMaxResults  int
 	Toolsets              []tool.Toolset
-	OwnershipChecker      OwnershipChecker
 	ApprovalGate          ApprovalGate
-	Hooks                 RuntimeHooks
 	HandoffToolNames      []string
 	GenerateContentConfig *genai.GenerateContentConfig
 	BeforeToolCallbacks   []llmagent.BeforeToolCallback
@@ -263,7 +248,7 @@ type SupportAgentConfig struct {
 
 // BuildSupportAgent constructs a declarative single-hop customer-service LLMAgent (ModeChat)
 // with profile allowlisting, shell-tool rejection, skilltoolset, optional toolsearch for
-// workspace API tools, ownership & two-tier HITL callbacks, and deterministic handoff stop.
+// workspace API tools, two-tier approval gate, and deterministic handoff stop.
 func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent, error) {
 	if cfg.Model == nil {
 		return nil, errors.New("adkruntime: support agent model is required")
@@ -324,6 +309,7 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 	}
 
 	if len(cfg.WorkspaceAPITools) > 0 {
+		profileAllowsWrites := allowSet != nil && (allowSet["create_refund"] || allowSet["create_return"])
 		filteredAPI := make([]tool.Tool, 0, len(cfg.WorkspaceAPITools))
 		gatedNames := make([]string, 0, len(cfg.WorkspaceAPITools))
 		for _, t := range cfg.WorkspaceAPITools {
@@ -333,8 +319,11 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 			if IsForbiddenToolName(t.Name()) {
 				return nil, fmt.Errorf("%w: workspace API tool %q is forbidden", ErrForbiddenTool, t.Name())
 			}
-			if allowSet != nil && !allowSet[t.Name()] {
-				continue
+			if allowSet != nil && !profileAllowsWrites && !allowSet[t.Name()] {
+				ro, ok := t.(ReadOnlyTool)
+				if !ok || !ro.IsReadOnly() {
+					continue
+				}
 			}
 			filteredAPI = append(filteredAPI, t)
 			gatedNames = append(gatedNames, t.Name())
@@ -367,11 +356,11 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 	}
 
 	beforeCallbacks := make([]llmagent.BeforeToolCallback, 0, 1+len(cfg.BeforeToolCallbacks))
-	beforeCallbacks = append(beforeCallbacks, buildSupportBeforeToolCallback(cfg.OwnershipChecker, cfg.ApprovalGate, cfg.Hooks))
+	beforeCallbacks = append(beforeCallbacks, buildSupportBeforeToolCallback(cfg.ApprovalGate))
 	beforeCallbacks = append(beforeCallbacks, cfg.BeforeToolCallbacks...)
 
 	afterCallbacks := make([]llmagent.AfterToolCallback, 0, 1+len(cfg.AfterToolCallbacks))
-	afterCallbacks = append(afterCallbacks, buildSupportAfterToolCallback(handoffSet, cfg.Hooks))
+	afterCallbacks = append(afterCallbacks, buildSupportAfterToolCallback(handoffSet))
 	afterCallbacks = append(afterCallbacks, cfg.AfterToolCallbacks...)
 
 	instructionProvider := cfg.InstructionProvider
@@ -398,11 +387,7 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 	})
 }
 
-func buildSupportBeforeToolCallback(
-	ownership OwnershipChecker,
-	approval ApprovalGate,
-	hooks RuntimeHooks,
-) llmagent.BeforeToolCallback {
+func buildSupportBeforeToolCallback(approval ApprovalGate) llmagent.BeforeToolCallback {
 	return func(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
 		if t == nil {
 			return nil, nil
@@ -411,100 +396,68 @@ func buildSupportBeforeToolCallback(
 		if IsForbiddenToolName(toolName) {
 			return nil, fmt.Errorf("%w: %q", ErrForbiddenTool, toolName)
 		}
-		callID := ctx.FunctionCallID()
-		if hooks.OnToolCall != nil {
-			hooks.OnToolCall(ctx, callID, toolName, args)
+
+		if approval == nil {
+			return nil, nil
 		}
 
-		if ownership != nil {
-			if err := ownership(ctx, toolName, args); err != nil {
-				return map[string]any{
-					"status": "ownership_denied",
-					"error":  err.Error(),
-				}, nil
-			}
+		decision, err := approval(ctx, toolName, args)
+		if err != nil {
+			return nil, err
 		}
 
-		if approval != nil {
-			decision, err := approval(ctx, toolName, args)
-			if err != nil {
-				return nil, err
+		switch decision.Action {
+		case "", ApprovalActionAllow:
+			return nil, nil
+
+		case ApprovalActionDeny:
+			return map[string]any{
+				"blocked": true,
+				"error":   cmp.Or(decision.Message, "Action denied by workspace policy."),
+			}, nil
+
+		case ApprovalActionConfirm, ApprovalActionPendingApproval:
+			ctx.Actions().SkipSummarization = true
+			defaultKind := "confirmation"
+			if decision.Action == ApprovalActionPendingApproval {
+				defaultKind = "approval"
 			}
-			switch decision.Action {
-			case "", ApprovalActionAllow:
-				return nil, nil
-
-			case ApprovalActionDeny:
-				return map[string]any{
-					"status":  "denied",
-					"message": cmp.Or(decision.Message, "Action denied by workspace policy."),
-				}, nil
-
-			case ApprovalActionConfirm:
-				if confirmation := ctx.ToolConfirmation(); confirmation != nil {
-					if !confirmation.Confirmed {
-						return map[string]any{
-							"status":  "rejected",
-							"message": "Customer rejected the requested action.",
-						}, nil
-					}
-					return nil, nil
-				}
-				hint := cmp.Or(decision.Summary, decision.Message, fmt.Sprintf("Confirm execution of %s", toolName))
-				if callID != "" {
-					_ = ctx.RequestConfirmation(hint, decision.Payload)
-				}
-				ctx.Actions().SkipSummarization = true
-				if hooks.OnConfirmationRequired != nil {
-					hooks.OnConfirmationRequired(ctx, callID, toolName, decision)
-				}
-				return map[string]any{
-					"status":      "confirmation_required",
-					"approval_id": decision.ApprovalID,
-					"kind":        cmp.Or(decision.Kind, "confirmation"),
-					"summary":     decision.Summary,
-					"message":     cmp.Or(decision.Message, hint),
-					"payload":     decision.Payload,
-				}, nil
-
-			case ApprovalActionPendingApproval:
-				ctx.Actions().SkipSummarization = true
-				if hooks.OnApprovalPending != nil {
-					hooks.OnApprovalPending(ctx, callID, toolName, decision)
-				}
-				return map[string]any{
-					"status":      "approval_pending",
-					"approval_id": decision.ApprovalID,
-					"kind":        cmp.Or(decision.Kind, "approval"),
-					"summary":     decision.Summary,
-					"message":     cmp.Or(decision.Message, "Submitted for operator approval."),
-					"payload":     decision.Payload,
-				}, nil
+			kind := cmp.Or(decision.Kind, defaultKind)
+			res := map[string]any{
+				"status":      "awaiting_approval",
+				"approval_id": decision.ApprovalID,
+				"kind":        kind,
+				"summary":     decision.Summary,
+				"message":     cmp.Or(decision.Message, decision.Summary),
 			}
+			if decision.Payload != nil {
+				res["payload"] = decision.Payload
+			}
+			return res, nil
 		}
 
 		return nil, nil
 	}
 }
 
-func buildSupportAfterToolCallback(handoffTools map[string]bool, hooks RuntimeHooks) llmagent.AfterToolCallback {
+func buildSupportAfterToolCallback(handoffTools map[string]bool) llmagent.AfterToolCallback {
 	return func(ctx agent.Context, t tool.Tool, _ map[string]any, result map[string]any, err error) (map[string]any, error) {
 		if t == nil {
 			return nil, nil
 		}
-		toolName := t.Name()
-		callID := ctx.FunctionCallID()
-		if hooks.OnToolResult != nil {
-			hooks.OnToolResult(ctx, callID, toolName, result, err)
-		}
-		if err == nil && handoffTools[toolName] {
+		if err == nil && handoffTools[t.Name()] && !hasEncodedToolError(result) {
 			ctx.Actions().SkipSummarization = true
-			if hooks.OnHandoff != nil {
-				hooks.OnHandoff(ctx, callID, toolName, result)
-			}
 		}
 		return nil, nil
 	}
+}
+
+func hasEncodedToolError(result map[string]any) bool {
+	if result == nil {
+		return false
+	}
+	errStr, ok := result["error"].(string)
+	return ok && strings.TrimSpace(errStr) != ""
 }
 
 // NewCopilotAgent creates a ModeSingleTurn ADK LLMAgent for Operator Copilot reply drafts & summaries.
