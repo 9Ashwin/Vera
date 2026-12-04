@@ -11,13 +11,14 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/9Ashwin/vera/internal/netguard"
 )
 
 const (
@@ -31,10 +32,8 @@ const (
 
 const (
 	defaultHTTPTimeout    = 15 * time.Second
-	defaultDialTimeout    = 5 * time.Second
 	maxOutboundRespBytes  = 64 << 10 // 64 KiB
 	maxDownloadFileBytes  = 20 << 20 // 20 MiB
-	maxOutboundRedirects  = 5
 	defaultMaxErrorLength = 1024
 )
 
@@ -410,72 +409,24 @@ func NormalizeChannelType(channelType string) string {
 	return strings.ToLower(strings.TrimSpace(channelType))
 }
 
-var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+func outboundSSRFPolicy() netguard.Policy {
+	policy := netguard.PublicHTTP
+	policy.WrapError = func(code string, err error) error {
+		return NewNonRetryableError(code, 0, err)
+	}
+	return policy
+}
 
 // ValidatePublicIP rejects loopback, private RFC1918, link-local (including cloud metadata 169.254.169.254),
 // CGNAT, multicast, unspecified, and IPv6 ULA addresses to prevent SSRF attacks.
 func ValidatePublicIP(ip net.IP) error {
-	if ip == nil {
-		return errors.New("empty IP address")
-	}
-	addr, ok := netip.AddrFromSlice(ip)
-	if !ok {
-		return errors.New("invalid IP address")
-	}
-	addr = addr.Unmap()
-	if addr.IsLoopback() ||
-		addr.IsPrivate() ||
-		addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() ||
-		addr.IsMulticast() ||
-		addr.IsUnspecified() ||
-		addr.IsInterfaceLocalMulticast() {
-		return fmt.Errorf("blocked non-public IP address: %s", addr.String())
-	}
-	if cgnatPrefix.Contains(addr) {
-		return fmt.Errorf("blocked CGNAT IP address: %s", addr.String())
-	}
-	return nil
+	return netguard.ValidatePublicIP(ip)
 }
 
 // ValidateOutboundURL verifies rawURL uses http(s), does not target local/internal hostnames,
 // and resolves exclusively to public routable IP addresses.
 func ValidateOutboundURL(ctx context.Context, rawURL string) (*url.URL, error) {
-	trimmed := strings.TrimSpace(rawURL)
-	if trimmed == "" {
-		return nil, errors.New("target URL is required")
-	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil || !parsed.IsAbs() {
-		return nil, errors.New("target URL must be an absolute http(s) URL")
-	}
-	scheme := strings.ToLower(parsed.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return nil, errors.New("only http and https URLs are supported")
-	}
-	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
-	if host == "" {
-		return nil, errors.New("URL hostname is required")
-	}
-	if host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".localhost") {
-		return nil, errors.New("local or internal hostnames are not allowed")
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if err := ValidatePublicIP(ip); err != nil {
-			return nil, err
-		}
-		return parsed, nil
-	}
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil || len(ips) == 0 {
-		return nil, fmt.Errorf("unable to resolve target hostname %q", host)
-	}
-	for _, ipa := range ips {
-		if err := ValidatePublicIP(ipa.IP); err != nil {
-			return nil, err
-		}
-	}
-	return parsed, nil
+	return netguard.ValidateURL(ctx, rawURL, netguard.PublicHTTP)
 }
 
 // NewSSRFSafeHTTPClient builds an *http.Client that blocks loopback, RFC1918, link-local,
@@ -484,43 +435,7 @@ func NewSSRFSafeHTTPClient(timeout time.Duration) *http.Client {
 	if timeout <= 0 {
 		timeout = defaultHTTPTimeout
 	}
-	dialer := &net.Dialer{Timeout: defaultDialTimeout}
-	transport := &http.Transport{
-		Proxy: nil,
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil || len(ips) == 0 {
-				return nil, fmt.Errorf("resolve %s: %w", host, err)
-			}
-			var safeIP net.IP
-			for _, ipa := range ips {
-				if err := ValidatePublicIP(ipa.IP); err != nil {
-					return nil, NewNonRetryableError("ssrf_blocked", 0, err)
-				}
-				if safeIP == nil {
-					safeIP = ipa.IP
-				}
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(safeIP.String(), port))
-		},
-	}
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= maxOutboundRedirects {
-				return NewNonRetryableError("too_many_redirects", 0, errors.New("too many redirects"))
-			}
-			if _, err := ValidateOutboundURL(req.Context(), req.URL.String()); err != nil {
-				return NewNonRetryableError("ssrf_blocked", 0, err)
-			}
-			return nil
-		},
-	}
+	return netguard.NewHTTPClient(outboundSSRFPolicy(), timeout)
 }
 
 // httpSender encapsulates outbound HTTP calls with SSRF validation enabled whenever using the default client.

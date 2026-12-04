@@ -51,6 +51,7 @@ type GuardrailConfig struct {
 	FastModel                   model.LLM
 	Stage2Timeout               time.Duration
 	Stage2FailClosed            bool
+	SkipInputInjectionCheck     bool
 	MaxToolOutputChars          int
 	Redact                      RedactFunc
 	ReadOnlyTools               map[string]bool
@@ -372,6 +373,9 @@ func NewGuardrailPlugin(cfg GuardrailConfig) (*plugin.Plugin, error) {
 }
 
 func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Content, error) {
+	if g.cfg.SkipInputInjectionCheck {
+		return nil, nil
+	}
 	text := extractTextFromContent(invCtx.UserContent())
 	if text == "" {
 		return nil, nil
@@ -381,7 +385,7 @@ func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Conte
 		if g.cfg.OnInjectionBlocked != nil {
 			g.cfg.OnInjectionBlocked(invCtx, text, 1)
 		}
-		return genai.NewContentFromText(selectSafeDeflection(text), genai.RoleModel), nil
+		return genai.NewContentFromText(SelectSafeDeflection(text), genai.RoleModel), nil
 	}
 
 	if g.cfg.FastModel != nil && IsSuspiciousForSemanticCheck(text) {
@@ -389,7 +393,7 @@ func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Conte
 			if g.cfg.OnInjectionBlocked != nil {
 				g.cfg.OnInjectionBlocked(invCtx, text, 2)
 			}
-			return genai.NewContentFromText(selectSafeDeflection(text), genai.RoleModel), nil
+			return genai.NewContentFromText(SelectSafeDeflection(text), genai.RoleModel), nil
 		}
 	}
 	return nil, nil
@@ -708,14 +712,16 @@ func extractTextFromContent(c *genai.Content) string {
 	return strings.TrimSpace(sb.String())
 }
 
-func selectSafeDeflection(text string) string {
-	if isLikelyEnglish(text) {
+// SelectSafeDeflection returns the English or Chinese safe deflection reply matching text's script.
+func SelectSafeDeflection(text string) string {
+	if IsLikelyEnglish(text) {
 		return safeDeflectionEN
 	}
 	return safeDeflectionZH
 }
 
-func isLikelyEnglish(text string) bool {
+// IsLikelyEnglish reports whether text contains Latin letters and no CJK Han characters.
+func IsLikelyEnglish(text string) bool {
 	latin, cjk := 0, 0
 	for _, r := range text {
 		switch {

@@ -26,6 +26,7 @@ type Dependencies struct {
 	OpsPro                     *handlers.OpsProHandler
 	V2Desk                     *handlers.V2DeskHandler
 	EmbedChannels              *handlers.EmbedChannelHandler
+	Storefront                 *handlers.StorefrontHandler
 	ADKHandler                 http.Handler
 	A2AHandler                 http.Handler
 	AgentCardHandler           http.Handler
@@ -100,6 +101,24 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Post("/auth/invitations/{token}/accept", deps.Auth.AcceptInvitation)
 		})
 		r.Get("/visitor/demos", deps.Auth.ListDemoBuyers)
+
+		if deps.Storefront != nil {
+			r.Get("/storefront/catalog", deps.Storefront.ListCatalog)
+			r.Group(func(r chi.Router) {
+				r.Use(auth.RateLimitPublic(deps.Redis, "storefront_auth", publicLimit, publicWindow))
+				r.Post("/storefront/auth/guest", deps.Storefront.AuthGuest)
+				r.Post("/storefront/auth/register", deps.Storefront.Register)
+				r.Post("/storefront/auth/login", deps.Storefront.Login)
+			})
+			r.Group(func(r chi.Router) {
+				r.Use(deps.AuthService.AuthenticateVisitor)
+				r.Get("/storefront/orders", deps.Storefront.ListOrders)
+				r.Post("/storefront/orders", deps.Storefront.CheckoutOrder)
+				r.Get("/storefront/orders/{id}/shipping", deps.Storefront.GetShipping)
+				r.Post("/storefront/orders/{id}/advance", deps.Storefront.AdvanceOrder)
+				r.Patch("/storefront/profile/address", deps.Storefront.UpdateProfileAddress)
+			})
+		}
 
 		if deps.Phase4 != nil {
 			r.Get("/public/widget-config", deps.Phase4.GetPublicWidgetConfig)
@@ -208,6 +227,8 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/evals/runs", deps.EvalStudio.ListRuns)
 				r.Get("/evals/runs/{id}", deps.EvalStudio.GetRun)
 				r.Get("/evals/compare", deps.EvalStudio.CompareRuns)
+				r.Get("/evals/rsi/cycles", deps.EvalStudio.ListRSICycles)
+				r.Get("/evals/rsi/revisions", deps.EvalStudio.ListRSIRevisions)
 
 				if deps.Phase4 != nil {
 					r.Get("/conversations/{id}/memories", deps.Phase4.ListConversationMemories)
@@ -264,6 +285,10 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Delete("/evals/cases/{id}", deps.EvalStudio.DeleteCase)
 					r.Post("/evals/runs", deps.EvalStudio.RunExperiment)
 					r.Post("/evals/replay", deps.EvalStudio.ReplayConversation)
+					r.Post("/evals/calibrate", deps.EvalStudio.RunCalibration)
+					r.Post("/evals/redteam", deps.EvalStudio.RunRedTeam)
+					r.Post("/evals/rsi/cycles", deps.EvalStudio.RunRSICycle)
+					r.Post("/evals/rsi/revisions/{id}/rollback", deps.EvalStudio.RollbackRSIRevision)
 					if deps.Phase4 != nil {
 						r.Post("/conversations/{id}/memories", deps.Phase4.AddConversationMemory)
 						r.Patch("/conversations/{id}/memory-state", deps.Phase4.UpdateVisitorMemoryState)

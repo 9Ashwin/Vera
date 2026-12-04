@@ -69,7 +69,7 @@ func (s *Service) ExtractAndSave(ctx context.Context, workspaceID, visitorID uui
 		return
 	}
 
-	en := isLikelyEnglishText(text)
+	en := adkruntime.IsLikelyEnglish(text)
 	lower := strings.ToLower(text)
 	isOneOff := strings.Contains(text, "这次") ||
 		strings.Contains(text, "本次") ||

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/config"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -107,20 +109,21 @@ type UpdateInput struct {
 
 // Service manages workspace settings, embed widget config, external tool connections, and multi-channel adapters.
 type Service struct {
-	queries    *sqlc.Queries
-	authSvc    *auth.Service
-	cfg        config.Config
-	httpClient *http.Client
+	queries        *sqlc.Queries
+	authSvc        *auth.Service
+	cfg            config.Config
+	outboundPolicy netguard.Policy
+	httpClient     *http.Client
 }
 
 func NewService(queries *sqlc.Queries, authSvc *auth.Service, cfg config.Config) *Service {
+	policy := netguard.BlockMetadata(!strings.EqualFold(cfg.AppEnv, "production"))
 	return &Service{
-		queries: queries,
-		authSvc: authSvc,
-		cfg:     cfg,
-		httpClient: &http.Client{
-			Timeout: 10 * time.Second,
-		},
+		queries:        queries,
+		authSvc:        authSvc,
+		cfg:            cfg,
+		outboundPolicy: policy,
+		httpClient:     netguard.NewHTTPClient(policy, 10*time.Second),
 	}
 }
 
@@ -455,13 +458,21 @@ func (s *Service) TestModelConnection(ctx context.Context, workspaceID uuid.UUID
 	apiKey = cmp.Or(strings.TrimSpace(apiKey), raw.LlmApiKey, s.cfg.LLMAPIKey)
 	model = cmp.Or(strings.TrimSpace(model), raw.PrimaryModel, s.cfg.LLMPrimaryModel)
 
+	targetURL := strings.TrimRight(baseURL, "/") + "/chat/completions"
+	if _, vErr := netguard.ValidateURL(ctx, targetURL, s.outboundPolicy); vErr != nil {
+		if errors.Is(vErr, netguard.ErrSSRFBlocked) {
+			return 0, "", apperror.Forbidden("blocked_host", "不允许访问受限或元数据地址")
+		}
+		return 0, "", apperror.BadRequest("invalid_url", "接口地址格式无效")
+	}
+
 	start := time.Now()
 	body, _ := json.Marshal(map[string]any{
 		"model":      model,
 		"messages":   []map[string]string{{"role": "user", "content": "回复 OK"}},
 		"max_tokens": 16,
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/chat/completions", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return 0, "", apperror.BadRequest("invalid_url", "接口地址格式无效")
 	}
@@ -486,6 +497,12 @@ func (s *Service) TestExternalEndpoint(ctx context.Context, endpoint string) (in
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
 		return 0, 0, apperror.BadRequest("invalid_url", "服务地址不能为空")
+	}
+	if _, vErr := netguard.ValidateURL(ctx, endpoint, s.outboundPolicy); vErr != nil {
+		if errors.Is(vErr, netguard.ErrSSRFBlocked) {
+			return 0, 0, apperror.Forbidden("blocked_host", "不允许访问受限或元数据地址")
+		}
+		return 0, 0, apperror.BadRequest("invalid_url", "服务地址格式无效")
 	}
 	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)

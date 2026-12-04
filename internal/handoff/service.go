@@ -59,14 +59,15 @@ type EscalateInput struct {
 
 // Service manages deterministic handoff, Handoff Packages, live Operator takeover, and return-to-AI.
 type Service struct {
-	queries     *sqlc.Queries
-	convSvc     *conversation.Service
-	authSvc     *auth.Service
-	broker      *realtime.Broker
-	fenceSvc    *runtimefence.Service
-	onEscalate  func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string)
-	onResolve   func(workspaceID, convID uuid.UUID)
-	onSlotFreed func(workspaceID uuid.UUID)
+	queries         *sqlc.Queries
+	convSvc         *conversation.Service
+	authSvc         *auth.Service
+	broker          *realtime.Broker
+	fenceSvc        *runtimefence.Service
+	onEscalate      func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string)
+	onResolve       func(workspaceID, convID uuid.UUID)
+	onSlotFreed     func(workspaceID uuid.UUID)
+	onOperatorReply func(ctx context.Context, workspaceID, convID uuid.UUID, operatorName, content string)
 }
 
 // SetFenceService wires runtime persistence fence tombstoning on handoff escalation and operator claim.
@@ -104,6 +105,11 @@ func (s *Service) SetLifecycleHooks(
 // SetSlotFreedHook registers a callback invoked whenever an operator frees a human-handling slot (Resolve or ReturnToAI).
 func (s *Service) SetSlotFreedHook(fn func(workspaceID uuid.UUID)) {
 	s.onSlotFreed = fn
+}
+
+// SetOperatorReplyHook registers a callback invoked when an operator posts a public reply.
+func (s *Service) SetOperatorReplyHook(fn func(ctx context.Context, workspaceID, convID uuid.UUID, operatorName, content string)) {
+	s.onOperatorReply = fn
 }
 
 func NewService(queries *sqlc.Queries, convSvc *conversation.Service, authSvc *auth.Service, broker *realtime.Broker) *Service {
@@ -348,6 +354,13 @@ func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, conv
 				Payload: payload,
 			})
 		}
+	}
+	if visibility == "public" && s.onOperatorReply != nil {
+		go func() {
+			pushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			s.onOperatorReply(pushCtx, op.WorkspaceID, convID, opName, content)
+		}()
 	}
 	return msg, nil
 }

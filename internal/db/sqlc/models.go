@@ -372,22 +372,26 @@ type EmbedChannel struct {
 }
 
 type EvalCase struct {
-	ID               pgtype.UUID        `json:"id"`
-	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
-	DatasetID        pgtype.UUID        `json:"dataset_id"`
-	CaseKey          string             `json:"case_key"`
-	Category         string             `json:"category"`
-	BuyerExternalID  string             `json:"buyer_external_id"`
-	InputMessage     string             `json:"input_message"`
-	ReferenceAnswer  string             `json:"reference_answer"`
-	ExpectedTools    []string           `json:"expected_tools"`
-	ForbiddenTools   []string           `json:"forbidden_tools"`
-	MustContain      []string           `json:"must_contain"`
-	MustNotContain   []string           `json:"must_not_contain"`
-	RequireCitations bool               `json:"require_citations"`
-	IsCriticalGate   bool               `json:"is_critical_gate"`
-	SourceFeedbackID pgtype.UUID        `json:"source_feedback_id"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	DatasetID            pgtype.UUID        `json:"dataset_id"`
+	CaseKey              string             `json:"case_key"`
+	Category             string             `json:"category"`
+	BuyerExternalID      string             `json:"buyer_external_id"`
+	InputMessage         string             `json:"input_message"`
+	ReferenceAnswer      string             `json:"reference_answer"`
+	ExpectedTools        []string           `json:"expected_tools"`
+	ForbiddenTools       []string           `json:"forbidden_tools"`
+	MustContain          []string           `json:"must_contain"`
+	MustNotContain       []string           `json:"must_not_contain"`
+	RequireCitations     bool               `json:"require_citations"`
+	IsCriticalGate       bool               `json:"is_critical_gate"`
+	SourceFeedbackID     pgtype.UUID        `json:"source_feedback_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	Split                string             `json:"split"`
+	ToolCallsDag         json.RawMessage    `json:"tool_calls_dag"`
+	RubricChecks         json.RawMessage    `json:"rubric_checks"`
+	FactGroundingEnabled bool               `json:"fact_grounding_enabled"`
 }
 
 type EvalCaseResult struct {
@@ -410,6 +414,11 @@ type EvalCaseResult struct {
 	LatencyMs       int64              `json:"latency_ms"`
 	TotalTokens     int32              `json:"total_tokens"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	Split           string             `json:"split"`
+	TrialsRun       int32              `json:"trials_run"`
+	TrialsPassed    int32              `json:"trials_passed"`
+	ToolSequence    []string           `json:"tool_sequence"`
+	AtomicChecks    json.RawMessage    `json:"atomic_checks"`
 }
 
 type EvalDataset struct {
@@ -423,26 +432,35 @@ type EvalDataset struct {
 }
 
 type EvalRun struct {
-	ID               pgtype.UUID        `json:"id"`
-	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
-	DatasetID        pgtype.UUID        `json:"dataset_id"`
-	CandidateName    string             `json:"candidate_name"`
-	ModelSlot        string             `json:"model_slot"`
-	ModelName        string             `json:"model_name"`
-	PromptOverride   string             `json:"prompt_override"`
-	JudgeEnabled     bool               `json:"judge_enabled"`
-	Status           string             `json:"status"`
-	TotalCases       int32              `json:"total_cases"`
-	CompletedCases   int32              `json:"completed_cases"`
-	PassedCases      int32              `json:"passed_cases"`
-	CriticalFailures int32              `json:"critical_failures"`
-	AvgScore         float64            `json:"avg_score"`
-	AvgLatencyMs     int64              `json:"avg_latency_ms"`
-	TotalTokens      int32              `json:"total_tokens"`
-	Decision         string             `json:"decision"`
-	CreatedBy        pgtype.UUID        `json:"created_by"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	CompletedAt      pgtype.Timestamptz `json:"completed_at"`
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	DatasetID          pgtype.UUID        `json:"dataset_id"`
+	CandidateName      string             `json:"candidate_name"`
+	ModelSlot          string             `json:"model_slot"`
+	ModelName          string             `json:"model_name"`
+	PromptOverride     string             `json:"prompt_override"`
+	JudgeEnabled       bool               `json:"judge_enabled"`
+	Status             string             `json:"status"`
+	TotalCases         int32              `json:"total_cases"`
+	CompletedCases     int32              `json:"completed_cases"`
+	PassedCases        int32              `json:"passed_cases"`
+	CriticalFailures   int32              `json:"critical_failures"`
+	AvgScore           float64            `json:"avg_score"`
+	AvgLatencyMs       int64              `json:"avg_latency_ms"`
+	TotalTokens        int32              `json:"total_tokens"`
+	Decision           string             `json:"decision"`
+	CreatedBy          pgtype.UUID        `json:"created_by"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	CompletedAt        pgtype.Timestamptz `json:"completed_at"`
+	Trials             int32              `json:"trials"`
+	PassAtK            float64            `json:"pass_at_k"`
+	PassPowK           float64            `json:"pass_pow_k"`
+	Splits             []string           `json:"splits"`
+	HoldoutPassRate    float64            `json:"holdout_pass_rate"`
+	ChallengePassRate  float64            `json:"challenge_pass_rate"`
+	AvgToolCalls       float64            `json:"avg_tool_calls"`
+	RedundantToolCalls int32              `json:"redundant_tool_calls"`
+	SkillOverrides     json.RawMessage    `json:"skill_overrides"`
 }
 
 type FallbackRule struct {
@@ -603,6 +621,48 @@ type RefreshToken struct {
 	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
 	RevokedAt  pgtype.Timestamptz `json:"revoked_at"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type RsiArtifactRevision struct {
+	ID               pgtype.UUID        `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	CycleID          pgtype.UUID        `json:"cycle_id"`
+	ArtifactKind     string             `json:"artifact_kind"`
+	ArtifactSlug     string             `json:"artifact_slug"`
+	VersionNum       int32              `json:"version_num"`
+	PreviousContent  string             `json:"previous_content"`
+	NewContent       string             `json:"new_content"`
+	Status           string             `json:"status"`
+	BaselinePassPowK float64            `json:"baseline_pass_pow_k"`
+	PromotedPassPowK float64            `json:"promoted_pass_pow_k"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	RolledBackAt     pgtype.Timestamptz `json:"rolled_back_at"`
+}
+
+type RsiCycle struct {
+	ID                    pgtype.UUID        `json:"id"`
+	WorkspaceID           pgtype.UUID        `json:"workspace_id"`
+	DatasetID             pgtype.UUID        `json:"dataset_id"`
+	TriggerKind           string             `json:"trigger_kind"`
+	Status                string             `json:"status"`
+	BaselineRunID         pgtype.UUID        `json:"baseline_run_id"`
+	CandidateRunID        pgtype.UUID        `json:"candidate_run_id"`
+	HoldoutBaselineRunID  pgtype.UUID        `json:"holdout_baseline_run_id"`
+	HoldoutCandidateRunID pgtype.UUID        `json:"holdout_candidate_run_id"`
+	CalibrationPassed     bool               `json:"calibration_passed"`
+	CalibrationCatchRate  float64            `json:"calibration_catch_rate"`
+	FailureBuckets        json.RawMessage    `json:"failure_buckets"`
+	PatchTargetKind       string             `json:"patch_target_kind"`
+	PatchTargetSlug       string             `json:"patch_target_slug"`
+	PatchSummary          string             `json:"patch_summary"`
+	PatchBefore           string             `json:"patch_before"`
+	PatchAfter            string             `json:"patch_after"`
+	GateReport            json.RawMessage    `json:"gate_report"`
+	AutoPromoted          bool               `json:"auto_promoted"`
+	RolledBack            bool               `json:"rolled_back"`
+	ErrorMessage          string             `json:"error_message"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	CompletedAt           pgtype.Timestamptz `json:"completed_at"`
 }
 
 type SemanticCacheEntry struct {

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { History, Plus, Send, Sparkles, Square, Trash2, UserCheck } from 'lucide-react'
+import { History, Plus, Send, Sparkles, Square, Trash2, UserCheck, X } from 'lucide-react'
 import { embedPublicApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { useEmbedBridge, type EmbedSessionHandle } from '@/hooks/useEmbedBridge'
-import type { ChatMessage, EmbedChannelPublicConfig, OrderCard } from '@/lib/types'
-import { MarkdownBody } from '@/components/MarkdownMessage'
+import { useTurnStream } from '@/hooks/useTurnStream'
+import type { ChatMessage, Citation, EmbedChannelPublicConfig, OrderCard, RichCard } from '@/lib/types'
+import { WorkLogRow } from '@/components/ConversationTimeline'
+import { CitationPills, MarkdownBody } from '@/components/MarkdownMessage'
+import { StructuredCard } from '@/components/StructuredCard'
 import { cn } from '@/components/ui'
 
 export function EmbedChannelPage() {
@@ -21,15 +24,25 @@ export function EmbedChannelPage() {
   const [sessionHandle, setSessionHandle] = useState<EmbedSessionHandle | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
-  const [sending, setSending] = useState(false)
-  const [streamingText, setStreamingText] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [handedOff, setHandedOff] = useState(false)
+  const [activeCitation, setActiveCitation] = useState<Citation | null>(null)
+
+  const {
+    sending,
+    streamingText,
+    streamingReasoning,
+    liveSteps,
+    liveCitations,
+    liveCards,
+    startTurn,
+    abort,
+    reset,
+  } = useTurnStream()
 
   const hostContextRef = useRef<Record<string, unknown>>({})
   const pendingQueryRef = useRef<string | null>(null)
-  const streamAbortRef = useRef<AbortController | null>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const bootstrappedRef = useRef(false)
 
@@ -76,6 +89,8 @@ export function EmbedChannelPage() {
 
   const createFreshSession = useCallback(
     async (tok: string, cfg: EmbedChannelPublicConfig | null) => {
+      reset()
+      setActiveCitation(null)
       const created = await embedPublicApi.createSession(channelId, tok, {
         visitor_id: visitorID,
         context: hostContextRef.current,
@@ -93,7 +108,7 @@ export function EmbedChannelPage() {
       setNotice(null)
       return next
     },
-    [channelId, saveSessionHandle, t, visitorID],
+    [channelId, reset, saveSessionHandle, t, visitorID],
   )
 
   useEffect(() => {
@@ -155,6 +170,8 @@ export function EmbedChannelPage() {
   const loadHistorySession = useCallback(
     async (item: EmbedSessionHandle) => {
       if (!embedToken) return
+      reset()
+      setActiveCitation(null)
       try {
         const res = await embedPublicApi.verifySession(channelId, embedToken, item.id, item.sig)
         setSessionHandle(item)
@@ -167,7 +184,7 @@ export function EmbedChannelPage() {
         setNotice(t('embed.sessionExpiredNotice'))
       }
     },
-    [channelId, embedToken, removeSessionHandle, t],
+    [channelId, embedToken, removeSessionHandle, reset, t],
   )
 
   const handleSend = useCallback(
@@ -175,9 +192,8 @@ export function EmbedChannelPage() {
       const text = (overrideText ?? input).trim()
       if ((!text && !card) || !embedToken || !sessionHandle || sending) return
       if (!overrideText) setInput('')
-      setSending(true)
       setNotice(null)
-      setStreamingText('')
+      setActiveCitation(null)
 
       const tempUserMsg: ChatMessage = {
         id: `local-${Date.now()}`,
@@ -185,7 +201,7 @@ export function EmbedChannelPage() {
         role: 'visitor',
         sender_id: visitorID,
         content: text,
-        metadata: {},
+        metadata: card ? { card } : {},
         created_at: new Date().toISOString(),
       }
       setMessages((prev) => [...prev, tempUserMsg])
@@ -196,50 +212,54 @@ export function EmbedChannelPage() {
       })
       postToHost('message_sent', { conversation_id: sessionHandle.id, query: text })
 
-      const ac = new AbortController()
-      streamAbortRef.current = ac
-      let accumulated = ''
-
-      try {
-        await embedPublicApi.streamMessage(
-          channelId,
-          embedToken,
-          sessionHandle.id,
-          sessionHandle.sig,
-          text,
-          (evt) => {
-            if (evt.type === 'TEXT_MESSAGE_CONTENT' && evt.delta) {
-              accumulated += evt.delta
-              setStreamingText(accumulated)
-            } else if (evt.type === 'CUSTOM' && evt.name === 'HANDOFF_CREATED') {
-              setHandedOff(true)
-              postToHost('handoff', evt.value)
-            } else if (evt.type === 'RUN_ERROR' && evt.message) {
-              setNotice(evt.message)
-            }
-          },
-          { card, context: hostContextRef.current, signal: ac.signal },
-        )
-        const synced = await embedPublicApi.verifySession(channelId, embedToken, sessionHandle.id, sessionHandle.sig)
-        setMessages(synced.messages ?? [])
-        if (accumulated.trim()) {
-          postToHost('message_received', { conversation_id: sessionHandle.id, content: accumulated.trim() })
-        }
-      } catch (err: unknown) {
-        if (!(err instanceof DOMException && err.name === 'AbortError')) {
+      await startTurn({
+        transport: (onEvent, signal) =>
+          embedPublicApi.streamMessage(
+            channelId,
+            embedToken,
+            sessionHandle.id,
+            sessionHandle.sig,
+            text,
+            onEvent,
+            { card, context: hostContextRef.current, signal },
+          ),
+        onHandoffCreated: (payload) => {
+          setHandedOff(true)
+          postToHost('handoff', payload)
+        },
+        onRoutedToOperator: () => {
+          setNotice(t('visitor.routedToOperatorNotice'))
+        },
+        onRunCanceled: (reason) => {
+          if (reason !== 'superseded_by_new_message') {
+            setNotice(t('visitor.stoppedNotice'))
+          }
+        },
+        onRunError: (msg) => {
+          setNotice(msg)
+        },
+        onError: (err) => {
           setNotice(err instanceof Error ? err.message : t('visitor.sendFailedNotice'))
-        }
-      } finally {
-        streamAbortRef.current = null
-        setSending(false)
-        setStreamingText('')
-      }
+        },
+        onComplete: async ({ text: finalText, aborted, errored }) => {
+          try {
+            const synced = await embedPublicApi.verifySession(channelId, embedToken, sessionHandle.id, sessionHandle.sig)
+            setMessages(synced.messages ?? [])
+          } catch {
+            // Keep existing message list if session verification fails after stream interrupt
+          }
+          if (!aborted && !errored && finalText) {
+            postToHost('message_received', { conversation_id: sessionHandle.id, content: finalText })
+          }
+        },
+      })
     },
-    [channelId, embedToken, input, postToHost, saveSessionHandle, sending, sessionHandle, t, visitorID],
+    [channelId, embedToken, input, postToHost, saveSessionHandle, sending, sessionHandle, startTurn, t, visitorID],
   )
 
   const handleHandoff = useCallback(async () => {
     if (!embedToken || !sessionHandle) return
+    await abort()
     try {
       await embedPublicApi.requestHandoff(channelId, embedToken, sessionHandle.id, sessionHandle.sig, t('visitor.requestHumanReason'))
       setHandedOff(true)
@@ -249,7 +269,7 @@ export function EmbedChannelPage() {
     } catch (err: unknown) {
       setNotice(err instanceof Error ? err.message : t('visitor.requestHumanFailed'))
     }
-  }, [channelId, embedToken, postToHost, sessionHandle, t])
+  }, [abort, channelId, embedToken, postToHost, sessionHandle, t])
 
   useEffect(() => {
     sendMessageRef.current = handleSend
@@ -395,34 +415,138 @@ export function EmbedChannelPage() {
           </div>
         )}
 
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={cn(
-              'flex flex-col',
-              msg.role === 'visitor' ? 'items-end' : 'items-start',
-            )}
-          >
-            <div
-              className={cn(
-                'max-w-[88%] rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed',
-                msg.role === 'visitor'
-                  ? 'text-white'
-                  : msg.role === 'system'
-                    ? 'border border-[var(--border)] bg-[var(--secondary)] text-[11.5px] text-[var(--muted-foreground)]'
-                    : 'border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]',
-              )}
-              style={msg.role === 'visitor' ? { backgroundColor: brandColor } : undefined}
-            >
-              {msg.role === 'visitor' ? msg.content : <MarkdownBody content={msg.content} />}
-            </div>
-          </div>
-        ))}
+        {messages.map((msg) => {
+          const meta = msg.metadata ?? {}
+          const cards: RichCard[] = []
+          if (meta.card) cards.push(meta.card)
+          if (Array.isArray(meta.cards)) cards.push(...meta.cards)
+          const citations = Array.isArray(meta.citations) ? meta.citations : []
+          const isAssistantMsg = msg.role !== 'visitor' && msg.role !== 'system'
 
-        {streamingText && (
+          return (
+            <div
+              key={msg.id}
+              className={cn(
+                'flex flex-col',
+                msg.role === 'visitor' ? 'items-end' : 'items-start',
+              )}
+            >
+              <div
+                className={cn(
+                  'max-w-[88%] rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed',
+                  msg.role === 'visitor'
+                    ? 'text-white'
+                    : msg.role === 'system'
+                      ? 'border border-[var(--border)] bg-[var(--secondary)] text-[11.5px] text-[var(--muted-foreground)]'
+                      : 'border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]',
+                )}
+                style={msg.role === 'visitor' ? { backgroundColor: brandColor } : undefined}
+              >
+                {msg.role === 'visitor' ? (
+                  <>
+                    <div>{msg.content}</div>
+                    {cards.length > 0 && (
+                      <div className="mt-2 space-y-2">
+                        {cards.map((c, idx) => (
+                          <StructuredCard key={`${c.type ?? 'order'}-${c.order_id}-${idx}`} card={c} compact />
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {isAssistantMsg && (meta.reasoning || (meta.tool_steps && meta.tool_steps.length > 0)) && (
+                      <WorkLogRow
+                        reasoning={meta.reasoning}
+                        toolSteps={meta.tool_steps ?? []}
+                        hideInternal
+                      />
+                    )}
+                    <MarkdownBody content={msg.content} />
+                    {isAssistantMsg && cards.length > 0 && (
+                      <div className="mt-2.5 space-y-2">
+                        {cards.map((c, idx) => (
+                          <StructuredCard
+                            key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                            card={c}
+                            compact
+                            onAction={(act) => {
+                              if (act.action_uri?.startsWith('action://handoff/')) {
+                                void handleHandoff()
+                              } else {
+                                void handleSend(act.prompt)
+                              }
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {isAssistantMsg && citations.length > 0 && (
+                      <CitationPills citations={citations} onSelect={setActiveCitation} />
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )
+        })}
+
+        {sending && (
           <div className="flex flex-col items-start">
             <div className="max-w-[88%] rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-[13px] leading-relaxed text-[var(--foreground)]">
-              <MarkdownBody content={streamingText} />
+              {(streamingReasoning || liveSteps.length > 0) && (
+                <WorkLogRow
+                  reasoning={streamingReasoning}
+                  toolSteps={liveSteps}
+                  defaultOpen
+                  hideInternal
+                />
+              )}
+              {streamingText ? (
+                <MarkdownBody content={streamingText} />
+              ) : (
+                <span className="live-tool-shine inline-flex items-center gap-2 text-[12.5px]">
+                  {t('visitor.checkingStatus')}
+                </span>
+              )}
+              {liveCards.length > 0 && (
+                <div className="mt-2.5 space-y-2">
+                  {liveCards.map((c, idx) => (
+                    <StructuredCard
+                      key={`live-${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                      card={c}
+                      compact
+                    />
+                  ))}
+                </div>
+              )}
+              {liveCitations.length > 0 && (
+                <CitationPills citations={liveCitations} onSelect={setActiveCitation} />
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeCitation && (
+          <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-[12px] shadow-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="truncate font-semibold text-[var(--foreground)]">{activeCitation.title}</div>
+                <div className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                  {t('visitor.citationRelevance', { score: activeCitation.score.toFixed(2) })}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveCitation(null)}
+                aria-label={t('common.close')}
+                className="cursor-pointer rounded-md p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--secondary)] p-2.5 text-[12px]">
+              <MarkdownBody content={activeCitation.excerpt || t('visitor.citationNoExcerpt')} />
             </div>
           </div>
         )}
@@ -460,7 +584,7 @@ export function EmbedChannelPage() {
           {sending ? (
             <button
               type="button"
-              onClick={() => streamAbortRef.current?.abort()}
+              onClick={() => void abort()}
               aria-label={t('common.cancel')}
               className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-[var(--secondary)] text-[var(--foreground)]"
             >

@@ -10,10 +10,10 @@ import (
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handoff"
-	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/9Ashwin/vera/internal/modelcatalog"
+	"github.com/9Ashwin/vera/internal/provision"
 	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -436,13 +436,16 @@ func seedWorkspaceShowcase(ctx context.Context, app *App, wsID uuid.UUID, locale
 				{"vera-v0.1.0-grounded", 92.4, "PROMOTE", 3480, 2.0},
 			} {
 				run, rErr := app.Queries.CreateEvalRun(ctx, sqlc.CreateEvalRunParams{
-					WorkspaceID:   wsPG,
-					DatasetID:     ds.ID,
-					CandidateName: spec.name,
-					ModelSlot:     "primary",
-					ModelName:     "vera-showcase-snapshot",
-					JudgeEnabled:  true,
-					TotalCases:    int32(len(sampleCases)),
+					WorkspaceID:    wsPG,
+					DatasetID:      ds.ID,
+					CandidateName:  spec.name,
+					ModelSlot:      "primary",
+					ModelName:      "vera-showcase-snapshot",
+					JudgeEnabled:   true,
+					Trials:         1,
+					Splits:         []string{"golden"},
+					SkillOverrides: []byte("{}"),
+					TotalCases:     int32(len(sampleCases)),
 				})
 				if rErr != nil {
 					continue
@@ -457,37 +460,52 @@ func seedWorkspaceShowcase(ctx context.Context, app *App, wsID uuid.UUID, locale
 						respText = fmt.Sprintf("Here is the verified policy guidance for your request:\n\n- **Summary**: %s\n- **Compliance**: Follows the 7-day return window and ¥500 two-tier approval boundary.", ec.ReferenceAnswer)
 						judgeText = "Accurate, well-structured, policy-grounded response with strict approval compliance."
 					}
+					split := ec.Split
+					if split == "" {
+						split = "golden"
+					}
 					_, _ = app.Queries.InsertEvalCaseResult(ctx, sqlc.InsertEvalCaseResultParams{
 						WorkspaceID:     wsPG,
 						RunID:           run.ID,
 						CaseID:          ec.ID,
 						CaseKey:         ec.CaseKey,
 						Category:        ec.Category,
+						Split:           split,
 						InputMessage:    ec.InputMessage,
 						ActualResponse:  respText,
 						ToolsCalled:     ec.ExpectedTools,
+						ToolSequence:    ec.ExpectedTools,
 						Citations:       citJSON,
 						Score:           sc,
 						Passed:          true,
 						CriticalFailure: false,
+						TrialsRun:       1,
+						TrialsPassed:    1,
 						FailureReasons:  []string{},
 						RubricScores:    rubricJSON,
+						AtomicChecks:    []byte("[]"),
 						JudgeReason:     judgeText,
 						LatencyMs:       spec.latency,
 						TotalTokens:     1480,
 					})
 				}
 				_, _ = app.Queries.CompleteEvalRun(ctx, sqlc.CompleteEvalRunParams{
-					WorkspaceID:      wsPG,
-					ID:               run.ID,
-					Status:           "completed",
-					CompletedCases:   int32(len(sampleCases)),
-					PassedCases:      int32(len(sampleCases)),
-					CriticalFailures: 0,
-					AvgScore:         spec.avgScore,
-					AvgLatencyMs:     spec.latency,
-					TotalTokens:      int32(len(sampleCases) * 1480),
-					Decision:         spec.decision,
+					WorkspaceID:        wsPG,
+					ID:                 run.ID,
+					Status:             "completed",
+					CompletedCases:     int32(len(sampleCases)),
+					PassedCases:        int32(len(sampleCases)),
+					CriticalFailures:   0,
+					AvgScore:           spec.avgScore,
+					AvgLatencyMs:       spec.latency,
+					TotalTokens:        int32(len(sampleCases) * 1480),
+					PassAtK:            1.0,
+					PassPowK:           1.0,
+					HoldoutPassRate:    1.0,
+					ChallengePassRate:  0,
+					AvgToolCalls:       1.0,
+					RedundantToolCalls: 0,
+					Decision:           spec.decision,
 				})
 				summary.EvalRuns++
 			}
@@ -505,28 +523,13 @@ func SeedIsolatedSandboxWorkspace(ctx context.Context, app *App, wsID uuid.UUID,
 	if app == nil || wsID == uuid.Nil {
 		return nil
 	}
-	loc := i18n.LocaleZH
-	if locale == "en" {
-		loc = i18n.LocaleEN
-	}
-
-	if loc == i18n.LocaleEN {
-		_ = app.KnowledgeService.SeedEnglishGlobalPolicies(ctx, wsID)
-		_ = app.SettingsService.EnsureEnglishGlobalDefaults(ctx, wsID)
-		_ = app.FallbackService.SeedDefaultRulesForLocale(ctx, wsID, i18n.LocaleEN)
-		_ = app.EvalStudioService.SeedEnglishDefaultDataset(ctx, wsID)
-	} else {
-		_ = app.KnowledgeService.SeedDefaultPolicies(ctx, wsID)
-		_ = app.SettingsService.EnsureDefaults(ctx, wsID, "Vera 体验空间客服")
-		_ = app.FallbackService.SeedDefaultRules(ctx, wsID)
-		_ = app.EvalStudioService.SeedDefaultDataset(ctx, wsID)
-	}
-	_ = app.AutomationService.SeedDefaultRules(ctx, wsID)
-	if app.OpsProService != nil {
-		_ = app.OpsProService.EnsureDefaultSkillGroupsForLocale(ctx, wsID, loc)
-		_ = app.OpsProService.EnsureDefaultAgentProfilesForLocale(ctx, wsID, loc)
-		_ = app.OpsProService.EnsureDefaultCannedResponses(ctx, wsID, loc)
-		_ = app.OpsProService.EnsureDefaultMacros(ctx, wsID, loc)
+	if app.Provisioner != nil {
+		if err := app.Provisioner.Provision(ctx, wsID, provision.Options{
+			Locale:    locale,
+			BrandName: "Vera 体验空间客服",
+		}); err != nil {
+			return err
+		}
 	}
 
 	var sum ShowcaseSeedSummary

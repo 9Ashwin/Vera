@@ -147,10 +147,6 @@ func (s *Service) replayOverMessages(
 	}
 
 	memStore := newReplayConvStore()
-	simEngine := assistant.NewEngine(s.engine.Router(), memStore)
-	for _, cp := range s.engine.ContextProviders() {
-		simEngine.RegisterContextProvider(cp)
-	}
 
 	var (
 		simMu      sync.Mutex
@@ -162,20 +158,22 @@ func (s *Service) replayOverMessages(
 		simMu.Unlock()
 	}
 
-	registerSafeReplayTools(simEngine, s.engine.BaseTools(), recordSimulated)
-	simEngine.SetAutoEscalator(func(_ context.Context, _ assistant.RunInput, reason, detail string) map[string]any {
-		out := map[string]any{
-			"simulated": true,
-			"reason":    reason,
-			"detail":    detail,
-		}
-		recordSimulated(SimulatedToolCall{
-			ToolName:        "auto_escalator",
-			Args:            map[string]any{"reason": reason},
-			SimulatedOutput: out,
-		})
-		return out
+	simEngine := s.engine.CloneForReplay(memStore, assistant.ReplayCloneOptions{
+		AutoEscalator: func(_ context.Context, _ assistant.RunInput, reason, detail string) map[string]any {
+			out := map[string]any{
+				"simulated": true,
+				"reason":    reason,
+				"detail":    detail,
+			}
+			recordSimulated(SimulatedToolCall{
+				ToolName:        "auto_escalator",
+				Args:            map[string]any{"reason": reason},
+				SimulatedOutput: out,
+			})
+			return out
+		},
 	})
+	registerSafeReplayTools(simEngine, s.engine.BaseTools(), recordSimulated)
 
 	simConvID := uuid.New()
 	resp := ReplayResponse{
@@ -205,6 +203,7 @@ func (s *Service) replayOverMessages(
 			KBCategories:     kbCategories,
 			AgentProfileSlug: strings.TrimSpace(req.CandidateProfileSlug),
 			Instructions:     strings.TrimSpace(req.CandidatePrompt),
+			IsEval:           true,
 		}) {
 			if streamErr != nil {
 				return ReplayResponse{}, apperror.Internal("execute replay turn", streamErr)

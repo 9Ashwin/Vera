@@ -18,6 +18,7 @@ type Config struct {
 	SeedDemoData  bool
 	UploadDir     string
 	VisitorAppURL string
+	DeskAppURL    string
 
 	DBHost     string
 	DBPort     int
@@ -73,6 +74,7 @@ type Config struct {
 	LangfuseSecretKey  string
 	CommerceAPIURL     string
 	CommerceHMACSecret string
+	WeComKFURL         string
 }
 
 // Load reads configuration from the environment, loading a local .env file first if present.
@@ -133,6 +135,7 @@ func Load() (Config, error) {
 		SeedDemoData:               envBool("SEED_DEMO_DATA", false),
 		UploadDir:                  cmp.Or(os.Getenv("UPLOAD_DIR"), "data/uploads"),
 		VisitorAppURL:              cmp.Or(os.Getenv("VISITOR_APP_URL"), "http://127.0.0.1:5173"),
+		DeskAppURL:                 cmp.Or(os.Getenv("DESK_APP_URL"), "http://127.0.0.1:5174"),
 		DBHost:                     cmp.Or(os.Getenv("DB_HOST"), "127.0.0.1"),
 		DBPort:                     dbPort,
 		DBUser:                     cmp.Or(os.Getenv("DB_USER"), "vera"),
@@ -180,6 +183,7 @@ func Load() (Config, error) {
 		LangfuseSecretKey:          os.Getenv("LANGFUSE_SECRET_KEY"),
 		CommerceAPIURL:             strings.TrimSpace(os.Getenv("COMMERCE_API_URL")),
 		CommerceHMACSecret:         strings.TrimSpace(os.Getenv("COMMERCE_HMAC_SECRET")),
+		WeComKFURL:                 strings.TrimSpace(os.Getenv("WECOM_KF_URL")),
 	}
 	return cfg, nil
 }

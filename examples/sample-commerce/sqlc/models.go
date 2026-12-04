@@ -8,13 +8,30 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type CommerceCustomer struct {
+	CustomerID     string             `json:"customer_id"`
+	Handle         string             `json:"handle"`
+	DisplayName    string             `json:"display_name"`
+	PasswordHash   string             `json:"password_hash"`
+	Phone          string             `json:"phone"`
+	DefaultAddress string             `json:"default_address"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type CommerceInventory struct {
-	Sku       string             `json:"sku"`
-	ItemName  string             `json:"item_name"`
-	PriceCny  float64            `json:"price_cny"`
-	Available int32              `json:"available"`
-	Warehouse string             `json:"warehouse"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+	Sku            string             `json:"sku"`
+	ItemName       string             `json:"item_name"`
+	PriceCny       float64            `json:"price_cny"`
+	Available      int32              `json:"available"`
+	Warehouse      string             `json:"warehouse"`
+	Subtitle       string             `json:"subtitle"`
+	Description    string             `json:"description"`
+	Category       string             `json:"category"`
+	ImageUrl       string             `json:"image_url"`
+	SpecsJson      []byte             `json:"specs_json"`
+	WarrantyPolicy string             `json:"warranty_policy"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
 type CommerceInvoice struct {

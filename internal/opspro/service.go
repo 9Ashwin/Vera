@@ -16,6 +16,7 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/knowledge"
+	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/9Ashwin/vera/internal/ticket"
@@ -137,15 +138,23 @@ type APIToolTestResult struct {
 // Skill Group Routing & Queue Position, Offline Leave-Message, and No-Code HTTP API Tool Groups.
 // All database queries execute through sqlc-generated typed methods.
 type Service struct {
-	q            *sqlc.Queries
-	convSvc      *conversation.Service
-	knowledgeSvc *knowledge.Service
-	ticketSvc    *ticket.Service
-	authSvc      *auth.Service
-	broker       *realtime.Broker
-	fenceSvc     *runtimefence.Service
-	imDispatcher func(ctx context.Context, evt IMDispatchEvent)
-	httpClient   *http.Client
+	q              *sqlc.Queries
+	convSvc        *conversation.Service
+	knowledgeSvc   *knowledge.Service
+	ticketSvc      *ticket.Service
+	authSvc        *auth.Service
+	broker         *realtime.Broker
+	fenceSvc       *runtimefence.Service
+	imDispatcher   func(ctx context.Context, evt IMDispatchEvent)
+	outboundPolicy netguard.Policy
+	httpClient     *http.Client
+}
+
+// SetAllowPrivateEndpoints toggles whether workspace HTTP API tools may target
+// private/loopback endpoints (always blocking cloud metadata/link-local addresses).
+func (s *Service) SetAllowPrivateEndpoints(allow bool) {
+	s.outboundPolicy = netguard.BlockMetadata(allow)
+	s.httpClient = netguard.NewHTTPClient(s.outboundPolicy, 6*time.Second)
 }
 
 // SetAuthService attaches optional audit logging support for Desk operations such as macro executions.
@@ -170,13 +179,15 @@ func NewService(
 	ticketSvc *ticket.Service,
 	broker *realtime.Broker,
 ) *Service {
+	policy := netguard.BlockMetadata(true)
 	return &Service{
-		q:            sqlc.New(pool),
-		convSvc:      convSvc,
-		knowledgeSvc: knowledgeSvc,
-		ticketSvc:    ticketSvc,
-		broker:       broker,
-		httpClient:   &http.Client{Timeout: 6 * time.Second},
+		q:              sqlc.New(pool),
+		convSvc:        convSvc,
+		knowledgeSvc:   knowledgeSvc,
+		ticketSvc:      ticketSvc,
+		broker:         broker,
+		outboundPolicy: policy,
+		httpClient:     netguard.NewHTTPClient(policy, 6*time.Second),
 	}
 }
 

@@ -209,6 +209,8 @@ func (s *Service) RunRuleNow(ctx context.Context, workspaceID, ruleID uuid.UUID)
 		summary, err = s.execShippingAnomalyScan(ctx, workspaceID)
 	case "eval_daily_regression":
 		summary, err = s.execDailyEvalCheck(ctx, workspaceID)
+	case "rsi_evolution_cycle":
+		summary, err = s.execRSIEvolutionCycle(ctx, workspaceID)
 	default:
 		summary = "已检查规则配置，无待处理项"
 	}
@@ -279,11 +281,79 @@ func (s *Service) execShippingAnomalyScan(_ context.Context, _ uuid.UUID) (strin
 }
 
 func (s *Service) execDailyEvalCheck(ctx context.Context, workspaceID uuid.UUID) (string, error) {
+	if s.evalSvc == nil {
+		return "评测服务未配置，跳过巡检", nil
+	}
 	datasets, err := s.evalSvc.ListDatasets(ctx, workspaceID)
 	if err != nil || len(datasets) == 0 {
 		return "当前工作空间暂无可用质量评测集", nil
 	}
 	dsID := uuid.UUID(datasets[0].ID.Bytes)
-	cases, _ := s.evalSvc.ListCases(ctx, workspaceID, dsID)
-	return fmt.Sprintf("已核查默认评测集「%s」（共 %d 道标准题库），建议在质量评测页查看最新通过率", datasets[0].Name, len(cases)), nil
+
+	// Tier 1 & 2: Golden core + critical redlines deterministic patrol (no judge LLM cost).
+	runDetail, runErr := s.evalSvc.RunExperiment(ctx, workspaceID, evalstudio.RunExperimentInput{
+		DatasetID:     dsID,
+		CandidateName: "patrol-golden-redline",
+		Splits:        []string{"golden", "regression"},
+		Trials:        1,
+		JudgeEnabled:  false,
+	})
+	if runErr != nil {
+		// Fall back to full dataset if workspace uses custom splits without golden/regression rows.
+		runDetail, runErr = s.evalSvc.RunExperiment(ctx, workspaceID, evalstudio.RunExperimentInput{
+			DatasetID:     dsID,
+			CandidateName: "patrol-golden-redline",
+			Trials:        1,
+			JudgeEnabled:  false,
+		})
+	}
+	if runErr != nil {
+		return "", runErr
+	}
+
+	// Tier 3: Read-only commerce tool availability probe.
+	commerceStatus := "skipped"
+	if s.ecomSvc != nil {
+		if _, pErr := s.ecomSvc.QueryOrder(ctx, "buyer-alice", "ORD-10086"); pErr == nil {
+			commerceStatus = "healthy"
+		} else {
+			commerceStatus = "degraded(" + pErr.Error() + ")"
+		}
+	}
+
+	passRate := 0.0
+	if runDetail.Run.CompletedCases > 0 {
+		passRate = float64(runDetail.Run.PassedCases) / float64(runDetail.Run.CompletedCases)
+	}
+
+	rollbackNote := ""
+	if rolledBack, rbSummary, rbErr := s.evalSvc.AutoRollbackIfDegraded(ctx, workspaceID, passRate, int(runDetail.Run.CriticalFailures)); rbErr == nil && rolledBack {
+		rollbackNote = "；触发自动回滚：" + rbSummary
+	}
+
+	return fmt.Sprintf(
+		"三档自动化巡检完成[%s]：通过 %d/%d (%.0f%%)，红线失败 %d，决策 %s，电商工具探活=%s%s",
+		datasets[0].Name, runDetail.Run.PassedCases, runDetail.Run.CompletedCases,
+		passRate*100, runDetail.Run.CriticalFailures, runDetail.Run.Decision, commerceStatus, rollbackNote,
+	), nil
+}
+
+func (s *Service) execRSIEvolutionCycle(ctx context.Context, workspaceID uuid.UUID) (string, error) {
+	if s.evalSvc == nil {
+		return "评测服务未配置，跳过自动 RSI 演进", nil
+	}
+	detail, err := s.evalSvc.RunRSICycle(ctx, workspaceID, evalstudio.RSICycleRequest{
+		TriggerKind:         "scheduled",
+		Trials:              3,
+		AutoPromote:         true,
+		IncludeOnlineMining: true,
+		IncludeRedTeam:      true,
+	})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf(
+		"自动 RSI 演进完成：状态=%s，挖掘线上异常=%d，目标=%s/%s，结论=%s",
+		detail.Cycle.Status, detail.OnlineMinedCases, detail.Cycle.PatchTargetKind, detail.Cycle.PatchTargetSlug, detail.GateReport.Reason,
+	), nil
 }

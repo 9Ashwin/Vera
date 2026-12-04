@@ -56,6 +56,23 @@ CREATE TABLE IF NOT EXISTS commerce.inventory (
     price_cny DOUBLE PRECISION NOT NULL,
     available INT NOT NULL DEFAULT 0,
     warehouse TEXT NOT NULL DEFAULT '华东主仓',
+    subtitle TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'audio',
+    image_url TEXT NOT NULL DEFAULT '',
+    specs_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    warranty_policy TEXT NOT NULL DEFAULT '7天无理由退货 · 1年官方质保',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS commerce.customers (
+    customer_id TEXT PRIMARY KEY,
+    handle TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    default_address TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

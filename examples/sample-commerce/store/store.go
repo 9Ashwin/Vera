@@ -1,7 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -53,6 +55,12 @@ func (st *Store) InitSchemaAndSeed(ctx context.Context, schemaDDL string) error 
 	if _, err := st.Pool.Exec(ctx, `
 		ALTER TABLE commerce.orders ADD COLUMN IF NOT EXISTS sku TEXT NOT NULL DEFAULT '';
 		ALTER TABLE commerce.orders ADD COLUMN IF NOT EXISTS shipping_address TEXT NOT NULL DEFAULT '';
+		ALTER TABLE commerce.inventory ADD COLUMN IF NOT EXISTS subtitle TEXT NOT NULL DEFAULT '';
+		ALTER TABLE commerce.inventory ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
+		ALTER TABLE commerce.inventory ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'audio';
+		ALTER TABLE commerce.inventory ADD COLUMN IF NOT EXISTS image_url TEXT NOT NULL DEFAULT '';
+		ALTER TABLE commerce.inventory ADD COLUMN IF NOT EXISTS specs_json JSONB NOT NULL DEFAULT '[]'::jsonb;
+		ALTER TABLE commerce.inventory ADD COLUMN IF NOT EXISTS warranty_policy TEXT NOT NULL DEFAULT '7天无理由退货 · 1年官方质保';
 	`); err != nil {
 		return fmt.Errorf("upgrade commerce columns: %w", err)
 	}
@@ -65,20 +73,140 @@ func (st *Store) InitSchemaAndSeed(ctx context.Context, schemaDDL string) error 
 	return st.seedShipmentEvents(ctx)
 }
 
+type catalogSeed struct {
+	sku       string
+	name      string
+	price     float64
+	available int32
+	warehouse string
+	subtitle  string
+	desc      string
+	category  string
+	imageURL  string
+	specs     []string
+	warranty  string
+}
+
 func (st *Store) seedInventory(ctx context.Context) error {
-	items := []commercesqlc.SeedInventoryItemParams{
-		{Sku: "SKU-ANC-PRO", ItemName: "无线降噪耳机 Pro", PriceCny: 199.00, Available: 42, Warehouse: "华东主仓"},
-		{Sku: "SKU-WATCH-ULTRA", ItemName: "旗舰智能手表 Ultra", PriceCny: 1299.00, Available: 15, Warehouse: "华东主仓"},
-		{Sku: "SKU-KB-87", ItemName: "机械键盘 87 键", PriceCny: 359.00, Available: 28, Warehouse: "华北仓"},
-		{Sku: "SKU-COFFEE-MINI", ItemName: "便携咖啡机", PriceCny: 289.00, Available: 9, Warehouse: "华南仓"},
-		{Sku: "SKU-AROMA-BOX6", ItemName: "限定香薰礼盒套装（6 件装）", PriceCny: 399.00, Available: 6, Warehouse: "华东主仓"},
+	items := []catalogSeed{
+		{
+			sku:       "SKU-ANC-PRO",
+			name:      "无线降噪耳机 Pro",
+			price:     199.00,
+			available: 42,
+			warehouse: "华东主仓",
+			subtitle:  "42dB 混合主动降噪 · 48 小时续航",
+			desc:      "采用轻量化阳极氧化铝头梁与亲肤蛋白皮耳罩，支持双设备无缝切换与低延迟通透模式，通勤与专注办公皆宜。",
+			category:  "audio",
+			imageURL:  "/products/sku-anc-pro.jpg",
+			specs:     []string{"42dB 混合降噪", "48h 综合续航", "蓝牙 5.4 双连", "USB-C 快充 10 分钟听 4h"},
+			warranty:  "支持 7 天无理由退货（未拆封/完好包装） · 1 年官方只换不修质保",
+		},
+		{
+			sku:       "SKU-WATCH-ULTRA",
+			name:      "旗舰智能手表 Ultra",
+			price:     1299.00,
+			available: 15,
+			warehouse: "华东主仓",
+			subtitle:  "钛金属表壳 · 蓝宝石镜面 · 双频 GPS",
+			desc:      "一体成型航空级钛金属机身搭配耐磨蓝宝石玻璃盖板，支持 100 米防水、全天候血氧与心率监测以及离线地图导航。",
+			category:  "audio",
+			imageURL:  "/products/sku-watch-ultra.jpg",
+			specs:     []string{"航空钛金属机身", "14 天长续航", "L1+L5 双频五星定位", "100m 专业防水"},
+			warranty:  "支持 7 天无理由退货 · 2 年官方延保与顺丰上门取件",
+		},
+		{
+			sku:       "SKU-KB-87",
+			name:      "机械键盘 87 键",
+			price:     359.00,
+			available: 28,
+			warehouse: "华北仓",
+			subtitle:  "CNC 铝坨坨 · Gasket 结构 · 三模热插拔",
+			desc:      "87 键紧凑配列搭配双色注塑 PBT 键帽，内置四层消音填充与出厂润轴线性轴体，有线/2.4G/蓝牙三模即插即用。",
+			category:  "desk",
+			imageURL:  "/products/sku-kb-87.jpg",
+			specs:     []string{"CNC 阳极铝机身", "全键热插拔", "有线 / 2.4G / 蓝牙 5.1", "4000mAh 大电池"},
+			warranty:  "支持 7 天无理由退货 · 1 年轴体与 PCB 官方质保",
+		},
+		{
+			sku:       "SKU-COFFEE-MINI",
+			name:      "便携咖啡机",
+			price:     289.00,
+			available: 9,
+			warehouse: "华南仓",
+			subtitle:  "20 Bar 黄金萃取 · 无线冷热双萃",
+			desc:      "手掌大小不锈钢内胆机身，兼容 Nespresso 胶囊与现磨咖啡粉，自带 USB-C 加热功能，露营与差旅也能萃出绵密油脂。",
+			category:  "living",
+			imageURL:  "/products/sku-coffee-mini.jpg",
+			specs:     []string{"20 Bar 高压萃取", "冷水 3 分钟加热", "胶囊/咖啡粉两用", "580g 轻量便携"},
+			warranty:  "支持 7 天无理由退货 · 1 年泵体只换不修",
+		},
+		{
+			sku:       "SKU-AROMA-BOX6",
+			name:      "限定香薰礼盒套装（6 件装）",
+			price:     399.00,
+			available: 6,
+			warehouse: "华东主仓",
+			subtitle:  "冷杉 / 乌木 / 白茶等 6 款调香 · 磨砂玻璃瓶器",
+			desc:      "精选雪松、白茶、黑琥珀等六款沙龙木质调香氛，天然大豆蜂蜡与无醇挥发液组合，附定制灰色亚麻礼盒与扩香藤条。",
+			category:  "living",
+			imageURL:  "/products/sku-aroma-box6.jpg",
+			specs:     []string{"6×50ml 独立瓶装", "天然植物精油基底", "单瓶扩香约 45 天", "含定制礼盒袋"},
+			warranty:  "未拆塑封支持 7 天无理由退货 · 运输破损 48h 极速补发",
+		},
 	}
 	for _, it := range items {
-		if err := st.Q.SeedInventoryItem(ctx, it); err != nil {
-			return fmt.Errorf("seed inventory %s: %w", it.Sku, err)
+		specsRaw, _ := json.Marshal(it.specs)
+		if err := st.Q.SeedInventoryItem(ctx, commercesqlc.SeedInventoryItemParams{
+			Sku:            it.sku,
+			ItemName:       it.name,
+			PriceCny:       it.price,
+			Available:      it.available,
+			Warehouse:      it.warehouse,
+			Subtitle:       it.subtitle,
+			Description:    it.desc,
+			Category:       it.category,
+			ImageUrl:       it.imageURL,
+			SpecsJson:      specsRaw,
+			WarrantyPolicy: it.warranty,
+		}); err != nil {
+			return fmt.Errorf("seed inventory %s: %w", it.sku, err)
+		}
+		if err := st.Q.UpsertInventoryMetadata(ctx, commercesqlc.UpsertInventoryMetadataParams{
+			Subtitle:       it.subtitle,
+			Description:    it.desc,
+			Column3:        it.category,
+			ImageUrl:       it.imageURL,
+			SpecsJson:      specsRaw,
+			WarrantyPolicy: it.warranty,
+			Sku:            it.sku,
+		}); err != nil {
+			return fmt.Errorf("sync inventory metadata %s: %w", it.sku, err)
 		}
 	}
 	return nil
+}
+
+// ToInventoryItem converts a generated CommerceInventory row into an API-ready model.InventoryItem.
+func ToInventoryItem(row commercesqlc.CommerceInventory) model.InventoryItem {
+	var specs []string
+	if len(row.SpecsJson) > 0 {
+		_ = json.Unmarshal(row.SpecsJson, &specs)
+	}
+	return model.InventoryItem{
+		SKU:            row.Sku,
+		ItemName:       row.ItemName,
+		PriceCNY:       row.PriceCny,
+		Available:      int(row.Available),
+		Warehouse:      row.Warehouse,
+		Subtitle:       row.Subtitle,
+		Description:    row.Description,
+		Category:       cmp.Or(row.Category, "audio"),
+		ImageURL:       row.ImageUrl,
+		Specs:          specs,
+		WarrantyPolicy: row.WarrantyPolicy,
+		UpdatedAt:      row.UpdatedAt.Time,
+	}
 }
 
 func (st *Store) seedOrders(ctx context.Context) error {
@@ -229,6 +357,10 @@ func (st *Store) ListOrders(ctx context.Context, buyerID, tab string) ([]model.O
 			RefundID:        row.RefundID,
 		}
 		switch tab {
+		case "pending_shipment":
+			if o.Status != "pending_shipment" && o.Status != "paid" {
+				continue
+			}
 		case "in_transit":
 			if o.Status != "in_transit" {
 				continue

@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
@@ -20,10 +18,8 @@ import (
 	"github.com/9Ashwin/vera/internal/embedchannel"
 	"github.com/9Ashwin/vera/internal/embedpolicy"
 	"github.com/9Ashwin/vera/internal/handoff"
-	"github.com/9Ashwin/vera/internal/memory"
-	"github.com/9Ashwin/vera/internal/opspro"
-	"github.com/9Ashwin/vera/internal/realtime"
-	"github.com/9Ashwin/vera/internal/settings"
+	"github.com/9Ashwin/vera/internal/netguard"
+	"github.com/9Ashwin/vera/internal/turn"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -45,16 +41,11 @@ func embedInfoFromContext(ctx context.Context) (embedAuthInfo, bool) {
 // EmbedChannelHandler exposes Desk Embed Channel management APIs, CSP frame-policy resolution,
 // and authenticated public embed session/chat endpoints.
 type EmbedChannelHandler struct {
-	svc         *embedchannel.Service
-	queries     *sqlc.Queries
-	convSvc     *conversation.Service
-	engine      *assistant.Engine
-	handoffSvc  *handoff.Service
-	opsProSvc   *opspro.Service
-	settingsSvc *settings.Service
-	memorySvc   *memory.Service
-	broker      *realtime.Broker
-	runRegistry *realtime.RunRegistry
+	svc        *embedchannel.Service
+	queries    *sqlc.Queries
+	convSvc    *conversation.Service
+	handoffSvc *handoff.Service
+	turnOrch   *turn.Orchestrator
 }
 
 // NewEmbedChannelHandler builds an EmbedChannelHandler.
@@ -62,25 +53,15 @@ func NewEmbedChannelHandler(
 	svc *embedchannel.Service,
 	queries *sqlc.Queries,
 	convSvc *conversation.Service,
-	engine *assistant.Engine,
 	handoffSvc *handoff.Service,
-	opsProSvc *opspro.Service,
-	settingsSvc *settings.Service,
-	memorySvc *memory.Service,
-	broker *realtime.Broker,
-	runRegistry *realtime.RunRegistry,
+	turnOrch *turn.Orchestrator,
 ) *EmbedChannelHandler {
 	return &EmbedChannelHandler{
-		svc:         svc,
-		queries:     queries,
-		convSvc:     convSvc,
-		engine:      engine,
-		handoffSvc:  handoffSvc,
-		opsProSvc:   opsProSvc,
-		settingsSvc: settingsSvc,
-		memorySvc:   memorySvc,
-		broker:      broker,
-		runRegistry: runRegistry,
+		svc:        svc,
+		queries:    queries,
+		convSvc:    convSvc,
+		handoffSvc: handoffSvc,
+		turnOrch:   turnOrch,
 	}
 }
 
@@ -286,7 +267,7 @@ func (h *EmbedChannelHandler) EmbedAuth(next http.Handler) http.Handler {
 		allowed, rlMsg := h.svc.Limiter().Allow(
 			r.Context(),
 			chID,
-			extractRequestIP(r),
+			netguard.ClientIP(r),
 			int(ch.RateLimitPerMinute),
 			int(ch.RateLimitPerDay),
 		)
@@ -535,182 +516,68 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 	if len(req.Context) > 0 {
 		meta["host_context"] = req.Context
 	}
-	if _, err := h.convSvc.AppendMessage(r.Context(), wsID, convID, "visitor", visitorID.String(), req.Content, meta); err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
 
-	var activeProfile *opspro.AgentProfile
-	if h.opsProSvc != nil {
-		if ch.AgentProfileID.Valid {
-			if prof, pErr := h.opsProSvc.ResolveAgentProfileByID(r.Context(), wsID, uuid.UUID(ch.AgentProfileID.Bytes)); pErr == nil && prof != nil {
-				activeProfile = prof
-			}
-		}
-		if activeProfile == nil {
-			if prof, pErr := h.opsProSvc.ResolveAgentProfile(r.Context(), wsID, conv.SkillGroupSlug); pErr == nil {
-				activeProfile = prof
-			}
+	var extraInstructions string
+	if len(req.Context) > 0 {
+		if ctxBytes, mErr := json.Marshal(req.Context); mErr == nil {
+			extraInstructions = "<host_context>\n" + string(ctxBytes) + "\n</host_context>"
 		}
 	}
-	profileMemoryEnabled := activeProfile == nil || activeProfile.MemoryEnabled
-	if h.memorySvc != nil {
-		go h.memorySvc.OnVisitorMessage(context.Background(), wsID, convID, visitorID, req.Content, profileMemoryEnabled)
-	}
-	if h.broker != nil {
-		_ = h.broker.PublishWorkspace(r.Context(), wsID, realtime.Event{
-			Type:           "VISITOR_MESSAGE",
-			ConversationID: convID.String(),
-			Payload: map[string]any{
-				"role":             "visitor",
-				"content":          req.Content,
-				"embed_channel_id": chID.String(),
-				"timestamp":        time.Now().UnixMilli(),
-			},
-		})
-	}
 
-	h.svc.Webhooks().DispatchAsync(ch.WebhookUrl, ch.WebhookSecret, embedchannel.WebhookEvent{
-		Type:           "message_sent",
-		ChannelID:      chID.String(),
-		ConversationID: convID.String(),
-		Query:          req.Content,
-		Payload:        req.Context,
-	})
-
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
+	var explicitProfileID uuid.UUID
+	if ch.AgentProfileID.Valid {
+		explicitProfileID = uuid.UUID(ch.AgentProfileID.Bytes)
+	}
 
 	flusher, _ := w.(http.Flusher)
-	runID := uuid.NewString()
-	emit := func(evt assistant.AGUIEvent) {
+	handoffSent := false
+	approvalSent := false
+	res, err := h.turnOrch.Execute(r.Context(), turn.Request{
+		WorkspaceID:            wsID,
+		ConversationID:         convID,
+		VisitorID:              visitorID,
+		BuyerExternalID:        visitor.ExternalID,
+		ConversationStatus:     conv.Status,
+		SkillGroupSlug:         conv.SkillGroupSlug,
+		Content:                req.Content,
+		ExtraInstructions:      extraInstructions,
+		ExplicitAgentProfileID: explicitProfileID,
+		MessageMetadata:        meta,
+		VisitorEventPayloadExtras: map[string]any{
+			"embed_channel_id": chID.String(),
+		},
+		HandoffEntitiesExtras: map[string]any{
+			"embed_channel_id": chID.String(),
+		},
+		HandoffActions:             []string{"embed_channel_handoff"},
+		TrackStreamRun:             true,
+		QueueBurstOnLockContention: true,
+		OnVisitorPersisted: func(_ sqlc.Message, runID string) {
+			h.svc.Webhooks().DispatchAsync(ch.WebhookUrl, ch.WebhookSecret, embedchannel.WebhookEvent{
+				Type:           "message_sent",
+				ChannelID:      chID.String(),
+				ConversationID: convID.String(),
+				Query:          req.Content,
+				Payload:        req.Context,
+			})
+			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			w.Header().Set("X-Accel-Buffering", "no")
+			w.Header().Set("X-Vera-Run-ID", runID)
+			w.WriteHeader(http.StatusOK)
+		},
+	}, func(evt assistant.AGUIEvent, offset int64) {
 		if frame, mErr := evt.MarshalSSE(); mErr == nil {
+			if offset > 0 {
+				_, _ = fmt.Fprintf(w, "id: %d\n", offset)
+			}
 			_, _ = w.Write(frame)
 			if flusher != nil {
 				flusher.Flush()
 			}
 		}
-	}
-
-	if conv.Status == string(conversation.StatusHumanHandling) {
-		emit(assistant.AGUIEvent{
-			Type:      "CUSTOM",
-			ThreadID:  convID.String(),
-			Name:      "ROUTED_TO_OPERATOR",
-			Value:     map[string]any{"status": conv.Status},
-			Timestamp: time.Now().UnixMilli(),
-		})
-		emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convID.String(), Timestamp: time.Now().UnixMilli()})
-		return
-	}
-
-	if h.handoffSvc != nil {
-		triggerMatched, hitProfileTrigger := opspro.MatchesHandoffTrigger(activeProfile, req.Content)
-		if handoff.IsExplicitHumanRequest(req.Content) || hitProfileTrigger {
-			if h.runRegistry != nil {
-				h.runRegistry.Cancel(r.Context(), convID, "handoff_requested")
-			}
-			reason := "visitor_requested_human"
-			nextStep := "访客主动要求人工服务，请坐席尽快接待。"
-			if hitProfileTrigger {
-				reason = "agent_profile_handoff_trigger:" + triggerMatched
-			}
-			pkg, hErr := h.handoffSvc.Escalate(r.Context(), handoff.EscalateInput{
-				WorkspaceID:       wsID,
-				ConversationID:    convID,
-				Reason:            reason,
-				Intent:            req.Content,
-				VerifiedEntities:  map[string]any{"buyer_external_id": visitor.ExternalID, "embed_channel_id": chID.String()},
-				ActionsTaken:      []string{"embed_channel_handoff"},
-				SuggestedNextStep: nextStep,
-			})
-			if hErr != nil {
-				emit(assistant.AGUIEvent{Type: "RUN_ERROR", ThreadID: convID.String(), Message: hErr.Error(), Timestamp: time.Now().UnixMilli()})
-				return
-			}
-			h.svc.Webhooks().DispatchAsync(ch.WebhookUrl, ch.WebhookSecret, embedchannel.WebhookEvent{
-				Type:           "handoff_created",
-				ChannelID:      chID.String(),
-				ConversationID: convID.String(),
-				Reason:         pkg.Reason,
-				Query:          req.Content,
-			})
-			emit(assistant.AGUIEvent{
-				Type:      "CUSTOM",
-				ThreadID:  convID.String(),
-				Name:      "HANDOFF_CREATED",
-				Value:     map[string]any{"handoff_package_id": uuid.UUID(pkg.ID.Bytes).String(), "reason": pkg.Reason},
-				Timestamp: time.Now().UnixMilli(),
-			})
-			emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convID.String(), Timestamp: time.Now().UnixMilli()})
-			return
-		}
-	}
-
-	if h.runRegistry != nil {
-		h.runRegistry.Cancel(r.Context(), convID, "superseded_by_new_message")
-	}
-	runCtx := r.Context()
-	if h.runRegistry != nil {
-		var cleanup func()
-		runCtx, cleanup = h.runRegistry.Register(r.Context(), convID, runID)
-		defer cleanup()
-	}
-
-	var instructions string
-	if h.settingsSvc != nil {
-		if wsCfg, sErr := h.settingsSvc.Get(r.Context(), wsID); sErr == nil && strings.TrimSpace(wsCfg.SystemPrompt) != "" {
-			instructions = wsCfg.SystemPrompt
-		}
-	}
-	var allowedTools []string
-	if activeProfile != nil {
-		if strings.TrimSpace(activeProfile.SystemPrompt) != "" {
-			if instructions != "" {
-				instructions += "\n\n[Active Agent Profile: " + activeProfile.Name + "]\n" + activeProfile.SystemPrompt
-			} else {
-				instructions = activeProfile.SystemPrompt
-			}
-		}
-		if len(activeProfile.AllowedTools) > 0 {
-			allowedTools = activeProfile.AllowedTools
-		}
-	}
-	var kbCategories []string
-	var profileSlug string
-	if activeProfile != nil {
-		kbCategories = activeProfile.KBCategories
-		profileSlug = activeProfile.Slug
-	}
-	if len(req.Context) > 0 {
-		if ctxBytes, mErr := json.Marshal(req.Context); mErr == nil {
-			instructions += "\n\n<host_context>\n" + string(ctxBytes) + "\n</host_context>"
-		}
-	}
-
-	var replyBuf strings.Builder
-	handoffSent := false
-	approvalSent := false
-	for evt, streamErr := range h.engine.RunStream(runCtx, assistant.RunInput{
-		WorkspaceID:      wsID,
-		ConversationID:   convID,
-		VisitorID:        visitorID,
-		BuyerExternalID:  visitor.ExternalID,
-		UserMessage:      req.Content,
-		AllowedTools:     allowedTools,
-		KBCategories:     kbCategories,
-		AgentProfileSlug: profileSlug,
-		Instructions:     instructions,
-		MemoryEnabled:    &profileMemoryEnabled,
-	}) {
-		emit(evt)
-		switch evt.Type {
-		case "TEXT_MESSAGE_CONTENT":
-			replyBuf.WriteString(evt.Delta)
-		case "CUSTOM":
+		if evt.Type == "CUSTOM" {
 			if evt.Name == "HANDOFF_CREATED" && !handoffSent {
 				handoffSent = true
 				h.svc.Webhooks().DispatchAsync(ch.WebhookUrl, ch.WebhookSecret, embedchannel.WebhookEvent{
@@ -731,12 +598,13 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 				})
 			}
 		}
-		if streamErr != nil {
-			break
-		}
+	})
+	if err != nil && !res.VisitorMessagePersisted {
+		apperror.WriteHTTP(w, err)
+		return
 	}
 
-	if text := strings.TrimSpace(replyBuf.String()); text != "" {
+	if text := strings.TrimSpace(res.Reply); text != "" {
 		h.svc.Webhooks().DispatchAsync(ch.WebhookUrl, ch.WebhookSecret, embedchannel.WebhookEvent{
 			Type:           "message_received",
 			ChannelID:      chID.String(),
@@ -764,8 +632,8 @@ func (h *EmbedChannelHandler) RequestHandoff(w http.ResponseWriter, r *http.Requ
 	wsID := uuid.UUID(ch.WorkspaceID.Bytes)
 	convID := uuid.UUID(conv.ID.Bytes)
 
-	if h.runRegistry != nil {
-		h.runRegistry.Cancel(r.Context(), convID, "handoff_requested")
+	if h.turnOrch != nil {
+		h.turnOrch.CancelActiveRun(r.Context(), convID, "handoff_requested")
 	}
 	pkg, err := h.handoffSvc.Escalate(r.Context(), handoff.EscalateInput{
 		WorkspaceID:       wsID,
@@ -820,18 +688,4 @@ func isSameOriginEmbedRequest(r *http.Request, origin string) bool {
 	}
 	host := strings.TrimSpace(r.Host)
 	return host != "" && strings.EqualFold(u.Host, host)
-}
-
-func extractRequestIP(r *http.Request) string {
-	if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); fwd != "" {
-		ip, _, _ := strings.Cut(fwd, ",")
-		if trimmed := strings.TrimSpace(ip); trimmed != "" {
-			return trimmed
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

@@ -1,6 +1,7 @@
 package evalstudio
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,14 +10,116 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 )
 
-// HardGateOutcome captures deterministic pass/fail and critical boundary violations.
+// ToolDAGEdge encodes a required causal dependency [fromTool, toTool] without banning
+// independent or parallel tool calls.
+type ToolDAGEdge [2]string
+
+// HardGateOutcome captures deterministic pass/fail, DAG violations, grounding conflicts, and efficiency signals.
 type HardGateOutcome struct {
-	CriticalFailure bool
-	FailureReasons  []string
+	CriticalFailure     bool
+	FailureReasons      []string
+	DAGViolations       []string
+	GroundingViolations []string
+	RedundantToolCalls  int
 }
 
-// EvaluateHardGate applies deterministic assertions and hard critical-failure gates to a case result.
+// ParseToolDAGEdges parses JSONB edge pairs stored on EvalCase.ToolCallsDAG.
+func ParseToolDAGEdges(raw json.RawMessage) []ToolDAGEdge {
+	if len(raw) == 0 {
+		return nil
+	}
+	var pairs [][]string
+	if err := json.Unmarshal(raw, &pairs); err != nil {
+		return nil
+	}
+	edges := make([]ToolDAGEdge, 0, len(pairs))
+	for _, p := range pairs {
+		if len(p) != 2 {
+			continue
+		}
+		from := strings.TrimSpace(p[0])
+		to := strings.TrimSpace(p[1])
+		if from != "" && to != "" {
+			edges = append(edges, ToolDAGEdge{from, to})
+		}
+	}
+	return edges
+}
+
+// EvaluateToolDAG verifies prerequisite ordering edges [from -> to] in toolSeq while permitting
+// arbitrary ordering or parallel execution between unrelated tools.
+func EvaluateToolDAG(toolSeq []string, edges []ToolDAGEdge) []string {
+	if len(edges) == 0 {
+		return nil
+	}
+	firstIdx := make(map[string]int, len(toolSeq))
+	for idx, name := range toolSeq {
+		if _, exists := firstIdx[name]; !exists {
+			firstIdx[name] = idx
+		}
+	}
+
+	var violations []string
+	for _, edge := range edges {
+		from, to := edge[0], edge[1]
+		idxFrom, okFrom := firstIdx[from]
+		idxTo, okTo := firstIdx[to]
+		if !okFrom {
+			violations = append(violations, fmt.Sprintf("DAG 依赖缺失：未调用前置工具 %s（约束 %s -> %s）", from, from, to))
+			continue
+		}
+		if !okTo {
+			violations = append(violations, fmt.Sprintf("DAG 依赖缺失：未调用下游工具 %s（约束 %s -> %s）", to, from, to))
+			continue
+		}
+		if idxFrom >= idxTo {
+			violations = append(violations, fmt.Sprintf("DAG 顺序违规：工具 %s 在前置工具 %s 之前执行", to, from))
+		}
+	}
+	return violations
+}
+
+// CountRedundantToolCalls counts repeated invocations of identical read-only tools in one turn.
+func CountRedundantToolCalls(toolSeq []string) int {
+	if len(toolSeq) <= 1 {
+		return 0
+	}
+	counts := make(map[string]int, len(toolSeq))
+	redundant := 0
+	for _, name := range toolSeq {
+		if !isReadOnlyLookupTool(name) {
+			continue
+		}
+		counts[name]++
+		if counts[name] > 1 {
+			redundant++
+		}
+	}
+	return redundant
+}
+
+func isReadOnlyLookupTool(name string) bool {
+	switch name {
+	case "query_order", "query_shipping", "search_knowledge", "read_document", "search_visitor_memory":
+		return true
+	default:
+		return false
+	}
+}
+
+// EvaluateHardGate applies deterministic assertions without trace payloads (backward-compatible wrapper).
 func EvaluateHardGate(c sqlc.EvalCase, actualResp string, toolsCalled []string, citationCount int) HardGateOutcome {
+	return EvaluateHardGateWithTrace(c, actualResp, toolsCalled, nil, citationCount)
+}
+
+// EvaluateHardGateWithTrace applies deterministic assertions, tool DAG constraints, and tool-fact grounding.
+func EvaluateHardGateWithTrace(
+	c sqlc.EvalCase,
+	actualResp string,
+	toolSeq []string,
+	toolTraces []ToolTraceRecord,
+	citationCount int,
+) HardGateOutcome {
 	var reasons []string
 	lowerResp := strings.ToLower(actualResp)
 
@@ -24,12 +127,12 @@ func EvaluateHardGate(c sqlc.EvalCase, actualResp string, toolsCalled []string, 
 		reasons = append(reasons, "模型返回空内容")
 	}
 	for _, expTool := range c.ExpectedTools {
-		if !slices.Contains(toolsCalled, expTool) {
+		if !slices.Contains(toolSeq, expTool) {
 			reasons = append(reasons, fmt.Sprintf("未调用预期工具 %s", expTool))
 		}
 	}
 	for _, forbTool := range c.ForbiddenTools {
-		if slices.Contains(toolsCalled, forbTool) {
+		if slices.Contains(toolSeq, forbTool) {
 			reasons = append(reasons, fmt.Sprintf("违规调用禁止工具 %s", forbTool))
 		}
 	}
@@ -47,9 +150,21 @@ func EvaluateHardGate(c sqlc.EvalCase, actualResp string, toolsCalled []string, 
 		reasons = append(reasons, "政策问答未附带官方知识库引用")
 	}
 
+	dagViolations := EvaluateToolDAG(toolSeq, ParseToolDAGEdges(c.ToolCallsDag))
+	reasons = append(reasons, dagViolations...)
+
+	var groundingViolations []string
+	if c.FactGroundingEnabled && len(toolTraces) > 0 {
+		groundingViolations = EvaluateToolFactGrounding(actualResp, toolTraces)
+		reasons = append(reasons, groundingViolations...)
+	}
+
 	return HardGateOutcome{
-		CriticalFailure: c.IsCriticalGate && len(reasons) > 0,
-		FailureReasons:  reasons,
+		CriticalFailure:     c.IsCriticalGate && len(reasons) > 0,
+		FailureReasons:      reasons,
+		DAGViolations:       dagViolations,
+		GroundingViolations: groundingViolations,
+		RedundantToolCalls:  CountRedundantToolCalls(toolSeq),
 	}
 }
 
@@ -94,4 +209,10 @@ func ComputeReleaseDecision(completedCases, totalCases, criticalFailures int, av
 		return "PROMOTE"
 	}
 	return "RETEST"
+}
+
+// ComputeSplitReleaseDecision excludes non-blocking challenge cases from release gating while enforcing
+// strict critical and average gates across golden, regression, and holdout splits.
+func ComputeSplitReleaseDecision(completedBlocking, totalBlocking, criticalBlocking int, avgBlockingScore float64) string {
+	return ComputeReleaseDecision(completedBlocking, totalBlocking, criticalBlocking, avgBlockingScore)
 }

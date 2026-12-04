@@ -159,9 +159,13 @@ func TestLoadConversationHistoryFiltersInternalNotes(t *testing.T) {
 		},
 	}
 
-	msgs, err := LoadConversationHistory(t.Context(), store, uuid.New(), uuid.New())
+	engine := NewEngine(nil, store)
+	msgs, err := engine.loadConversationHistoryWithCompaction(t.Context(), RunInput{
+		WorkspaceID:    uuid.New(),
+		ConversationID: uuid.New(),
+	})
 	if err != nil {
-		t.Fatalf("LoadConversationHistory: %v", err)
+		t.Fatalf("loadConversationHistoryWithCompaction: %v", err)
 	}
 	for _, m := range msgs {
 		for _, part := range m.Parts {

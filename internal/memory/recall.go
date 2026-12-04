@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
@@ -103,7 +104,7 @@ func (s *Service) Recall(ctx context.Context, workspaceID, visitorID uuid.UUID, 
 
 	return RecallResult{
 		Available: true,
-		Prompt:    formatMemoryPromptBlock(resident, situational, isLikelyEnglishText(userQuery)),
+		Prompt:    formatMemoryPromptBlock(resident, situational, adkruntime.IsLikelyEnglish(userQuery)),
 		Items:     toMemoryItems(combined),
 	}
 }
@@ -498,17 +499,4 @@ func scoreLexical(content string, queryTokens []string) int {
 
 func hasNonASCII(s string) bool {
 	return strings.IndexFunc(s, func(r rune) bool { return r > unicode.MaxASCII }) >= 0
-}
-
-func isLikelyEnglishText(s string) bool {
-	var latin, cjk int
-	for _, r := range s {
-		switch {
-		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'):
-			latin++
-		case r > unicode.MaxASCII && unicode.Is(unicode.Han, r):
-			cjk++
-		}
-	}
-	return latin > 0 && cjk == 0
 }

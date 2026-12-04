@@ -299,6 +299,143 @@ func (s *MergedSkillSource) LoadResource(ctx context.Context, name, resourcePath
 	return f, nil
 }
 
+// OverlaySkillSource wraps a base skill.Source with validated in-memory SkillRecord overrides
+// so candidate SKILL.md mutations can be evaluated in isolation without mutating PostgreSQL.
+type OverlaySkillSource struct {
+	base      skill.Source
+	overrides map[string]resolvedSkill
+}
+
+var _ skill.Source = (*OverlaySkillSource)(nil)
+
+// NewOverlaySkillSource creates an immutable in-memory skill overlay over base.
+// Invalid slugs or disabled records are ignored; all overrides reject executable script resources.
+func NewOverlaySkillSource(base skill.Source, overrides map[string]SkillRecord) skill.Source {
+	if len(overrides) == 0 {
+		return base
+	}
+	resolved := make(map[string]resolvedSkill, len(overrides))
+	for rawSlug, rec := range overrides {
+		slug := strings.TrimSpace(rawSlug)
+		if err := ValidateSkillName(slug); err != nil {
+			continue
+		}
+		if rec.Slug == "" {
+			rec.Slug = slug
+		}
+		if strings.TrimSpace(rec.Content) == "" {
+			continue
+		}
+		fm, body := parseDynamicSkillRecord(slug, rec)
+		fm.AllowedTools = filterSafeAllowedTools(fm.AllowedTools)
+		resolved[slug] = resolvedSkill{
+			frontmatter:  fm,
+			instructions: strings.TrimSpace(body),
+			fromEmbedded: false,
+		}
+	}
+	if len(resolved) == 0 {
+		return base
+	}
+	return &OverlaySkillSource{
+		base:      base,
+		overrides: resolved,
+	}
+}
+
+// ListFrontmatters returns merged sorted frontmatters with in-memory overrides taking precedence.
+func (s *OverlaySkillSource) ListFrontmatters(ctx context.Context) ([]*skill.Frontmatter, error) {
+	merged := make(map[string]*skill.Frontmatter)
+	if s.base != nil {
+		baseFMs, err := s.base.ListFrontmatters(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, fm := range baseFMs {
+			if fm != nil {
+				merged[fm.Name] = cloneFrontmatter(fm)
+			}
+		}
+	}
+	for slug, ov := range s.overrides {
+		merged[slug] = cloneFrontmatter(ov.frontmatter)
+	}
+	out := make([]*skill.Frontmatter, 0, len(merged))
+	for _, fm := range merged {
+		out = append(out, fm)
+	}
+	slices.SortFunc(out, func(a, b *skill.Frontmatter) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out, nil
+}
+
+// LoadFrontmatter returns the overridden frontmatter if present, otherwise delegates to base.
+func (s *OverlaySkillSource) LoadFrontmatter(ctx context.Context, name string) (*skill.Frontmatter, error) {
+	if err := ValidateSkillName(name); err != nil {
+		return nil, err
+	}
+	if ov, ok := s.overrides[name]; ok {
+		return cloneFrontmatter(ov.frontmatter), nil
+	}
+	if s.base == nil {
+		return nil, fmt.Errorf("%w: %q", skill.ErrSkillNotFound, name)
+	}
+	return s.base.LoadFrontmatter(ctx, name)
+}
+
+// LoadInstructions returns the overridden markdown body if present, otherwise delegates to base.
+func (s *OverlaySkillSource) LoadInstructions(ctx context.Context, name string) (string, error) {
+	if err := ValidateSkillName(name); err != nil {
+		return "", err
+	}
+	if ov, ok := s.overrides[name]; ok {
+		return ov.instructions, nil
+	}
+	if s.base == nil {
+		return "", fmt.Errorf("%w: %q", skill.ErrSkillNotFound, name)
+	}
+	return s.base.LoadInstructions(ctx, name)
+}
+
+// ListResources returns empty resources for overridden skills or delegates to base.
+func (s *OverlaySkillSource) ListResources(ctx context.Context, name, subpath string) ([]string, error) {
+	if err := ValidateSkillName(name); err != nil {
+		return nil, err
+	}
+	if _, err := ValidateSkillResourcePath(subpath); err != nil {
+		return nil, err
+	}
+	if _, ok := s.overrides[name]; ok {
+		return []string{}, nil
+	}
+	if s.base == nil {
+		return nil, fmt.Errorf("%w: %q", skill.ErrSkillNotFound, name)
+	}
+	return s.base.ListResources(ctx, name, subpath)
+}
+
+// LoadResource blocks resource lookup on in-memory overrides and delegates non-overridden skills to base.
+func (s *OverlaySkillSource) LoadResource(ctx context.Context, name, resourcePath string) (io.ReadCloser, error) {
+	if err := ValidateSkillName(name); err != nil {
+		return nil, err
+	}
+	cleanedPath, err := ValidateSkillResourcePath(resourcePath)
+	if err != nil {
+		return nil, err
+	}
+	if cleanedPath == "" || cleanedPath == "SKILL.md" {
+		return nil, fmt.Errorf("%w: %q", skill.ErrInvalidResourcePath, resourcePath)
+	}
+	if _, ok := s.overrides[name]; ok {
+		return nil, fmt.Errorf("%w: %q", skill.ErrResourceNotFound, resourcePath)
+	}
+	if s.base == nil {
+		return nil, fmt.Errorf("%w: %q", skill.ErrSkillNotFound, name)
+	}
+	return s.base.LoadResource(ctx, name, resourcePath)
+}
+
 func (s *MergedSkillSource) loadCatalog(ctx context.Context) (map[string]resolvedSkill, error) {
 	catalog := make(map[string]resolvedSkill)
 

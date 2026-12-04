@@ -174,6 +174,9 @@ type OutboxService struct {
 
 // NewOutboxService creates an OutboxService.
 func NewOutboxService(queries *sqlc.Queries, registry *Registry, resolver ChannelResolver, opts ...OutboxOption) *OutboxService {
+	if resolver == nil && queries != nil {
+		resolver = NewQueriesChannelResolver(queries)
+	}
 	s := &OutboxService{
 		queries:            queries,
 		registry:           registry,

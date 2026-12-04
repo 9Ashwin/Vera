@@ -1,0 +1,451 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { MessageKey, TranslationParams } from '@/i18n'
+import { visitorApi } from '@/lib/api'
+import { useTurnStream } from '@/hooks/useTurnStream'
+import type {
+  ApprovalRecord,
+  ChatMessage,
+  Citation,
+  Conversation,
+  OrderCard,
+  Principal,
+  ProactivePromptsResponse,
+  UploadedAttachment,
+  VisitorQueueStatus,
+} from '@/lib/types'
+
+interface UseVisitorConversationOptions {
+  embedMode: boolean
+  postToHost: (event: string, payload?: Record<string, unknown>) => void
+  onSyncOrders: (tok: string) => Promise<void> | void
+  t: (key: MessageKey, params?: TranslationParams) => string
+}
+
+export function useVisitorConversation({
+  embedMode,
+  postToHost,
+  onSyncOrders,
+  t,
+}: UseVisitorConversationOptions) {
+  const [token, setToken] = useState('')
+  const [visitor, setVisitor] = useState<Principal | null>(null)
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [activeConv, setActiveConv] = useState<Conversation | null>(null)
+  const [liveOperatorName, setLiveOperatorName] = useState('')
+  const [queueStatus, setQueueStatus] = useState<VisitorQueueStatus | null>(null)
+  const [leavingMsg, setLeavingMsg] = useState(false)
+  const [clearingContext, setClearingContext] = useState(false)
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
+  const [proactive, setProactive] = useState<ProactivePromptsResponse | null>(null)
+  const [input, setInput] = useState('')
+  const [pendingImages, setPendingImages] = useState<UploadedAttachment[]>([])
+  const [notice, setNotice] = useState<string | null>(null)
+  const [csatOpen, setCsatOpen] = useState(false)
+  const [csatScore, setCsatScore] = useState(5)
+  const [csatTags, setCsatTags] = useState<string[]>([])
+  const [csatComment, setCsatComment] = useState('')
+  const [csatSubmitted, setCsatSubmitted] = useState(false)
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, 'up' | 'down'>>({})
+  const [downModalMsgId, setDownModalMsgId] = useState<string | null>(null)
+  const [downReason, setDownReason] = useState('')
+  const [activeCitation, setActiveCitation] = useState<Citation | null>(null)
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
+
+  const feedRef = useRef<HTMLDivElement>(null)
+  const onSyncOrdersRef = useRef(onSyncOrders)
+  useEffect(() => {
+    onSyncOrdersRef.current = onSyncOrders
+  }, [onSyncOrders])
+
+  const stream = useTurnStream()
+
+  const scrollToBottom = useCallback(() => {
+    requestAnimationFrame(() => {
+      feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight, behavior: 'smooth' })
+    })
+  }, [])
+
+  const loadConversation = useCallback(
+    async (tok: string, convId: string, silent = false) => {
+      const [detail, apps, csat] = await Promise.all([
+        visitorApi.getMessages(tok, convId),
+        visitorApi.listApprovals(tok, convId),
+        visitorApi.getCSAT(tok, convId).catch(() => null),
+      ])
+      setActiveConv(detail.conversation)
+      const nextMsgs = detail.messages ?? []
+      setMessages((prev) => {
+        if (!silent || nextMsgs.length !== prev.length) {
+          scrollToBottom()
+        }
+        return nextMsgs
+      })
+      setApprovals(apps)
+      if (csat) {
+        setCsatSubmitted(Boolean(csat.submitted))
+        if (csat.submitted && typeof csat.score === 'number') setCsatScore(csat.score)
+        if (csat.submitted && typeof csat.comment === 'string') setCsatComment(csat.comment)
+      } else if (!silent) {
+        setCsatSubmitted(false)
+      }
+      if (detail.conversation.status === 'human_handling') {
+        const opMsg = [...nextMsgs]
+          .reverse()
+          .find(
+            (m) =>
+              (m.role === 'operator' || (m.role === 'system' && m.metadata?.event === 'operator_claimed')) &&
+              typeof m.metadata?.operator_name === 'string' &&
+              m.metadata.operator_name.trim() !== '',
+          )
+        if (opMsg && typeof opMsg.metadata?.operator_name === 'string') {
+          setLiveOperatorName(opMsg.metadata.operator_name)
+        }
+      } else {
+        setLiveOperatorName('')
+      }
+      if (detail.conversation.status === 'human_handling' && !detail.conversation.assigned_operator_id) {
+        visitorApi.getQueueStatus(tok, convId).then(setQueueStatus).catch(() => {})
+      } else {
+        setQueueStatus(null)
+      }
+    },
+    [scrollToBottom],
+  )
+
+  const applyVisitorSession = useCallback(
+    async (tok: string, vis: Principal, loadOrders = false) => {
+      setToken(tok)
+      setVisitor(vis)
+      setPendingImages([])
+      setCsatSubmitted(false)
+      const [convs, pro] = await Promise.all([
+        visitorApi.listConversations(tok),
+        visitorApi.getProactivePrompts(tok).catch(() => null),
+      ])
+      setProactive(pro)
+      if (convs.length > 0) {
+        setConversations(convs)
+        await loadConversation(tok, convs[0].id)
+      } else {
+        const created = await visitorApi.createConversation(tok, embedMode ? 'web_widget' : 'web')
+        setConversations([created])
+        await loadConversation(tok, created.id)
+      }
+      if (loadOrders && !embedMode) {
+        await onSyncOrdersRef.current(tok)
+      }
+    },
+    [embedMode, loadConversation],
+  )
+
+  useEffect(() => {
+    if (!token || !activeConv?.id) return
+    const convId = activeConv.id
+    const es = new EventSource(
+      `/api/v1/visitor/conversations/${convId}/events?token=${encodeURIComponent(token)}`,
+    )
+    es.onmessage = (ev) => {
+      try {
+        const parsed = JSON.parse(ev.data) as {
+          type?: string
+          payload?: { status?: string; operator_id?: string; operator_name?: string }
+        }
+        if (!parsed.type || parsed.type === 'CONNECTED') return
+        if (parsed.type === 'STATUS_CHANGED' && parsed.payload) {
+          const { status, operator_id, operator_name } = parsed.payload
+          if (operator_name) setLiveOperatorName(operator_name)
+          if (status) {
+            setActiveConv((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    status: status as Conversation['status'],
+                    assigned_operator_id:
+                      status === 'human_handling' ? (operator_id ?? prev.assigned_operator_id) : undefined,
+                  }
+                : prev,
+            )
+          }
+        }
+        if (parsed.type === 'CONVERSATION_RESOLVED') setCsatOpen(true)
+        void loadConversation(token, convId, true)
+      } catch {
+        // ignore keepalive comments
+      }
+    }
+    return () => es.close()
+  }, [token, activeConv?.id, loadConversation])
+
+  useEffect(() => {
+    if (!token || !activeConv?.id) return
+    const needsLivePoll =
+      activeConv.status === 'human_handling' ||
+      activeConv.status === 'awaiting_approval' ||
+      approvals.some((a) => a.status === 'pending')
+    if (!needsLivePoll) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadConversation(token, activeConv.id, true)
+      }
+    }, 3500)
+    return () => window.clearInterval(timer)
+  }, [token, activeConv?.id, activeConv?.status, approvals, loadConversation])
+
+  const handleNewConversation = useCallback(async () => {
+    if (!token) return undefined
+    const created = await visitorApi.createConversation(token, embedMode ? 'web_widget' : 'web')
+    setConversations((prev) => [created, ...prev])
+    setActiveConv(created)
+    setMessages([])
+    setApprovals([])
+    setPendingImages([])
+    setCsatSubmitted(false)
+    return created
+  }, [embedMode, token])
+
+  const handleSend = useCallback(
+    async (textOverride?: string, cardOverride?: OrderCard, convOverride?: Conversation) => {
+      const targetConv = convOverride ?? activeConv
+      const text = (textOverride ?? input).trim()
+      const atts = pendingImages
+      if ((!text && !cardOverride && atts.length === 0) || !token || !targetConv) return
+
+      const content =
+        text ||
+        (cardOverride
+          ? t('visitor.defaultCardPrompt', {
+              orderId: cardOverride.order_id,
+              itemName: cardOverride.item_name,
+            })
+          : t('visitor.defaultAttachmentPrompt', { count: atts.length }))
+
+      setInput('')
+      setPendingImages([])
+      setNotice(null)
+
+      const optimisticMsg: ChatMessage = {
+        id: `temp-${Date.now()}`,
+        conversation_id: targetConv.id,
+        role: 'visitor',
+        sender_id: visitor?.subject_id ?? '',
+        content,
+        metadata: {
+          ...(cardOverride ? { card: cardOverride } : {}),
+          ...(atts.length > 0 ? { attachments: atts } : {}),
+        },
+        created_at: new Date().toISOString(),
+      }
+      setMessages((prev) => [...prev, optimisticMsg])
+      scrollToBottom()
+
+      await stream.startTurn({
+        transport: (onEvent, signal) =>
+          visitorApi.streamMessage(token, targetConv.id, content, onEvent, cardOverride, atts, signal),
+        onDelta: () => scrollToBottom(),
+        onHandoffCreated: (payload) => {
+          setActiveConv((prev) =>
+            prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
+          )
+          postToHost('handoff', payload)
+        },
+        onRoutedToOperator: () => setNotice(t('visitor.routedToOperatorNotice')),
+        onRunCanceled: (reason) => {
+          if (reason !== 'superseded_by_new_message') setNotice(t('visitor.stoppedNotice'))
+        },
+        onRunError: (msg) => setNotice(msg),
+        onAborted: () => setNotice(t('visitor.stoppedNotice')),
+        onError: (err) => setNotice(err instanceof Error ? err.message : t('visitor.sendFailedNotice')),
+        onComplete: async () => {
+          await loadConversation(token, targetConv.id)
+          if (!embedMode) {
+            await onSyncOrdersRef.current(token)
+          }
+        },
+      })
+    },
+    [
+      activeConv,
+      embedMode,
+      input,
+      loadConversation,
+      pendingImages,
+      postToHost,
+      scrollToBottom,
+      stream,
+      t,
+      token,
+      visitor?.subject_id,
+    ],
+  )
+
+  const handleStopGenerating = useCallback(async () => {
+    if (!token || !activeConv) return
+    await stream.abort(() => visitorApi.cancelRun(token, activeConv.id, 'visitor_stopped').then(() => undefined))
+  }, [activeConv, stream, token])
+
+  const handleDirectHandoff = useCallback(async () => {
+    if (!token || !activeConv) return
+    await stream.abort()
+    try {
+      await visitorApi.requestHumanHandoff(token, activeConv.id, t('visitor.requestHumanReason'))
+      setActiveConv((prev) =>
+        prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
+      )
+      setNotice(null)
+      postToHost('handoff', { conversation_id: activeConv.id })
+      await loadConversation(token, activeConv.id)
+    } catch (err: unknown) {
+      setNotice(err instanceof Error ? err.message : t('visitor.requestHumanFailed'))
+    }
+  }, [activeConv, loadConversation, postToHost, stream, t, token])
+
+  const handleLeaveOfflineMessage = async () => {
+    if (!token || !activeConv || leavingMsg) return
+    setLeavingMsg(true)
+    try {
+      await visitorApi.createOfflineLeaveMessage(token, activeConv.id)
+      setNotice(t('visitor.offlineMessageSuccess'))
+      await loadConversation(token, activeConv.id, true)
+    } catch (err: unknown) {
+      setNotice(err instanceof Error ? err.message : t('visitor.offlineMessageFailed'))
+    } finally {
+      setLeavingMsg(false)
+    }
+  }
+
+  const handleClearContext = async () => {
+    if (!token || !activeConv || clearingContext) return
+    setClearingContext(true)
+    setNotice(null)
+    try {
+      await visitorApi.clearContext(token, activeConv.id)
+      setNotice(t('visitor.clearContextSuccess'))
+      await loadConversation(token, activeConv.id)
+    } catch (err: unknown) {
+      setNotice(err instanceof Error ? err.message : t('visitor.clearContextFailed'))
+    } finally {
+      setClearingContext(false)
+    }
+  }
+
+  const handleConfirmApproval = async (approvalId: string, approve: boolean) => {
+    if (!token || !activeConv) return
+    try {
+      await visitorApi.decideConfirmation(token, approvalId, approve)
+      setNotice(approve ? t('visitor.approvalConfirmedNotice') : t('visitor.approvalCanceledNotice'))
+      await loadConversation(token, activeConv.id)
+      if (!embedMode) await onSyncOrdersRef.current(token)
+    } catch (err: unknown) {
+      setNotice(err instanceof Error ? err.message : t('visitor.approvalActionFailed'))
+    }
+  }
+
+  const handleSubmitCSAT = async () => {
+    if (!token || !activeConv) return
+    const commentText = [csatTags.join(', '), csatComment.trim()].filter(Boolean).join('; ')
+    await visitorApi.submitCSAT(token, activeConv.id, csatScore, commentText)
+    setCsatSubmitted(true)
+    setCsatOpen(false)
+    setNotice(t('visitor.csatThanksNotice'))
+    postToHost('satisfaction', { score: csatScore, comment: commentText })
+  }
+
+  const handleThumb = async (msgId: string, rating: 'up' | 'down') => {
+    if (!token || !activeConv) return
+    if (rating === 'down') {
+      setDownModalMsgId(msgId)
+      setDownReason('')
+      return
+    }
+    await visitorApi.submitMessageFeedback(token, activeConv.id, msgId, 'up')
+    setFeedbackMap((prev) => ({ ...prev, [msgId]: 'up' }))
+  }
+
+  const submitDownFeedback = async () => {
+    if (!token || !activeConv || !downModalMsgId) return
+    await visitorApi.submitMessageFeedback(token, activeConv.id, downModalMsgId, 'down', downReason)
+    setFeedbackMap((prev) => ({ ...prev, [downModalMsgId]: 'down' }))
+    setDownModalMsgId(null)
+    setNotice(t('visitor.feedbackReceivedNotice'))
+  }
+
+  const statusText = useMemo(() => {
+    if (activeConv?.status === 'human_handling') {
+      if (activeConv.assigned_operator_id) {
+        return t('visitor.statusOperatorConnected', {
+          name: liveOperatorName ? ` · ${liveOperatorName}` : '',
+        })
+      }
+      return t('visitor.statusConnecting')
+    }
+    if (activeConv?.status === 'awaiting_approval') return t('visitor.statusUnderReview')
+    if (activeConv?.status === 'resolved') return t('visitor.statusResolved')
+    return t('visitor.onlineService')
+  }, [activeConv?.assigned_operator_id, activeConv?.status, liveOperatorName, t])
+
+  const statusDotClass =
+    activeConv?.status === 'human_handling' && !activeConv.assigned_operator_id
+      ? 'bg-[var(--warning)]'
+      : activeConv?.status === 'awaiting_approval'
+        ? 'bg-[var(--warning)]'
+        : activeConv?.status === 'resolved'
+          ? 'bg-[var(--muted-foreground)]'
+          : activeConv?.status === 'human_handling'
+            ? 'bg-[var(--primary)]'
+            : 'bg-[var(--success)]'
+
+  return {
+    feedRef,
+    token,
+    visitor,
+    conversations,
+    activeConv,
+    liveOperatorName,
+    queueStatus,
+    leavingMsg,
+    clearingContext,
+    messages,
+    approvals,
+    proactive,
+    input,
+    setInput,
+    pendingImages,
+    setPendingImages,
+    notice,
+    setNotice,
+    stream,
+    statusText,
+    statusDotClass,
+    csatOpen,
+    setCsatOpen,
+    csatScore,
+    setCsatScore,
+    csatTags,
+    setCsatTags,
+    csatComment,
+    setCsatComment,
+    csatSubmitted,
+    feedbackMap,
+    downModalMsgId,
+    setDownModalMsgId,
+    downReason,
+    setDownReason,
+    activeCitation,
+    setActiveCitation,
+    lightboxUrl,
+    setLightboxUrl,
+    loadConversation,
+    applyVisitorSession,
+    handleNewConversation,
+    handleSend,
+    handleStopGenerating,
+    handleDirectHandoff,
+    handleLeaveOfflineMessage,
+    handleClearContext,
+    handleConfirmApproval,
+    handleSubmitCSAT,
+    handleThumb,
+    submitDownFeedback,
+  }
+}

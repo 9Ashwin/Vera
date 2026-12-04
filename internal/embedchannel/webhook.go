@@ -9,13 +9,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
-	"github.com/9Ashwin/vera/internal/channel"
+	"github.com/9Ashwin/vera/internal/netguard"
 )
 
 const (
@@ -30,23 +28,17 @@ func ValidateWebhookURL(raw string) (string, error) {
 	if trimmed == "" {
 		return "", nil
 	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil || !parsed.IsAbs() {
-		return "", errors.New("webhook_url must be an absolute URL")
-	}
-	if !strings.EqualFold(parsed.Scheme, "https") {
-		return "", errors.New("webhook_url must use https://")
-	}
-	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
-	if host == "" {
-		return "", errors.New("webhook_url hostname is required")
-	}
-	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
-		return "", errors.New("webhook_url cannot target local or internal hostnames")
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if err := channel.ValidatePublicIP(ip); err != nil {
-			return "", err
+	parsed, err := netguard.ValidateURL(context.Background(), trimmed, netguard.PublicHTTPSNoDNS)
+	if err != nil {
+		switch {
+		case errors.Is(err, netguard.ErrInvalidScheme):
+			return "", errors.New("webhook_url must use https://")
+		case errors.Is(err, netguard.ErrInvalidHost):
+			return "", errors.New("webhook_url hostname is required")
+		case errors.Is(err, netguard.ErrSSRFBlocked):
+			return "", errors.New("webhook_url cannot target local or internal hosts")
+		default:
+			return "", errors.New("webhook_url must be an absolute URL")
 		}
 	}
 	return parsed.String(), nil
@@ -73,7 +65,7 @@ type WebhookDispatcher struct {
 func NewWebhookDispatcher(customClient *http.Client) *WebhookDispatcher {
 	client := customClient
 	if client == nil {
-		client = channel.NewSSRFSafeHTTPClient(webhookTimeout)
+		client = netguard.NewHTTPClient(netguard.PublicHTTPS, webhookTimeout)
 	}
 	return &WebhookDispatcher{client: client}
 }

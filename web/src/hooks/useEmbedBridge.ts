@@ -15,6 +15,30 @@ export interface EmbedBridgeCallbacks {
   onSetLocale?: (locale: string) => void
   onSendProductCard?: (card: OrderCard) => void
   onRequestHuman?: () => void
+  onTrackEvent?: (evt: {
+    event_type?: string
+    title?: string
+    page_url?: string
+    metadata?: Record<string, unknown>
+  }) => void
+}
+
+export interface EmbedBridgeOptions {
+  enabled?: boolean
+  bootstrapEvent?: 'bootstrap_request' | 'ready' | 'none'
+}
+
+function getInitialParentOrigin(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    if (document.referrer) {
+      const refOrigin = new URL(document.referrer).origin
+      if (refOrigin && refOrigin !== 'null') return refOrigin
+    }
+  } catch {
+    // ignore invalid referrer
+  }
+  return null
 }
 
 const MAX_HISTORY_SESSIONS = 30
@@ -58,19 +82,26 @@ function getOrCreateVisitorID(channelId: string): string {
   }
 }
 
-export function useEmbedBridge(channelId: string, callbacks: EmbedBridgeCallbacks) {
+export function useEmbedBridge(
+  channelId: string,
+  callbacks: EmbedBridgeCallbacks,
+  options?: EmbedBridgeOptions,
+) {
+  const enabled = options?.enabled ?? true
+  const bootstrapEvent = options?.bootstrapEvent ?? 'bootstrap_request'
+
   const callbacksRef = useRef(callbacks)
   useEffect(() => {
     callbacksRef.current = callbacks
   }, [callbacks])
 
-  const pinnedHostOriginRef = useRef<string | null>(null)
+  const pinnedHostOriginRef = useRef<string | null>(enabled ? getInitialParentOrigin() : null)
   const [history, setHistory] = useState<EmbedSessionHandle[]>(() => readHistory(channelId))
   const [visitorID] = useState<string>(() => getOrCreateVisitorID(channelId))
 
   const postToHost = useCallback(
     (event: string, payload?: Record<string, unknown>) => {
-      if (typeof window === 'undefined' || !window.parent || window.parent === window) return
+      if (!enabled || typeof window === 'undefined' || !window.parent || window.parent === window) return
       const targetOrigin = pinnedHostOriginRef.current || window.location.origin
       if (!targetOrigin || targetOrigin === 'null') return
       try {
@@ -79,7 +110,7 @@ export function useEmbedBridge(channelId: string, callbacks: EmbedBridgeCallback
             source: 'vera-embed',
             event,
             type: event,
-            channel_id: channelId,
+            ...(channelId ? { channel_id: channelId } : {}),
             payload: payload ?? {},
           },
           targetOrigin,
@@ -88,10 +119,11 @@ export function useEmbedBridge(channelId: string, callbacks: EmbedBridgeCallback
         // Ignore postMessage mismatch before host handshake completes
       }
     },
-    [channelId],
+    [channelId, enabled],
   )
 
   useEffect(() => {
+    if (!enabled) return
     const onMessage = (ev: MessageEvent) => {
       if (!ev.origin || ev.origin === 'null') return
       const data = ev.data as {
@@ -132,27 +164,36 @@ export function useEmbedBridge(channelId: string, callbacks: EmbedBridgeCallback
         callbacksRef.current.onSendProductCard?.(data.payload as OrderCard)
       } else if (kind === 'request_human' || kind === 'requestHuman') {
         callbacksRef.current.onRequestHuman?.()
+      } else if ((kind === 'track_event' || kind === 'trackEvent') && data.payload && typeof data.payload === 'object') {
+        callbacksRef.current.onTrackEvent?.(
+          data.payload as {
+            event_type?: string
+            title?: string
+            page_url?: string
+            metadata?: Record<string, unknown>
+          },
+        )
       }
     }
 
     window.addEventListener('message', onMessage)
-    if (window.parent && window.parent !== window) {
+    if (bootstrapEvent !== 'none' && window.parent && window.parent !== window) {
       // Initial handshake can target parent document referrer origin or same-origin
       let bootstrapTarget = window.location.origin
-      try {
-        if (document.referrer) {
-          const refOrigin = new URL(document.referrer).origin
-          if (refOrigin && refOrigin !== 'null') {
-            bootstrapTarget = refOrigin
-            pinnedHostOriginRef.current = refOrigin
-          }
-        }
-      } catch {
-        // ignore invalid referrer
+      const initialRef = getInitialParentOrigin()
+      if (initialRef) {
+        bootstrapTarget = initialRef
+        pinnedHostOriginRef.current = initialRef
       }
       try {
         window.parent.postMessage(
-          { source: 'vera-embed', event: 'bootstrap_request', type: 'bootstrap_request', channel_id: channelId },
+          {
+            source: 'vera-embed',
+            event: bootstrapEvent,
+            type: bootstrapEvent,
+            ...(channelId ? { channel_id: channelId } : {}),
+            payload: {},
+          },
           bootstrapTarget,
         )
       } catch {
@@ -160,7 +201,7 @@ export function useEmbedBridge(channelId: string, callbacks: EmbedBridgeCallback
       }
     }
     return () => window.removeEventListener('message', onMessage)
-  }, [channelId])
+  }, [bootstrapEvent, channelId, enabled])
 
   const saveSessionHandle = useCallback(
     (entry: EmbedSessionHandle) => {

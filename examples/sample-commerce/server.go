@@ -8,6 +8,7 @@ import (
 
 	"github.com/9Ashwin/vera/examples/sample-commerce/aftersales"
 	"github.com/9Ashwin/vera/examples/sample-commerce/catalog"
+	"github.com/9Ashwin/vera/examples/sample-commerce/customers"
 	"github.com/9Ashwin/vera/examples/sample-commerce/middleware"
 	"github.com/9Ashwin/vera/examples/sample-commerce/model"
 	"github.com/9Ashwin/vera/examples/sample-commerce/orders"
@@ -38,6 +39,7 @@ type Server struct {
 	ordersH    *orders.Handler
 	afterH     *aftersales.Handler
 	catalogH   *catalog.Handler
+	customersH *customers.Handler
 }
 
 // NewServer initializes the independent commerce schema, seeds initial demo data idempotently, and returns the Server.
@@ -52,6 +54,7 @@ func NewServer(ctx context.Context, pool *pgxpool.Pool, hmacSecret string) (*Ser
 		ordersH:    orders.NewHandler(st),
 		afterH:     aftersales.NewHandler(st),
 		catalogH:   catalog.NewHandler(st),
+		customersH: customers.NewHandler(st),
 	}, nil
 }
 
@@ -77,6 +80,7 @@ func (s *Server) Router() http.Handler {
 		s.ordersH.RegisterRoutes(r)
 		s.afterH.RegisterRoutes(r)
 		s.catalogH.RegisterRoutes(r)
+		s.customersH.RegisterRoutes(r)
 	})
 
 	return r

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/google/uuid"
 )
 
@@ -391,7 +392,7 @@ func ApplyOutboundGuardChain(text string, policy TurnGuardPolicy, verifiedRefund
 }
 
 func selectSafeInboundBlockedReply(text string) string {
-	if isLikelyEnglishText(text) {
+	if adkruntime.IsLikelyEnglish(text) {
 		return safeInboundBlockedEN
 	}
 	return safeInboundBlockedZH

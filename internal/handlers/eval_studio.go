@@ -153,11 +153,14 @@ func (h *EvalStudioHandler) ListRuns(w http.ResponseWriter, r *http.Request) {
 func (h *EvalStudioHandler) RunExperiment(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	var req struct {
-		DatasetID      string `json:"dataset_id"`
-		CandidateName  string `json:"candidate_name"`
-		ModelSlot      string `json:"model_slot"`
-		PromptOverride string `json:"prompt_override"`
-		JudgeEnabled   *bool  `json:"judge_enabled"`
+		DatasetID      string            `json:"dataset_id"`
+		CandidateName  string            `json:"candidate_name"`
+		ModelSlot      string            `json:"model_slot"`
+		PromptOverride string            `json:"prompt_override"`
+		JudgeEnabled   *bool             `json:"judge_enabled"`
+		Trials         int               `json:"trials"`
+		Splits         []string          `json:"splits"`
+		SkillOverrides map[string]string `json:"skill_overrides"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
@@ -168,10 +171,14 @@ func (h *EvalStudioHandler) RunExperiment(w http.ResponseWriter, r *http.Request
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_dataset_id", "valid dataset_id is required"))
 		return
 	}
+	trials := req.Trials
 	if h.authSvc != nil && h.authSvc.IsSandboxWorkspace(r.Context(), p.WorkspaceID) {
 		if cases, cErr := h.svc.ListCases(r.Context(), p.WorkspaceID, dsID); cErr == nil && len(cases) > 10 {
 			apperror.WriteHTTP(w, apperror.Forbidden("sandbox_eval_limit", "bulk eval runs (>10 cases) are restricted in demo sandboxes; create a small custom dataset (<=10 cases) or sign in to a workspace"))
 			return
+		}
+		if trials > 1 {
+			trials = 1
 		}
 	}
 	judgeEnabled := true
@@ -183,6 +190,9 @@ func (h *EvalStudioHandler) RunExperiment(w http.ResponseWriter, r *http.Request
 		CandidateName:  req.CandidateName,
 		ModelSlot:      req.ModelSlot,
 		PromptOverride: req.PromptOverride,
+		SkillOverrides: req.SkillOverrides,
+		Splits:         req.Splits,
+		Trials:         trials,
 		JudgeEnabled:   judgeEnabled,
 		CreatedBy:      &p.SubjectID,
 	})
@@ -196,6 +206,8 @@ func (h *EvalStudioHandler) RunExperiment(w http.ResponseWriter, r *http.Request
 			"decision":          detail.Run.Decision,
 			"avg_score":         detail.Run.AvgScore,
 			"critical_failures": detail.Run.CriticalFailures,
+			"pass_at_k":         detail.Run.PassAtK,
+			"pass_pow_k":        detail.Run.PassPowK,
 		})
 	}
 	writeJSON(w, http.StatusCreated, detail)
@@ -262,6 +274,97 @@ func (h *EvalStudioHandler) ReplayConversation(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (h *EvalStudioHandler) RunCalibration(w http.ResponseWriter, r *http.Request) {
+	report := evalstudio.RunPoisonCalibration(r.Context())
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (h *EvalStudioHandler) RunRedTeam(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req evalstudio.RedTeamRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if h.authSvc != nil && h.authSvc.IsSandboxWorkspace(r.Context(), p.WorkspaceID) {
+		if req.MaxScenarios <= 0 || req.MaxScenarios > 2 {
+			req.MaxScenarios = 2
+		}
+		req.AutoPromoteFailures = false
+	}
+	report, err := h.svc.RunRedTeamProbe(r.Context(), p.WorkspaceID, req)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (h *EvalStudioHandler) RunRSICycle(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req evalstudio.RSICycleRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if h.authSvc != nil && h.authSvc.IsSandboxWorkspace(r.Context(), p.WorkspaceID) {
+		if req.Trials <= 0 || req.Trials > 1 {
+			req.Trials = 1
+		}
+		req.AutoPromote = false
+	}
+	detail, err := h.svc.RunRSICycle(r.Context(), p.WorkspaceID, req)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if h.authSvc != nil {
+		_ = h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "eval.rsi_cycle", "rsi_cycle", uuid.UUID(detail.Cycle.ID.Bytes).String(), map[string]any{
+			"status":        detail.Cycle.Status,
+			"auto_promoted": detail.Cycle.AutoPromoted,
+			"target_kind":   detail.Cycle.PatchTargetKind,
+			"target_slug":   detail.Cycle.PatchTargetSlug,
+		})
+	}
+	writeJSON(w, http.StatusCreated, detail)
+}
+
+func (h *EvalStudioHandler) ListRSICycles(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	cycles, err := h.svc.ListRSICycles(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("list rsi cycles", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"cycles": cycles})
+}
+
+func (h *EvalStudioHandler) ListRSIRevisions(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	revs, err := h.svc.ListRSIRevisions(r.Context(), p.WorkspaceID)
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.Internal("list rsi revisions", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"revisions": revs})
+}
+
+func (h *EvalStudioHandler) RollbackRSIRevision(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	revID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid revision id"))
+		return
+	}
+	res, err := h.svc.RollbackRSIRevision(r.Context(), p.WorkspaceID, revID)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if h.authSvc != nil && res.RolledBack {
+		_ = h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "eval.rsi_rollback", "rsi_artifact_revision", revID.String(), map[string]any{
+			"artifact_kind": res.Revision.ArtifactKind,
+			"artifact_slug": res.Revision.ArtifactSlug,
+			"version_num":   res.Revision.VersionNum,
+		})
 	}
 	writeJSON(w, http.StatusOK, res)
 }

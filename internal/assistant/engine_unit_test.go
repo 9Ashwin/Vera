@@ -347,8 +347,10 @@ func TestADKMultiStepLoopToolReplayAndFailover(t *testing.T) {
 	}))
 
 	var observed RunOutcome
-	engine.SetObserver(func(_ context.Context, _ RunInput, out RunOutcome) {
-		observed = out
+	engine.Configure(EngineOptions{
+		Observer: func(_ context.Context, _ RunInput, out RunOutcome) {
+			observed = out
+		},
 	})
 
 	var events []AGUIEvent

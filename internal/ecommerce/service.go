@@ -24,6 +24,10 @@ var (
 	ErrOrderForbidden            = errors.New("order does not belong to current buyer")
 	ErrReturnWindowExpired       = errors.New("order has exceeded the 7-day no-reason return window")
 	ErrAlreadyRefunded           = errors.New("order has already been refunded")
+	ErrOutOfStock                = errors.New("insufficient inventory stock")
+	ErrCustomerExists            = errors.New("customer handle already registered")
+	ErrInvalidCredentials        = errors.New("invalid customer handle or password")
+	ErrInvalidTransition         = errors.New("order cannot advance from current status")
 	ErrTimeoutAfterCommit  error = timeoutAfterCommitError{}
 	ErrTransientUpstream         = errors.New("upstream service temporarily unavailable")
 )
@@ -37,16 +41,18 @@ const (
 	FailureTransient5xx       FailureMode = "transient_5xx"
 )
 
-// Order represents a seeded e-commerce order in the built-in after-sales domain.
+// Order represents an e-commerce order in the commerce domain.
 type Order struct {
 	OrderID         string    `json:"order_id"`
 	BuyerExternalID string    `json:"buyer_external_id"`
+	SKU             string    `json:"sku,omitempty"`
 	ItemName        string    `json:"item_name"`
 	AmountCNY       float64   `json:"amount_cny"`
-	Status          string    `json:"status"` // delivered | in_transit | refunded | return_requested
+	Status          string    `json:"status"` // pending_shipment | in_transit | delivered | refunded | return_requested
 	DeliveredAt     time.Time `json:"delivered_at,omitzero"`
 	Carrier         string    `json:"carrier"`
 	TrackingNo      string    `json:"tracking_no"`
+	ShippingAddress string    `json:"shipping_address,omitempty"`
 	ShippingNote    string    `json:"shipping_note"`
 	RefundID        string    `json:"refund_id,omitempty"`
 }
@@ -54,15 +60,17 @@ type Order struct {
 // OrderCardPayload formats an Order into a structured Rich Card payload for chat timelines.
 func OrderCardPayload(ord Order) map[string]any {
 	return map[string]any{
-		"type":          "order",
-		"order_id":      ord.OrderID,
-		"item_name":     ord.ItemName,
-		"amount_cny":    ord.AmountCNY,
-		"status":        ord.Status,
-		"carrier":       ord.Carrier,
-		"tracking_no":   ord.TrackingNo,
-		"shipping_note": ord.ShippingNote,
-		"refund_id":     ord.RefundID,
+		"type":             "order",
+		"order_id":         ord.OrderID,
+		"sku":              ord.SKU,
+		"item_name":        ord.ItemName,
+		"amount_cny":       ord.AmountCNY,
+		"status":           ord.Status,
+		"carrier":          ord.Carrier,
+		"tracking_no":      ord.TrackingNo,
+		"shipping_address": ord.ShippingAddress,
+		"shipping_note":    ord.ShippingNote,
+		"refund_id":        ord.RefundID,
 	}
 }
 
@@ -88,6 +96,8 @@ type Service struct {
 	mu           sync.RWMutex
 	orders       map[string]*Order
 	refundCounts map[string]int
+	catalog      []CatalogItem
+	customers    map[string]*memCustomer
 	failureMode  FailureMode
 }
 
@@ -185,6 +195,10 @@ func (s *Service) ListOrdersByBuyer(buyerExternalID, tab string) []Order {
 		}
 		switch tab {
 		case "", "all":
+		case "pending_shipment":
+			if ord.Status != "pending_shipment" && ord.Status != "paid" {
+				continue
+			}
 		case "in_transit":
 			if ord.Status != "in_transit" {
 				continue

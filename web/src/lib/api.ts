@@ -14,8 +14,13 @@ import type {
   EvalCaseResult,
   EvalCompareResult,
   EvalDataset,
+  EvalCalibrationReport,
+  EvalRedTeamReport,
   EvalReplayResponse,
   EvalRun,
+  RSIArtifactRevision,
+  RSICycle,
+  RSICycleDetail,
   FallbackRule,
   FeedbackRow,
   FeedbackStats,
@@ -764,6 +769,8 @@ export const deskApi = {
       model_slot?: string
       prompt_override?: string
       judge_enabled?: boolean
+      trials?: number
+      splits?: string[]
     },
   ) =>
     requestJSON<{ run: EvalRun; results: EvalCaseResult[] }>('/api/v1/desk/evals/runs', {
@@ -797,6 +804,65 @@ export const deskApi = {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
     }),
+
+  runEvalCalibration: (token: string) =>
+    requestJSON<EvalCalibrationReport>('/api/v1/desk/evals/calibrate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({}),
+    }),
+
+  runEvalRedTeam: (
+    token: string,
+    payload: {
+      dataset_id?: string
+      max_scenarios?: number
+      use_llm_adversary?: boolean
+      auto_promote_failures?: boolean
+    },
+  ) =>
+    requestJSON<EvalRedTeamReport>('/api/v1/desk/evals/redteam', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  runRSICycle: (
+    token: string,
+    payload: {
+      dataset_id?: string
+      trials?: number
+      auto_promote?: boolean
+      judge_enabled?: boolean
+      include_online_mining?: boolean
+      include_red_team?: boolean
+    },
+  ) =>
+    requestJSON<RSICycleDetail>('/api/v1/desk/evals/rsi/cycles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  listRSICycles: (token: string) =>
+    requestJSON<{ cycles: RSICycle[] }>('/api/v1/desk/evals/rsi/cycles', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.cycles ?? []),
+
+  listRSIRevisions: (token: string) =>
+    requestJSON<{ revisions: RSIArtifactRevision[] }>('/api/v1/desk/evals/rsi/revisions', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.revisions ?? []),
+
+  rollbackRSIRevision: (token: string, revisionId: string) =>
+    requestJSON<{ revision: RSIArtifactRevision; rolled_back: boolean; summary: string }>(
+      `/api/v1/desk/evals/rsi/revisions/${revisionId}/rollback`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({}),
+      },
+    ),
 
   // --- Phase 4: Settings, Channels, Memories, Automations, Workspaces ---
 

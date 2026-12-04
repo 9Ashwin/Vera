@@ -8,14 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/gorilla/websocket"
 )
 
@@ -90,64 +89,37 @@ func NewWeComLongConnClient(cfg ChannelConfig, onMessage func(context.Context, I
 }
 
 func newSSRFSafeWSDialer() *websocket.Dialer {
-	netDialer := &net.Dialer{Timeout: defaultDialTimeout}
+	policy := netguard.PublicWS
+	policy.WrapError = func(code string, err error) error {
+		return NewNonRetryableError(code, 0, err)
+	}
 	return &websocket.Dialer{
 		HandshakeTimeout: 10 * time.Second,
-		NetDialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil || len(ips) == 0 {
-				return nil, fmt.Errorf("resolve %s: %w", host, err)
-			}
-			var safeIP net.IP
-			for _, ipa := range ips {
-				if err := ValidatePublicIP(ipa.IP); err != nil {
-					return nil, NewNonRetryableError("ssrf_blocked", 0, err)
-				}
-				if safeIP == nil {
-					safeIP = ipa.IP
-				}
-			}
-			return netDialer.DialContext(ctx, network, net.JoinHostPort(safeIP.String(), port))
-		},
+		NetDialContext:   netguard.NewDialContext(policy),
 	}
 }
 
 func (c *WeComLongConnClient) resolveEndpoint(ctx context.Context) (string, error) {
 	raw := cmp.Or(strings.TrimSpace(c.cfg.WSEndpoint), defaultWeComWSEndpoint)
-	parsed, err := url.Parse(raw)
-	if err != nil || !parsed.IsAbs() {
-		return "", NewNonRetryableError("invalid_ws_endpoint", 0, errors.New("ws_endpoint must be an absolute ws(s) URL"))
+	policy := netguard.Policy{
+		Schemes:             []string{"ws", "wss"},
+		AllowPrivate:        !c.enforceSSRF,
+		AllowLocalHostnames: !c.enforceSSRF,
+		ResolveDNS:          c.enforceSSRF,
 	}
-	scheme := strings.ToLower(parsed.Scheme)
-	if scheme != "ws" && scheme != "wss" {
-		return "", NewNonRetryableError("invalid_ws_scheme", 0, errors.New("ws_endpoint scheme must be ws or wss"))
-	}
-	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
-	if host == "" {
-		return "", NewNonRetryableError("invalid_ws_host", 0, errors.New("ws_endpoint hostname is required"))
-	}
-	if c.enforceSSRF {
-		if host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".localhost") {
-			return "", NewNonRetryableError("ssrf_blocked", 0, errors.New("local ws hostnames are not allowed"))
-		}
-		if ip := net.ParseIP(host); ip != nil {
-			if err := ValidatePublicIP(ip); err != nil {
-				return "", NewNonRetryableError("ssrf_blocked", 0, err)
-			}
-		} else {
-			ips, rErr := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if rErr != nil || len(ips) == 0 {
-				return "", fmt.Errorf("resolve ws endpoint %s: %w", host, rErr)
-			}
-			for _, ipa := range ips {
-				if err := ValidatePublicIP(ipa.IP); err != nil {
-					return "", NewNonRetryableError("ssrf_blocked", 0, err)
-				}
-			}
+	parsed, err := netguard.ValidateURL(ctx, raw, policy)
+	if err != nil {
+		switch {
+		case errors.Is(err, netguard.ErrInvalidScheme):
+			return "", NewNonRetryableError("invalid_ws_scheme", 0, errors.New("ws_endpoint scheme must be ws or wss"))
+		case errors.Is(err, netguard.ErrInvalidHost):
+			return "", NewNonRetryableError("invalid_ws_host", 0, errors.New("ws_endpoint hostname is required"))
+		case errors.Is(err, netguard.ErrSSRFBlocked):
+			return "", NewNonRetryableError("ssrf_blocked", 0, err)
+		case errors.Is(err, netguard.ErrDNSLookupFailed):
+			return "", fmt.Errorf("resolve ws endpoint: %w", err)
+		default:
+			return "", NewNonRetryableError("invalid_ws_endpoint", 0, errors.New("ws_endpoint must be an absolute ws(s) URL"))
 		}
 	}
 	return parsed.String(), nil

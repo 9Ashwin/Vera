@@ -23,6 +23,45 @@ func (q *Queries) CountShipmentEvents(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
+const createCustomer = `-- name: CreateCustomer :one
+INSERT INTO commerce.customers (
+    customer_id, handle, display_name, password_hash, phone, default_address
+) VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at
+`
+
+type CreateCustomerParams struct {
+	CustomerID     string `json:"customer_id"`
+	Handle         string `json:"handle"`
+	DisplayName    string `json:"display_name"`
+	PasswordHash   string `json:"password_hash"`
+	Phone          string `json:"phone"`
+	DefaultAddress string `json:"default_address"`
+}
+
+func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) (CommerceCustomer, error) {
+	row := q.db.QueryRow(ctx, createCustomer,
+		arg.CustomerID,
+		arg.Handle,
+		arg.DisplayName,
+		arg.PasswordHash,
+		arg.Phone,
+		arg.DefaultAddress,
+	)
+	var i CommerceCustomer
+	err := row.Scan(
+		&i.CustomerID,
+		&i.Handle,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Phone,
+		&i.DefaultAddress,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createOrder = `-- name: CreateOrder :exec
 INSERT INTO commerce.orders (
     order_id, buyer_external_id, sku, item_name, amount_cny, status,
@@ -87,8 +126,70 @@ func (q *Queries) CreateRefund(ctx context.Context, arg CreateRefundParams) erro
 	return err
 }
 
+const decrementInventoryStock = `-- name: DecrementInventoryStock :exec
+UPDATE commerce.inventory
+SET available = available - $1,
+    updated_at = now()
+WHERE sku = $2
+`
+
+type DecrementInventoryStockParams struct {
+	Available int32  `json:"available"`
+	Sku       string `json:"sku"`
+}
+
+func (q *Queries) DecrementInventoryStock(ctx context.Context, arg DecrementInventoryStockParams) error {
+	_, err := q.db.Exec(ctx, decrementInventoryStock, arg.Available, arg.Sku)
+	return err
+}
+
+const getCustomerByHandle = `-- name: GetCustomerByHandle :one
+SELECT customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at
+FROM commerce.customers
+WHERE lower(handle) = lower($1)
+`
+
+func (q *Queries) GetCustomerByHandle(ctx context.Context, lower string) (CommerceCustomer, error) {
+	row := q.db.QueryRow(ctx, getCustomerByHandle, lower)
+	var i CommerceCustomer
+	err := row.Scan(
+		&i.CustomerID,
+		&i.Handle,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Phone,
+		&i.DefaultAddress,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getCustomerByID = `-- name: GetCustomerByID :one
+SELECT customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at
+FROM commerce.customers
+WHERE customer_id = $1
+`
+
+func (q *Queries) GetCustomerByID(ctx context.Context, customerID string) (CommerceCustomer, error) {
+	row := q.db.QueryRow(ctx, getCustomerByID, customerID)
+	var i CommerceCustomer
+	err := row.Scan(
+		&i.CustomerID,
+		&i.Handle,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Phone,
+		&i.DefaultAddress,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getInventoryBySKU = `-- name: GetInventoryBySKU :one
-SELECT sku, item_name, price_cny, available, warehouse, updated_at
+SELECT sku, item_name, price_cny, available, warehouse,
+       subtitle, description, category, image_url, specs_json, warranty_policy, updated_at
 FROM commerce.inventory
 WHERE sku = $1
 `
@@ -102,6 +203,40 @@ func (q *Queries) GetInventoryBySKU(ctx context.Context, sku string) (CommerceIn
 		&i.PriceCny,
 		&i.Available,
 		&i.Warehouse,
+		&i.Subtitle,
+		&i.Description,
+		&i.Category,
+		&i.ImageUrl,
+		&i.SpecsJson,
+		&i.WarrantyPolicy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getInventoryForUpdate = `-- name: GetInventoryForUpdate :one
+SELECT sku, item_name, price_cny, available, warehouse,
+       subtitle, description, category, image_url, specs_json, warranty_policy, updated_at
+FROM commerce.inventory
+WHERE sku = $1
+FOR UPDATE
+`
+
+func (q *Queries) GetInventoryForUpdate(ctx context.Context, sku string) (CommerceInventory, error) {
+	row := q.db.QueryRow(ctx, getInventoryForUpdate, sku)
+	var i CommerceInventory
+	err := row.Scan(
+		&i.Sku,
+		&i.ItemName,
+		&i.PriceCny,
+		&i.Available,
+		&i.Warehouse,
+		&i.Subtitle,
+		&i.Description,
+		&i.Category,
+		&i.ImageUrl,
+		&i.SpecsJson,
+		&i.WarrantyPolicy,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -310,7 +445,8 @@ func (q *Queries) InsertShipmentEvent(ctx context.Context, arg InsertShipmentEve
 }
 
 const listInventory = `-- name: ListInventory :many
-SELECT sku, item_name, price_cny, available, warehouse, updated_at
+SELECT sku, item_name, price_cny, available, warehouse,
+       subtitle, description, category, image_url, specs_json, warranty_policy, updated_at
 FROM commerce.inventory
 ORDER BY sku ASC
 `
@@ -330,6 +466,12 @@ func (q *Queries) ListInventory(ctx context.Context) ([]CommerceInventory, error
 			&i.PriceCny,
 			&i.Available,
 			&i.Warehouse,
+			&i.Subtitle,
+			&i.Description,
+			&i.Category,
+			&i.ImageUrl,
+			&i.SpecsJson,
+			&i.WarrantyPolicy,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -347,7 +489,7 @@ SELECT order_id, buyer_external_id, sku, item_name, amount_cny, status,
        delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
 FROM commerce.orders
 WHERE ($1::text = '' OR buyer_external_id = $1)
-ORDER BY order_id ASC
+ORDER BY created_at DESC, order_id ASC
 `
 
 type ListOrdersRow struct {
@@ -432,6 +574,25 @@ func (q *Queries) ListShipmentEventsByOrder(ctx context.Context, orderID string)
 	return items, nil
 }
 
+const markOrderDelivered = `-- name: MarkOrderDelivered :exec
+UPDATE commerce.orders
+SET status = 'delivered',
+    delivered_at = now(),
+    shipping_note = $1,
+    updated_at = now()
+WHERE order_id = $2
+`
+
+type MarkOrderDeliveredParams struct {
+	ShippingNote string `json:"shipping_note"`
+	OrderID      string `json:"order_id"`
+}
+
+func (q *Queries) MarkOrderDelivered(ctx context.Context, arg MarkOrderDeliveredParams) error {
+	_, err := q.db.Exec(ctx, markOrderDelivered, arg.ShippingNote, arg.OrderID)
+	return err
+}
+
 const markOrderRefunded = `-- name: MarkOrderRefunded :exec
 UPDATE commerce.orders
 SET status = 'refunded', refund_id = $1, updated_at = now()
@@ -460,17 +621,26 @@ func (q *Queries) MarkOrderReturnRequested(ctx context.Context, orderID string) 
 }
 
 const seedInventoryItem = `-- name: SeedInventoryItem :exec
-INSERT INTO commerce.inventory (sku, item_name, price_cny, available, warehouse)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO commerce.inventory (
+    sku, item_name, price_cny, available, warehouse,
+    subtitle, description, category, image_url, specs_json, warranty_policy
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (sku) DO NOTHING
 `
 
 type SeedInventoryItemParams struct {
-	Sku       string  `json:"sku"`
-	ItemName  string  `json:"item_name"`
-	PriceCny  float64 `json:"price_cny"`
-	Available int32   `json:"available"`
-	Warehouse string  `json:"warehouse"`
+	Sku            string  `json:"sku"`
+	ItemName       string  `json:"item_name"`
+	PriceCny       float64 `json:"price_cny"`
+	Available      int32   `json:"available"`
+	Warehouse      string  `json:"warehouse"`
+	Subtitle       string  `json:"subtitle"`
+	Description    string  `json:"description"`
+	Category       string  `json:"category"`
+	ImageUrl       string  `json:"image_url"`
+	SpecsJson      []byte  `json:"specs_json"`
+	WarrantyPolicy string  `json:"warranty_policy"`
 }
 
 func (q *Queries) SeedInventoryItem(ctx context.Context, arg SeedInventoryItemParams) error {
@@ -480,6 +650,12 @@ func (q *Queries) SeedInventoryItem(ctx context.Context, arg SeedInventoryItemPa
 		arg.PriceCny,
 		arg.Available,
 		arg.Warehouse,
+		arg.Subtitle,
+		arg.Description,
+		arg.Category,
+		arg.ImageUrl,
+		arg.SpecsJson,
+		arg.WarrantyPolicy,
 	)
 	return err
 }
@@ -525,6 +701,34 @@ func (q *Queries) SeedOrder(ctx context.Context, arg SeedOrderParams) error {
 	return err
 }
 
+const updateCustomerAddress = `-- name: UpdateCustomerAddress :one
+UPDATE commerce.customers
+SET default_address = $1, updated_at = now()
+WHERE customer_id = $2
+RETURNING customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at
+`
+
+type UpdateCustomerAddressParams struct {
+	DefaultAddress string `json:"default_address"`
+	CustomerID     string `json:"customer_id"`
+}
+
+func (q *Queries) UpdateCustomerAddress(ctx context.Context, arg UpdateCustomerAddressParams) (CommerceCustomer, error) {
+	row := q.db.QueryRow(ctx, updateCustomerAddress, arg.DefaultAddress, arg.CustomerID)
+	var i CommerceCustomer
+	err := row.Scan(
+		&i.CustomerID,
+		&i.Handle,
+		&i.DisplayName,
+		&i.PasswordHash,
+		&i.Phone,
+		&i.DefaultAddress,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateOrderAddress = `-- name: UpdateOrderAddress :exec
 UPDATE commerce.orders
 SET shipping_address = $1, updated_at = now()
@@ -561,6 +765,40 @@ func (q *Queries) UpdateOrderShipping(ctx context.Context, arg UpdateOrderShippi
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertInventoryMetadata = `-- name: UpsertInventoryMetadata :exec
+UPDATE commerce.inventory
+SET subtitle = COALESCE(NULLIF(subtitle, ''), $1),
+    description = COALESCE(NULLIF(description, ''), $2),
+    category = CASE WHEN category = '' OR (category = 'audio' AND $3::text <> 'audio') THEN $3 ELSE category END,
+    image_url = COALESCE(NULLIF(image_url, ''), $4),
+    specs_json = CASE WHEN specs_json = '[]'::jsonb THEN $5 ELSE specs_json END,
+    warranty_policy = COALESCE(NULLIF(warranty_policy, ''), $6)
+WHERE sku = $7
+`
+
+type UpsertInventoryMetadataParams struct {
+	Subtitle       string `json:"subtitle"`
+	Description    string `json:"description"`
+	Column3        string `json:"column_3"`
+	ImageUrl       string `json:"image_url"`
+	SpecsJson      []byte `json:"specs_json"`
+	WarrantyPolicy string `json:"warranty_policy"`
+	Sku            string `json:"sku"`
+}
+
+func (q *Queries) UpsertInventoryMetadata(ctx context.Context, arg UpsertInventoryMetadataParams) error {
+	_, err := q.db.Exec(ctx, upsertInventoryMetadata,
+		arg.Subtitle,
+		arg.Description,
+		arg.Column3,
+		arg.ImageUrl,
+		arg.SpecsJson,
+		arg.WarrantyPolicy,
+		arg.Sku,
+	)
+	return err
 }
 
 const upsertInvoice = `-- name: UpsertInvoice :exec

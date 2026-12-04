@@ -6,10 +6,12 @@
 package arch
 
 import (
+	"bytes"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -193,8 +195,11 @@ func TestNoShellOrCodeExecutionInSupportCore(t *testing.T) {
 		"internal/handoff",
 		"internal/knowledge",
 		"internal/memory",
+		"internal/netguard",
 		"internal/opspro",
 		"internal/channel",
+		"internal/turn",
+		"internal/evalstudio",
 	}
 
 	// Narrowly scoped exemption: document ingestion uses Poppler's pdftotext as
@@ -313,6 +318,8 @@ func TestLayerBoundaries(t *testing.T) {
 				"internal/redact",
 				"internal/modelcatalog",
 				"internal/embedpolicy",
+				"internal/netguard",
+				"internal/coord",
 			},
 			forbidden: []string{
 				"internal/boot",
@@ -322,6 +329,17 @@ func TestLayerBoundaries(t *testing.T) {
 				"internal/adkruntime",
 				"internal/channel",
 				"internal/db",
+			},
+		},
+		{
+			name: "provision",
+			dirs: []string{
+				"internal/provision",
+			},
+			forbidden: []string{
+				"internal/boot",
+				"internal/server",
+				"internal/handlers",
 			},
 		},
 		{
@@ -343,6 +361,28 @@ func TestLayerBoundaries(t *testing.T) {
 			name: "assistant",
 			dirs: []string{
 				"internal/assistant",
+			},
+			forbidden: []string{
+				"internal/boot",
+				"internal/server",
+				"internal/handlers",
+			},
+		},
+		{
+			name: "turn",
+			dirs: []string{
+				"internal/turn",
+			},
+			forbidden: []string{
+				"internal/boot",
+				"internal/server",
+				"internal/handlers",
+			},
+		},
+		{
+			name: "evalstudio",
+			dirs: []string{
+				"internal/evalstudio",
 			},
 			forbidden: []string{
 				"internal/boot",
@@ -432,4 +472,116 @@ func TestSingleWidgetSDKSource(t *testing.T) {
 	if strings.Contains(string(phase4Data), "__VERA_WIDGET_DEFAULTS__") {
 		t.Fatal("phase4.go must not inline duplicate widget SDK JS; serve widgetsdk.Script")
 	}
+}
+
+// TestFileLineBudgets enforces default line-count ceilings (<=750 Go, <=800 Web TS/TSX)
+// with ratchet-only ceilings for existing oversized legacy files so they can only shrink.
+func TestFileLineBudgets(t *testing.T) {
+	const (
+		defaultMaxGoLines  = 750
+		defaultMaxWebLines = 800
+	)
+
+	// Ratchet-only legacy Go files (no new exemptions allowed; shrink-only).
+	legacyGoLineBudgets := map[string]int{
+		"internal/adkruntime/guardrail_plugin.go": 780,
+		"internal/adkruntime/model.go":            764,
+		"internal/adkruntime/session_service.go":  957,
+		"internal/assistant/engine.go":            1119,
+		"internal/assistant/loop.go":              875,
+		"internal/auth/service.go":                818,
+		"internal/boot/boot.go":                   887,
+		"internal/channel/feishu.go":              1112,
+		"internal/channel/im_manager.go":          964,
+		"internal/evalstudio/rsi.go":              938,
+		"internal/evalstudio/runner.go":           800,
+		"internal/memory/service.go":              897,
+	}
+
+	// Ratchet-only legacy Web TS/TSX files (zero exemption for decomposed pages).
+	legacyWebLineBudgets := map[string]int{
+		"web/src/lib/api.ts":                  1529,
+		"web/src/lib/types.ts":                1359,
+		"web/src/pages/DeskKnowledgePage.tsx": 1163,
+		"web/src/pages/DeskLayout.tsx":        1285,
+		"web/src/pages/DeskRuntimePage.tsx":   989,
+	}
+
+	root := repoRoot(t)
+
+	checkBudgetTree := func(
+		roots []string,
+		defaultMax int,
+		legacy map[string]int,
+		include func(rel string) bool,
+	) {
+		seenLegacy := make(map[string]bool, len(legacy))
+		for _, dir := range roots {
+			absDir := filepath.Join(root, filepath.FromSlash(dir))
+			err := filepath.WalkDir(absDir, func(path string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
+				}
+				if d.IsDir() {
+					return nil
+				}
+				rel, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				rel = filepath.ToSlash(rel)
+				if !include(rel) {
+					return nil
+				}
+				data, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				lines := bytes.Count(data, []byte{'\n'})
+				if maxLines, ok := legacy[rel]; ok {
+					seenLegacy[rel] = true
+					if lines <= defaultMax {
+						t.Errorf("%s shrunk to %d lines (<= %d): remove stale entry from legacy budget map", rel, lines, defaultMax)
+					} else if lines > maxLines {
+						t.Errorf("%s grew to %d lines (legacy ratchet ceiling %d)", rel, lines, maxLines)
+					}
+					return nil
+				}
+				if lines > defaultMax {
+					t.Errorf("%s has %d lines, exceeding default budget %d", rel, lines, defaultMax)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("walk %s: %v", dir, err)
+			}
+		}
+		for rel := range legacy {
+			if !seenLegacy[rel] {
+				t.Errorf("legacy budget entry %s no longer exists: remove stale entry", rel)
+			}
+		}
+	}
+
+	checkBudgetTree(
+		[]string{"cmd", "internal"},
+		defaultMaxGoLines,
+		legacyGoLineBudgets,
+		func(rel string) bool {
+			return strings.HasSuffix(rel, ".go") &&
+				!strings.HasSuffix(rel, "_test.go") &&
+				!strings.HasSuffix(rel, ".sql.go") &&
+				!strings.HasPrefix(rel, "internal/db/sqlc/")
+		},
+	)
+
+	checkBudgetTree(
+		[]string{"web/src"},
+		defaultMaxWebLines,
+		legacyWebLineBudgets,
+		func(rel string) bool {
+			return (strings.HasSuffix(rel, ".ts") || strings.HasSuffix(rel, ".tsx")) &&
+				!strings.HasSuffix(rel, ".d.ts")
+		},
+	)
 }

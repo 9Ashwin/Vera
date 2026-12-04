@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/coord"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -26,19 +27,6 @@ const (
 	imLeaderRetryEvery = 10 * time.Second
 	imWSRecycleEvery   = 6 * time.Hour
 	imStreamFlushEvery = 300 * time.Millisecond
-)
-
-var (
-	redisRenewLockScript = redis.NewScript(`
-if redis.call("get", KEYS[1]) == ARGV[1] then
-	return redis.call("pexpire", KEYS[1], ARGV[2])
-end
-return 0`)
-	redisReleaseLockScript = redis.NewScript(`
-if redis.call("get", KEYS[1]) == ARGV[1] then
-	return redis.call("del", KEYS[1])
-end
-return 0`)
 )
 
 // IMChannelRuntimeStatus captures live supervisor state for a configured channel.
@@ -74,8 +62,9 @@ type WebhookTurnResult struct {
 
 // IMTurnResult summarizes an executed AI turn from IMTurnHandler.
 type IMTurnResult struct {
-	Reply      string
-	Superseded bool
+	Reply            string
+	Superseded       bool
+	RoutedToOperator bool
 }
 
 // IMTurnHandler bridges IMManager (inside core layer) to Vera's conversation, handoff, and assistant runtime
@@ -131,13 +120,15 @@ type IMManager struct {
 	logger     *slog.Logger
 	instanceID string
 
-	baseMu    sync.Mutex
-	baseCtx   context.Context
-	baseStop  context.CancelFunc
-	workerWG  sync.WaitGroup
-	jobQueue  chan imQueuedJob
-	rateMu    sync.Mutex
-	rateState map[string][]time.Time
+	baseMu       sync.Mutex
+	baseCtx      context.Context
+	baseStop     context.CancelFunc
+	workerWG     sync.WaitGroup
+	jobQueue     chan imQueuedJob
+	rateLimiter  *coord.Limiter
+	kfSyncClient KFSyncClient
+	kfSyncStore  kfSyncStore
+	sceneParams  map[string]string
 
 	supMu       sync.Mutex
 	supervisors map[uuid.UUID]*imSupervisorEntry
@@ -146,13 +137,8 @@ type IMManager struct {
 
 // NewIMManager constructs an IM long-connection and turn-execution supervisor.
 func NewIMManager(
-	queries *sqlc.Queries,
-	registry *Registry,
-	dedup *DedupStore,
-	outbox *OutboxService,
-	rdb *redis.Client,
-	handler IMTurnHandler,
-	logger *slog.Logger,
+	queries *sqlc.Queries, registry *Registry, dedup *DedupStore,
+	outbox *OutboxService, rdb *redis.Client, handler IMTurnHandler, logger *slog.Logger,
 ) *IMManager {
 	if logger == nil {
 		logger = slog.Default()
@@ -161,18 +147,10 @@ func NewIMManager(
 		registry = NewRegistry(nil)
 	}
 	return &IMManager{
-		queries:     queries,
-		registry:    registry,
-		dedup:       dedup,
-		outbox:      outbox,
-		rdb:         rdb,
-		handler:     handler,
-		logger:      logger,
-		instanceID:  "vera-im-" + randomHex(8),
-		jobQueue:    make(chan imQueuedJob, imQueueCapacity),
-		rateState:   make(map[string][]time.Time),
-		supervisors: make(map[uuid.UUID]*imSupervisorEntry),
-		statuses:    make(map[uuid.UUID]IMChannelRuntimeStatus),
+		queries: queries, registry: registry, dedup: dedup, outbox: outbox, rdb: rdb,
+		handler: handler, logger: logger, instanceID: "vera-im-" + randomHex(8),
+		jobQueue: make(chan imQueuedJob, imQueueCapacity), rateLimiter: coord.NewLimiter(rdb),
+		supervisors: make(map[uuid.UUID]*imSupervisorEntry), statuses: make(map[uuid.UUID]IMChannelRuntimeStatus),
 	}
 }
 
@@ -189,8 +167,7 @@ func (m *IMManager) Start(ctx context.Context) error {
 	m.baseMu.Unlock()
 
 	for range imWorkerCount {
-		m.workerWG.Add(1)
-		go m.runWorker(runCtx)
+		m.workerWG.Go(func() { m.runWorker(runCtx) })
 	}
 
 	if m.queries == nil {
@@ -359,7 +336,7 @@ func (m *IMManager) runAsLeader(supCtx context.Context, entry *imSupervisorEntry
 		cancelLeader()
 		if m.rdb != nil {
 			relCtx, relCancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_, _ = redisReleaseLockScript.Run(relCtx, m.rdb, []string{lockKey}, m.instanceID).Result()
+			_, _ = coord.ReleaseLock(relCtx, m.rdb, lockKey, m.instanceID)
 			relCancel()
 		}
 	}()
@@ -374,9 +351,9 @@ func (m *IMManager) runAsLeader(supCtx context.Context, entry *imSupervisorEntry
 					return
 				case <-ticker.C:
 					rCtx, rCancel := context.WithTimeout(leaderCtx, 3*time.Second)
-					res, rErr := redisRenewLockScript.Run(rCtx, m.rdb, []string{lockKey}, m.instanceID, imLeaderTTL.Milliseconds()).Int64()
+					ok, rErr := coord.RenewLock(rCtx, m.rdb, lockKey, m.instanceID, imLeaderTTL)
 					rCancel()
-					if rErr != nil || res == 0 {
+					if rErr != nil || !ok {
 						m.logger.Warn("im ws leader lease lost", "channel_id", chID, "error", rErr)
 						cancelLeader()
 						return
@@ -484,19 +461,20 @@ func (m *IMManager) runSingleWSAttempt(ctx context.Context, entry *imSupervisorE
 }
 
 func (m *IMManager) enqueueInbound(
-	ctx context.Context,
-	ch sqlc.Channel,
-	cfg ChannelConfig,
-	msg InboundMessage,
-	sender ReplySender,
-	streamer StreamSender,
-	dl FileDownloader,
-	allowOutbox bool,
+	ctx context.Context, ch sqlc.Channel, cfg ChannelConfig, msg InboundMessage,
+	sender ReplySender, streamer StreamSender, dl FileDownloader, allowOutbox bool,
+) {
+	m.enqueueInboundJob(ctx, ch, cfg, msg, sender, streamer, dl, allowOutbox, false)
+}
+
+func (m *IMManager) enqueueInboundJob(
+	ctx context.Context, ch sqlc.Channel, cfg ChannelConfig, msg InboundMessage,
+	sender ReplySender, streamer StreamSender, dl FileDownloader, allowOutbox, skipDedup bool,
 ) {
 	chID := uuid.UUID(ch.ID.Bytes)
 	wsID := uuid.UUID(ch.WorkspaceID.Bytes)
 
-	if m.dedup != nil && strings.TrimSpace(msg.ExternalEventID) != "" {
+	if !skipDedup && m.dedup != nil && strings.TrimSpace(msg.ExternalEventID) != "" {
 		isNew, err := m.dedup.CheckAndRecord(ctx, ch.ID, msg.ExternalEventID)
 		if err != nil {
 			m.logger.Warn("im inbound dedup failed", "channel_id", chID, "error", err)
@@ -507,7 +485,7 @@ func (m *IMManager) enqueueInbound(
 		}
 	}
 
-	if !LooksLikeCommand(msg.Text) && !m.allowUserRateLimit(chID, msg.ExternalUserID) {
+	if !LooksLikeCommand(msg.Text) && !m.allowUserRateLimit(ctx, chID, msg.ExternalUserID) {
 		target := buildIMOutboundTarget(cfg, msg)
 		target.Text = "您的消息发送过于频繁，请稍后再试。"
 		if strings.HasPrefix(strings.ToLower(cfg.Locale), "en") {
@@ -543,30 +521,12 @@ func (m *IMManager) enqueueInbound(
 	}
 }
 
-func (m *IMManager) allowUserRateLimit(channelID uuid.UUID, extUserID string) bool {
-	key := channelID.String() + ":" + strings.TrimSpace(extUserID)
-	now := time.Now()
-	cutoff := now.Add(-imRateLimitWindow)
-
-	m.rateMu.Lock()
-	defer m.rateMu.Unlock()
-	prev := m.rateState[key]
-	kept := prev[:0]
-	for _, ts := range prev {
-		if ts.After(cutoff) {
-			kept = append(kept, ts)
-		}
-	}
-	if len(kept) >= imRateLimitCount {
-		m.rateState[key] = kept
-		return false
-	}
-	m.rateState[key] = append(kept, now)
-	return true
+func (m *IMManager) allowUserRateLimit(ctx context.Context, channelID uuid.UUID, extUserID string) bool {
+	key := fmt.Sprintf("vera:im:rl:%s:%s", channelID.String(), strings.TrimSpace(extUserID))
+	return m.rateLimiter.Allow(ctx, key, imRateLimitCount, imRateLimitWindow)
 }
 
 func (m *IMManager) runWorker(ctx context.Context) {
-	defer m.workerWG.Done()
 	for {
 		select {
 		case <-ctx.Done():
@@ -618,18 +578,12 @@ func (m *IMManager) HandleWebhookMessage(
 	}
 
 	displayName := cmp.Or(strings.TrimSpace(msg.ExternalUserName), ch.Kind+" "+extID)
-	convID, visitorID, isHumanHandling, err := m.handler.ResolveOrCreateConversation(
+	convID, visitorID, _, err := m.handler.ResolveOrCreateConversation(
 		ctx, wsID, chID, ch.Kind, extID, displayName,
 		scope.chatID, scope.threadID, scope.sessionMode,
 	)
 	if err != nil {
 		return WebhookTurnResult{}, err
-	}
-	if isHumanHandling {
-		return WebhookTurnResult{
-			ConversationID:   convID.String(),
-			RoutedToOperator: true,
-		}, nil
 	}
 
 	var dl FileDownloader
@@ -651,6 +605,12 @@ func (m *IMManager) HandleWebhookMessage(
 		VisitorID:      visitorID,
 		DebounceMs:     extractDebounceMs(cfg),
 	}, nil)
+	if res.RoutedToOperator {
+		return WebhookTurnResult{
+			ConversationID:   convID.String(),
+			RoutedToOperator: true,
+		}, nil
+	}
 	if res.Superseded {
 		return WebhookTurnResult{
 			ConversationID: convID.String(),
@@ -709,9 +669,6 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 		m.logger.Error("im resolve conversation failed", "channel_id", job.channelID, "error", err)
 		return
 	}
-	if isHumanHandling {
-		return
-	}
 
 	attachData, attachName, attachType := m.downloadAttachmentIfAny(ctx, job.dl, job.channelID, job.cfg, job.msg)
 	req := IMTurnRequest{
@@ -728,7 +685,7 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 		DebounceMs:     extractDebounceMs(job.cfg),
 	}
 
-	if job.cfg.OutputMode != "full" && job.streamer != nil {
+	if !isHumanHandling && job.cfg.OutputMode != "full" && job.streamer != nil {
 		streamID, sErr := job.streamer.StartStream(ctx, job.cfg, target)
 		if sErr == nil && streamID != "" {
 			var acc strings.Builder
@@ -751,6 +708,9 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 					_ = job.streamer.SendStreamChunk(ctx, job.cfg, target, streamID, snapshot)
 				}
 			})
+			if res.Superseded || res.RoutedToOperator {
+				return
+			}
 
 			finalText := strings.TrimSpace(res.Reply)
 			if finalText == "" {
@@ -764,9 +724,6 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 					finalText = "Sorry, something went wrong processing your request. Please try again later."
 				}
 			}
-			if res.Superseded {
-				return
-			}
 			if finalText == "" {
 				return
 			}
@@ -779,7 +736,7 @@ func (m *IMManager) processJob(ctx context.Context, job imQueuedJob) {
 	}
 
 	res, rErr := m.handler.RunStream(ctx, req, nil)
-	if res.Superseded {
+	if res.Superseded || res.RoutedToOperator {
 		return
 	}
 	reply := strings.TrimSpace(res.Reply)
@@ -984,6 +941,9 @@ func buildIMOutboundTarget(cfg ChannelConfig, msg InboundMessage) OutboundMessag
 	}
 	if cfg.SessionMode == "thread" {
 		meta["reply_in_thread"] = true
+	}
+	if kfID := cmp.Or(msg.Extra["open_kfid"], strings.TrimSpace(cfg.OpenKfID)); kfID != "" {
+		meta["open_kfid"] = kfID
 	}
 	replyID := cmp.Or(strings.TrimSpace(msg.MessageID), strings.TrimSpace(msg.ExternalEventID))
 	if msg.Extra != nil && msg.Extra["req_id"] != "" {

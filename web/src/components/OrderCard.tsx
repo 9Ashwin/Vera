@@ -15,6 +15,16 @@ export function OrderCard({
   const { t } = useI18n()
 
   const statusMeta: Record<string, { label: string; dot: string; text: string }> = {
+    pending_shipment: {
+      label: t('storefront.statusPendingShipment'),
+      dot: 'bg-[var(--warning)]',
+      text: 'text-[var(--warning-foreground)]',
+    },
+    paid: {
+      label: t('storefront.statusPendingShipment'),
+      dot: 'bg-[var(--warning)]',
+      text: 'text-[var(--warning-foreground)]',
+    },
     in_transit: { label: t('order.statusInTransit'), dot: 'bg-[var(--primary)]', text: 'text-[var(--primary)]' },
     delivered: { label: t('order.statusDelivered'), dot: 'bg-[var(--success)]', text: 'text-[var(--success-foreground)]' },
     refunded: { label: t('order.statusRefunded'), dot: 'bg-[var(--muted-foreground)]', text: 'text-[var(--muted-foreground)]' },

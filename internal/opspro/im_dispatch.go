@@ -79,9 +79,9 @@ func (d *IMDispatcher) Dispatch(ctx context.Context, evt IMDispatchEvent) {
 		runes := []rune(hint)
 		hint = string(runes[:160]) + "..."
 	}
-	deskURL := fmt.Sprintf("/desk/inbox/%s", evt.ConversationID.String())
+	deskURL := fmt.Sprintf("/desk?conversation=%s", evt.ConversationID.String())
 	if d.deskAppURL != "" {
-		deskURL = fmt.Sprintf("%s/desk/inbox/%s", d.deskAppURL, evt.ConversationID.String())
+		deskURL = fmt.Sprintf("%s/desk?conversation=%s", d.deskAppURL, evt.ConversationID.String())
 	}
 
 	// 1. WeCom KF servicer live transfer when source conversation came from WeCom KF.

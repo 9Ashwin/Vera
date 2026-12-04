@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -141,10 +142,18 @@ func TestIMDispatcherWeComDMKFTransferAndFeishuCard(t *testing.T) {
 	if wecomKFTransfer == nil || wecomKFTransfer["servicer_userid"] != "li_wecom" || wecomKFTransfer["external_userid"] != "wm_visitor_88" || wecomKFTransfer["service_state"] != float64(3) {
 		t.Fatalf("expected WeCom KF transfer payload, got %+v", wecomKFTransfer)
 	}
+	wantURL := "https://desk.example.com/desk?conversation=" + convID.String()
 	if wecomDM == nil || wecomDM["touser"] != "li_wecom" {
 		t.Fatalf("expected WeCom DM touser=li_wecom, got %+v", wecomDM)
 	}
+	wecomText, _ := wecomDM["text"].(map[string]any)
+	if content, _ := wecomText["content"].(string); !strings.Contains(content, wantURL) {
+		t.Fatalf("expected WeCom DM to contain deep-link %q, got %q", wantURL, content)
+	}
 	if feishuCard == nil || feishuCard["receive_id"] != "ou_li_feishu" || feishuCard["msg_type"] != "interactive" {
 		t.Fatalf("expected Feishu interactive card to ou_li_feishu, got %+v", feishuCard)
+	}
+	if cardContent, _ := feishuCard["content"].(string); !strings.Contains(cardContent, wantURL) {
+		t.Fatalf("expected Feishu card action button URL %q, got %q", wantURL, cardContent)
 	}
 }

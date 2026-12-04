@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/coord"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
@@ -140,7 +141,7 @@ func (r *RunRegistry) Register(parent context.Context, convID uuid.UUID, runID s
 			if r.rdb != nil {
 				ctx, c := context.WithTimeout(context.Background(), 2*time.Second)
 				defer c()
-				_ = releaseLockScript.Run(ctx, r.rdb, []string{runActiveKey(convID)}, runID).Err()
+				_, _ = coord.ReleaseLock(ctx, r.rdb, runActiveKey(convID), runID)
 			}
 		})
 	}

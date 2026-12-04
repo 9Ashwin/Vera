@@ -88,7 +88,7 @@ func TestCompactor_BelowThresholdZeroLLMCalls(t *testing.T) {
 	cpStore := newMemCompactionStore()
 
 	e := NewEngine(router, convStore)
-	e.SetCompactionStore(cpStore)
+	e.Configure(EngineOptions{CompactionStore: cpStore})
 
 	contents, err := e.loadConversationHistoryWithCompaction(context.Background(), RunInput{
 		WorkspaceID:    uuid.New(),
@@ -126,7 +126,7 @@ func TestCompactor_PersistsCheckpointAndReusesOnNextTurn(t *testing.T) {
 	wsID, convID := uuid.New(), uuid.New()
 
 	e := NewEngine(router, convStore)
-	e.SetCompactionStore(cpStore)
+	e.Configure(EngineOptions{CompactionStore: cpStore})
 
 	// Turn 1: 24 projected msgs (> 20) triggers 1 FastModel compaction, persists checkpoint covering 14 oldest & keeps 10 tail.
 	contents1, err := e.loadConversationHistoryWithCompaction(context.Background(), RunInput{
@@ -191,7 +191,7 @@ func TestCompactor_GracefulFallbackAndBarrierAndInternalIsolation(t *testing.T) 
 	wsID, convID := uuid.New(), uuid.New()
 
 	e := NewEngine(router, convStore)
-	e.SetCompactionStore(cpStore)
+	e.Configure(EngineOptions{CompactionStore: cpStore})
 
 	contents, err := e.loadConversationHistoryWithCompaction(context.Background(), RunInput{
 		WorkspaceID:    wsID,

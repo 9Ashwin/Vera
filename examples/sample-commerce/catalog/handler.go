@@ -37,14 +37,7 @@ func (h *Handler) listInventory(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]model.InventoryItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, model.InventoryItem{
-			SKU:       row.Sku,
-			ItemName:  row.ItemName,
-			PriceCNY:  row.PriceCny,
-			Available: int(row.Available),
-			Warehouse: row.Warehouse,
-			UpdatedAt: row.UpdatedAt.Time,
-		})
+		items = append(items, store.ToInventoryItem(row))
 	}
 	middleware.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -60,12 +53,5 @@ func (h *Handler) getInventory(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	middleware.WriteJSON(w, http.StatusOK, model.InventoryItem{
-		SKU:       row.Sku,
-		ItemName:  row.ItemName,
-		PriceCNY:  row.PriceCny,
-		Available: int(row.Available),
-		Warehouse: row.Warehouse,
-		UpdatedAt: row.UpdatedAt.Time,
-	})
+	middleware.WriteJSON(w, http.StatusOK, store.ToInventoryItem(row))
 }

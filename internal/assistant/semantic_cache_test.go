@@ -72,18 +72,19 @@ func TestEngineRunStream_SemanticCacheHitReappliesGuardrailsAndSkipsLLM(t *testi
 			Exact: true,
 		},
 	}
-	eng.SetSemanticCache(cache)
-	eng.SetGuardPolicyProvider(func(_ context.Context, _ uuid.UUID) TurnGuardPolicy {
-		return TurnGuardPolicy{
-			PIIMaskingEnabled:    true,
-			SemanticCacheEnabled: true,
-			KBGeneration:         3,
-		}
-	})
-
 	var observed RunOutcome
-	eng.SetObserver(func(_ context.Context, _ RunInput, out RunOutcome) {
-		observed = out
+	eng.Configure(EngineOptions{
+		SemanticCache: cache,
+		GuardPolicyProvider: func(_ context.Context, _ uuid.UUID) TurnGuardPolicy {
+			return TurnGuardPolicy{
+				PIIMaskingEnabled:    true,
+				SemanticCacheEnabled: true,
+				KBGeneration:         3,
+			}
+		},
+		Observer: func(_ context.Context, _ RunInput, out RunOutcome) {
+			observed = out
+		},
 	})
 
 	var text strings.Builder
@@ -136,12 +137,14 @@ func TestEngineRunStream_SemanticCacheStoresEligibleCitedAnswer(t *testing.T) {
 
 	eng := NewEngine(mustTestRouter(t, primary, nil, nil), nil)
 	cache := &fakeSemanticCacheStore{}
-	eng.SetSemanticCache(cache)
-	eng.SetGuardPolicyProvider(func(_ context.Context, _ uuid.UUID) TurnGuardPolicy {
-		return TurnGuardPolicy{
-			SemanticCacheEnabled: true,
-			KBGeneration:         5,
-		}
+	eng.Configure(EngineOptions{
+		SemanticCache: cache,
+		GuardPolicyProvider: func(_ context.Context, _ uuid.UUID) TurnGuardPolicy {
+			return TurnGuardPolicy{
+				SemanticCacheEnabled: true,
+				KBGeneration:         5,
+			}
+		},
 	})
 	eng.RegisterContextProvider(func(ctx context.Context, _ string) (string, error) {
 		if tc, ok := TurnContextFrom(ctx); ok && tc.RecordCitations != nil {

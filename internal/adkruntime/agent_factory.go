@@ -37,6 +37,7 @@ type ToolSpec struct {
 	RequiresApproval bool
 	IsLongRunning    bool
 	Execute          func(ctx context.Context, args json.RawMessage) (string, error)
+	ExecuteMap       func(ctx context.Context, args json.RawMessage) (map[string]any, error)
 }
 
 // ToolAdapter bridges Vera's ToolSpec into ADK's tool.Tool, FunctionTool, RequestProcessor,
@@ -62,7 +63,7 @@ func NewToolAdapter(spec ToolSpec) (*ToolAdapter, error) {
 	if IsForbiddenToolName(name) {
 		return nil, fmt.Errorf("%w: cannot register tool %q", ErrForbiddenTool, name)
 	}
-	if spec.Execute == nil {
+	if spec.Execute == nil && spec.ExecuteMap == nil {
 		return nil, fmt.Errorf("adkruntime: tool %q requires Execute func", name)
 	}
 	spec.Name = name
@@ -150,9 +151,16 @@ func (a *ToolAdapter) Run(ctx agent.Context, args any) (map[string]any, error) {
 	default:
 		b, err := json.Marshal(v)
 		if err != nil {
+			if a.spec.ExecuteMap != nil {
+				return map[string]any{"error": fmt.Sprintf("marshal tool args: %v", err)}, nil
+			}
 			return nil, fmt.Errorf("adkruntime: marshal args for tool %q: %w", a.spec.Name, err)
 		}
 		rawArgs = b
+	}
+
+	if a.spec.ExecuteMap != nil {
+		return a.spec.ExecuteMap(ctx, rawArgs)
 	}
 
 	out, err := a.spec.Execute(ctx, rawArgs)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/coord"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
@@ -74,16 +75,10 @@ func (b *Broker) AcquireConvLock(ctx context.Context, convID uuid.UUID, ownerTok
 	return b.rdb.SetNX(ctx, lockKey(convID), ownerToken, ttl).Result()
 }
 
-var releaseLockScript = redis.NewScript(`
-if redis.call("GET", KEYS[1]) == ARGV[1] then
-	return redis.call("DEL", KEYS[1])
-end
-return 0
-`)
-
 // ReleaseConvLock releases the lock only if still held by ownerToken.
 func (b *Broker) ReleaseConvLock(ctx context.Context, convID uuid.UUID, ownerToken string) error {
-	return releaseLockScript.Run(ctx, b.rdb, []string{lockKey(convID)}, ownerToken).Err()
+	_, err := coord.ReleaseLock(ctx, b.rdb, lockKey(convID), ownerToken)
+	return err
 }
 
 // EnqueueBurst appends a Visitor message to the conversation's pending burst queue.

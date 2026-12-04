@@ -20,6 +20,7 @@ import (
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"google.golang.org/adk/v2/tool"
@@ -177,12 +178,11 @@ func (s *Service) TestAPITool(ctx context.Context, workspaceID, groupID uuid.UUI
 		return APIToolTestResult{}, apperror.Internal("load api tool group", err)
 	}
 
-	parsedBase, err := url.Parse(cfg.BaseUrl)
-	if err != nil || (parsedBase.Scheme != "http" && parsedBase.Scheme != "https") {
+	if _, vErr := netguard.ValidateURL(ctx, cfg.BaseUrl, s.outboundPolicy); vErr != nil {
+		if errors.Is(vErr, netguard.ErrSSRFBlocked) {
+			return APIToolTestResult{}, apperror.Forbidden("blocked_host", "cloud metadata or disallowed host is blocked")
+		}
 		return APIToolTestResult{}, apperror.BadRequest("invalid_base_url", "only http/https endpoints are allowed")
-	}
-	if strings.Contains(parsedBase.Hostname(), "169.254.169.254") {
-		return APIToolTestResult{}, apperror.Forbidden("blocked_host", "cloud metadata host is blocked")
 	}
 
 	method = strings.ToUpper(strings.TrimSpace(method))

@@ -234,19 +234,21 @@ function stepIcon(name: string) {
 }
 
 /** Borderless WorkLogRow disclosure for assistant verification steps. */
-export function AssistantWorkLog({
+export function WorkLogRow({
   toolSteps,
   reasoning,
   latencyMs,
+  defaultOpen = false,
   hideInternal = false,
 }: {
   toolSteps?: ToolStepMeta[]
   reasoning?: string
   latencyMs?: number
+  defaultOpen?: boolean
   hideInternal?: boolean
 }) {
   const { locale } = useI18n()
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(defaultOpen)
   const steps = normalizeToolSteps(toolSteps, hideInternal)
   const hasReasoning = Boolean(reasoning && reasoning.trim())
   if (steps.length === 0 && !hasReasoning) return null
@@ -286,19 +288,25 @@ export function AssistantWorkLog({
         <div className="mt-1.5 ml-1.5 space-y-1.5 border-l border-[var(--border)] pl-3.5 text-[12px]">
           {steps.map((s, idx) => {
             const key = (s.name || s.tool || '').trim()
-            const label = getToolStepLabel(s, locale)
+            const isRunning = s.status === 'running'
+            const label = getToolStepLabel(s, locale, isRunning)
             const Icon = stepIcon(key)
             const detail = s.summary || s.target
             return (
               <div key={s.call_id || idx} className="flex items-start justify-between gap-3 py-0.5">
                 <div className="flex min-w-0 items-start gap-2">
-                  {s.status === 'running' ? (
+                  {isRunning ? (
                     <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[var(--primary)]" />
                   ) : (
                     <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
                   )}
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-medium text-[var(--foreground)]">
+                    <div
+                      className={cn(
+                        'flex items-center gap-1.5 font-medium text-[var(--foreground)]',
+                        isRunning && 'live-tool-shine',
+                      )}
+                    >
                       <Icon className="h-3 w-3 shrink-0 text-[var(--muted-foreground)]" />
                       <span>{label}</span>
                     </div>

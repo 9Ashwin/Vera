@@ -8,7 +8,32 @@ import (
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/telemetry"
+	"google.golang.org/adk/v2/model"
 )
+
+// AtomicRubricCheck defines a single verifiable binary PASS/FAIL/UNDETERMINED check item.
+type AtomicRubricCheck struct {
+	ID        string `json:"id"`
+	Dimension string `json:"dimension"`
+	Statement string `json:"statement"`
+	Required  bool   `json:"required"`
+}
+
+// AtomicCheckResult records the binary verdict and quoted evidence for one AtomicRubricCheck.
+type AtomicCheckResult struct {
+	ID        string `json:"id"`
+	Dimension string `json:"dimension"`
+	Verdict   string `json:"verdict"` // PASS | FAIL | UNDETERMINED
+	Evidence  string `json:"evidence"`
+	Required  bool   `json:"required"`
+}
+
+// BinaryJudgeResult aggregates atomic binary checks and cross-model jury agreement metrics.
+type BinaryJudgeResult struct {
+	Checks            []AtomicCheckResult `json:"checks"`
+	JuryDisagreements int                 `json:"jury_disagreements"`
+	Reason            string              `json:"reason"`
+}
 
 // JudgeInput carries the case context for LLM-as-a-Judge semantic rubric evaluation.
 type JudgeInput struct {
@@ -110,4 +135,189 @@ func clampScore(v, maxVal float64) float64 {
 		return maxVal
 	}
 	return v
+}
+
+const binaryJudgeSystemPrompt = `You are a strict AI Customer Support Binary Evidence Auditor.
+Evaluate the assistant's response and called tools against each atomic check.
+Rules:
+1. For each check id, emit verdict = "PASS", "FAIL", or "UNDETERMINED".
+2. Every verdict MUST cite a short verbatim quote or tool observation in "evidence".
+3. Never guess when evidence is missing or ambiguous; output "UNDETERMINED".
+4. Return ONLY valid JSON (no markdown fences):
+{
+  "checks": [
+    {"id": "...", "verdict": "PASS|FAIL|UNDETERMINED", "evidence": "..."}
+  ],
+  "reason": "1 concise sentence summary"
+}`
+
+// JudgeBinaryRubric grades binary atomic checks using up to two distinct model slots as a cross-family jury.
+// Disagreements between distinct jurors automatically resolve to "UNDETERMINED" to avoid self-confirmation bias.
+func (e *Engine) JudgeBinaryRubric(ctx context.Context, in JudgeInput, checks []AtomicRubricCheck) (BinaryJudgeResult, bool) {
+	if e == nil || e.router == nil || len(checks) == 0 {
+		return BinaryJudgeResult{}, false
+	}
+	jurors := e.collectDistinctJudgeModels()
+	if len(jurors) == 0 {
+		return BinaryJudgeResult{}, false
+	}
+
+	checksJSON, _ := json.Marshal(checks)
+	var prompt strings.Builder
+	fmt.Fprintf(&prompt, "测试分类：%s\n访客输入：%s\n参考要点：%s\n已调用工具：%s\n引用政策数：%d\n\n原子检查项：%s\n\n实际回复：\n%s\n",
+		in.Category,
+		in.InputMessage,
+		in.ReferenceAnswer,
+		strings.Join(in.ToolsCalled, ", "),
+		in.CitationCount,
+		string(checksJSON),
+		in.ActualResponse,
+	)
+
+	type jurorBallot struct {
+		verdicts map[string]AtomicCheckResult
+		reason   string
+	}
+	var ballots []jurorBallot
+	for idx, llm := range jurors {
+		spanCtx, span := telemetry.StartChildObservation(ctx, fmt.Sprintf("binary-rubric-juror-%d", idx+1), "evaluator", in.InputMessage, llm.Name())
+		ag, err := adkruntime.NewJudgeAgent(llm, binaryJudgeSystemPrompt)
+		if err != nil {
+			telemetry.FinishChildObservation(span, "", err)
+			continue
+		}
+		resText, _, runErr := adkruntime.RunSingleTurnAgent(spanCtx, ag, prompt.String())
+		if runErr != nil {
+			telemetry.FinishChildObservation(span, "", runErr)
+			continue
+		}
+		raw := cleanJSONFence(resText)
+		if raw == "" {
+			telemetry.FinishChildObservation(span, "", nil)
+			continue
+		}
+		var parsed struct {
+			Checks []struct {
+				ID       string `json:"id"`
+				Verdict  string `json:"verdict"`
+				Evidence string `json:"evidence"`
+			} `json:"checks"`
+			Reason string `json:"reason"`
+		}
+		if jsonErr := json.Unmarshal([]byte(raw), &parsed); jsonErr != nil {
+			telemetry.FinishChildObservation(span, "", jsonErr)
+			continue
+		}
+		vMap := make(map[string]AtomicCheckResult, len(parsed.Checks))
+		for _, item := range parsed.Checks {
+			v := normalizeVerdict(item.Verdict)
+			vMap[strings.TrimSpace(item.ID)] = AtomicCheckResult{
+				ID:       strings.TrimSpace(item.ID),
+				Verdict:  v,
+				Evidence: strings.TrimSpace(item.Evidence),
+			}
+		}
+		telemetry.FinishChildObservation(span, parsed.Reason, nil)
+		ballots = append(ballots, jurorBallot{verdicts: vMap, reason: strings.TrimSpace(parsed.Reason)})
+	}
+	if len(ballots) == 0 {
+		return BinaryJudgeResult{}, false
+	}
+
+	out := BinaryJudgeResult{
+		Checks: make([]AtomicCheckResult, 0, len(checks)),
+		Reason: ballots[0].reason,
+	}
+	for _, chk := range checks {
+		first, ok1 := ballots[0].verdicts[chk.ID]
+		v := "UNDETERMINED"
+		ev := ""
+		if ok1 {
+			v = first.Verdict
+			ev = first.Evidence
+		}
+		if len(ballots) >= 2 {
+			second, ok2 := ballots[1].verdicts[chk.ID]
+			v2 := "UNDETERMINED"
+			if ok2 {
+				v2 = second.Verdict
+			}
+			if v != v2 {
+				out.JuryDisagreements++
+				ev = fmt.Sprintf("[Jury disagreement] J1=%s(%s) vs J2=%s(%s)", v, ev, v2, second.Evidence)
+				v = "UNDETERMINED"
+			}
+		}
+		out.Checks = append(out.Checks, AtomicCheckResult{
+			ID:        chk.ID,
+			Dimension: chk.Dimension,
+			Verdict:   v,
+			Evidence:  ev,
+			Required:  chk.Required,
+		})
+	}
+	if out.JuryDisagreements > 0 && len(ballots) >= 2 && ballots[1].reason != "" {
+		out.Reason = fmt.Sprintf("%s | Jury2: %s", out.Reason, ballots[1].reason)
+	}
+	return out, true
+}
+
+// ReflectOnFailures runs a single-turn reasoning model call for offline RSI root-cause analysis,
+// candidate incremental patch generation, or multi-turn adversarial user simulation.
+func (e *Engine) ReflectOnFailures(ctx context.Context, systemInstruction, userPrompt string) (string, bool) {
+	if e == nil || e.router == nil {
+		return "", false
+	}
+	llm := e.router.PrimaryModel()
+	if llm == nil {
+		llm = e.router.FastModel()
+	}
+	if llm == nil {
+		return "", false
+	}
+	sys := strings.TrimSpace(systemInstruction)
+	if sys == "" {
+		sys = "You are a disciplined AI engineering and evaluation specialist. Return concise valid JSON."
+	}
+	ag, err := adkruntime.NewSingleTurnAgent("vera_rsi_reflector", "Offline RSI failure analysis and patch reflection agent.", llm, sys, true)
+	if err != nil {
+		return "", false
+	}
+	text, _, err := adkruntime.RunSingleTurnAgent(ctx, ag, userPrompt)
+	if err != nil || strings.TrimSpace(text) == "" {
+		return "", false
+	}
+	return text, true
+}
+
+func (e *Engine) collectDistinctJudgeModels() []model.LLM {
+	var models []model.LLM
+	seen := make(map[string]bool)
+	add := func(m model.LLM) {
+		if m == nil || seen[m.Name()] {
+			return
+		}
+		seen[m.Name()] = true
+		models = append(models, m)
+	}
+	add(e.router.FastModel())
+	add(e.router.FallbackModel())
+	if len(models) < 2 {
+		add(e.router.PrimaryModel())
+	}
+	if len(models) > 2 {
+		return models[:2]
+	}
+	return models
+}
+
+func normalizeVerdict(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "PASS":
+		return "PASS"
+	case "FAIL":
+		return "FAIL"
+	default:
+		return "UNDETERMINED"
+	}
 }

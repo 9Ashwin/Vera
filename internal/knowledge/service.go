@@ -34,6 +34,7 @@ type SearchHit struct {
 // Retriever is the pluggable knowledge search interface (Hybrid BM25 + pgvector RRF + optional Cross-Encoder Rerank).
 type Retriever interface {
 	Search(ctx context.Context, workspaceID uuid.UUID, query string, topK int) ([]SearchHit, error)
+	SearchScoped(ctx context.Context, workspaceID uuid.UUID, query string, topK int, categories []string) ([]SearchHit, error)
 }
 
 // Service manages workspace policy documents, structured FAQs, chunking, revisions, lifecycle, and two-stage hybrid retrieval.

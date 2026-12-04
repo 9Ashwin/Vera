@@ -3,6 +3,7 @@ package ecommerce
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
@@ -13,6 +14,11 @@ import (
 
 type queryOrderInput struct {
 	OrderID string `json:"order_id" jsonschema:"Order ID such as ORD-10086"`
+}
+
+type queryCatalogInput struct {
+	Keyword string `json:"keyword,omitempty" jsonschema:"Optional product name, category, or keyword filter"`
+	SKU     string `json:"sku,omitempty" jsonschema:"Optional exact SKU code such as SKU-ANC-PRO"`
 }
 
 type refundInput struct {
@@ -105,7 +111,41 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 		},
 	)
 
-	for _, t := range []assistant.Tool{queryOrderTool, queryShippingTool, presentOptionsTool, createRefundTool, createReturnTool} {
+	queryCatalogTool := assistant.MustNewTool(
+		"query_product_catalog",
+		"Look up live pre-sales storefront product catalog, pricing, specs, warehouse stock availability, and warranty policies.",
+		func(ctx context.Context, in queryCatalogInput) (map[string]any, error) {
+			sp, ok := ecom.(StorefrontProvider)
+			if !ok {
+				return map[string]any{"items": []CatalogItem{}}, nil
+			}
+			items, err := sp.ListCatalog(ctx)
+			if err != nil {
+				return nil, err
+			}
+			sku := strings.TrimSpace(strings.ToUpper(in.SKU))
+			kw := strings.TrimSpace(strings.ToLower(in.Keyword))
+			filtered := make([]CatalogItem, 0, len(items))
+			for _, it := range items {
+				if sku != "" && !strings.EqualFold(it.SKU, sku) {
+					continue
+				}
+				if kw != "" {
+					hay := strings.ToLower(it.SKU + " " + it.ItemName + " " + it.Subtitle + " " + it.Description + " " + it.Category)
+					if !strings.Contains(hay, kw) {
+						continue
+					}
+				}
+				filtered = append(filtered, it)
+			}
+			if len(filtered) == 0 {
+				filtered = items
+			}
+			return map[string]any{"items": filtered, "total": len(filtered)}, nil
+		},
+	)
+
+	for _, t := range []assistant.Tool{queryCatalogTool, queryOrderTool, queryShippingTool, presentOptionsTool, createRefundTool, createReturnTool} {
 		engine.RegisterTool(t)
 	}
 

@@ -11,6 +11,10 @@ var (
 	ErrOrderAlreadyRefunded = errors.New("order already refunded")
 	ErrWindowExceeded       = errors.New("exceeded 7-day return window")
 	ErrAddressLocked        = errors.New("cannot modify address after shipment dispatch")
+	ErrOutOfStock           = errors.New("insufficient inventory stock")
+	ErrCustomerExists       = errors.New("customer handle already registered")
+	ErrInvalidCredentials   = errors.New("invalid customer handle or password")
+	ErrInvalidTransition    = errors.New("order cannot advance from current status")
 )
 
 // Order is a persistent e-commerce order stored in the independent commerce schema.
@@ -72,14 +76,30 @@ type ReturnRecord struct {
 	CreatedAt       time.Time `json:"created_at,omitempty"`
 }
 
-// InventoryItem represents SKU stock availability for exchange and reshipment checks.
+// InventoryItem represents SKU stock availability and catalog metadata.
 type InventoryItem struct {
-	SKU       string    `json:"sku"`
-	ItemName  string    `json:"item_name"`
-	PriceCNY  float64   `json:"price_cny"`
-	Available int       `json:"available"`
-	Warehouse string    `json:"warehouse"`
-	UpdatedAt time.Time `json:"updated_at"`
+	SKU            string    `json:"sku"`
+	ItemName       string    `json:"item_name"`
+	PriceCNY       float64   `json:"price_cny"`
+	Available      int       `json:"available"`
+	Warehouse      string    `json:"warehouse"`
+	Subtitle       string    `json:"subtitle,omitempty"`
+	Description    string    `json:"description,omitempty"`
+	Category       string    `json:"category,omitempty"`
+	ImageURL       string    `json:"image_url,omitempty"`
+	Specs          []string  `json:"specs,omitempty"`
+	WarrantyPolicy string    `json:"warranty_policy,omitempty"`
+	UpdatedAt      time.Time `json:"updated_at,omitzero"`
+}
+
+// Customer represents a registered storefront customer account (excluding password_hash).
+type Customer struct {
+	CustomerID     string    `json:"customer_id"`
+	Handle         string    `json:"handle"`
+	DisplayName    string    `json:"display_name"`
+	Phone          string    `json:"phone,omitempty"`
+	DefaultAddress string    `json:"default_address,omitempty"`
+	CreatedAt      time.Time `json:"created_at,omitzero"`
 }
 
 // InvoiceRecord represents an electronic invoice tied to an order.

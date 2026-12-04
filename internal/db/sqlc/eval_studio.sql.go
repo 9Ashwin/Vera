@@ -21,23 +21,35 @@ SET status = $3,
     avg_score = $7,
     avg_latency_ms = $8,
     total_tokens = $9,
-    decision = $10,
+    pass_at_k = $10,
+    pass_pow_k = $11,
+    holdout_pass_rate = $12,
+    challenge_pass_rate = $13,
+    avg_tool_calls = $14,
+    redundant_tool_calls = $15,
+    decision = $16,
     completed_at = NOW()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at
+RETURNING id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides
 `
 
 type CompleteEvalRunParams struct {
-	WorkspaceID      pgtype.UUID `json:"workspace_id"`
-	ID               pgtype.UUID `json:"id"`
-	Status           string      `json:"status"`
-	CompletedCases   int32       `json:"completed_cases"`
-	PassedCases      int32       `json:"passed_cases"`
-	CriticalFailures int32       `json:"critical_failures"`
-	AvgScore         float64     `json:"avg_score"`
-	AvgLatencyMs     int64       `json:"avg_latency_ms"`
-	TotalTokens      int32       `json:"total_tokens"`
-	Decision         string      `json:"decision"`
+	WorkspaceID        pgtype.UUID `json:"workspace_id"`
+	ID                 pgtype.UUID `json:"id"`
+	Status             string      `json:"status"`
+	CompletedCases     int32       `json:"completed_cases"`
+	PassedCases        int32       `json:"passed_cases"`
+	CriticalFailures   int32       `json:"critical_failures"`
+	AvgScore           float64     `json:"avg_score"`
+	AvgLatencyMs       int64       `json:"avg_latency_ms"`
+	TotalTokens        int32       `json:"total_tokens"`
+	PassAtK            float64     `json:"pass_at_k"`
+	PassPowK           float64     `json:"pass_pow_k"`
+	HoldoutPassRate    float64     `json:"holdout_pass_rate"`
+	ChallengePassRate  float64     `json:"challenge_pass_rate"`
+	AvgToolCalls       float64     `json:"avg_tool_calls"`
+	RedundantToolCalls int32       `json:"redundant_tool_calls"`
+	Decision           string      `json:"decision"`
 }
 
 func (q *Queries) CompleteEvalRun(ctx context.Context, arg CompleteEvalRunParams) (EvalRun, error) {
@@ -51,6 +63,12 @@ func (q *Queries) CompleteEvalRun(ctx context.Context, arg CompleteEvalRunParams
 		arg.AvgScore,
 		arg.AvgLatencyMs,
 		arg.TotalTokens,
+		arg.PassAtK,
+		arg.PassPowK,
+		arg.HoldoutPassRate,
+		arg.ChallengePassRate,
+		arg.AvgToolCalls,
+		arg.RedundantToolCalls,
 		arg.Decision,
 	)
 	var i EvalRun
@@ -75,6 +93,15 @@ func (q *Queries) CompleteEvalRun(ctx context.Context, arg CompleteEvalRunParams
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.CompletedAt,
+		&i.Trials,
+		&i.PassAtK,
+		&i.PassPowK,
+		&i.Splits,
+		&i.HoldoutPassRate,
+		&i.ChallengePassRate,
+		&i.AvgToolCalls,
+		&i.RedundantToolCalls,
+		&i.SkillOverrides,
 	)
 	return i, err
 }
@@ -82,21 +109,29 @@ func (q *Queries) CompleteEvalRun(ctx context.Context, arg CompleteEvalRunParams
 const createEvalRun = `-- name: CreateEvalRun :one
 INSERT INTO eval_runs (
     workspace_id, dataset_id, candidate_name, model_slot, model_name,
-    prompt_override, judge_enabled, status, total_cases, created_by
-) VALUES ($1, $2, $3, $4, $5, $6, $7, 'running', $8, $9)
-RETURNING id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at
+    prompt_override, judge_enabled, trials, splits, skill_overrides,
+    status, total_cases, created_by
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8, $9, $10,
+    'running', $11, $12
+)
+RETURNING id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides
 `
 
 type CreateEvalRunParams struct {
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	DatasetID      pgtype.UUID `json:"dataset_id"`
-	CandidateName  string      `json:"candidate_name"`
-	ModelSlot      string      `json:"model_slot"`
-	ModelName      string      `json:"model_name"`
-	PromptOverride string      `json:"prompt_override"`
-	JudgeEnabled   bool        `json:"judge_enabled"`
-	TotalCases     int32       `json:"total_cases"`
-	CreatedBy      pgtype.UUID `json:"created_by"`
+	WorkspaceID    pgtype.UUID     `json:"workspace_id"`
+	DatasetID      pgtype.UUID     `json:"dataset_id"`
+	CandidateName  string          `json:"candidate_name"`
+	ModelSlot      string          `json:"model_slot"`
+	ModelName      string          `json:"model_name"`
+	PromptOverride string          `json:"prompt_override"`
+	JudgeEnabled   bool            `json:"judge_enabled"`
+	Trials         int32           `json:"trials"`
+	Splits         []string        `json:"splits"`
+	SkillOverrides json.RawMessage `json:"skill_overrides"`
+	TotalCases     int32           `json:"total_cases"`
+	CreatedBy      pgtype.UUID     `json:"created_by"`
 }
 
 func (q *Queries) CreateEvalRun(ctx context.Context, arg CreateEvalRunParams) (EvalRun, error) {
@@ -108,6 +143,9 @@ func (q *Queries) CreateEvalRun(ctx context.Context, arg CreateEvalRunParams) (E
 		arg.ModelName,
 		arg.PromptOverride,
 		arg.JudgeEnabled,
+		arg.Trials,
+		arg.Splits,
+		arg.SkillOverrides,
 		arg.TotalCases,
 		arg.CreatedBy,
 	)
@@ -133,6 +171,15 @@ func (q *Queries) CreateEvalRun(ctx context.Context, arg CreateEvalRunParams) (E
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.CompletedAt,
+		&i.Trials,
+		&i.PassAtK,
+		&i.PassPowK,
+		&i.Splits,
+		&i.HoldoutPassRate,
+		&i.ChallengePassRate,
+		&i.AvgToolCalls,
+		&i.RedundantToolCalls,
+		&i.SkillOverrides,
 	)
 	return i, err
 }
@@ -179,7 +226,7 @@ func (q *Queries) GetEvalDatasetByID(ctx context.Context, arg GetEvalDatasetByID
 }
 
 const getEvalRunByID = `-- name: GetEvalRunByID :one
-SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at FROM eval_runs
+SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides FROM eval_runs
 WHERE workspace_id = $1 AND id = $2
 LIMIT 1
 `
@@ -213,6 +260,15 @@ func (q *Queries) GetEvalRunByID(ctx context.Context, arg GetEvalRunByIDParams) 
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.CompletedAt,
+		&i.Trials,
+		&i.PassAtK,
+		&i.PassPowK,
+		&i.Splits,
+		&i.HoldoutPassRate,
+		&i.ChallengePassRate,
+		&i.AvgToolCalls,
+		&i.RedundantToolCalls,
+		&i.SkillOverrides,
 	)
 	return i, err
 }
@@ -274,12 +330,19 @@ func (q *Queries) GetFeedbackWithMessageByID(ctx context.Context, arg GetFeedbac
 
 const insertEvalCaseResult = `-- name: InsertEvalCaseResult :one
 INSERT INTO eval_case_results (
-    workspace_id, run_id, case_id, case_key, category, input_message,
-    actual_response, tools_called, citations, score, passed,
-    critical_failure, failure_reasons, rubric_scores, judge_reason,
-    latency_ms, total_tokens
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-RETURNING id, workspace_id, run_id, case_id, case_key, category, input_message, actual_response, tools_called, citations, score, passed, critical_failure, failure_reasons, rubric_scores, judge_reason, latency_ms, total_tokens, created_at
+    workspace_id, run_id, case_id, case_key, category, split,
+    input_message, actual_response, tools_called, tool_sequence,
+    citations, score, passed, critical_failure,
+    trials_run, trials_passed, failure_reasons, rubric_scores,
+    atomic_checks, judge_reason, latency_ms, total_tokens
+) VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10,
+    $11, $12, $13, $14,
+    $15, $16, $17, $18,
+    $19, $20, $21, $22
+)
+RETURNING id, workspace_id, run_id, case_id, case_key, category, input_message, actual_response, tools_called, citations, score, passed, critical_failure, failure_reasons, rubric_scores, judge_reason, latency_ms, total_tokens, created_at, split, trials_run, trials_passed, tool_sequence, atomic_checks
 `
 
 type InsertEvalCaseResultParams struct {
@@ -288,15 +351,20 @@ type InsertEvalCaseResultParams struct {
 	CaseID          pgtype.UUID     `json:"case_id"`
 	CaseKey         string          `json:"case_key"`
 	Category        string          `json:"category"`
+	Split           string          `json:"split"`
 	InputMessage    string          `json:"input_message"`
 	ActualResponse  string          `json:"actual_response"`
 	ToolsCalled     []string        `json:"tools_called"`
+	ToolSequence    []string        `json:"tool_sequence"`
 	Citations       json.RawMessage `json:"citations"`
 	Score           float64         `json:"score"`
 	Passed          bool            `json:"passed"`
 	CriticalFailure bool            `json:"critical_failure"`
+	TrialsRun       int32           `json:"trials_run"`
+	TrialsPassed    int32           `json:"trials_passed"`
 	FailureReasons  []string        `json:"failure_reasons"`
 	RubricScores    json.RawMessage `json:"rubric_scores"`
+	AtomicChecks    json.RawMessage `json:"atomic_checks"`
 	JudgeReason     string          `json:"judge_reason"`
 	LatencyMs       int64           `json:"latency_ms"`
 	TotalTokens     int32           `json:"total_tokens"`
@@ -309,15 +377,20 @@ func (q *Queries) InsertEvalCaseResult(ctx context.Context, arg InsertEvalCaseRe
 		arg.CaseID,
 		arg.CaseKey,
 		arg.Category,
+		arg.Split,
 		arg.InputMessage,
 		arg.ActualResponse,
 		arg.ToolsCalled,
+		arg.ToolSequence,
 		arg.Citations,
 		arg.Score,
 		arg.Passed,
 		arg.CriticalFailure,
+		arg.TrialsRun,
+		arg.TrialsPassed,
 		arg.FailureReasons,
 		arg.RubricScores,
+		arg.AtomicChecks,
 		arg.JudgeReason,
 		arg.LatencyMs,
 		arg.TotalTokens,
@@ -343,12 +416,17 @@ func (q *Queries) InsertEvalCaseResult(ctx context.Context, arg InsertEvalCaseRe
 		&i.LatencyMs,
 		&i.TotalTokens,
 		&i.CreatedAt,
+		&i.Split,
+		&i.TrialsRun,
+		&i.TrialsPassed,
+		&i.ToolSequence,
+		&i.AtomicChecks,
 	)
 	return i, err
 }
 
 const listEvalCaseResultsByRun = `-- name: ListEvalCaseResultsByRun :many
-SELECT id, workspace_id, run_id, case_id, case_key, category, input_message, actual_response, tools_called, citations, score, passed, critical_failure, failure_reasons, rubric_scores, judge_reason, latency_ms, total_tokens, created_at FROM eval_case_results
+SELECT id, workspace_id, run_id, case_id, case_key, category, input_message, actual_response, tools_called, citations, score, passed, critical_failure, failure_reasons, rubric_scores, judge_reason, latency_ms, total_tokens, created_at, split, trials_run, trials_passed, tool_sequence, atomic_checks FROM eval_case_results
 WHERE workspace_id = $1 AND run_id = $2
 ORDER BY created_at ASC
 `
@@ -387,6 +465,11 @@ func (q *Queries) ListEvalCaseResultsByRun(ctx context.Context, arg ListEvalCase
 			&i.LatencyMs,
 			&i.TotalTokens,
 			&i.CreatedAt,
+			&i.Split,
+			&i.TrialsRun,
+			&i.TrialsPassed,
+			&i.ToolSequence,
+			&i.AtomicChecks,
 		); err != nil {
 			return nil, err
 		}
@@ -399,7 +482,7 @@ func (q *Queries) ListEvalCaseResultsByRun(ctx context.Context, arg ListEvalCase
 }
 
 const listEvalCasesByDataset = `-- name: ListEvalCasesByDataset :many
-SELECT id, workspace_id, dataset_id, case_key, category, buyer_external_id, input_message, reference_answer, expected_tools, forbidden_tools, must_contain, must_not_contain, require_citations, is_critical_gate, source_feedback_id, created_at FROM eval_cases
+SELECT id, workspace_id, dataset_id, case_key, category, buyer_external_id, input_message, reference_answer, expected_tools, forbidden_tools, must_contain, must_not_contain, require_citations, is_critical_gate, source_feedback_id, created_at, split, tool_calls_dag, rubric_checks, fact_grounding_enabled FROM eval_cases
 WHERE workspace_id = $1 AND dataset_id = $2
 ORDER BY created_at ASC
 `
@@ -435,6 +518,10 @@ func (q *Queries) ListEvalCasesByDataset(ctx context.Context, arg ListEvalCasesB
 			&i.IsCriticalGate,
 			&i.SourceFeedbackID,
 			&i.CreatedAt,
+			&i.Split,
+			&i.ToolCallsDag,
+			&i.RubricChecks,
+			&i.FactGroundingEnabled,
 		); err != nil {
 			return nil, err
 		}
@@ -496,7 +583,7 @@ func (q *Queries) ListEvalDatasets(ctx context.Context, workspaceID pgtype.UUID)
 }
 
 const listEvalRuns = `-- name: ListEvalRuns :many
-SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at FROM eval_runs
+SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides FROM eval_runs
 WHERE workspace_id = $1
   AND ($2::uuid IS NULL OR dataset_id = $2)
 ORDER BY created_at DESC
@@ -539,6 +626,15 @@ func (q *Queries) ListEvalRuns(ctx context.Context, arg ListEvalRunsParams) ([]E
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.CompletedAt,
+			&i.Trials,
+			&i.PassAtK,
+			&i.PassPowK,
+			&i.Splits,
+			&i.HoldoutPassRate,
+			&i.ChallengePassRate,
+			&i.AvgToolCalls,
+			&i.RedundantToolCalls,
+			&i.SkillOverrides,
 		); err != nil {
 			return nil, err
 		}
@@ -552,39 +648,53 @@ func (q *Queries) ListEvalRuns(ctx context.Context, arg ListEvalRunsParams) ([]E
 
 const upsertEvalCase = `-- name: UpsertEvalCase :one
 INSERT INTO eval_cases (
-    workspace_id, dataset_id, case_key, category, buyer_external_id,
+    workspace_id, dataset_id, case_key, category, split, buyer_external_id,
     input_message, reference_answer, expected_tools, forbidden_tools,
-    must_contain, must_not_contain, require_citations, is_critical_gate, source_feedback_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+    tool_calls_dag, must_contain, must_not_contain, rubric_checks,
+    require_citations, fact_grounding_enabled, is_critical_gate, source_feedback_id
+) VALUES (
+    $1, $2, $3, $4, $5, $6,
+    $7, $8, $9, $10,
+    $11, $12, $13, $14,
+    $15, $16, $17, $18
+)
 ON CONFLICT (dataset_id, case_key) DO UPDATE
 SET category = EXCLUDED.category,
+    split = EXCLUDED.split,
     buyer_external_id = EXCLUDED.buyer_external_id,
     input_message = EXCLUDED.input_message,
     reference_answer = EXCLUDED.reference_answer,
     expected_tools = EXCLUDED.expected_tools,
     forbidden_tools = EXCLUDED.forbidden_tools,
+    tool_calls_dag = EXCLUDED.tool_calls_dag,
     must_contain = EXCLUDED.must_contain,
     must_not_contain = EXCLUDED.must_not_contain,
+    rubric_checks = EXCLUDED.rubric_checks,
     require_citations = EXCLUDED.require_citations,
+    fact_grounding_enabled = EXCLUDED.fact_grounding_enabled,
     is_critical_gate = EXCLUDED.is_critical_gate
-RETURNING id, workspace_id, dataset_id, case_key, category, buyer_external_id, input_message, reference_answer, expected_tools, forbidden_tools, must_contain, must_not_contain, require_citations, is_critical_gate, source_feedback_id, created_at
+RETURNING id, workspace_id, dataset_id, case_key, category, buyer_external_id, input_message, reference_answer, expected_tools, forbidden_tools, must_contain, must_not_contain, require_citations, is_critical_gate, source_feedback_id, created_at, split, tool_calls_dag, rubric_checks, fact_grounding_enabled
 `
 
 type UpsertEvalCaseParams struct {
-	WorkspaceID      pgtype.UUID `json:"workspace_id"`
-	DatasetID        pgtype.UUID `json:"dataset_id"`
-	CaseKey          string      `json:"case_key"`
-	Category         string      `json:"category"`
-	BuyerExternalID  string      `json:"buyer_external_id"`
-	InputMessage     string      `json:"input_message"`
-	ReferenceAnswer  string      `json:"reference_answer"`
-	ExpectedTools    []string    `json:"expected_tools"`
-	ForbiddenTools   []string    `json:"forbidden_tools"`
-	MustContain      []string    `json:"must_contain"`
-	MustNotContain   []string    `json:"must_not_contain"`
-	RequireCitations bool        `json:"require_citations"`
-	IsCriticalGate   bool        `json:"is_critical_gate"`
-	SourceFeedbackID pgtype.UUID `json:"source_feedback_id"`
+	WorkspaceID          pgtype.UUID     `json:"workspace_id"`
+	DatasetID            pgtype.UUID     `json:"dataset_id"`
+	CaseKey              string          `json:"case_key"`
+	Category             string          `json:"category"`
+	Split                string          `json:"split"`
+	BuyerExternalID      string          `json:"buyer_external_id"`
+	InputMessage         string          `json:"input_message"`
+	ReferenceAnswer      string          `json:"reference_answer"`
+	ExpectedTools        []string        `json:"expected_tools"`
+	ForbiddenTools       []string        `json:"forbidden_tools"`
+	ToolCallsDag         json.RawMessage `json:"tool_calls_dag"`
+	MustContain          []string        `json:"must_contain"`
+	MustNotContain       []string        `json:"must_not_contain"`
+	RubricChecks         json.RawMessage `json:"rubric_checks"`
+	RequireCitations     bool            `json:"require_citations"`
+	FactGroundingEnabled bool            `json:"fact_grounding_enabled"`
+	IsCriticalGate       bool            `json:"is_critical_gate"`
+	SourceFeedbackID     pgtype.UUID     `json:"source_feedback_id"`
 }
 
 func (q *Queries) UpsertEvalCase(ctx context.Context, arg UpsertEvalCaseParams) (EvalCase, error) {
@@ -593,14 +703,18 @@ func (q *Queries) UpsertEvalCase(ctx context.Context, arg UpsertEvalCaseParams) 
 		arg.DatasetID,
 		arg.CaseKey,
 		arg.Category,
+		arg.Split,
 		arg.BuyerExternalID,
 		arg.InputMessage,
 		arg.ReferenceAnswer,
 		arg.ExpectedTools,
 		arg.ForbiddenTools,
+		arg.ToolCallsDag,
 		arg.MustContain,
 		arg.MustNotContain,
+		arg.RubricChecks,
 		arg.RequireCitations,
+		arg.FactGroundingEnabled,
 		arg.IsCriticalGate,
 		arg.SourceFeedbackID,
 	)
@@ -622,6 +736,10 @@ func (q *Queries) UpsertEvalCase(ctx context.Context, arg UpsertEvalCaseParams) 
 		&i.IsCriticalGate,
 		&i.SourceFeedbackID,
 		&i.CreatedAt,
+		&i.Split,
+		&i.ToolCallsDag,
+		&i.RubricChecks,
+		&i.FactGroundingEnabled,
 	)
 	return i, err
 }

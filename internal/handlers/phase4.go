@@ -2,9 +2,7 @@ package handlers
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,10 +15,9 @@ import (
 	"github.com/9Ashwin/vera/internal/channel"
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
-	"github.com/9Ashwin/vera/internal/fallback"
 	"github.com/9Ashwin/vera/internal/handlers/widgetsdk"
-	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/memory"
+	"github.com/9Ashwin/vera/internal/provision"
 	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -36,14 +33,14 @@ type Phase4Handler struct {
 	settingsSvc      *settings.Service
 	memorySvc        *memory.Service
 	automationSvc    *automation.Service
-	knowledgeSvc     *knowledge.Service
-	fallbackSvc      *fallback.Service
+	provisioner      *provision.Provisioner
 	convSvc          *conversation.Service
 	channelRegistry  *channel.Registry
 	dedupStore       *channel.DedupStore
 	outboxSvc        *channel.OutboxService
 	imManager        *channel.IMManager
 	visitorAppURL    string
+	wecomKFURL       string
 	onOperatorOnline func(workspaceID uuid.UUID)
 }
 
@@ -64,6 +61,11 @@ func (h *Phase4Handler) SetOperatorOnlineHook(fn func(workspaceID uuid.UUID)) {
 	h.onOperatorOnline = fn
 }
 
+// SetWeComKFURL configures the optional public WeCom Customer Service entry URL returned in widget config.
+func (h *Phase4Handler) SetWeComKFURL(url string) {
+	h.wecomKFURL = strings.TrimSpace(url)
+}
+
 func NewPhase4Handler(
 	queries *sqlc.Queries,
 	authSvc *auth.Service,
@@ -71,8 +73,7 @@ func NewPhase4Handler(
 	settingsSvc *settings.Service,
 	memorySvc *memory.Service,
 	automationSvc *automation.Service,
-	knowledgeSvc *knowledge.Service,
-	fallbackSvc *fallback.Service,
+	provisioner *provision.Provisioner,
 	convSvc *conversation.Service,
 	visitorAppURL string,
 ) *Phase4Handler {
@@ -83,8 +84,7 @@ func NewPhase4Handler(
 		settingsSvc:   settingsSvc,
 		memorySvc:     memorySvc,
 		automationSvc: automationSvc,
-		knowledgeSvc:  knowledgeSvc,
-		fallbackSvc:   fallbackSvc,
+		provisioner:   provisioner,
 		convSvc:       convSvc,
 		visitorAppURL: strings.TrimRight(cmp.Or(visitorAppURL, "http://127.0.0.1:5173"), "/"),
 	}
@@ -170,6 +170,7 @@ func (h *Phase4Handler) GetPublicWidgetConfig(w http.ResponseWriter, r *http.Req
 		"widget_position": cfg.WidgetPosition,
 		"bot_avatar_url":  cfg.BotAvatarURL,
 		"visitor_app_url": h.visitorAppURL,
+		"wecom_kf_url":    h.wecomKFURL,
 	})
 }
 
@@ -262,272 +263,7 @@ func (h *Phase4Handler) TestToolServer(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// --- 4. Multi-Channel Adapters & Inbound Webhook ---
-
-type channelWithRuntimeStatus struct {
-	sqlc.Channel
-	RuntimeStatus *channel.IMChannelRuntimeStatus `json:"runtime_status,omitzero"`
-}
-
-func (h *Phase4Handler) ListChannels(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.PrincipalFromContext(r.Context())
-	rows, err := h.settingsSvc.ListChannels(r.Context(), p.WorkspaceID)
-	if err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
-	if h.imManager == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"channels": rows})
-		return
-	}
-	out := make([]channelWithRuntimeStatus, 0, len(rows))
-	for _, row := range rows {
-		st := h.imManager.Status(uuid.UUID(row.ID.Bytes))
-		out = append(out, channelWithRuntimeStatus{
-			Channel:       row,
-			RuntimeStatus: &st,
-		})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"channels": out})
-}
-
-func (h *Phase4Handler) CreateChannel(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.PrincipalFromContext(r.Context())
-	var req struct {
-		Kind   string         `json:"kind"`
-		Name   string         `json:"name"`
-		Config map[string]any `json:"config"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
-		return
-	}
-	row, err := h.settingsSvc.CreateChannel(r.Context(), p, req.Kind, req.Name, req.Config)
-	if err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
-	if h.imManager != nil {
-		h.imManager.ReloadChannel(context.Background(), row)
-	}
-	writeJSON(w, http.StatusCreated, row)
-}
-
-func (h *Phase4Handler) UpdateChannel(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.PrincipalFromContext(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "渠道编号无效"))
-		return
-	}
-	var req struct {
-		Name   string         `json:"name"`
-		Status string         `json:"status"`
-		Config map[string]any `json:"config"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
-		return
-	}
-	row, err := h.settingsSvc.UpdateChannel(r.Context(), p, id, req.Name, req.Status, req.Config)
-	if err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
-	if h.imManager != nil {
-		h.imManager.ReloadChannel(context.Background(), row)
-	}
-	writeJSON(w, http.StatusOK, row)
-}
-
-func (h *Phase4Handler) DeleteChannel(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.PrincipalFromContext(r.Context())
-	id, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "渠道编号无效"))
-		return
-	}
-	if err := h.settingsSvc.DeleteChannel(r.Context(), p, id); err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
-	if h.imManager != nil {
-		h.imManager.StopChannel(id)
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
-}
-
-// HandleChannelWebhook receives normalized inbound messages from Feishu / WeCom / WeCom KF / WeChat MP / Generic Webhook
-// via internal/channel.Registry + DedupStore, routes them into the workspace Conversation Queue + AI Assistant,
-// and durably enqueues outbound channel replies via OutboxService.
-func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Request) {
-	chID, err := uuid.Parse(chi.URLParam(r, "id"))
-	if err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "渠道编号无效"))
-		return
-	}
-	ch, err := h.settingsSvc.GetChannel(r.Context(), chID)
-	if err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
-	if ch.Status != "active" {
-		apperror.WriteHTTP(w, apperror.Forbidden("channel_paused", "该接入渠道已暂停"))
-		return
-	}
-
-	var rawBody []byte
-	if r.Method != http.MethodGet {
-		rawBody, err = io.ReadAll(io.LimitReader(r.Body, 2<<20))
-		if err != nil {
-			apperror.WriteHTTP(w, apperror.BadRequest("read_body_failed", "读取消息体失败"))
-			return
-		}
-	}
-
-	// Verify X-Channel-Secret header or JSON "secret" when configured on the channel (skip for GET callback URL verification).
-	if r.Method != http.MethodGet && ch.WebhookSecret != "" {
-		providedSecret := strings.TrimSpace(r.Header.Get("X-Channel-Secret"))
-		if providedSecret == "" {
-			var secretEnvelope struct {
-				Secret string `json:"secret"`
-			}
-			if json.Unmarshal(rawBody, &secretEnvelope) == nil {
-				providedSecret = strings.TrimSpace(secretEnvelope.Secret)
-			}
-		}
-		if providedSecret != "" && providedSecret != ch.WebhookSecret {
-			apperror.WriteHTTP(w, apperror.Unauthorized("invalid_secret", "渠道密钥校验失败"))
-			return
-		}
-	}
-
-	chCfg, err := channel.ParseChannelConfig(ch.Config)
-	if err != nil {
-		apperror.WriteHTTP(w, apperror.Internal("parse channel config", err))
-		return
-	}
-
-	reg := h.channelRegistry
-	if reg == nil {
-		reg = channel.NewRegistry(nil)
-	}
-	adapter, ok := reg.Get(ch.Kind)
-	if !ok {
-		adapter, _ = reg.Get(channel.TypeWebhook)
-	}
-
-	headers := r.Header.Clone()
-	q := r.URL.Query()
-	if v := strings.TrimSpace(q.Get("msg_signature")); v != "" {
-		headers.Set("X-WeCom-Msg-Signature", v)
-	}
-	if v := strings.TrimSpace(q.Get("timestamp")); v != "" {
-		headers.Set("X-WeCom-Timestamp", v)
-	}
-	if v := strings.TrimSpace(q.Get("nonce")); v != "" {
-		headers.Set("X-WeCom-Nonce", v)
-	}
-	if v := strings.TrimSpace(q.Get("echostr")); v != "" {
-		headers.Set("X-WeCom-EchoStr", v)
-	}
-
-	parseRes, parseErr := adapter.ParseWebhook(r.Context(), chCfg, headers, rawBody)
-	if parseErr != nil {
-		switch {
-		case errors.Is(parseErr, channel.ErrInvalidVerificationToken):
-			apperror.WriteHTTP(w, apperror.Unauthorized("invalid_token", "渠道校验令牌无效"))
-		case errors.Is(parseErr, channel.ErrEmptyMessage):
-			apperror.WriteHTTP(w, apperror.BadRequest("empty_message", "消息内容不能为空"))
-		default:
-			apperror.WriteHTTP(w, apperror.BadRequest("invalid_payload", "消息体格式无效"))
-		}
-		return
-	}
-
-	// Handle platform URL verification challenge (Feishu, WeCom, WeChat MP, Webhook).
-	if len(parseRes.ChallengeResponse) > 0 {
-		w.Header().Set("Content-Type", cmp.Or(parseRes.ChallengeContentType, "application/json; charset=utf-8"))
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(parseRes.ChallengeResponse)
-		return
-	}
-
-	// Ignore non-message callbacks (e.g., Feishu app echoes, WeCom KF sync triggers).
-	if len(parseRes.Messages) == 0 {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":       "ignored",
-			"channel_kind": ch.Kind,
-			"sync_trigger": parseRes.SyncTrigger,
-			"reply":        "",
-		})
-		return
-	}
-
-	inMsg := parseRes.Messages[0]
-	msgText := strings.TrimSpace(inMsg.Text)
-	if msgText == "" {
-		apperror.WriteHTTP(w, apperror.BadRequest("empty_message", "消息内容不能为空"))
-		return
-	}
-
-	// Deduplicate redelivered external webhook events via channel_inbound_dedup.
-	if h.dedupStore != nil && strings.TrimSpace(inMsg.ExternalEventID) != "" {
-		isNew, dedupErr := h.dedupStore.CheckAndRecord(r.Context(), ch.ID, inMsg.ExternalEventID)
-		if dedupErr != nil {
-			apperror.WriteHTTP(w, apperror.Internal("dedup channel webhook", dedupErr))
-			return
-		}
-		if !isNew {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"status":       "duplicate",
-				"duplicate":    true,
-				"channel_kind": ch.Kind,
-				"event_id":     inMsg.ExternalEventID,
-				"reply":        "",
-			})
-			return
-		}
-	}
-
-	if h.imManager == nil {
-		apperror.WriteHTTP(w, apperror.Internal("im_manager_unavailable", errors.New("IM manager is not initialized")))
-		return
-	}
-	res, err := h.imManager.HandleWebhookMessage(r.Context(), ch, chCfg, inMsg)
-	if err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
-	if res.RoutedToOperator {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"conversation_id":    res.ConversationID,
-			"channel_kind":       ch.Kind,
-			"routed_to_operator": true,
-			"reply":              "",
-		})
-		return
-	}
-	if res.Superseded {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"conversation_id": res.ConversationID,
-			"channel_kind":    ch.Kind,
-			"superseded":      true,
-			"reply":           "",
-		})
-		return
-	}
-
-	resp := map[string]any{
-		"conversation_id": res.ConversationID,
-		"channel_kind":    ch.Kind,
-		"reply":           res.Reply,
-	}
-	if res.OutboxID != "" {
-		resp["outbox_id"] = res.OutboxID
-	}
-	writeJSON(w, http.StatusOK, resp)
-}
+// --- 4. Multi-Channel & Webhook handlers live in channel_webhook.go ---
 
 // --- 5. Visitor Long-Term Memories ---
 
@@ -787,8 +523,9 @@ func (h *Phase4Handler) ListWorkspaces(w http.ResponseWriter, r *http.Request) {
 func (h *Phase4Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	var req struct {
-		Name string `json:"name"`
-		Slug string `json:"slug"`
+		Name   string `json:"name"`
+		Slug   string `json:"slug"`
+		Locale string `json:"locale"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
@@ -800,10 +537,12 @@ func (h *Phase4Handler) CreateWorkspace(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	wsID := uuid.UUID(ws.ID.Bytes)
-	_ = h.settingsSvc.EnsureDefaults(r.Context(), wsID, ws.Name)
-	_ = h.knowledgeSvc.SeedDefaultPolicies(r.Context(), wsID)
-	_ = h.fallbackSvc.SeedDefaultRules(r.Context(), wsID)
-	_ = h.automationSvc.SeedDefaultRules(r.Context(), wsID)
+	if h.provisioner != nil {
+		_ = h.provisioner.Provision(r.Context(), wsID, provision.Options{
+			Locale:    req.Locale,
+			BrandName: ws.Name,
+		})
+	}
 
 	writeJSON(w, http.StatusCreated, ws)
 }

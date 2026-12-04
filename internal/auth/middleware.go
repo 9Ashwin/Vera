@@ -2,14 +2,15 @@ package auth
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/coord"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/redis/go-redis/v9"
 )
@@ -119,25 +120,21 @@ func RequireMinRole(min Role) func(http.Handler) http.Handler {
 	}
 }
 
-// RateLimitPublic enforces a fixed-window Redis rate limit per client IP on public endpoints.
+// RateLimitPublic enforces a fixed-window rate limit per client IP on public endpoints
+// using atomic Redis Lua with automatic in-memory fallback when Redis is unavailable.
 func RateLimitPublic(rdb *redis.Client, keyPrefix string, limit int64, window time.Duration) func(http.Handler) http.Handler {
+	limiter := coord.NewLimiter(rdb)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if rdb == nil || limit <= 0 {
+			if limit <= 0 || window <= 0 {
 				next.ServeHTTP(w, r)
 				return
 			}
-			ip := clientIP(r)
+			ip := netguard.ClientIP(r)
 			key := fmt.Sprintf("rl:%s:%s", keyPrefix, ip)
-			count, err := rdb.Incr(r.Context(), key).Result()
-			if err == nil {
-				if count == 1 {
-					_ = rdb.Expire(r.Context(), key, window).Err()
-				}
-				if count > limit {
-					apperror.WriteHTTP(w, apperror.TooManyRequests("rate_limit_exceeded", "too many requests, please try again shortly"))
-					return
-				}
+			if !limiter.Allow(r.Context(), key, limit, window) {
+				apperror.WriteHTTP(w, apperror.TooManyRequests("rate_limit_exceeded", "too many requests, please try again shortly"))
+				return
 			}
 			next.ServeHTTP(w, r)
 		})
@@ -158,16 +155,4 @@ func sqlcGetRoleParams(p Principal) sqlc.GetOperatorWorkspaceRoleParams {
 		OperatorID:  pgtype.UUID{Bytes: p.SubjectID, Valid: true},
 		WorkspaceID: pgtype.UUID{Bytes: p.WorkspaceID, Valid: true},
 	}
-}
-
-func clientIP(r *http.Request) string {
-	if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); fwd != "" {
-		ip, _, _ := strings.Cut(fwd, ",")
-		return strings.TrimSpace(ip)
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

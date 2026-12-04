@@ -30,6 +30,7 @@ type ToolDescriptor struct {
 
 // SupportedToolCatalog enumerates every built-in tool an Agent Profile may allow.
 var SupportedToolCatalog = []ToolDescriptor{
+	{Name: "query_product_catalog", Category: "read_only", Description: "Look up live pre-sales storefront catalog pricing, specs, warehouse stock, and warranties"},
 	{Name: "search_knowledge", Category: "read_only", Description: "Search official store policies and FAQs within the workspace and profile scope"},
 	{Name: "read_document", Category: "read_only", Description: "Read full details of a cited store policy or FAQ document within profile scope"},
 	{Name: "query_order", Category: "read_only", Description: "Look up verified order details for the current buyer"},
@@ -170,7 +171,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			Description:           cat.DefaultConcierge.Description,
 			SkillGroupSlug:        "general",
 			SystemPrompt:          cat.DefaultConcierge.Prompt,
-			AllowedTools:          []string{"search_knowledge", "read_document", "query_order", "query_shipping", "present_after_sales_options", "search_visitor_memory", "create_refund", "create_return", "escalate_to_human"},
+			AllowedTools:          []string{"query_product_catalog", "search_knowledge", "read_document", "query_order", "query_shipping", "present_after_sales_options", "search_visitor_memory", "create_refund", "create_return", "escalate_to_human"},
 			KBCategories:          []string{},
 			SkillSlugs:            []string{"return-refund", "shipping-issue", "invoice"},
 			HandoffTriggers:       generalTriggers,
@@ -183,7 +184,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			Description:           cat.PreSalesAdvisor.Description,
 			SkillGroupSlug:        "pre_sales",
 			SystemPrompt:          cat.PreSalesAdvisor.Prompt,
-			AllowedTools:          []string{"search_knowledge", "read_document", "query_order", "search_visitor_memory", "escalate_to_human"},
+			AllowedTools:          []string{"query_product_catalog", "search_knowledge", "read_document", "query_order", "search_visitor_memory", "escalate_to_human"},
 			KBCategories:          []string{},
 			SkillSlugs:            []string{},
 			HandoffTriggers:       preSalesTriggers,
@@ -209,7 +210,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			Description:           cat.VIPConcierge.Description,
 			SkillGroupSlug:        "vip",
 			SystemPrompt:          cat.VIPConcierge.Prompt,
-			AllowedTools:          []string{"search_knowledge", "read_document", "query_order", "query_shipping", "present_after_sales_options", "search_visitor_memory", "create_refund", "create_return", "escalate_to_human"},
+			AllowedTools:          []string{"query_product_catalog", "search_knowledge", "read_document", "query_order", "query_shipping", "present_after_sales_options", "search_visitor_memory", "create_refund", "create_return", "escalate_to_human"},
 			KBCategories:          []string{},
 			SkillSlugs:            []string{"return-refund", "shipping-issue", "invoice"},
 			HandoffTriggers:       vipTriggers,

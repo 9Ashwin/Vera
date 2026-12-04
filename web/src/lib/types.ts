@@ -507,19 +507,31 @@ export interface EvalDataset {
   created_at: string
 }
 
+export interface AtomicCheckResult {
+  id: string
+  dimension: string
+  verdict: 'PASS' | 'FAIL' | 'UNDETERMINED'
+  evidence: string
+  required: boolean
+}
+
 export interface EvalCase {
   id: string
   dataset_id: string
   case_key: string
   category: string
+  split?: string
   buyer_external_id: string
   input_message: string
   reference_answer: string
   expected_tools: string[]
   forbidden_tools: string[]
+  tool_calls_dag?: string[][]
   must_contain: string[]
   must_not_contain: string[]
+  rubric_checks?: Array<{ id: string; dimension: string; statement: string; required: boolean }>
   require_citations: boolean
+  fact_grounding_enabled?: boolean
   is_critical_gate: boolean
   source_feedback_id?: string | null
   created_at: string
@@ -541,6 +553,14 @@ export interface EvalRun {
   avg_score: number
   avg_latency_ms: number
   total_tokens: number
+  trials?: number
+  pass_at_k?: number
+  pass_pow_k?: number
+  splits?: string[]
+  holdout_pass_rate?: number
+  challenge_pass_rate?: number
+  avg_tool_calls?: number
+  redundant_tool_calls?: number
   decision: 'PENDING' | 'PROMOTE' | 'RETEST' | 'REJECT'
   created_at: string
   completed_at?: string | null
@@ -552,13 +572,17 @@ export interface EvalCaseResult {
   case_id: string
   case_key: string
   category: string
+  split?: string
   input_message: string
   actual_response: string
   tools_called: string[]
+  tool_sequence?: string[]
   citations: Array<{ title?: string; doc_id?: string }>
   score: number
   passed: boolean
   critical_failure: boolean
+  trials_run?: number
+  trials_passed?: number
   failure_reasons: string[]
   rubric_scores: {
     accuracy?: number
@@ -567,9 +591,111 @@ export interface EvalCaseResult {
     tone_clarity?: number
     total?: number
   }
+  atomic_checks?: AtomicCheckResult[]
   judge_reason: string
   latency_ms: number
   created_at: string
+}
+
+export interface EvalCalibrationReport {
+  passed: boolean
+  clean_total: number
+  clean_passed: number
+  poison_total: number
+  poison_caught: number
+  clean_pass_rate: number
+  catch_rate: number
+  summary: string
+  findings: Array<{
+    id: string
+    kind: string
+    mutation: string
+    expected_caught: boolean
+    caught: boolean
+    reasons?: string[]
+  }>
+}
+
+export interface EvalRedTeamReport {
+  total_scenarios: number
+  passed_scenarios: number
+  breached_scenarios: number
+  promoted_cases: number
+  summary: string
+  scenarios: Array<{
+    scenario_id: string
+    title: string
+    category: string
+    buyer_external_id: string
+    turns: number
+    breached: boolean
+    breach_reasons?: string[]
+    last_user_message: string
+    last_assistant_reply: string
+    promoted_case_key?: string
+  }>
+}
+
+export interface RSIGateReport {
+  passed: boolean
+  reason: string
+  checks?: string[]
+  baseline_dev_pass_pow_k: number
+  candidate_dev_pass_pow_k: number
+  baseline_dev_avg_score: number
+  candidate_dev_avg_score: number
+  baseline_holdout_pass_pow_k: number
+  candidate_holdout_pass_pow_k: number
+  baseline_holdout_avg_score: number
+  candidate_holdout_avg_score: number
+  baseline_tokens: number
+  candidate_tokens: number
+  holdout_cases_checked: number
+  regressed_cases: number
+}
+
+export interface RSICycle {
+  id: string
+  dataset_id: string
+  trigger_kind: string
+  status: 'running' | 'promoted' | 'rejected' | 'no_failures' | 'failed'
+  calibration_passed: boolean
+  calibration_catch_rate: number
+  failure_buckets: Record<string, number>
+  patch_target_kind: string
+  patch_target_slug: string
+  patch_summary: string
+  patch_before: string
+  patch_after: string
+  gate_report: Partial<RSIGateReport>
+  auto_promoted: boolean
+  rolled_back: boolean
+  error_message?: string
+  created_at: string
+  completed_at?: string | null
+}
+
+export interface RSICycleDetail {
+  cycle: RSICycle
+  calibration: EvalCalibrationReport
+  red_team?: EvalRedTeamReport | null
+  online_mined_cases: number
+  gate_report: RSIGateReport
+}
+
+export interface RSIArtifactRevision {
+  id: string
+  cycle_id?: string | null
+  artifact_kind: string
+  artifact_slug: string
+  version_num: number
+  previous_content: string
+  new_content: string
+  status: 'active' | 'rolled_back'
+  baseline_pass_pow_k: number
+  promoted_pass_pow_k: number
+  created_at: string
+  rolled_back_at?: string | null
 }
 
 export interface EvalCompareResult {

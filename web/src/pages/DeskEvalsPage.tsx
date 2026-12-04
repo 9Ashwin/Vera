@@ -2,14 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
-  ArrowRightLeft,
   CheckCircle2,
-  Loader2,
   Play,
   Plus,
   ShieldAlert,
   Trash2,
-  X,
   XCircle,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
@@ -17,14 +14,16 @@ import { useI18n, type MessageKey } from '@/i18n'
 import type {
   EvalCase,
   EvalCaseResult,
-  EvalCompareResult,
   EvalDataset,
-  EvalReplayResponse,
   EvalRun,
   Principal,
 } from '@/lib/types'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { cn, formatTime } from '@/components/ui'
+import { EvalRsiPanel } from '@/components/evals/EvalRsiPanel'
+import { EvalReplayPanel } from '@/components/evals/EvalReplayPanel'
+import { EvalComparePanel } from '@/components/evals/EvalComparePanel'
+import { AddEvalCaseModal, RunEvalModal } from '@/components/evals/EvalModals'
 
 interface DeskContext {
   token: string
@@ -52,7 +51,7 @@ export function DeskEvalsPage() {
   const { t } = useI18n()
   const [searchParams] = useSearchParams()
   const queryReplayId = searchParams.get('replay') || ''
-  const [tab, setTab] = useState<'datasets' | 'runs' | 'compare' | 'replay'>(
+  const [tab, setTab] = useState<'datasets' | 'runs' | 'compare' | 'replay' | 'rsi'>(
     queryReplayId ? 'replay' : 'datasets',
   )
   const [otlpTarget, setOtlpTarget] = useState('local_only')
@@ -62,26 +61,16 @@ export function DeskEvalsPage() {
   const [runs, setRuns] = useState<EvalRun[]>([])
   const [activeRunId, setActiveRunId] = useState('')
   const [runDetail, setRunDetail] = useState<{ run: EvalRun; results: EvalCaseResult[] } | null>(null)
-  const [runAId, setRunAId] = useState('')
-  const [runBId, setRunBId] = useState('')
-  const [compareResult, setCompareResult] = useState<EvalCompareResult | null>(null)
-  const [replayConvId, setReplayConvId] = useState(queryReplayId)
-  const [replayPrompt, setReplayPrompt] = useState('')
-  const [replayProfileSlug, setReplayProfileSlug] = useState('')
-  const [replayMaxTurns, setReplayMaxTurns] = useState(5)
-  const [replayBusy, setReplayBusy] = useState(false)
-  const [replayResult, setReplayResult] = useState<EvalReplayResponse | null>(null)
   const [running, setRunning] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
+  const [trialsCount, setTrialsCount] = useState(1)
 
   useEffect(() => {
     if (queryReplayId) {
-      setReplayConvId(queryReplayId)
       setTab('replay')
     }
   }, [queryReplayId])
 
-  // Modals
   const [runModalOpen, setRunModalOpen] = useState(false)
   const [candName, setCandName] = useState('baseline-v1')
   const [promptOverride, setPromptOverride] = useState('')
@@ -102,6 +91,11 @@ export function DeskEvalsPage() {
       ? { label: t(found.key), tone: found.tone }
       : { label: category, tone: 'bg-[var(--accent)] text-[var(--foreground)]/85' }
   }
+
+  const categoryOptions = Object.keys(CATEGORY_TONE).map((k) => ({
+    value: k,
+    label: categoryMeta(k).label,
+  }))
 
   const refreshDatasets = useCallback(async () => {
     if (!token) return
@@ -124,11 +118,7 @@ export function DeskEvalsPage() {
     if (rList.length > 0 && (!activeRunId || !rList.some((r) => r.id === activeRunId))) {
       setActiveRunId(rList[0].id)
     }
-    if (rList.length >= 2 && !runAId && !runBId) {
-      setRunAId(rList[1].id)
-      setRunBId(rList[0].id)
-    }
-  }, [token, activeDatasetId, activeRunId, runAId, runBId])
+  }, [token, activeDatasetId, activeRunId])
 
   useEffect(() => {
     void refreshDatasets()
@@ -153,6 +143,7 @@ export function DeskEvalsPage() {
         candidate_name: candName.trim() || `candidate-${Date.now()}`,
         prompt_override: promptOverride.trim(),
         judge_enabled: judgeEnabled,
+        trials: trialsCount,
       })
       setRunModalOpen(false)
       setRunDetail(detail)
@@ -181,14 +172,8 @@ export function DeskEvalsPage() {
       category: newCategory,
       input_message: newInput.trim(),
       reference_answer: newRef.trim(),
-      must_contain: newMustContain
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      must_not_contain: newMustNotContain
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
+      must_contain: newMustContain.split(',').map((s) => s.trim()).filter(Boolean),
+      must_not_contain: newMustNotContain.split(',').map((s) => s.trim()).filter(Boolean),
       is_critical_gate: newCritical,
     })
     setCaseModalOpen(false)
@@ -199,31 +184,6 @@ export function DeskEvalsPage() {
     setNewMustNotContain('')
     setNewCritical(false)
     await refreshCasesAndRuns()
-  }
-
-  const handleCompare = async () => {
-    if (!runAId || !runBId) return
-    const res = await deskApi.compareEvalRuns(token, runAId, runBId)
-    setCompareResult(res)
-  }
-
-  const handleSafeReplay = async () => {
-    if (!token || !replayConvId.trim() || replayBusy) return
-    setReplayBusy(true)
-    setNotice(null)
-    try {
-      const res = await deskApi.replayEvalConversation(token, {
-        conversation_id: replayConvId.trim(),
-        candidate_prompt: replayPrompt.trim() || undefined,
-        candidate_profile_slug: replayProfileSlug.trim() || undefined,
-        max_turns: Math.max(1, Math.min(20, Number(replayMaxTurns) || 5)),
-      })
-      setReplayResult(res)
-    } catch (e: unknown) {
-      setNotice(e instanceof Error ? e.message : t('evals.replayFailedNotice'))
-    } finally {
-      setReplayBusy(false)
-    }
   }
 
   return (
@@ -240,6 +200,7 @@ export function DeskEvalsPage() {
               { id: 'runs' as const, label: t('evals.tabRuns', { count: runs.length }) },
               { id: 'compare' as const, label: t('evals.tabCompare') },
               { id: 'replay' as const, label: t('evals.tabReplay') },
+              { id: 'rsi' as const, label: t('evals.tabRsi') },
             ].map((item) => (
               <button
                 key={item.id}
@@ -335,6 +296,32 @@ export function DeskEvalsPage() {
                         <span className={cn('rounded px-2 py-0.5 text-[10px] font-semibold', cat.tone)}>
                           {cat.label}
                         </span>
+                        {c.split && (
+                          <span
+                            className={cn(
+                              'rounded px-1.5 py-0.5 font-mono text-[10px] font-medium',
+                              c.split === 'holdout'
+                                ? 'bg-indigo-50 text-indigo-700'
+                                : c.split === 'regression'
+                                  ? 'bg-amber-50 text-amber-800'
+                                  : c.split === 'challenge'
+                                    ? 'bg-slate-100 text-slate-700'
+                                    : 'bg-emerald-50 text-emerald-700',
+                            )}
+                          >
+                            {c.split}
+                          </span>
+                        )}
+                        {c.fact_grounding_enabled && (
+                          <span className="rounded bg-cyan-50 px-1.5 py-0.5 text-[10px] font-medium text-cyan-800">
+                            {t('evals.groundingBadge')}
+                          </span>
+                        )}
+                        {c.tool_calls_dag && c.tool_calls_dag.length > 0 && (
+                          <span className="rounded bg-violet-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-violet-700">
+                            {t('evals.dagBadge')}
+                          </span>
+                        )}
                         {c.is_critical_gate && (
                           <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-800">
                             <ShieldAlert className="h-3 w-3" />
@@ -395,7 +382,6 @@ export function DeskEvalsPage() {
         {/* TAB 2: Experiment Runs & Per-Case Evidence */}
         {tab === 'runs' && (
           <div className="mx-auto grid max-w-6xl grid-cols-1 gap-5 lg:grid-cols-12">
-            {/* Run List */}
             <div className="space-y-2 lg:col-span-4">
               {runs.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[rgba(16,27,30,0.18)] bg-[var(--card)] p-8 text-center text-[13px] text-[#64767E]">
@@ -450,6 +436,12 @@ export function DeskEvalsPage() {
                     </div>
                     <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--muted-foreground)]">
                       <span>{r.judge_enabled ? t('evals.modeDual') : t('evals.modeRuleOnly')}</span>
+                      <span>
+                        {t('evals.passMetrics', {
+                          passAt: `${((r.pass_at_k ?? 0) * 100).toFixed(0)}%`,
+                          passPow: `${((r.pass_pow_k ?? 0) * 100).toFixed(0)}%`,
+                        })}
+                      </span>
                       <span>{formatTime(r.created_at)}</span>
                     </div>
                   </button>
@@ -457,7 +449,6 @@ export function DeskEvalsPage() {
               )}
             </div>
 
-            {/* Selected Run Evidence */}
             <div className="space-y-3 lg:col-span-8">
               {runDetail ? (
                 <>
@@ -565,6 +556,29 @@ export function DeskEvalsPage() {
                           {t('evals.failureReasons', { reasons: res.failure_reasons.join('; ') })}
                         </div>
                       )}
+                      {res.atomic_checks && res.atomic_checks.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          <span className="text-[10px] font-medium text-[var(--muted-foreground)]">
+                            {t('evals.atomicChecksLabel')}:
+                          </span>
+                          {res.atomic_checks.map((chk) => (
+                            <span
+                              key={chk.id}
+                              title={chk.evidence}
+                              className={cn(
+                                'rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+                                chk.verdict === 'PASS'
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : chk.verdict === 'FAIL'
+                                    ? 'bg-rose-50 text-rose-700'
+                                    : 'bg-amber-50 text-amber-800',
+                              )}
+                            >
+                              {chk.id}: {chk.verdict}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </>
@@ -577,453 +591,58 @@ export function DeskEvalsPage() {
           </div>
         )}
 
-        {/* TAB 3: A/B Version Compare */}
-        {tab === 'compare' && (
-          <div className="mx-auto max-w-5xl space-y-4">
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-[var(--muted-foreground)]">{t('evals.compareBaseline')}</span>
-                <select
-                  value={runAId}
-                  onChange={(e) => setRunAId(e.target.value)}
-                  className="rounded-lg border border-[var(--input)] px-2.5 py-1.5"
-                >
-                  <option value="">{t('evals.compareSelectA')}</option>
-                  {runs.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.candidate_name} ({r.avg_score.toFixed(1)} · {r.decision})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <ArrowRightLeft className="h-4 w-4 text-[var(--muted-foreground)]" />
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-[var(--muted-foreground)]">{t('evals.compareCandidate')}</span>
-                <select
-                  value={runBId}
-                  onChange={(e) => setRunBId(e.target.value)}
-                  className="rounded-lg border border-[var(--input)] px-2.5 py-1.5"
-                >
-                  <option value="">{t('evals.compareSelectB')}</option>
-                  {runs.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.candidate_name} ({r.avg_score.toFixed(1)} · {r.decision})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button
-                type="button"
-                disabled={!runAId || !runBId}
-                onClick={() => void handleCompare()}
-                className="cursor-pointer rounded-lg bg-[#0F172A] px-4 py-1.5 font-medium text-white transition-colors hover:brightness-105 disabled:opacity-40"
-              >
-                {t('evals.compareBtn')}
-              </button>
-            </div>
-
-            {compareResult && (
-              <>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
-                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareDeltaTitle')}</div>
-                    <div
-                      className={cn(
-                        'mt-1 text-xl font-semibold tabular-nums',
-                        compareResult.avg_score_delta >= 0 ? 'text-[var(--success-foreground)]' : 'text-[var(--error-foreground)]',
-                      )}
-                    >
-                      {compareResult.avg_score_delta >= 0 ? '+' : ''}
-                      {compareResult.avg_score_delta.toFixed(1)}
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
-                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareTrendTitle')}</div>
-                    <div className="mt-1 text-lg font-semibold tabular-nums">
-                      <span className="text-[var(--success-foreground)]">{compareResult.improved_count}</span> /{' '}
-                      <span className="text-[var(--error-foreground)]">{compareResult.regressed_count}</span> /{' '}
-                      <span className="text-[var(--muted-foreground)]">{compareResult.unchanged_count}</span>
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
-                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareGateA')}</div>
-                    <div className="mt-1 font-mono text-base font-bold">{compareResult.run_a.decision}</div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
-                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareGateB')}</div>
-                    <div className="mt-1 font-mono text-base font-bold">{compareResult.run_b.decision}</div>
-                  </div>
-                </div>
-
-                <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)]">
-                      <tr>
-                        <th className="px-4 py-2.5">{t('evals.colCase')}</th>
-                        <th className="px-4 py-2.5">Run A</th>
-                        <th className="px-4 py-2.5">Run B</th>
-                        <th className="px-4 py-2.5">Delta</th>
-                        <th className="px-4 py-2.5">{t('evals.colChange')}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--border)] tabular-nums">
-                      {(compareResult.cases ?? []).map((c) => (
-                        <tr key={c.case_key}>
-                          <td className="px-4 py-3">
-                            <div className="font-mono font-semibold text-[var(--foreground)]">{c.case_key}</div>
-                            <div className="line-clamp-1 text-[11px] text-[var(--muted-foreground)]">{c.input_message}</div>
-                          </td>
-                          <td className="px-4 py-3 font-mono">{c.score_a.toFixed(0)}</td>
-                          <td className="px-4 py-3 font-mono">{c.score_b.toFixed(0)}</td>
-                          <td
-                            className={cn(
-                              'px-4 py-3 font-mono font-semibold',
-                              c.delta > 0 ? 'text-[var(--success-foreground)]' : c.delta < 0 ? 'text-[var(--error-foreground)]' : 'text-[var(--muted-foreground)]',
-                            )}
-                          >
-                            {c.delta > 0 ? '+' : ''}
-                            {c.delta.toFixed(0)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <span
-                              className={cn(
-                                'rounded px-2 py-0.5 text-[10px] font-semibold',
-                                c.status === 'improved'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : c.status === 'regressed'
-                                    ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-[var(--accent)] text-[var(--muted-foreground)]',
-                              )}
-                            >
-                              {c.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        {tab === 'compare' && <EvalComparePanel token={token} runs={runs} />}
 
         {tab === 'replay' && (
-          <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6">
-            <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border)] pb-3">
-                <div>
-                  <h2 className="text-[14px] font-semibold text-[var(--foreground)]">{t('evals.replayTitle')}</h2>
-                  <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">{t('evals.replayDesc')}</p>
-                </div>
-                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
-                  {t('evals.replayZeroSideEffectsBadge')}
-                </span>
-              </div>
+          <EvalReplayPanel token={token} initialConversationId={queryReplayId} onNotice={setNotice} />
+        )}
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-[12px] font-medium text-[var(--foreground)]/85">
-                    {t('evals.replayConvIdLabel')}
-                  </label>
-                  <input
-                    value={replayConvId}
-                    onChange={(e) => setReplayConvId(e.target.value)}
-                    placeholder={t('evals.replayConvIdPlaceholder')}
-                    className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 font-mono text-xs focus:border-[var(--ring)] focus:outline-none"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="mb-1 block text-[12px] font-medium text-[var(--foreground)]/85">
-                      {t('evals.replayProfileLabel')}
-                    </label>
-                    <input
-                      value={replayProfileSlug}
-                      onChange={(e) => setReplayProfileSlug(e.target.value)}
-                      placeholder="after-sales-specialist"
-                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[12px] font-medium text-[var(--foreground)]/85">
-                      {t('evals.replayMaxTurnsLabel')}
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={replayMaxTurns}
-                      onChange={(e) => setReplayMaxTurns(Number(e.target.value) || 5)}
-                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-3">
-                <label className="mb-1 block text-[12px] font-medium text-[var(--foreground)]/85">
-                  {t('evals.replayPromptLabel')}
-                </label>
-                <textarea
-                  rows={3}
-                  value={replayPrompt}
-                  onChange={(e) => setReplayPrompt(e.target.value)}
-                  placeholder={t('evals.promptOverridePlaceholder')}
-                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-xs focus:border-[var(--ring)] focus:outline-none"
-                />
-              </div>
-
-              <div className="mt-3 flex justify-end">
-                <button
-                  type="button"
-                  disabled={!replayConvId.trim() || replayBusy}
-                  onClick={() => void handleSafeReplay()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-medium text-white shadow-2xs transition-colors hover:brightness-105 disabled:opacity-40"
-                >
-                  {replayBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-                  {replayBusy ? t('evals.replayingBtn') : t('evals.replayRunBtn')}
-                </button>
-              </div>
-            </section>
-
-            {replayResult && (
-              <div className="space-y-3">
-                <div className="grid grid-cols-3 gap-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-xs">
-                  <div>
-                    <div className="text-[var(--muted-foreground)]">{t('evals.replaySummaryTurns')}</div>
-                    <div className="mt-0.5 text-base font-semibold text-[var(--foreground)] tabular-nums">
-                      {replayResult.summary.total_turns}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[var(--muted-foreground)]">{t('evals.replaySummaryChanged')}</div>
-                    <div className="mt-0.5 text-base font-semibold text-[var(--primary)] tabular-nums">
-                      {replayResult.summary.changed_turns}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[var(--muted-foreground)]">{t('evals.replaySummarySimulated')}</div>
-                    <div className="mt-0.5 text-base font-semibold text-amber-700 tabular-nums">
-                      {replayResult.summary.simulated_tools}
-                    </div>
-                  </div>
-                </div>
-
-                {replayResult.turns.map((turn) => (
-                  <div
-                    key={turn.turn_index}
-                    className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold text-[var(--foreground)]">
-                        #{turn.turn_index} · {turn.visitor_message}
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {turn.simulated_write_tools.map((tool, i) => (
-                          <span
-                            key={`${tool.tool_name}-${i}`}
-                            className="rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-800"
-                          >
-                            {t('evals.replaySimulatedTag', { name: tool.tool_name })}
-                          </span>
-                        ))}
-                        <span
-                          className={cn(
-                            'rounded px-2 py-0.5 text-[11px] font-medium',
-                            turn.changed ? 'bg-sky-50 text-sky-700' : 'bg-[var(--accent)] text-[var(--muted-foreground)]',
-                          )}
-                        >
-                          {turn.changed ? t('evals.replayChangedBadge') : t('evals.replayUnchangedBadge')}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
-                        <div className="mb-1.5 text-[11px] font-semibold text-[var(--muted-foreground)]">
-                          {t('evals.replayOriginalCol')}
-                        </div>
-                        <MarkdownBody content={turn.original_assistant || t('evals.emptyReply')} />
-                      </div>
-                      <div className="rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/5 p-3">
-                        <div className="mb-1.5 text-[11px] font-semibold text-[var(--primary)]">
-                          {t('evals.replayCandidateCol')}
-                        </div>
-                        <MarkdownBody content={turn.replay_assistant || t('evals.emptyReply')} />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+        {tab === 'rsi' && (
+          <EvalRsiPanel
+            token={token}
+            activeDatasetId={activeDatasetId}
+            trialsCount={trialsCount}
+            onNotice={setNotice}
+            onCasesOrRunsChanged={refreshCasesAndRuns}
+          />
         )}
       </div>
 
-      {/* Run Experiment Modal */}
-      {runModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('evals.runModalTitle')}</h3>
-              <button type="button" onClick={() => setRunModalOpen(false)} className="rounded p-1 text-[var(--muted-foreground)]">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 space-y-3 text-xs">
-              <div>
-                <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.candNameLabel')}</label>
-                <input
-                  value={candName}
-                  onChange={(e) => setCandName(e.target.value)}
-                  placeholder={t('evals.candNamePlaceholder')}
-                  className="w-full rounded-lg border border-[var(--input)] px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-[var(--foreground)]/85">
-                  {t('evals.promptOverrideLabel')}
-                </label>
-                <textarea
-                  rows={3}
-                  value={promptOverride}
-                  onChange={(e) => setPromptOverride(e.target.value)}
-                  placeholder={t('evals.promptOverridePlaceholder')}
-                  className="w-full rounded-lg border border-[var(--input)] px-3 py-2 text-xs"
-                />
-              </div>
-              <label className="flex items-center gap-2 text-[var(--foreground)]/85">
-                <input
-                  type="checkbox"
-                  checked={judgeEnabled}
-                  onChange={(e) => setJudgeEnabled(e.target.checked)}
-                />
-                {t('evals.enableJudge')}
-              </label>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRunModalOpen(false)}
-                className="rounded-lg border border-[var(--input)] px-3.5 py-1.5 text-xs font-medium text-[var(--foreground)]/85"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={running}
-                onClick={() => void handleRunExperiment()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105 disabled:opacity-50"
-              >
-                {running && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {running ? t('evals.runningBtn') : t('evals.startRunBtn')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <RunEvalModal
+        open={runModalOpen}
+        candName={candName}
+        promptOverride={promptOverride}
+        trialsCount={trialsCount}
+        judgeEnabled={judgeEnabled}
+        running={running}
+        onClose={() => setRunModalOpen(false)}
+        onCandNameChange={setCandName}
+        onPromptOverrideChange={setPromptOverride}
+        onTrialsCountChange={setTrialsCount}
+        onJudgeEnabledChange={setJudgeEnabled}
+        onSubmit={() => void handleRunExperiment()}
+      />
 
-      {/* Add Case Modal */}
-      {caseModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('evals.caseModalTitle')}</h3>
-              <button type="button" onClick={() => setCaseModalOpen(false)} className="rounded p-1 text-[var(--muted-foreground)]">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-4 space-y-2.5 text-xs">
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseKeyLabel')}</label>
-                  <input
-                    value={newCaseKey}
-                    onChange={(e) => setNewCaseKey(e.target.value)}
-                    placeholder="invoice-reissue"
-                    className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseCategoryLabel')}</label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
-                  >
-                    {Object.keys(CATEGORY_TONE).map((k) => (
-                      <option key={k} value={k}>
-                        {categoryMeta(k).label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseInputLabel')}</label>
-                <textarea
-                  rows={2}
-                  value={newInput}
-                  onChange={(e) => setNewInput(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseRefLabel')}</label>
-                <input
-                  value={newRef}
-                  onChange={(e) => setNewRef(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseMustContainLabel')}</label>
-                  <input
-                    value={newMustContain}
-                    onChange={(e) => setNewMustContain(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseMustNotContainLabel')}</label>
-                  <input
-                    value={newMustNotContain}
-                    onChange={(e) => setNewMustNotContain(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
-                  />
-                </div>
-              </div>
-              <label className="flex items-center gap-2 pt-1 text-[var(--foreground)]/85">
-                <input
-                  type="checkbox"
-                  checked={newCritical}
-                  onChange={(e) => setNewCritical(e.target.checked)}
-                />
-                {t('evals.caseCriticalLabel')}
-              </label>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setCaseModalOpen(false)}
-                className="rounded-lg border border-[var(--input)] px-3.5 py-1.5 text-xs font-medium text-[var(--foreground)]/85"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={!newInput.trim()}
-                onClick={() => void handleAddCase()}
-                className="cursor-pointer rounded-lg bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105 disabled:opacity-40"
-              >
-                {t('evals.saveCaseBtn')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AddEvalCaseModal
+        open={caseModalOpen}
+        categoryOptions={categoryOptions}
+        newCaseKey={newCaseKey}
+        newCategory={newCategory}
+        newInput={newInput}
+        newRef={newRef}
+        newMustContain={newMustContain}
+        newMustNotContain={newMustNotContain}
+        newCritical={newCritical}
+        onClose={() => setCaseModalOpen(false)}
+        onCaseKeyChange={setNewCaseKey}
+        onCategoryChange={setNewCategory}
+        onInputChange={setNewInput}
+        onRefChange={setNewRef}
+        onMustContainChange={setNewMustContain}
+        onMustNotContainChange={setNewMustNotContain}
+        onCriticalChange={setNewCritical}
+        onSubmit={() => void handleAddCase()}
+      />
     </div>
   )
 }

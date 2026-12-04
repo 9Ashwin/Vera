@@ -40,9 +40,13 @@ func TestLoadConversationHistory_ContextClearBarrierAndInternalNotes(t *testing.
 		},
 	}
 
-	got, err := LoadConversationHistory(context.Background(), store, uuid.New(), uuid.New())
+	engine := NewEngine(nil, store)
+	got, err := engine.loadConversationHistoryWithCompaction(t.Context(), RunInput{
+		WorkspaceID:    uuid.New(),
+		ConversationID: uuid.New(),
+	})
 	if err != nil {
-		t.Fatalf("LoadConversationHistory failed: %v", err)
+		t.Fatalf("loadConversationHistoryWithCompaction failed: %v", err)
 	}
 	if len(got) != 2 {
 		t.Fatalf("expected exactly 2 messages after barrier & internal note filter, got %d", len(got))

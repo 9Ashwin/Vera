@@ -39,11 +39,6 @@ type CompactionStore interface {
 	DeleteCompactionCheckpoint(ctx context.Context, workspaceID, convID uuid.UUID) error
 }
 
-// SetCompactionStore attaches a persistent checkpoint store for long-conversation compaction.
-func (e *Engine) SetCompactionStore(store CompactionStore) {
-	e.compactionStore = store
-}
-
 func (e *Engine) loadConversationHistoryWithCompaction(ctx context.Context, input RunInput) ([]*genai.Content, error) {
 	if e.convSvc == nil || input.ConversationID == uuid.Nil {
 		return nil, nil

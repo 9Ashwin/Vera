@@ -18,18 +18,6 @@ func formatCurrentDateContext(now time.Time) string {
 	)
 }
 
-func isLikelyEnglishText(s string) bool {
-	var asciiLetters, cjk int
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
-			asciiLetters++
-		} else if r >= 0x4e00 && r <= 0x9fff {
-			cjk++
-		}
-	}
-	return asciiLetters > 0 && cjk == 0
-}
-
 func extractToolTarget(rawArgs string) string {
 	rawArgs = strings.TrimSpace(rawArgs)
 	if rawArgs == "" {
@@ -76,6 +64,11 @@ func summarizeToolResult(toolName, target string, res any, toolErr error) (strin
 		return ""
 	}
 	switch toolName {
+	case "query_product_catalog":
+		if total, ok := m["total"].(float64); ok && total > 0 {
+			return fmt.Sprintf("已核对 %d 款在售商品实时库存与价格", int(total)), false
+		}
+		return "已核对在售商品目录", false
 	case "query_order":
 		if found, ok := m["found"].(bool); ok && !found {
 			if target != "" {

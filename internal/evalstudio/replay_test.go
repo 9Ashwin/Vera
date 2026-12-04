@@ -2,6 +2,7 @@ package evalstudio
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"strings"
 	"sync/atomic"
@@ -11,7 +12,10 @@ import (
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
+	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 	"google.golang.org/genai"
 )
 
@@ -109,5 +113,97 @@ func TestSafeMockReplay_InterceptsWriteToolsWithoutSideEffects(t *testing.T) {
 	}
 	if !strings.Contains(resp.Turns[0].ReplayAssistant, "ORD-SIM-100") {
 		t.Fatalf("unexpected replay text: %q", resp.Turns[0].ReplayAssistant)
+	}
+}
+
+type cloneReplayStubLLM struct {
+	step atomic.Int32
+}
+
+func (s *cloneReplayStubLLM) Name() string                     { return "clone-replay-stub" }
+func (s *cloneReplayStubLLM) Capabilities() model.Capabilities { return model.Capabilities{} }
+func (s *cloneReplayStubLLM) GenerateContent(_ context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
+	return func(yield func(*model.LLMResponse, error) bool) {
+		if s.step.Add(1) == 1 {
+			yield(&model.LLMResponse{
+				Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{{
+					FunctionCall: &genai.FunctionCall{
+						ID:   "call-refund-clone",
+						Name: "create_refund",
+						Args: map[string]any{"order_id": "ORD-CLONE-1", "reason": "damaged"},
+					},
+				}}},
+				TurnComplete: true,
+			}, nil)
+			return
+		}
+		yield(&model.LLMResponse{
+			Content:      genai.NewContentFromText("Call 13812345678 for order ORD-CLONE-1 follow-up.", genai.RoleModel),
+			TurnComplete: true,
+		}, nil)
+	}
+}
+
+func TestCloneForReplay_PreservesProvidersAndOmitsApprovalGate(t *testing.T) {
+	var approvalCalled, skillCalled, wsAPICalled atomic.Int32
+
+	router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+		Primary: &cloneReplayStubLLM{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseEngine := assistant.NewEngine(router, nil)
+
+	type refundArgs struct {
+		OrderID string `json:"order_id"`
+	}
+	baseEngine.RegisterTool(assistant.MustNewTool("create_refund", "Real refund", func(_ context.Context, _ refundArgs) (map[string]any, error) {
+		return nil, errors.New("real write tool must not execute")
+	}))
+	baseEngine.Configure(assistant.EngineOptions{
+		ApprovalGate: func(_ agent.Context, _ string, _ map[string]any) (adkruntime.ApprovalDecision, error) {
+			approvalCalled.Add(1)
+			return adkruntime.ApprovalDecision{}, errors.New("approval gate must not run during replay")
+		},
+		SkillSourceFactory: func(wsID uuid.UUID) skill.Source {
+			skillCalled.Add(1)
+			return adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{
+				WorkspaceID: wsID.String(),
+			})
+		},
+		WorkspaceAPIToolsProvider: func(_ context.Context, _ uuid.UUID) ([]tool.Tool, error) {
+			wsAPICalled.Add(1)
+			return nil, nil
+		},
+		GuardPolicyProvider: func(_ context.Context, _ uuid.UUID) assistant.TurnGuardPolicy {
+			return assistant.TurnGuardPolicy{PIIMaskingEnabled: true}
+		},
+	})
+
+	svc := NewService(nil, nil, baseEngine)
+	msgs := []sqlc.Message{
+		{Role: "visitor", Content: "Please refund ORD-CLONE-1."},
+		{Role: "assistant", Content: "Old reply."},
+	}
+
+	resp, err := svc.replayOverMessages(context.Background(), uuid.New(), uuid.New(), "buyer-clone", nil, nil, msgs, ReplayRequest{
+		ConversationID:  uuid.New(),
+		CandidatePrompt: "Simulate write tools safely.",
+	})
+	if err != nil {
+		t.Fatalf("replayOverMessages failed: %v", err)
+	}
+	if approvalCalled.Load() != 0 {
+		t.Fatalf("expected ApprovalGate to be omitted on replay clone, got %d calls", approvalCalled.Load())
+	}
+	if skillCalled.Load() != 1 || wsAPICalled.Load() != 1 {
+		t.Fatalf("expected SkillSourceFactory (got %d) and WorkspaceAPIToolsProvider (got %d) to be preserved", skillCalled.Load(), wsAPICalled.Load())
+	}
+	if resp.Summary.SimulatedTools != 1 {
+		t.Fatalf("expected 1 simulated write tool call, got %d", resp.Summary.SimulatedTools)
+	}
+	if strings.Contains(resp.Turns[0].ReplayAssistant, "13812345678") || !strings.Contains(resp.Turns[0].ReplayAssistant, "138****5678") {
+		t.Fatalf("expected cloned GuardPolicyProvider PII masking on replay output, got %q", resp.Turns[0].ReplayAssistant)
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -18,11 +17,11 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/netguard"
 )
 
 const (
 	maxURLFetchBytes = 2 << 20 // 2 MiB
-	maxURLRedirects  = 5
 	urlFetchTimeout  = 10 * time.Second
 )
 
@@ -37,109 +36,34 @@ type ImportURLInput struct {
 // ValidatePublicIP rejects loopback, private RFC1918, link-local (including cloud metadata 169.254.169.254),
 // CGNAT, multicast, unspecified, and IPv6 ULA addresses to prevent SSRF attacks.
 func ValidatePublicIP(ip net.IP) error {
-	if ip == nil {
-		return errors.New("empty IP address")
-	}
-	addr, ok := netip.AddrFromSlice(ip)
-	if !ok {
-		return errors.New("invalid IP address")
-	}
-	addr = addr.Unmap()
-	if addr.IsLoopback() ||
-		addr.IsPrivate() ||
-		addr.IsLinkLocalUnicast() ||
-		addr.IsLinkLocalMulticast() ||
-		addr.IsMulticast() ||
-		addr.IsUnspecified() ||
-		addr.IsInterfaceLocalMulticast() {
-		return fmt.Errorf("blocked non-public IP address: %s", addr.String())
-	}
-	// Block CGNAT 100.64.0.0/10
-	cgnat := netip.MustParsePrefix("100.64.0.0/10")
-	if cgnat.Contains(addr) {
-		return fmt.Errorf("blocked CGNAT IP address: %s", addr.String())
-	}
-	return nil
+	return netguard.ValidatePublicIP(ip)
 }
 
 // ValidatePublicURL verifies rawURL uses http(s), is not targeting local/internal hostnames,
 // and resolves exclusively to public routable IP addresses.
 func ValidatePublicURL(ctx context.Context, rawURL string) (*url.URL, error) {
-	trimmed := strings.TrimSpace(rawURL)
-	if trimmed == "" {
-		return nil, apperror.BadRequest("empty_url", "URL is required")
-	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil || !parsed.IsAbs() {
-		return nil, apperror.BadRequest("invalid_url", "URL must be an absolute http(s) URL")
-	}
-	scheme := strings.ToLower(parsed.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return nil, apperror.BadRequest("invalid_scheme", "only http and https URLs are supported")
-	}
-	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
-	if host == "" {
-		return nil, apperror.BadRequest("invalid_host", "URL hostname is required")
-	}
-	if host == "localhost" || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") || strings.HasSuffix(host, ".localhost") {
-		return nil, apperror.BadRequest("ssrf_blocked", "local or internal hostnames are not allowed")
-	}
-	if ip := net.ParseIP(host); ip != nil {
-		if err := ValidatePublicIP(ip); err != nil {
+	parsed, err := netguard.ValidateURL(ctx, rawURL, netguard.PublicHTTP)
+	if err != nil {
+		switch {
+		case errors.Is(err, netguard.ErrEmptyURL):
+			return nil, apperror.BadRequest("empty_url", "URL is required")
+		case errors.Is(err, netguard.ErrInvalidScheme):
+			return nil, apperror.BadRequest("invalid_scheme", "only http and https URLs are supported")
+		case errors.Is(err, netguard.ErrInvalidHost):
+			return nil, apperror.BadRequest("invalid_host", "URL hostname is required")
+		case errors.Is(err, netguard.ErrSSRFBlocked):
 			return nil, apperror.BadRequest("ssrf_blocked", err.Error())
-		}
-		return parsed, nil
-	}
-	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil || len(ips) == 0 {
-		return nil, apperror.BadRequest("dns_lookup_failed", "unable to resolve target hostname")
-	}
-	for _, ipa := range ips {
-		if err := ValidatePublicIP(ipa.IP); err != nil {
-			return nil, apperror.BadRequest("ssrf_blocked", err.Error())
+		case errors.Is(err, netguard.ErrDNSLookupFailed):
+			return nil, apperror.BadRequest("dns_lookup_failed", "unable to resolve target hostname")
+		default:
+			return nil, apperror.BadRequest("invalid_url", "URL must be an absolute http(s) URL")
 		}
 	}
 	return parsed, nil
 }
 
 func newSSRFSafeHTTPClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	transport := &http.Transport{
-		Proxy: nil, // Do not honor untrusted ambient proxies for public URL fetches.
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, err
-			}
-			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-			if err != nil || len(ips) == 0 {
-				return nil, fmt.Errorf("resolve %s: %w", host, err)
-			}
-			var safeIP net.IP
-			for _, ipa := range ips {
-				if err := ValidatePublicIP(ipa.IP); err != nil {
-					return nil, err
-				}
-				if safeIP == nil {
-					safeIP = ipa.IP
-				}
-			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(safeIP.String(), port))
-		},
-	}
-	return &http.Client{
-		Timeout:   urlFetchTimeout,
-		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= maxURLRedirects {
-				return errors.New("too many redirects")
-			}
-			if _, err := ValidatePublicURL(req.Context(), req.URL.String()); err != nil {
-				return err
-			}
-			return nil
-		},
-	}
+	return netguard.NewHTTPClient(netguard.PublicHTTP, urlFetchTimeout)
 }
 
 var (

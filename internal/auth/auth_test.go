@@ -268,29 +268,25 @@ func TestDeskAndVisitorMiddlewareAndRBAC(t *testing.T) {
 }
 
 func TestHelpersAndNilSafeRateLimiter(t *testing.T) {
-	// RateLimitPublic must pass through safely when Redis is nil.
-	called := false
-	mw := RateLimitPublic(nil, "public", 10, time.Minute)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
+	// RateLimitPublic enforces in-memory limits cleanly when Redis is nil.
+	mw := RateLimitPublic(nil, "public", 2, time.Minute)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	rec := httptest.NewRecorder()
-	mw.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
-	if !called || rec.Code != http.StatusOK {
-		t.Fatalf("nil redis rate limiter failed: called=%v status=%d", called, rec.Code)
+	for i := range 2 {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.RemoteAddr = "198.51.100.7:12345"
+		rec := httptest.NewRecorder()
+		mw.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("nil redis rate limiter req %d failed: status=%d", i+1, rec.Code)
+		}
 	}
-
-	// clientIP extracts first X-Forwarded-For entry or RemoteAddr host.
-	r1 := httptest.NewRequest(http.MethodGet, "/", nil)
-	r1.Header.Set("X-Forwarded-For", "203.0.113.10, 10.0.0.1")
-	r1.RemoteAddr = "127.0.0.1:54321"
-	if got := clientIP(r1); got != "203.0.113.10" {
-		t.Fatalf("clientIP XFF = %q, want 203.0.113.10", got)
-	}
-	r2 := httptest.NewRequest(http.MethodGet, "/", nil)
-	r2.RemoteAddr = "198.51.100.7:44321"
-	if got := clientIP(r2); got != "198.51.100.7" {
-		t.Fatalf("clientIP RemoteAddr = %q, want 198.51.100.7", got)
+	blockedReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	blockedReq.RemoteAddr = "198.51.100.7:12345"
+	blockedRec := httptest.NewRecorder()
+	mw.ServeHTTP(blockedRec, blockedReq)
+	if blockedRec.Code != http.StatusTooManyRequests {
+		t.Fatalf("nil redis rate limiter 3rd req status = %d, want 429", blockedRec.Code)
 	}
 
 	h1 := hashToken("vera_secret_token")

@@ -176,17 +176,19 @@ func TestEngineRunStream_PrematureRefundLiveInterception(t *testing.T) {
 	var escalatedReason string
 	var auditActions []string
 
-	eng.SetAutoEscalator(func(_ context.Context, _ RunInput, reason, _ string) map[string]any {
-		mu.Lock()
-		escalatedReason = reason
-		mu.Unlock()
-		return map[string]any{"handoff_id": "h-1", "reason": reason}
-	})
-	eng.SetGuardAuditRecorder(func(_ context.Context, _ uuid.UUID, _, _, action, _, _ string, _ map[string]any) error {
-		mu.Lock()
-		auditActions = append(auditActions, action)
-		mu.Unlock()
-		return nil
+	eng.Configure(EngineOptions{
+		AutoEscalator: func(_ context.Context, _ RunInput, reason, _ string) map[string]any {
+			mu.Lock()
+			escalatedReason = reason
+			mu.Unlock()
+			return map[string]any{"handoff_id": "h-1", "reason": reason}
+		},
+		GuardAuditRecorder: func(_ context.Context, _ uuid.UUID, _, _, action, _, _ string, _ map[string]any) error {
+			mu.Lock()
+			auditActions = append(auditActions, action)
+			mu.Unlock()
+			return nil
+		},
 	})
 
 	var events []AGUIEvent
@@ -267,9 +269,11 @@ func TestEngineRunStream_MaxIterationsFallbackAndAutoHandoff(t *testing.T) {
 	eng.RegisterTool(tool)
 
 	var escalatedReason string
-	eng.SetAutoEscalator(func(_ context.Context, _ RunInput, reason, _ string) map[string]any {
-		escalatedReason = reason
-		return map[string]any{"handoff_id": "h-iter", "reason": reason}
+	eng.Configure(EngineOptions{
+		AutoEscalator: func(_ context.Context, _ RunInput, reason, _ string) map[string]any {
+			escalatedReason = reason
+			return map[string]any{"handoff_id": "h-iter", "reason": reason}
+		},
 	})
 
 	var events []AGUIEvent
@@ -311,8 +315,10 @@ func TestEngineRunStream_QuotaAndInboundSensitiveFilter(t *testing.T) {
 	t.Run("quota_exceeded_skips_llm", func(t *testing.T) {
 		primary := &fakeADKModel{name: "should-not-run"}
 		eng := NewEngine(mustTestRouter(t, primary, nil, nil), nil)
-		eng.SetQuotaChecker(func(_ context.Context, _, _ uuid.UUID, _ TurnGuardPolicy) (bool, string) {
-			return true, "daily_token_quota_exceeded"
+		eng.Configure(EngineOptions{
+			QuotaChecker: func(_ context.Context, _, _ uuid.UUID, _ TurnGuardPolicy) (bool, string) {
+				return true, "daily_token_quota_exceeded"
+			},
 		})
 
 		var events []AGUIEvent
@@ -354,10 +360,12 @@ func TestEngineRunStream_QuotaAndInboundSensitiveFilter(t *testing.T) {
 			},
 		}
 		eng := NewEngine(mustTestRouter(t, primary, nil, nil), nil)
-		eng.SetGuardPolicyProvider(func(_ context.Context, _ uuid.UUID) TurnGuardPolicy {
-			return TurnGuardPolicy{
-				SensitiveWords: []SensitiveWordRule{{Word: "刷单返现", Action: SensitiveActionMask}},
-			}
+		eng.Configure(EngineOptions{
+			GuardPolicyProvider: func(_ context.Context, _ uuid.UUID) TurnGuardPolicy {
+				return TurnGuardPolicy{
+					SensitiveWords: []SensitiveWordRule{{Word: "刷单返现", Action: SensitiveActionMask}},
+				}
+			},
 		})
 
 		for _, err := range eng.RunStream(context.Background(), RunInput{

@@ -2,7 +2,6 @@ package boot
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -27,12 +26,11 @@ import (
 	"github.com/9Ashwin/vera/internal/fallback"
 	"github.com/9Ashwin/vera/internal/handlers"
 	"github.com/9Ashwin/vera/internal/handoff"
-	"github.com/9Ashwin/vera/internal/i18n"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/9Ashwin/vera/internal/memory"
-	"github.com/9Ashwin/vera/internal/modelcatalog"
 	"github.com/9Ashwin/vera/internal/opspro"
+	"github.com/9Ashwin/vera/internal/provision"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/redact"
 	"github.com/9Ashwin/vera/internal/runtimefence"
@@ -40,14 +38,13 @@ import (
 	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/9Ashwin/vera/internal/ticket"
+	"github.com/9Ashwin/vera/internal/turn"
 	rootskills "github.com/9Ashwin/vera/skills"
 	a2acore "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/exaring/otelpgx"
 	"github.com/google/uuid"
 	"github.com/gorilla/mux"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/adk/v2/agent"
@@ -91,6 +88,7 @@ type App struct {
 	SettingsService     *settings.Service
 	AutomationService   *automation.Service
 	OpsProService       *opspro.Service
+	Provisioner         *provision.Provisioner
 	Broker              *realtime.Broker
 	RunRegistry         *realtime.RunRegistry
 	AssistantEngine     *assistant.Engine
@@ -188,10 +186,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoffSvc.SetFenceService(fenceSvc)
 	ticketSvc := ticket.NewService(queries, rdb, broker)
 	fallbackSvc := fallback.NewService(queries)
-	if err := fallbackSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
-		cleanupOnErr()
-		return nil, fmt.Errorf("seed default fallback rules: %w", err)
-	}
 
 	embedder := knowledge.NewEmbedder(cfg.LLMEmbedBaseURL, cfg.LLMEmbedAPIKey, cfg.LLMEmbedModel)
 	embedder.SetCache(rdb)
@@ -203,10 +197,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		reranker := knowledge.NewReranker(cfg.LLMRerankBaseURL, cfg.LLMRerankAPIKey, cfg.LLMRerankModel)
 		knowledgeSvc.SetReranker(reranker)
 		logger.Info("cross-encoder reranker configured", "model", cfg.LLMRerankModel, "base_url", cfg.LLMRerankBaseURL)
-	}
-	if err := knowledgeSvc.SeedDefaultPolicies(ctx, authSvc.DefaultWorkspaceID()); err != nil {
-		cleanupOnErr()
-		return nil, fmt.Errorf("seed default policies: %w", err)
 	}
 
 	attachSvc := attachments.NewService(queries, cfg.UploadDir, attachments.VisionConfig{
@@ -232,15 +222,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		}, nil
 	})
 	memorySvc.SetAuditRecorder(authSvc.RecordAudit)
-	if err := settingsSvc.EnsureDefaults(ctx, authSvc.DefaultWorkspaceID(), "Vera 旗舰店客服"); err != nil {
-		cleanupOnErr()
-		return nil, fmt.Errorf("seed default workspace settings: %w", err)
-	}
-	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
-		_ = knowledgeSvc.SeedEnglishGlobalPolicies(ctx, gID)
-		_ = settingsSvc.EnsureEnglishGlobalDefaults(ctx, gID)
-		_ = fallbackSvc.SeedDefaultRulesForLocale(ctx, gID, i18n.LocaleEN)
-	}
 
 	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error) {
 		orderID := fmt.Sprint(args["order_id"])
@@ -255,21 +236,19 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		}
 	})
 	approvalSvc.SetBroker(broker)
+	approvalSvc.SetTimeoutReader(func(ctx context.Context, workspaceID uuid.UUID) int {
+		dto, err := settingsSvc.Get(ctx, workspaceID)
+		if err != nil {
+			return 60
+		}
+		return dto.ApprovalTimeoutMinutes
+	})
 
 	opsProSvc := opspro.NewService(pool, convSvc, knowledgeSvc, ticketSvc, broker)
 	opsProSvc.SetAuthService(authSvc)
 	opsProSvc.SetFenceService(fenceSvc)
+	opsProSvc.SetAllowPrivateEndpoints(!strings.EqualFold(cfg.AppEnv, "production"))
 	// Wire IM employee dispatcher after channelReg initialization below.
-	_ = opsProSvc.EnsureDefaultSkillGroups(ctx, authSvc.DefaultWorkspaceID())
-	_ = opsProSvc.EnsureDefaultAgentProfiles(ctx, authSvc.DefaultWorkspaceID())
-	_ = opsProSvc.EnsureDefaultCannedResponses(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
-	_ = opsProSvc.EnsureDefaultMacros(ctx, authSvc.DefaultWorkspaceID(), i18n.LocaleZH)
-	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
-		_ = opsProSvc.EnsureDefaultSkillGroupsForLocale(ctx, gID, i18n.LocaleEN)
-		_ = opsProSvc.EnsureDefaultAgentProfilesForLocale(ctx, gID, i18n.LocaleEN)
-		_ = opsProSvc.EnsureDefaultCannedResponses(ctx, gID, i18n.LocaleEN)
-		_ = opsProSvc.EnsureDefaultMacros(ctx, gID, i18n.LocaleEN)
-	}
 
 	// Build ADK-Go v2 PostgreSQL services and resilient multi-tier model router.
 	pgSessionSvc := adkruntime.NewPGSessionService(pool)
@@ -281,83 +260,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		return nil, fmt.Errorf("init ADK resilient router: %w", err)
 	}
 	memorySvc.SetRouter(resilientRouter)
-
-	engine := assistant.NewEngine(resilientRouter, convSvc)
-	engine.SetFenceService(fenceSvc)
-	engine.SetCompactionStore(&pgCompactionStore{q: queries})
-	engine.SetObserver(func(obsCtx context.Context, in assistant.RunInput, out assistant.RunOutcome) {
-		_, _ = queries.InsertAgentRun(obsCtx, sqlc.InsertAgentRunParams{
-			WorkspaceID:      pgtype.UUID{Bytes: in.WorkspaceID, Valid: true},
-			ConversationID:   pgtype.UUID{Bytes: in.ConversationID, Valid: true},
-			VisitorID:        pgtype.UUID{Bytes: in.VisitorID, Valid: in.VisitorID != uuid.Nil},
-			ModelSlot:        string(out.ModelSlot),
-			ModelName:        out.ModelName,
-			PromptTokens:     int32(out.PromptTokens),
-			CompletionTokens: int32(out.CompletionTokens),
-			EstimatedCostUsd: modelcatalog.EstimateCostUSD(out.ModelName, out.PromptTokens, out.CompletionTokens),
-			LatencyMs:        out.LatencyMs,
-			TtftMs:           out.TTFTMs,
-			ToolCalls:        int32(out.ToolCalls),
-			Outcome:          out.Status,
-			CacheHit:         out.CacheHit,
-			TraceID:          telemetry.TraceID(obsCtx),
-		})
-	})
-	engine.SetFallbackHandler(func(fbCtx context.Context, in assistant.RunInput, cause error) (assistant.FallbackResult, error) {
-		res, evalErr := fallbackSvc.Evaluate(fbCtx, in.WorkspaceID, in.UserMessage)
-		if evalErr != nil {
-			return assistant.FallbackResult{}, evalErr
-		}
-		out := assistant.FallbackResult{
-			Handled:         true,
-			RuleName:        res.RuleName,
-			ResponseText:    res.ResponseText,
-			MenuOptions:     res.MenuOptions,
-			EscalateToHuman: res.EscalateToHuman,
-		}
-		if res.EscalateToHuman {
-			if pkg, hErr := handoffSvc.Escalate(fbCtx, handoff.EscalateInput{
-				WorkspaceID:       in.WorkspaceID,
-				ConversationID:    in.ConversationID,
-				Reason:            "llm_degradation_handoff",
-				Intent:            in.UserMessage,
-				VerifiedEntities:  map[string]any{"buyer_external_id": in.BuyerExternalID},
-				ActionsTaken:      []string{"deterministic_fallback_chain"},
-				SuggestedNextStep: "大模型引擎异常触发降级转人工，请人工坐席优先接待。",
-			}); hErr == nil {
-				out.HandoffPayload = map[string]any{
-					"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
-					"reason":              pkg.Reason,
-					"intent":              pkg.Intent,
-					"suggested_next_step": pkg.SuggestedNextStep,
-				}
-			}
-		}
-		return out, nil
-	})
-	ecommerce.RegisterTools(engine, commerceProv, approvalSvc)
-	handoff.RegisterTool(engine, handoffSvc)
-	knowledge.RegisterTools(engine, knowledgeSvc)
-	_ = knowledge.RegisterProviders(engine, knowledgeSvc, authSvc.DefaultWorkspaceID())
-	engine.RegisterContextProvider(memorySvc.NewContextProvider())
-	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
-	memorySvc.RegisterTool(engine)
-	wireRuntimeGuardsAndCache(engine, queries, settingsSvc, handoffSvc, authSvc, approvalSvc, embedder)
-
-	// Build ADK REST + AppInfo + A2A surface BEFORE initializing telemetry so ADK REST's
-	// SpanProcessor & LogProcessor are attached to Vera's single global OTel TracerProvider & LoggerProvider.
-	guardrailPlugin, err := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
-		Name:      "vera_guardrail",
-		FastModel: resilientRouter.FastModel(),
-		Redact:    redact.Redact,
-	})
-	if err != nil {
-		cleanupOnErr()
-		return nil, fmt.Errorf("init ADK guardrail plugin: %w", err)
-	}
-	adkPluginCfg := runner.PluginConfig{
-		Plugins: []*plugin.Plugin{guardrailPlugin},
-	}
 
 	defaultWSID := authSvc.DefaultWorkspaceID()
 	workspaceSkillProvider := adkruntime.WorkspaceSkillProviderFunc(func(sCtx context.Context, rawWSID string) ([]adkruntime.SkillRecord, error) {
@@ -381,14 +283,128 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		}
 		return records, nil
 	})
-	engine.SetSkillSourceFactory(func(wsID uuid.UUID) skill.Source {
-		return adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{
-			EmbeddedFS:  rootskills.FS,
-			WorkspaceID: wsID.String(),
-			Provider:    workspaceSkillProvider,
-		})
+
+	engine := assistant.NewEngine(resilientRouter, convSvc)
+	engine.Configure(assistant.EngineOptions{
+		FenceService:    fenceSvc,
+		CompactionStore: assistant.NewPGCompactionStore(queries),
+		Observer:        assistant.NewPGRunObserver(queries),
+		FallbackHandler: func(fbCtx context.Context, in assistant.RunInput, cause error) (assistant.FallbackResult, error) {
+			res, evalErr := fallbackSvc.Evaluate(fbCtx, in.WorkspaceID, in.UserMessage)
+			if evalErr != nil {
+				return assistant.FallbackResult{}, evalErr
+			}
+			out := assistant.FallbackResult{
+				Handled:         true,
+				RuleName:        res.RuleName,
+				ResponseText:    res.ResponseText,
+				MenuOptions:     res.MenuOptions,
+				EscalateToHuman: res.EscalateToHuman,
+			}
+			if res.EscalateToHuman {
+				if pkg, hErr := handoffSvc.Escalate(fbCtx, handoff.EscalateInput{
+					WorkspaceID:       in.WorkspaceID,
+					ConversationID:    in.ConversationID,
+					Reason:            "llm_degradation_handoff",
+					Intent:            in.UserMessage,
+					VerifiedEntities:  map[string]any{"buyer_external_id": in.BuyerExternalID},
+					ActionsTaken:      []string{"deterministic_fallback_chain"},
+					SuggestedNextStep: "大模型引擎异常触发降级转人工，请人工坐席优先接待。",
+				}); hErr == nil {
+					out.HandoffPayload = map[string]any{
+						"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
+						"reason":              pkg.Reason,
+						"intent":              pkg.Intent,
+						"suggested_next_step": pkg.SuggestedNextStep,
+					}
+				}
+			}
+			return out, nil
+		},
+		GuardPolicyProvider: func(ctx context.Context, workspaceID uuid.UUID) assistant.TurnGuardPolicy {
+			dto, err := settingsSvc.Get(ctx, workspaceID)
+			if err != nil {
+				return assistant.TurnGuardPolicy{PIIMaskingEnabled: true, RefundCapCNY: 500}
+			}
+			rules := make([]assistant.SensitiveWordRule, 0, len(dto.SensitiveWords))
+			for _, r := range dto.SensitiveWords {
+				rules = append(rules, assistant.SensitiveWordRule{
+					Word:   r.Word,
+					Action: r.Action,
+				})
+			}
+			capCNY := float64(dto.RefundAutoLimitCNY)
+			if capCNY <= 0 {
+				capCNY = 500
+			}
+			return assistant.TurnGuardPolicy{
+				PIIMaskingEnabled:     dto.PIIMaskingEnabled,
+				SensitiveWords:        rules,
+				DailyTokenQuota:       dto.DailyTokenQuota,
+				VisitorDailyTurnQuota: dto.VisitorDailyTurnQuota,
+				SemanticCacheEnabled:  dto.SemanticCacheEnabled,
+				KBGeneration:          dto.KBGeneration,
+				RefundCapCNY:          capCNY,
+			}
+		},
+		AutoEscalator: func(ctx context.Context, in assistant.RunInput, reason, detail string) map[string]any {
+			pkg, err := handoffSvc.Escalate(ctx, handoff.EscalateInput{
+				WorkspaceID:       in.WorkspaceID,
+				ConversationID:    in.ConversationID,
+				Reason:            reason,
+				Intent:            in.UserMessage,
+				VerifiedEntities:  map[string]any{"buyer_external_id": in.BuyerExternalID, "detail": detail},
+				ActionsTaken:      []string{"runtime_guardrail_escalation"},
+				SuggestedNextStep: "系统合规与迭代门禁自动转人工跟进，请核实后回复。",
+			})
+			if err != nil {
+				return nil
+			}
+			return map[string]any{
+				"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
+				"reason":              pkg.Reason,
+				"intent":              pkg.Intent,
+				"suggested_next_step": pkg.SuggestedNextStep,
+			}
+		},
+		GuardAuditRecorder: authSvc.RecordAudit,
+		QuotaChecker:       assistant.NewPGQuotaChecker(queries),
+		SemanticCache:      assistant.NewPGSemanticCacheStore(queries, embedder.Embed, 24*time.Hour),
+		SkillSourceFactory: func(wsID uuid.UUID) skill.Source {
+			return adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{
+				EmbeddedFS:  rootskills.FS,
+				WorkspaceID: wsID.String(),
+				Provider:    workspaceSkillProvider,
+			})
+		},
+		WorkspaceAPIToolsProvider: opsProSvc.BuildWorkspaceADKTools,
 	})
-	engine.SetWorkspaceAPIToolsProvider(opsProSvc.BuildWorkspaceADKTools)
+	ecommerce.RegisterTools(engine, commerceProv, approvalSvc)
+	handoff.RegisterTool(engine, handoffSvc)
+	knowledge.RegisterTools(engine, knowledgeSvc)
+	_ = knowledge.RegisterProviders(engine, knowledgeSvc, defaultWSID)
+	engine.RegisterContextProvider(memorySvc.NewContextProvider())
+	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
+	memorySvc.RegisterTool(engine)
+
+	// Build ADK REST + AppInfo + A2A surface BEFORE initializing telemetry so ADK REST's
+	// SpanProcessor & LogProcessor are attached to Vera's single global OTel TracerProvider & LoggerProvider.
+	guardrailPlugin, err := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
+		Name:                   "vera_guardrail",
+		FastModel:              resilientRouter.FastModel(),
+		MaxToolOutputChars:     12000,
+		Redact:                 redact.Redact,
+		EnableToolSpotlighting: true,
+		ReadOnlyTools:          map[string]bool{"query_product_catalog": true},
+		MaxNumericParamCaps:    map[string]float64{"amount": 500, "refund_amount": 500},
+	})
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("init ADK guardrail plugin: %w", err)
+	}
+	adkPluginCfg := runner.PluginConfig{
+		Plugins: []*plugin.Plugin{guardrailPlugin},
+	}
 
 	skillSource := adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{
 		EmbeddedFS:  rootskills.FS,
@@ -478,27 +494,51 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	// Initialize channel adapter registry, inbound deduplicator, durable outbox worker, and IM employee dispatcher.
 	channelReg := channel.NewRegistry(nil)
 	dedupStore := channel.NewDedupStore(queries)
-	outboxSvc := channel.NewOutboxService(queries, channelReg, channel.NewQueriesChannelResolver(queries))
-	imDispatcher := opspro.NewIMDispatcher(queries, channelReg, authSvc, cfg.VisitorAppURL)
+	outboxSvc := channel.NewOutboxService(queries, channelReg, nil)
+	imDispatcher := opspro.NewIMDispatcher(queries, channelReg, authSvc, cfg.DeskAppURL)
 	opsProSvc.SetIMDispatcher(imDispatcher.Dispatch)
 
 	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine, tp)
-	if err := evalStudioSvc.SeedDefaultDataset(ctx, authSvc.DefaultWorkspaceID()); err != nil {
-		cleanupOnErr()
-		return nil, fmt.Errorf("seed default eval dataset: %w", err)
-	}
-	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
-		_ = evalStudioSvc.SeedEnglishDefaultDataset(ctx, gID)
-	}
-
+	evalStudioSvc.SetKnowledgeUpserter(evalstudio.KnowledgeUpserterFunc(func(uCtx context.Context, wsID uuid.UUID, title, slug, content, category string) (uuid.UUID, error) {
+		doc, uErr := knowledgeSvc.UpsertDocumentFull(uCtx, auth.Principal{
+			Kind:        auth.PrincipalOperator,
+			WorkspaceID: wsID,
+			SubjectID:   uuid.Nil,
+			Name:        "vera-rsi-curator",
+			Role:        auth.RoleAdmin,
+		}, knowledge.UpsertDocumentInput{
+			Title:    title,
+			Slug:     slug,
+			Content:  content,
+			Category: category,
+			FileType: "markdown",
+			DocKind:  "faq",
+		})
+		if uErr != nil {
+			return uuid.Nil, uErr
+		}
+		return uuid.UUID(doc.ID.Bytes), nil
+	}))
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	automationSvc.SetTicketService(ticketSvc)
-	if err := automationSvc.SeedDefaultRules(ctx, authSvc.DefaultWorkspaceID()); err != nil {
+
+	provisioner := provision.New(provision.Dependencies{
+		Settings:   settingsSvc,
+		Knowledge:  knowledgeSvc,
+		Fallback:   fallbackSvc,
+		EvalStudio: evalStudioSvc,
+		Automation: automationSvc,
+		OpsPro:     opsProSvc,
+	})
+	if err := provisioner.Provision(ctx, authSvc.DefaultWorkspaceID(), provision.Options{
+		Locale:    "zh",
+		BrandName: "Vera 旗舰店客服",
+	}); err != nil {
 		cleanupOnErr()
-		return nil, fmt.Errorf("seed default automation rules: %w", err)
+		return nil, fmt.Errorf("provision default workspace: %w", err)
 	}
 	if gID := authSvc.GlobalWorkspaceID(); gID != uuid.Nil {
-		_ = automationSvc.SeedDefaultRules(ctx, gID)
+		_ = provisioner.Provision(ctx, gID, provision.Options{Locale: "en"})
 	}
 
 	automationSvc.SetTickHook(func(tCtx context.Context) {
@@ -547,12 +587,29 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		SandboxMaxActive:  cfg.SandboxMaxActive,
 		SandboxMaxAITurns: cfg.SandboxMaxAITurns,
 	})
-	chatHandler := handlers.NewChatHandler(convSvc, engine, handoffSvc, broker)
-	chatHandler.ConfigurePhase4(memorySvc, settingsSvc, queries)
-	chatHandler.ConfigureOpsPro(opsProSvc)
-	chatHandler.ConfigureAutomation(automationSvc)
-	chatHandler.ConfigureRunRegistry(runRegistry)
-	chatHandler.ConfigureSandboxGuard(authSvc, cfg.SandboxMaxAITurns)
+	turnOrch := turn.New(turn.Dependencies{
+		ConvSvc:       convSvc,
+		Engine:        engine,
+		HandoffSvc:    handoffSvc,
+		OpsProSvc:     opsProSvc,
+		SettingsSvc:   settingsSvc,
+		MemorySvc:     memorySvc,
+		AutomationSvc: automationSvc,
+		Broker:        broker,
+		RunRegistry:   runRegistry,
+	})
+	chatHandler := handlers.NewChatHandler(handlers.ChatHandlerConfig{
+		ConvSvc:         convSvc,
+		HandoffSvc:      handoffSvc,
+		Broker:          broker,
+		SettingsSvc:     settingsSvc,
+		OpsProSvc:       opsProSvc,
+		AutomationSvc:   automationSvc,
+		AuthSvc:         authSvc,
+		Queries:         queries,
+		SandboxMaxTurns: cfg.SandboxMaxAITurns,
+		TurnOrch:        turnOrch,
+	})
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
@@ -561,23 +618,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
 	phase4Handler := handlers.NewPhase4Handler(
 		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,
-		knowledgeSvc, fallbackSvc, convSvc, cfg.VisitorAppURL,
+		provisioner, convSvc, cfg.VisitorAppURL,
 	)
 	phase4Handler.ConfigureChannels(channelReg, dedupStore, outboxSvc)
-	imBridge := &imTurnBridge{
-		queries:     queries,
-		convSvc:     convSvc,
-		engine:      engine,
-		handoffSvc:  handoffSvc,
-		attachSvc:   attachSvc,
-		opsProSvc:   opsProSvc,
-		settingsSvc: settingsSvc,
-		memorySvc:   memorySvc,
-		broker:      broker,
-		runRegistry: runRegistry,
-	}
-	imManager := channel.NewIMManager(queries, channelReg, dedupStore, outboxSvc, rdb, imBridge, logger)
+	phase4Handler.SetWeComKFURL(cfg.WeComKFURL)
+	imAdapter := turn.NewIMAdapter(queries, convSvc, handoffSvc, attachSvc, turnOrch)
+	imManager := channel.NewIMManager(queries, channelReg, dedupStore, outboxSvc, rdb, imAdapter, logger)
 	phase4Handler.ConfigureIMManager(imManager)
+	handoffSvc.SetOperatorReplyHook(imManager.PushOperatorReply)
 	if imErr := imManager.Start(context.Background()); imErr != nil {
 		logger.Warn("im websocket manager start failed", "error", imErr)
 	}
@@ -588,16 +636,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	opsProHandler := handlers.NewOpsProHandler(opsProSvc)
 	v2DeskHandler := handlers.NewV2DeskHandler(cfg, resilientRouter, outboxSvc)
-	embedChannelSvc := embedchannel.NewService(
-		queries,
-		embedchannel.NewSessionStore(rdb),
-		embedchannel.NewRateLimiter(rdb),
-		embedchannel.NewWebhookDispatcher(nil),
-		cfg.AppEnv,
-	)
-	embedChannelHandler := handlers.NewEmbedChannelHandler(
-		embedChannelSvc, queries, convSvc, engine, handoffSvc, opsProSvc, settingsSvc, memorySvc, broker, runRegistry,
-	)
+	embedChannelSvc := embedchannel.NewService(queries, embedchannel.NewSessionStore(rdb), embedchannel.NewRateLimiter(rdb), embedchannel.NewWebhookDispatcher(nil), cfg.AppEnv)
+	embedChannelHandler := handlers.NewEmbedChannelHandler(embedChannelSvc, queries, convSvc, handoffSvc, turnOrch)
+	storefrontHandler := handlers.NewStorefrontHandler(authSvc, commerceProv, cfg.WeComKFURL)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:                     healthHandler,
@@ -613,6 +654,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		OpsPro:                     opsProHandler,
 		V2Desk:                     v2DeskHandler,
 		EmbedChannels:              embedChannelHandler,
+		Storefront:                 storefrontHandler,
 		ADKHandler:                 adkMux,
 		A2AHandler:                 a2aHandler,
 		AgentCardHandler:           agentCardHandler,
@@ -677,6 +719,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		SettingsService:     settingsSvc,
 		AutomationService:   automationSvc,
 		OpsProService:       opsProSvc,
+		Provisioner:         provisioner,
 		Broker:              broker,
 		RunRegistry:         runRegistry,
 		AssistantEngine:     engine,
@@ -838,48 +881,4 @@ func (a *App) Close(ctx context.Context) error {
 		}
 	}
 	return firstErr
-}
-
-type pgCompactionStore struct {
-	q *sqlc.Queries
-}
-
-func (s *pgCompactionStore) GetCompactionCheckpoint(ctx context.Context, workspaceID, convID uuid.UUID) (*assistant.CompactionCheckpoint, error) {
-	row, err := s.q.GetCompactionCheckpoint(ctx, sqlc.GetCompactionCheckpointParams{
-		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
-		WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return &assistant.CompactionCheckpoint{
-		ConversationID:      uuid.UUID(row.ConversationID.Bytes),
-		WorkspaceID:         uuid.UUID(row.WorkspaceID.Bytes),
-		CoveredUntil:        row.CoveredUntil.Time,
-		CoveredMessageCount: int(row.CoveredMessageCount),
-		Summary:             row.Summary,
-		Degraded:            row.Degraded,
-	}, nil
-}
-
-func (s *pgCompactionStore) UpsertCompactionCheckpoint(ctx context.Context, cp assistant.CompactionCheckpoint) error {
-	_, err := s.q.UpsertCompactionCheckpoint(ctx, sqlc.UpsertCompactionCheckpointParams{
-		ConversationID:      pgtype.UUID{Bytes: cp.ConversationID, Valid: true},
-		WorkspaceID:         pgtype.UUID{Bytes: cp.WorkspaceID, Valid: true},
-		CoveredUntil:        pgtype.Timestamptz{Time: cp.CoveredUntil.UTC(), Valid: true},
-		CoveredMessageCount: int32(cp.CoveredMessageCount),
-		Summary:             cp.Summary,
-		Degraded:            cp.Degraded,
-	})
-	return err
-}
-
-func (s *pgCompactionStore) DeleteCompactionCheckpoint(ctx context.Context, workspaceID, convID uuid.UUID) error {
-	return s.q.DeleteCompactionCheckpoint(ctx, sqlc.DeleteCompactionCheckpointParams{
-		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
-		WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
-	})
 }

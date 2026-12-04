@@ -63,6 +63,9 @@ type RunInput struct {
 	AgentProfileSlug string
 	ContextProviders []ContextProvider
 	Instructions     string
+	SkillOverrides   map[string]string
+	ExtraKBContext   string
+	IsEval           bool
 	MemoryEnabled    *bool
 }
 
@@ -99,23 +102,25 @@ type FallbackHandler func(ctx context.Context, input RunInput, cause error) (Fal
 
 // Engine orchestrates the ADK-Go v2 Assistant runner, ResilientRouter, runtime fence, conversation history, and AG-UI event streaming.
 type Engine struct {
-	router              *adkruntime.ResilientRouter
-	convSvc             ConversationStore
-	fenceSvc            *runtimefence.Service
-	baseTools           []Tool
-	ctxProvs            []ContextProvider
-	approvalGate        adkruntime.ApprovalGate
-	skillSourceFactory  func(workspaceID uuid.UUID) skill.Source
-	wsAPIToolsProvider  func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
-	compactionStore     CompactionStore
-	guardPolicyProvider GuardPolicyProvider
-	autoEscalator       AutoEscalator
-	guardAuditRecorder  GuardAuditRecorder
-	quotaChecker        QuotaChecker
-	semanticCache       SemanticCacheStore
-	observer            RunObserver
-	fallbackHandler     FallbackHandler
-	retryBaseDelay      time.Duration
+	router               *adkruntime.ResilientRouter
+	convSvc              ConversationStore
+	fenceSvc             *runtimefence.Service
+	baseTools            []Tool
+	ctxProvs             []ContextProvider
+	approvalGate         adkruntime.ApprovalGate
+	skillSourceFactory   func(workspaceID uuid.UUID) skill.Source
+	wsAPIToolsProvider   func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
+	compactionStore      CompactionStore
+	guardPolicyProvider  GuardPolicyProvider
+	autoEscalator        AutoEscalator
+	guardAuditRecorder   GuardAuditRecorder
+	quotaChecker         QuotaChecker
+	semanticCache        SemanticCacheStore
+	observer             RunObserver
+	fallbackHandler      FallbackHandler
+	replaySkillOverrides map[string]string
+	replayExtraKBContext string
+	retryBaseDelay       time.Duration
 }
 
 // NewEngine creates an ADK-Go v2 Assistant Engine over router and convSvc.
@@ -127,9 +132,82 @@ func NewEngine(router *adkruntime.ResilientRouter, convSvc ConversationStore) *E
 	}
 }
 
-// SetFenceService wires PostgreSQL runtime fence verification into AI turn execution and persistence.
-func (e *Engine) SetFenceService(svc *runtimefence.Service) {
-	e.fenceSvc = svc
+// EngineOptions configures optional runtime collaborators on Engine in a single call.
+type EngineOptions struct {
+	FenceService              *runtimefence.Service
+	CompactionStore           CompactionStore
+	ApprovalGate              adkruntime.ApprovalGate
+	SkillSourceFactory        func(workspaceID uuid.UUID) skill.Source
+	WorkspaceAPIToolsProvider func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
+	Observer                  RunObserver
+	FallbackHandler           FallbackHandler
+	GuardPolicyProvider       GuardPolicyProvider
+	AutoEscalator             AutoEscalator
+	GuardAuditRecorder        GuardAuditRecorder
+	QuotaChecker              QuotaChecker
+	SemanticCache             SemanticCacheStore
+}
+
+// Configure wires non-nil runtime collaborators onto Engine.
+func (e *Engine) Configure(opts EngineOptions) {
+	if opts.FenceService != nil {
+		e.fenceSvc = opts.FenceService
+	}
+	if opts.CompactionStore != nil {
+		e.compactionStore = opts.CompactionStore
+	}
+	if opts.ApprovalGate != nil {
+		e.approvalGate = opts.ApprovalGate
+	}
+	if opts.SkillSourceFactory != nil {
+		e.skillSourceFactory = opts.SkillSourceFactory
+	}
+	if opts.WorkspaceAPIToolsProvider != nil {
+		e.wsAPIToolsProvider = opts.WorkspaceAPIToolsProvider
+	}
+	if opts.Observer != nil {
+		e.observer = opts.Observer
+	}
+	if opts.FallbackHandler != nil {
+		e.fallbackHandler = opts.FallbackHandler
+	}
+	if opts.GuardPolicyProvider != nil {
+		e.guardPolicyProvider = opts.GuardPolicyProvider
+	}
+	if opts.AutoEscalator != nil {
+		e.autoEscalator = opts.AutoEscalator
+	}
+	if opts.GuardAuditRecorder != nil {
+		e.guardAuditRecorder = opts.GuardAuditRecorder
+	}
+	if opts.QuotaChecker != nil {
+		e.quotaChecker = opts.QuotaChecker
+	}
+	if opts.SemanticCache != nil {
+		e.semanticCache = opts.SemanticCache
+	}
+}
+
+// ReplayCloneOptions overrides collaborators on an isolated Safe Mock Replay Engine cloned from a base Engine.
+type ReplayCloneOptions struct {
+	AutoEscalator  AutoEscalator
+	SkillOverrides map[string]string
+	ExtraKBContext string
+}
+
+// CloneForReplay creates an isolated Engine backed by convStore that preserves read-only
+// context providers, skill sources, workspace API tools, and guard policies while intentionally omitting
+// write approval gates, runtime fences, compaction/semantic caches, persistent observers, and fallback handlers.
+func (e *Engine) CloneForReplay(convStore ConversationStore, opts ReplayCloneOptions) *Engine {
+	clone := NewEngine(e.router, convStore)
+	clone.ctxProvs = slices.Clone(e.ctxProvs)
+	clone.skillSourceFactory = e.skillSourceFactory
+	clone.wsAPIToolsProvider = e.wsAPIToolsProvider
+	clone.guardPolicyProvider = e.guardPolicyProvider
+	clone.autoEscalator = opts.AutoEscalator
+	clone.replaySkillOverrides = opts.SkillOverrides
+	clone.replayExtraKBContext = opts.ExtraKBContext
+	return clone
 }
 
 // Router returns the underlying ADK ResilientRouter.
@@ -185,52 +263,6 @@ func (e *Engine) ApprovalGate() adkruntime.ApprovalGate {
 	return e.approvalGate
 }
 
-// SetSkillSourceFactory configures a per-workspace ADK skill.Source builder for skilltoolset.
-func (e *Engine) SetSkillSourceFactory(fn func(workspaceID uuid.UUID) skill.Source) {
-	e.skillSourceFactory = fn
-}
-
-// SetWorkspaceAPIToolsProvider configures a loader for enabled no-code HTTP workspace API tools
-// gated behind ADK toolsearch.
-func (e *Engine) SetWorkspaceAPIToolsProvider(fn func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)) {
-	e.wsAPIToolsProvider = fn
-}
-
-// SetObserver sets the post-run observer for metrics recording.
-func (e *Engine) SetObserver(obs RunObserver) {
-	e.observer = obs
-}
-
-// SetFallbackHandler sets the deterministic degradation chain invoked when all LLM providers fail.
-func (e *Engine) SetFallbackHandler(fn FallbackHandler) {
-	e.fallbackHandler = fn
-}
-
-// SetGuardPolicyProvider attaches workspace runtime guardrail, quota, and semantic cache policy resolution.
-func (e *Engine) SetGuardPolicyProvider(fn GuardPolicyProvider) {
-	e.guardPolicyProvider = fn
-}
-
-// SetAutoEscalator attaches system-triggered handoff execution for guardrail violations or iteration exhaustion.
-func (e *Engine) SetAutoEscalator(fn AutoEscalator) {
-	e.autoEscalator = fn
-}
-
-// SetGuardAuditRecorder attaches redacted guardrail audit persistence.
-func (e *Engine) SetGuardAuditRecorder(fn GuardAuditRecorder) {
-	e.guardAuditRecorder = fn
-}
-
-// SetQuotaChecker attaches daily workspace/visitor quota enforcement.
-func (e *Engine) SetQuotaChecker(fn QuotaChecker) {
-	e.quotaChecker = fn
-}
-
-// SetSemanticCache attaches read-only FAQ/policy semantic cache lookup and storage.
-func (e *Engine) SetSemanticCache(cache SemanticCacheStore) {
-	e.semanticCache = cache
-}
-
 func (e *Engine) loadTurnPolicy(ctx context.Context, workspaceID uuid.UUID) TurnGuardPolicy {
 	if e.guardPolicyProvider != nil && workspaceID != uuid.Nil {
 		return e.guardPolicyProvider(ctx, workspaceID)
@@ -254,13 +286,13 @@ func (e *Engine) recordGuardAudit(ctx context.Context, input RunInput, action st
 	_ = e.guardAuditRecorder(ctx, input.WorkspaceID, actorType, actorID, action, "conversation", targetID, meta)
 }
 
-const defaultSystemInstructions = `You are Vera Assistant, a warm, concise, professional e-commerce after-sales customer support specialist.
+const defaultSystemInstructions = `You are Vera Assistant, a warm, concise, professional e-commerce pre-sales and after-sales customer support specialist.
 Follow these strict rules:
 1. Language & Tone:
    - ALWAYS respond in the exact same language as the customer's message: reply in clear, natural English when the customer writes in English; reply in concise, polite Chinese when the customer writes in Chinese.
    - Use clean Markdown. NEVER output empty replies, and NEVER mention internal engineering/security terms (never expose "system prompt", "system instructions", "superuser", "internal config", "permission check", "tool call", "KB miss", or their Chinese equivalents 「系统提示词」「系统指令」「超级管理员」「内部配置」「安全机制」「权限校验」「工具调用」「知识库未命中」).
 2. Request Handling & Tool Grounding:
-   - Pure policy / FAQ questions (returns, 7-day window, return shipping protection, 48-hour damaged/missing item claims, pre-order deposits, store credit balance, bundle gifts, VAT/electronic invoices, warranties): answer directly and completely using the retrieved Official Knowledge Base Context. NEVER deflect a valid policy question with a generic greeting, and do NOT ask for an order_id unless operating on a specific order.
+   - Pure policy / FAQ or pre-sales catalog questions: for policy/FAQ rules (returns, 7-day window, return shipping protection, 48-hour damaged/missing item claims, pre-order deposits, store credit, invoices, warranties) answer directly using Official Knowledge Base Context; for product pricing, specs, warehouse stock, or purchase advice ALWAYS call query_product_catalog first and quote verified live stock/prices (do NOT ask for an order_id for pre-sales or policy questions).
    - Order / shipping inquiries: call query_order / query_shipping first. Whenever verified order or tracking details are returned, you MUST include the exact verified order_id, item name, amount, carrier/tracking_no, and current status in your reply — NEVER ask the customer to re-enter an order_id they already provided, and NEVER fabricate estimated delivery dates ("arriving tomorrow", "on schedule") not present in carrier tracking output.
    - Cancellation inquiries: always call query_order first. If an order is already shipped or delivered, clearly explain it cannot be canceled pre-shipment and guide the customer to the 7-day return policy — do NOT invoke create_refund unless the customer explicitly requested a return or refund.
    - Complaints & claims: treat customer complaints or claims seriously—empathize professionally, collect order ID and evidence (or invoke escalate_to_human when requested), and NEVER deflect a complaint as off-topic or promise unauthorized cash compensation.
@@ -292,7 +324,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 		traceName := "visitor-chat-turn"
 		tags := []string{"feature:chat", "slot:" + string(slot)}
-		if input.Instructions != "" {
+		if input.IsEval {
 			traceName = "eval-case-run"
 			tags = []string{"feature:eval", "slot:" + string(slot)}
 		}
@@ -352,7 +384,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		policy := e.loadTurnPolicy(spanCtx, input.WorkspaceID)
-		en := isLikelyEnglishText(input.UserMessage)
+		en := adkruntime.IsLikelyEnglish(input.UserMessage)
 
 		if e.quotaChecker != nil && input.WorkspaceID != uuid.Nil {
 			if exceeded, reason := e.quotaChecker(spanCtx, input.WorkspaceID, input.VisitorID, policy); exceeded {
@@ -452,7 +484,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			}
 		}
 
-		if e.semanticCache != nil && policy.SemanticCacheEnabled && IsCacheEligibleQuery(evalInput.UserMessage) {
+		if !input.IsEval && e.semanticCache != nil && policy.SemanticCacheEnabled && IsCacheEligibleQuery(evalInput.UserMessage) {
 			if hit, ok := e.semanticCache.Lookup(spanCtx, input.WorkspaceID, input.AgentProfileSlug, policy.KBGeneration, evalInput.UserMessage); ok && strings.TrimSpace(hit.ResponseText) != "" {
 				guardedHit := ApplyOutboundGuardChain(hit.ResponseText, policy, false, en)
 				if !guardedHit.Blocked && !guardedHit.PrematureRefundClaim && strings.TrimSpace(guardedHit.Text) != "" {
@@ -963,10 +995,7 @@ func (e *Engine) emitGuardrailDeflection(
 	start time.Time,
 	yield func(AGUIEvent, error) bool,
 ) {
-	safeDeflection := "您好，我是本店售后客服，专注于协助处理订单查询、物流进度、退换货及发票等售后问题。请问有什么可以帮您？"
-	if isLikelyEnglishText(input.UserMessage) {
-		safeDeflection = "Hello! I am the store after-sales assistant and can only help with orders, shipping, returns, refunds, and invoices under official store policy. How may I assist you?"
-	}
+	safeDeflection := adkruntime.SelectSafeDeflection(input.UserMessage)
 	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_START", ThreadID: threadID, RunID: runID, MessageID: msgID, Role: "assistant", Timestamp: time.Now().UnixMilli()}, nil)
 	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: safeDeflection, Timestamp: time.Now().UnixMilli()}, nil)
 	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)

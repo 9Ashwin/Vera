@@ -8,7 +8,7 @@ LDFLAGS     := -s -w \
 	-X github.com/9Ashwin/vera/internal/version.CommitHash=$(COMMIT_HASH) \
 	-X github.com/9Ashwin/vera/internal/version.BuildTime=$(BUILD_TIME)
 
-.PHONY: up down sqlc lint-go lint-web lint build-api build-commerce build-web build release dev-api dev-commerce dev-visitor dev-desk test eval flywheel import-datasets bench seed-demo
+.PHONY: up down sqlc lint-go lint-web lint build-api build-commerce build-web build release dev-api dev-commerce dev-visitor dev-desk test eval flywheel rsi-flywheel import-datasets bench seed-demo
 
 up:
 	docker compose up -d
@@ -22,6 +22,7 @@ sqlc:
 lint-go:
 	golangci-lint run ./...
 	./scripts/check-sqlc-guard.sh
+	go test ./internal/arch/...
 
 lint-web:
 	cd web && pnpm lint && pnpm check:i18n && pnpm typecheck
@@ -67,6 +68,9 @@ eval:
 
 flywheel:
 	python3 ./scripts/run-eval-flywheel.py
+
+rsi-flywheel:
+	python3 ./scripts/run-rsi-flywheel.py
 
 import-datasets:
 	python3 ./scripts/import-opensource-evals.py

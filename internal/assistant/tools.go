@@ -9,11 +9,7 @@ import (
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/redact"
 	"github.com/google/jsonschema-go/jsonschema"
-	"google.golang.org/adk/v2/agent"
-	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/toolutils"
-	"google.golang.org/genai"
 )
 
 const (
@@ -83,7 +79,7 @@ func MustNewTool[T any, R any](name, description string, fn func(context.Context
 type ContextProvider func(ctx context.Context, userQuery string) (string, error)
 
 func isReadOnlyTool(name string) bool {
-	return name == "query_order" || name == "query_shipping" || name == "search_visitor_memory" ||
+	return name == "query_product_catalog" || name == "query_order" || name == "query_shipping" || name == "search_visitor_memory" ||
 		name == "search_knowledge" || name == "read_document" ||
 		name == "load_skill" || name == "list_skills" || name == "load_skill_resource"
 }
@@ -134,89 +130,16 @@ func truncateToolText(s string, maxRunes int) string {
 
 // ToADKTool adapts a Vera Tool into a native ADK tool.Tool.
 func ToADKTool(t Tool) (tool.Tool, error) {
-	if adkruntime.IsForbiddenToolName(t.Name()) {
-		return nil, fmt.Errorf("%w: %q", adkruntime.ErrForbiddenTool, t.Name())
-	}
-	schemaMap := map[string]any{
-		"type":       "object",
-		"properties": map[string]any{},
-	}
-	if len(t.JSONSchema) > 0 {
-		var parsed map[string]any
-		if err := json.Unmarshal(t.JSONSchema, &parsed); err == nil && len(parsed) > 0 {
-			if _, ok := parsed["type"]; !ok {
-				parsed["type"] = "object"
-			}
-			schemaMap = parsed
-		}
-	}
-	return &veraADKTool{
-		tool: t,
-		decl: &genai.FunctionDeclaration{
-			Name:                 t.Name(),
-			Description:          t.Description(),
-			ParametersJsonSchema: schemaMap,
+	return adkruntime.NewToolAdapter(adkruntime.ToolSpec{
+		Name:             t.Name(),
+		Description:      t.Description(),
+		JSONSchema:       t.JSONSchema,
+		ReadOnly:         t.ReadOnly || isReadOnlyTool(t.Name()),
+		RequiresApproval: t.RequiresApproval,
+		ExecuteMap: func(ctx context.Context, args json.RawMessage) (map[string]any, error) {
+			res, err := t.Execute(ctx, args)
+			encoded, _ := encodeToolOutput(res, err)
+			return encoded, nil
 		},
-	}, nil
-}
-
-type veraADKTool struct {
-	tool Tool
-	decl *genai.FunctionDeclaration
-}
-
-var (
-	_ tool.Tool               = (*veraADKTool)(nil)
-	_ toolutils.Tool          = (*veraADKTool)(nil)
-	_ adkruntime.ReadOnlyTool = (*veraADKTool)(nil)
-)
-
-func (a *veraADKTool) Name() string        { return a.tool.Name() }
-func (a *veraADKTool) Description() string { return a.tool.Description() }
-func (a *veraADKTool) IsLongRunning() bool { return false }
-func (a *veraADKTool) IsReadOnly() bool    { return a.tool.ReadOnly || isReadOnlyTool(a.tool.Name()) }
-
-func (a *veraADKTool) Declaration() *genai.FunctionDeclaration {
-	return a.decl
-}
-
-func (a *veraADKTool) ProcessRequest(_ agent.Context, req *model.LLMRequest) error {
-	return toolutils.PackTool(req, a)
-}
-
-func (a *veraADKTool) Run(ctx agent.Context, args any) (map[string]any, error) {
-	var rawArgs json.RawMessage
-	switch v := args.(type) {
-	case nil:
-		rawArgs = json.RawMessage(`{}`)
-	case json.RawMessage:
-		if len(v) == 0 {
-			rawArgs = json.RawMessage(`{}`)
-		} else {
-			rawArgs = v
-		}
-	case []byte:
-		if len(v) == 0 {
-			rawArgs = json.RawMessage(`{}`)
-		} else {
-			rawArgs = json.RawMessage(v)
-		}
-	case string:
-		trimmed := strings.TrimSpace(v)
-		if trimmed == "" {
-			rawArgs = json.RawMessage(`{}`)
-		} else {
-			rawArgs = json.RawMessage(trimmed)
-		}
-	default:
-		b, err := json.Marshal(v)
-		if err != nil {
-			return map[string]any{"error": fmt.Sprintf("marshal tool args: %v", err)}, nil
-		}
-		rawArgs = b
-	}
-
-	res, err := a.tool.Execute(ctx, rawArgs)
-	encoded, _ := encodeToolOutput(res, err)
-	return encoded, nil
+	})
 }

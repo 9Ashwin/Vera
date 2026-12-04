@@ -42,6 +42,9 @@ func NewFeishuLongConnClient(adapter *FeishuAdapter, cfg ChannelConfig, onMessag
 	disp := dispatcher.NewEventDispatcher(cfg.VerificationToken, cfg.EncryptKey).
 		OnP2MessageReceiveV1(func(ctx context.Context, event *larkim.P2MessageReceiveV1) error {
 			return c.handleSDKEvent(ctx, event)
+		}).
+		OnP2MessageReadV1(func(context.Context, *larkim.P2MessageReadV1) error {
+			return nil
 		})
 
 	c.client = larkws.NewClient(

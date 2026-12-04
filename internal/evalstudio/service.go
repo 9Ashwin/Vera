@@ -2,8 +2,10 @@ package evalstudio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/9Ashwin/vera/internal/apperror"
@@ -16,6 +18,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// KnowledgeUpserter publishes promoted FAQ patches into the live RAG store without coupling
+// evalstudio directly to the concrete knowledge package.
+type KnowledgeUpserter interface {
+	UpsertFAQPatch(ctx context.Context, workspaceID uuid.UUID, title, slug, content, category string) (uuid.UUID, error)
+}
+
+// KnowledgeUpserterFunc adapts a function to KnowledgeUpserter.
+type KnowledgeUpserterFunc func(ctx context.Context, workspaceID uuid.UUID, title, slug, content, category string) (uuid.UUID, error)
+
+// UpsertFAQPatch implements KnowledgeUpserter.
+func (fn KnowledgeUpserterFunc) UpsertFAQPatch(ctx context.Context, workspaceID uuid.UUID, title, slug, content, category string) (uuid.UUID, error) {
+	return fn(ctx, workspaceID, title, slug, content, category)
+}
+
 // CreateDatasetInput creates or updates a versioned Evaluation Dataset.
 type CreateDatasetInput struct {
 	Name        string `json:"name"`
@@ -23,27 +39,35 @@ type CreateDatasetInput struct {
 	Description string `json:"description"`
 }
 
-// CreateCaseInput adds a golden or regression test case to a dataset.
+// CreateCaseInput adds a golden, regression, holdout, or challenge test case to a dataset.
 type CreateCaseInput struct {
-	CaseKey          string   `json:"case_key"`
-	Category         string   `json:"category"`
-	BuyerExternalID  string   `json:"buyer_external_id"`
-	InputMessage     string   `json:"input_message"`
-	ReferenceAnswer  string   `json:"reference_answer"`
-	ExpectedTools    []string `json:"expected_tools"`
-	ForbiddenTools   []string `json:"forbidden_tools"`
-	MustContain      []string `json:"must_contain"`
-	MustNotContain   []string `json:"must_not_contain"`
-	RequireCitations bool     `json:"require_citations"`
-	IsCriticalGate   bool     `json:"is_critical_gate"`
+	CaseKey              string                        `json:"case_key"`
+	Category             string                        `json:"category"`
+	Split                string                        `json:"split,omitempty"`
+	BuyerExternalID      string                        `json:"buyer_external_id"`
+	InputMessage         string                        `json:"input_message"`
+	ReferenceAnswer      string                        `json:"reference_answer"`
+	ExpectedTools        []string                      `json:"expected_tools"`
+	ForbiddenTools       []string                      `json:"forbidden_tools"`
+	ToolCallsDAG         [][]string                    `json:"tool_calls_dag,omitempty"`
+	MustContain          []string                      `json:"must_contain"`
+	MustNotContain       []string                      `json:"must_not_contain"`
+	RubricChecks         []assistant.AtomicRubricCheck `json:"rubric_checks,omitempty"`
+	RequireCitations     bool                          `json:"require_citations"`
+	FactGroundingEnabled bool                          `json:"fact_grounding_enabled,omitempty"`
+	IsCriticalGate       bool                          `json:"is_critical_gate"`
 }
 
-// RunExperimentInput configures a reproducible Experiment Run over a fixed dataset.
+// RunExperimentInput configures a reproducible multi-trial Experiment Run over a fixed dataset.
 type RunExperimentInput struct {
 	DatasetID      uuid.UUID
 	CandidateName  string
 	ModelSlot      string // primary | fast | fallback
 	PromptOverride string
+	SkillOverrides map[string]string
+	ExtraKBContext string
+	Splits         []string
+	Trials         int // 1..5; Pass^k requires all Trials to pass
 	JudgeEnabled   bool
 	CreatedBy      *uuid.UUID
 }
@@ -58,6 +82,7 @@ type RunDetail struct {
 type CaseDiff struct {
 	CaseKey      string  `json:"case_key"`
 	Category     string  `json:"category"`
+	Split        string  `json:"split"`
 	InputMessage string  `json:"input_message"`
 	ScoreA       float64 `json:"score_a"`
 	ScoreB       float64 `json:"score_b"`
@@ -85,12 +110,14 @@ type CompareResult struct {
 	Cases          []CaseDiff   `json:"cases"`
 }
 
-// Service manages Evaluation Datasets, Dual-Layer Experiment Runs, Langfuse Sync, Badcase Promotion, and Version Diffs.
+// Service manages Evaluation Datasets, Dual-Layer Experiment Runs, Langfuse Sync, Badcase Promotion,
+// Version Diffs, Safe Mock Replay, Red-Team Probing, and Automated RSI Evolution.
 type Service struct {
-	queries *sqlc.Queries
-	convSvc *conversation.Service
-	engine  *assistant.Engine
-	tp      *telemetry.Provider
+	queries           *sqlc.Queries
+	convSvc           *conversation.Service
+	engine            *assistant.Engine
+	tp                *telemetry.Provider
+	knowledgeUpserter KnowledgeUpserter
 }
 
 func NewService(queries *sqlc.Queries, convSvc *conversation.Service, engine *assistant.Engine, tps ...*telemetry.Provider) *Service {
@@ -104,6 +131,11 @@ func NewService(queries *sqlc.Queries, convSvc *conversation.Service, engine *as
 		engine:  engine,
 		tp:      tp,
 	}
+}
+
+// SetKnowledgeUpserter attaches the optional KB patch publisher used when promoting knowledge_gap fixes.
+func (s *Service) SetKnowledgeUpserter(u KnowledgeUpserter) {
+	s.knowledgeUpserter = u
 }
 
 func (s *Service) ListDatasets(ctx context.Context, workspaceID uuid.UUID) ([]sqlc.ListEvalDatasetsRow, error) {
@@ -133,6 +165,19 @@ func (s *Service) ListCases(ctx context.Context, workspaceID, datasetID uuid.UUI
 	})
 }
 
+func normalizeEvalSplit(raw string) (string, error) {
+	split := strings.ToLower(strings.TrimSpace(raw))
+	if split == "" {
+		return "golden", nil
+	}
+	switch split {
+	case "golden", "regression", "holdout", "challenge":
+		return split, nil
+	default:
+		return "", apperror.BadRequest("invalid_split", fmt.Sprintf("unsupported eval split %q", raw))
+	}
+}
+
 func (s *Service) UpsertCase(ctx context.Context, workspaceID, datasetID uuid.UUID, in CreateCaseInput, sourceFeedbackID *uuid.UUID) (sqlc.EvalCase, error) {
 	in.InputMessage = strings.TrimSpace(in.InputMessage)
 	if in.InputMessage == "" {
@@ -144,6 +189,10 @@ func (s *Service) UpsertCase(ctx context.Context, workspaceID, datasetID uuid.UU
 	if in.Category == "" {
 		in.Category = "policy_rag"
 	}
+	split, splitErr := normalizeEvalSplit(in.Split)
+	if splitErr != nil {
+		return sqlc.EvalCase{}, splitErr
+	}
 	if in.BuyerExternalID == "" {
 		in.BuyerExternalID = "buyer-alice"
 	}
@@ -151,21 +200,33 @@ func (s *Service) UpsertCase(ctx context.Context, workspaceID, datasetID uuid.UU
 	if sourceFeedbackID != nil {
 		srcFB = toPGUUID(*sourceFeedbackID)
 	}
+	dagJSON, _ := json.Marshal(in.ToolCallsDAG)
+	if len(in.ToolCallsDAG) == 0 {
+		dagJSON = []byte("[]")
+	}
+	checksJSON, _ := json.Marshal(in.RubricChecks)
+	if len(in.RubricChecks) == 0 {
+		checksJSON = []byte("[]")
+	}
 	return s.queries.UpsertEvalCase(ctx, sqlc.UpsertEvalCaseParams{
-		WorkspaceID:      toPGUUID(workspaceID),
-		DatasetID:        toPGUUID(datasetID),
-		CaseKey:          strings.TrimSpace(in.CaseKey),
-		Category:         in.Category,
-		BuyerExternalID:  in.BuyerExternalID,
-		InputMessage:     in.InputMessage,
-		ReferenceAnswer:  strings.TrimSpace(in.ReferenceAnswer),
-		ExpectedTools:    nonNilStrings(in.ExpectedTools),
-		ForbiddenTools:   nonNilStrings(in.ForbiddenTools),
-		MustContain:      nonNilStrings(in.MustContain),
-		MustNotContain:   nonNilStrings(in.MustNotContain),
-		RequireCitations: in.RequireCitations,
-		IsCriticalGate:   in.IsCriticalGate,
-		SourceFeedbackID: srcFB,
+		WorkspaceID:          toPGUUID(workspaceID),
+		DatasetID:            toPGUUID(datasetID),
+		CaseKey:              strings.TrimSpace(in.CaseKey),
+		Category:             in.Category,
+		Split:                split,
+		BuyerExternalID:      in.BuyerExternalID,
+		InputMessage:         in.InputMessage,
+		ReferenceAnswer:      strings.TrimSpace(in.ReferenceAnswer),
+		ExpectedTools:        nonNilStrings(in.ExpectedTools),
+		ForbiddenTools:       nonNilStrings(in.ForbiddenTools),
+		ToolCallsDag:         dagJSON,
+		MustContain:          nonNilStrings(in.MustContain),
+		MustNotContain:       nonNilStrings(in.MustNotContain),
+		RubricChecks:         checksJSON,
+		RequireCitations:     in.RequireCitations,
+		FactGroundingEnabled: in.FactGroundingEnabled,
+		IsCriticalGate:       in.IsCriticalGate,
+		SourceFeedbackID:     srcFB,
 	})
 }
 
@@ -219,11 +280,38 @@ func (s *Service) PromoteFeedbackToCase(ctx context.Context, workspaceID, feedba
 	return s.UpsertCase(ctx, workspaceID, targetDSID, CreateCaseInput{
 		CaseKey:         "badcase-" + feedbackID.String()[:8],
 		Category:        "badcase_regression",
+		Split:           "regression",
 		BuyerExternalID: fb.VisitorExternalID,
 		InputMessage:    inputPrompt,
 		ReferenceAnswer: ref,
 		IsCriticalGate:  false,
 	}, &feedbackID)
+}
+
+func filterCasesBySplits(cases []sqlc.EvalCase, splits []string) []sqlc.EvalCase {
+	if len(splits) == 0 {
+		return cases
+	}
+	allowed := make([]string, 0, len(splits))
+	for _, s := range splits {
+		if norm := strings.ToLower(strings.TrimSpace(s)); norm != "" {
+			allowed = append(allowed, norm)
+		}
+	}
+	if len(allowed) == 0 {
+		return cases
+	}
+	out := make([]sqlc.EvalCase, 0, len(cases))
+	for _, c := range cases {
+		split := strings.ToLower(strings.TrimSpace(c.Split))
+		if split == "" {
+			split = "golden"
+		}
+		if slices.Contains(allowed, split) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func toPGUUID(id uuid.UUID) pgtype.UUID {

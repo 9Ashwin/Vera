@@ -115,6 +115,13 @@ func (e *Engine) executeWithModel(
 			contextBlocks = append(contextBlocks, trimmed)
 		}
 	}
+	extraKB := strings.TrimSpace(input.ExtraKBContext)
+	if extraKB == "" {
+		extraKB = strings.TrimSpace(e.replayExtraKBContext)
+	}
+	if extraKB != "" {
+		contextBlocks = append(contextBlocks, "[Candidate Official Knowledge Base Context]\n"+extraKB)
+	}
 	if drainCustom != nil && !drainCustom() {
 		return execResult{}, nil
 	}
@@ -132,6 +139,24 @@ func (e *Engine) executeWithModel(
 	var skillSrc skill.Source
 	if e.skillSourceFactory != nil && input.WorkspaceID != uuid.Nil {
 		skillSrc = e.skillSourceFactory(input.WorkspaceID)
+	}
+	mergedSkillOverrides := e.replaySkillOverrides
+	if len(input.SkillOverrides) > 0 {
+		mergedSkillOverrides = input.SkillOverrides
+	}
+	if len(mergedSkillOverrides) > 0 {
+		ovRecords := make(map[string]adkruntime.SkillRecord, len(mergedSkillOverrides))
+		for slug, content := range mergedSkillOverrides {
+			if strings.TrimSpace(content) == "" {
+				continue
+			}
+			ovRecords[slug] = adkruntime.SkillRecord{
+				Slug:    slug,
+				Content: content,
+				Enabled: true,
+			}
+		}
+		skillSrc = adkruntime.NewOverlaySkillSource(skillSrc, ovRecords)
 	}
 	var wsAPITools []tool.Tool
 	if e.wsAPIToolsProvider != nil && input.WorkspaceID != uuid.Nil {
@@ -174,17 +199,16 @@ func (e *Engine) executeWithModel(
 
 	var caps map[string]float64
 	if policy.RefundCapCNY > 0 {
-		caps = map[string]float64{
-			"amount":        policy.RefundCapCNY,
-			"refund_amount": policy.RefundCapCNY,
-		}
+		caps = map[string]float64{"amount": policy.RefundCapCNY, "refund_amount": policy.RefundCapCNY}
 	}
 	guardrailPlugin, gpErr := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
-		Name:                   "vera_turn_guardrail",
-		MaxToolOutputChars:     maxToolOutputRunes,
-		Redact:                 redact.Redact,
-		EnableToolSpotlighting: true,
-		MaxNumericParamCaps:    caps,
+		Name:                    "vera_turn_guardrail",
+		SkipInputInjectionCheck: true,
+		MaxToolOutputChars:      maxToolOutputRunes,
+		Redact:                  redact.Redact,
+		EnableToolSpotlighting:  true,
+		ReadOnlyTools:           map[string]bool{"query_product_catalog": true},
+		MaxNumericParamCaps:     caps,
 		OnIndirectInjectionDetected: func(cbCtx agent.Context, toolName, snippet string) {
 			maskedSnippet := MaskCustomerPII(snippet)
 			e.recordGuardAudit(cbCtx, input, "guardrail.indirect_injection_detected", map[string]any{
@@ -452,6 +476,15 @@ func (e *Engine) executeWithModel(
 					}
 				}
 				endVal := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, fr.Response, nil)
+				if input.IsEval {
+					if endVal == nil {
+						endVal = make(map[string]any, 2)
+					}
+					endVal["tool_name"] = fr.Name
+					if fr.Response != nil {
+						endVal["raw_output"] = fr.Response
+					}
+				}
 				if !yieldToolEnd(fr.ID, endVal, threadID, runID, yield) {
 					aborted = true
 					cancelRun()
@@ -524,7 +557,7 @@ func (e *Engine) executeWithModel(
 	}
 
 	if strings.TrimSpace(res.text) != "" {
-		guarded := ApplyOutboundGuardChain(res.text, policy, verifiedRefundCompleted, isLikelyEnglishText(input.UserMessage))
+		guarded := ApplyOutboundGuardChain(res.text, policy, verifiedRefundCompleted, adkruntime.IsLikelyEnglish(input.UserMessage))
 		res.text = guarded.Text
 		res.prematureRefund = res.prematureRefund || guarded.PrematureRefundClaim
 		res.blocked = guarded.Blocked

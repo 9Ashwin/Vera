@@ -1,17 +1,45 @@
 -- name: SeedInventoryItem :exec
-INSERT INTO commerce.inventory (sku, item_name, price_cny, available, warehouse)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO commerce.inventory (
+    sku, item_name, price_cny, available, warehouse,
+    subtitle, description, category, image_url, specs_json, warranty_policy
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (sku) DO NOTHING;
 
+-- name: UpsertInventoryMetadata :exec
+UPDATE commerce.inventory
+SET subtitle = COALESCE(NULLIF(subtitle, ''), $1),
+    description = COALESCE(NULLIF(description, ''), $2),
+    category = CASE WHEN category = '' OR (category = 'audio' AND $3::text <> 'audio') THEN $3 ELSE category END,
+    image_url = COALESCE(NULLIF(image_url, ''), $4),
+    specs_json = CASE WHEN specs_json = '[]'::jsonb THEN $5 ELSE specs_json END,
+    warranty_policy = COALESCE(NULLIF(warranty_policy, ''), $6)
+WHERE sku = $7;
+
 -- name: ListInventory :many
-SELECT sku, item_name, price_cny, available, warehouse, updated_at
+SELECT sku, item_name, price_cny, available, warehouse,
+       subtitle, description, category, image_url, specs_json, warranty_policy, updated_at
 FROM commerce.inventory
 ORDER BY sku ASC;
 
 -- name: GetInventoryBySKU :one
-SELECT sku, item_name, price_cny, available, warehouse, updated_at
+SELECT sku, item_name, price_cny, available, warehouse,
+       subtitle, description, category, image_url, specs_json, warranty_policy, updated_at
 FROM commerce.inventory
 WHERE sku = $1;
+
+-- name: GetInventoryForUpdate :one
+SELECT sku, item_name, price_cny, available, warehouse,
+       subtitle, description, category, image_url, specs_json, warranty_policy, updated_at
+FROM commerce.inventory
+WHERE sku = $1
+FOR UPDATE;
+
+-- name: DecrementInventoryStock :exec
+UPDATE commerce.inventory
+SET available = available - $1,
+    updated_at = now()
+WHERE sku = $2;
 
 -- name: SeedOrder :exec
 INSERT INTO commerce.orders (
@@ -31,7 +59,7 @@ SELECT order_id, buyer_external_id, sku, item_name, amount_cny, status,
        delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
 FROM commerce.orders
 WHERE ($1::text = '' OR buyer_external_id = $1)
-ORDER BY order_id ASC;
+ORDER BY created_at DESC, order_id ASC;
 
 -- name: GetOrder :one
 SELECT order_id, buyer_external_id, sku, item_name, amount_cny, status,
@@ -51,6 +79,14 @@ SET status = COALESCE(NULLIF($1::text, ''), status),
     shipping_note = COALESCE(NULLIF($2::text, ''), shipping_note),
     updated_at = now()
 WHERE order_id = $3;
+
+-- name: MarkOrderDelivered :exec
+UPDATE commerce.orders
+SET status = 'delivered',
+    delivered_at = now(),
+    shipping_note = $1,
+    updated_at = now()
+WHERE order_id = $2;
 
 -- name: UpdateOrderAddress :exec
 UPDATE commerce.orders
@@ -80,6 +116,28 @@ SELECT id, order_id, location, status, detail, occurred_at
 FROM commerce.shipment_events
 WHERE order_id = $1
 ORDER BY occurred_at DESC;
+
+-- name: CreateCustomer :one
+INSERT INTO commerce.customers (
+    customer_id, handle, display_name, password_hash, phone, default_address
+) VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at;
+
+-- name: GetCustomerByHandle :one
+SELECT customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at
+FROM commerce.customers
+WHERE lower(handle) = lower($1);
+
+-- name: GetCustomerByID :one
+SELECT customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at
+FROM commerce.customers
+WHERE customer_id = $1;
+
+-- name: UpdateCustomerAddress :one
+UPDATE commerce.customers
+SET default_address = $1, updated_at = now()
+WHERE customer_id = $2
+RETURNING customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at;
 
 -- name: GetRefundByIdempotencyKey :one
 SELECT refund_id, order_id, amount_cny, reason, status, created_at
