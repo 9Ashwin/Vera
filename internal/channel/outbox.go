@@ -140,7 +140,7 @@ func WithWorkerBatchSize(batchSize int32) OutboxOption {
 }
 
 // WithWorkerChannelType restricts StartWorker polling ticks to a specific channel_type.
-// When empty (default), StartWorker claims due rows across all channel types.
+// When empty (default), StartWorker claims due rows only for channel types registered in its Registry.
 func WithWorkerChannelType(channelType string) OutboxOption {
 	return func(s *OutboxService) {
 		s.workerChannelType = strings.TrimSpace(channelType)
@@ -422,7 +422,24 @@ func (s *OutboxService) runWorkerTick(ctx context.Context) {
 			slog.Error("recovered panic in channel outbox worker", "panic", r)
 		}
 	}()
-	if _, err := s.ProcessOnce(ctx, s.workerChannelType, s.workerBatchSize); err != nil && !errors.Is(err, context.Canceled) {
+	if s.workerChannelType != "" {
+		if _, err := s.ProcessOnce(ctx, s.workerChannelType, s.workerBatchSize); err != nil && !errors.Is(err, context.Canceled) {
+			slog.Error("channel outbox worker tick failed", "channel_type", s.workerChannelType, "error", err)
+		}
+		return
+	}
+	if s.registry != nil {
+		for _, chType := range s.registry.Types() {
+			if ctx.Err() != nil {
+				return
+			}
+			if _, err := s.ProcessOnce(ctx, chType, s.workerBatchSize); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("channel outbox worker tick failed", "channel_type", chType, "error", err)
+			}
+		}
+		return
+	}
+	if _, err := s.ProcessOnce(ctx, "", s.workerBatchSize); err != nil && !errors.Is(err, context.Canceled) {
 		slog.Error("channel outbox worker tick failed", "error", err)
 	}
 }
