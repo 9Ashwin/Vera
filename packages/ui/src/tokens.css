@@ -1,31 +1,51 @@
 :root {
-  /* Surface hierarchy */
-  --vera-surface-canvas: #ffffff;
-  --vera-surface-chrome: #fafafa;
-  --vera-surface-subtle: #f4f4f5;
-  --vera-surface-elevated: rgba(255, 255, 255, 0.94);
+  /* Architectural Cool Mineral Porcelain surfaces */
+  --vera-surface-canvas: #F6F7F9;
+  --vera-surface-sheet: #FFFFFF;
+  --vera-surface-chrome: #FFFFFF;
+  --vera-surface-subtle: #EEF1F4;
+  --vera-surface-elevated: rgba(255, 255, 255, 0.96);
 
-  /* Borders */
-  --vera-border-hairline: rgba(24, 24, 27, 0.08);
-  --vera-border-control: rgba(24, 24, 27, 0.14);
-  --vera-border-strong: rgba(24, 24, 27, 0.24);
+  /* Deep Marine Slate sidebar & editorial brand surfaces */
+  --vera-rail-bg: #0F1E22;
+  --vera-rail-hover: rgba(255, 255, 255, 0.08);
+  --vera-rail-active: #1A343B;
+  --vera-rail-border: rgba(255, 255, 255, 0.09);
+  --vera-rail-ink: #F4F7F8;
+  --vera-rail-muted: #9BB0B6;
 
-  /* Ink scale */
-  --vera-ink-primary: #18181b;
-  --vera-ink-secondary: #52525b;
-  --vera-ink-muted: #a1a1aa;
+  /* Mineral hairline & control borders */
+  --vera-border-hairline: rgba(16, 27, 30, 0.09);
+  --vera-border-control: rgba(16, 27, 30, 0.16);
+  --vera-border-strong: rgba(16, 27, 30, 0.28);
 
-  /* Zero-chroma interaction overlays */
-  --vera-overlay-hover: rgba(24, 24, 27, 0.045);
-  --vera-overlay-active: rgba(24, 24, 27, 0.09);
+  /* Light-surface ink scale (WCAG AA >= 4.5:1) */
+  --vera-ink-primary: #101B1E;
+  --vera-ink-secondary: #4A5A60;
+  --vera-ink-muted: #64767E;
 
-  /* Semantic accents */
-  --vera-accent: #4f46e5;
-  --vera-accent-hover: #4338ca;
-  --vera-success: #059669;
-  --vera-warning: #d97706;
-  --vera-danger: #e11d48;
-  --vera-info: #2563eb;
+  /* Interaction overlays */
+  --vera-overlay-hover: rgba(16, 27, 30, 0.045);
+  --vera-overlay-active: rgba(16, 27, 30, 0.09);
+
+  /* Deliberate brand accent: Deep Petrol Teal */
+  --vera-accent: #0D6E6E;
+  --vera-accent-hover: #095757;
+  --vera-accent-tint: #E6F3F2;
+  --vera-accent-border: #B9DEDC;
+  --vera-focus-ring: rgba(13, 110, 110, 0.28);
+
+  /* Semantic status signals (reserved for real status states) */
+  --vera-success: #0F7B55;
+  --vera-warning: #B45309;
+  --vera-danger: #C82838;
+  --vera-info: #1D5FA7;
+
+  /* Typography */
+  --vera-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --text-heading: 1.125rem;
+  --text-body: 0.875rem;
+  --text-sm: 0.8125rem;
 
   /* Frosted floating surfaces */
   --vera-glass-blur: 14px;
@@ -35,12 +55,13 @@
   --vera-control-radius: 0.5rem;
   --vera-panel-radius: 0.75rem;
   --vera-dialog-radius: 1rem;
-  --vera-topbar-height: 52px;
+  --vera-topbar-height: 56px;
 
-  /* Motion timings */
-  --vera-motion-fast: 110ms;
-  --vera-motion-normal: 160ms;
-  --vera-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Calibrated ease-out motion timings */
+  --vera-motion-fast: 140ms;
+  --vera-motion-normal: 180ms;
+  --vera-motion-slow: 220ms;
+  --vera-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* Density scale (overridden by [data-density="compact"]) */
   --vera-density-row-py: 0.875rem;
@@ -55,7 +76,7 @@
 @keyframes vera-pop-in {
   from {
     opacity: 0;
-    transform: translateY(3px) scale(0.98);
+    transform: translateY(3px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -95,38 +116,49 @@
 }
 
 .vera-glass-popover {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.94);
   -webkit-backdrop-filter: blur(var(--vera-glass-blur)) saturate(var(--vera-glass-saturation));
   backdrop-filter: blur(var(--vera-glass-blur)) saturate(var(--vera-glass-saturation));
-  border: 1px solid rgba(24, 24, 27, 0.1);
+  border: 1px solid var(--vera-border-hairline);
   box-shadow:
-    0 1px 2px rgba(24, 24, 27, 0.04),
-    0 12px 32px -4px rgba(24, 24, 27, 0.12);
-  animation: vera-pop-in 130ms var(--vera-motion-ease) both;
+    0 1px 2px rgba(16, 27, 30, 0.05),
+    0 12px 32px -4px rgba(16, 27, 30, 0.14);
+  animation: vera-pop-in var(--vera-motion-fast) var(--vera-motion-ease) both;
 }
 
 .vera-glass-dialog {
-  background: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.97);
   -webkit-backdrop-filter: blur(18px) saturate(var(--vera-glass-saturation));
   backdrop-filter: blur(18px) saturate(var(--vera-glass-saturation));
-  border: 1px solid rgba(24, 24, 27, 0.1);
+  border: 1px solid var(--vera-border-hairline);
   box-shadow:
-    0 2px 6px rgba(24, 24, 27, 0.05),
-    0 24px 48px -12px rgba(24, 24, 27, 0.2);
-  animation: vera-pop-in 160ms var(--vera-motion-ease) both;
+    0 2px 6px rgba(16, 27, 30, 0.06),
+    0 24px 48px -12px rgba(16, 27, 30, 0.22);
+  animation: vera-pop-in var(--vera-motion-normal) var(--vera-motion-ease) both;
 }
 
 .vera-backdrop {
-  background: rgba(24, 24, 27, 0.28);
+  background: rgba(15, 30, 34, 0.34);
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
-  animation: vera-fade-in 150ms ease-out both;
+  animation: vera-fade-in var(--vera-motion-fast) ease-out both;
 }
 
 .vera-drawer-right {
-  animation: vera-slide-in-right 180ms var(--vera-motion-ease) both;
+  animation: vera-slide-in-right var(--vera-motion-normal) var(--vera-motion-ease) both;
 }
 
 .vera-drawer-left {
-  animation: vera-slide-in-left 180ms var(--vera-motion-ease) both;
+  animation: vera-slide-in-left var(--vera-motion-normal) var(--vera-motion-ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

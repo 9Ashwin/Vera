@@ -11,6 +11,7 @@ import { DeskTicketsPage } from '@/pages/DeskTicketsPage'
 import { DeskKnowledgePage } from '@/pages/DeskKnowledgePage'
 import { DeskEvalsPage } from '@/pages/DeskEvalsPage'
 import { DeskMetricsPage } from '@/pages/DeskMetricsPage'
+import { DeskRuntimePage } from '@/pages/DeskRuntimePage'
 import { DeskSettingsPage } from '@/pages/DeskSettingsPage'
 
 export const APP_MODE = (import.meta.env.VITE_APP_MODE as 'visitor' | 'desk' | 'all' | undefined) ?? 'all'
@@ -56,11 +57,13 @@ export function App() {
             <Route path="/desk/invite" element={<DeskInvitePage />} />
             <Route path="/desk" element={<DeskLayout />}>
               <Route index element={<DeskWorkbenchPage />} />
+              <Route path="workbench" element={<DeskWorkbenchPage />} />
               <Route path="tickets" element={<DeskTicketsPage />} />
               <Route path="approvals" element={<DeskApprovalsPage />} />
               <Route path="knowledge" element={<DeskKnowledgePage />} />
               <Route path="evals" element={<DeskEvalsPage />} />
               <Route path="metrics" element={<DeskMetricsPage />} />
+              <Route path="runtime" element={<DeskRuntimePage />} />
               <Route path="settings" element={<DeskSettingsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/desk" replace />} />
@@ -82,11 +85,13 @@ export function App() {
           <Route path="/desk/invite" element={<DeskInvitePage />} />
           <Route path="/desk" element={<DeskLayout />}>
             <Route index element={<DeskWorkbenchPage />} />
+            <Route path="workbench" element={<DeskWorkbenchPage />} />
             <Route path="tickets" element={<DeskTicketsPage />} />
             <Route path="approvals" element={<DeskApprovalsPage />} />
             <Route path="knowledge" element={<DeskKnowledgePage />} />
             <Route path="evals" element={<DeskEvalsPage />} />
             <Route path="metrics" element={<DeskMetricsPage />} />
+            <Route path="runtime" element={<DeskRuntimePage />} />
             <Route path="settings" element={<DeskSettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/chat" replace />} />

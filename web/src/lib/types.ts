@@ -932,3 +932,141 @@ export interface VisitorInsightsBundle {
   insight: VisitorInsight | null
   activities: VisitorActivity[]
 }
+
+// --- Vera 2.0 ADK Runtime, Model Catalog, Channel Outbox & A2A ---
+
+export interface ModelCatalogSpec {
+  provider: string
+  model_id: string
+  display_name: string
+  context_window: number
+  max_output_tokens: number
+  supports_vision: boolean
+  supports_tools: boolean
+  supports_streaming: boolean
+  supports_thinking: boolean
+  supports_json_schema: boolean
+  cost_tier: 'low' | 'medium' | 'high' | string
+  deprecated?: boolean
+}
+
+export interface ActiveModelSlot {
+  role: 'primary' | 'fast' | 'fallback' | string
+  model_id: string
+  known: boolean
+  spec?: ModelCatalogSpec | null
+}
+
+export interface RouterTierStatus {
+  model_name: string
+  state: 'closed' | 'open' | 'half_open' | string
+  consecutive_failures: number
+  open_until?: string | null
+  last_failure_at?: string | null
+  last_success_at?: string | null
+  last_error?: string
+}
+
+export interface RouterStatusSnapshot {
+  active_model: string
+  primary: RouterTierStatus
+  fast?: RouterTierStatus | null
+  fallback?: RouterTierStatus | null
+}
+
+export interface ModelCatalogResponse {
+  active_provider: string
+  slots: ActiveModelSlot[]
+  providers: string[]
+  models: ModelCatalogSpec[]
+  router_status?: RouterStatusSnapshot | null
+}
+
+export interface ChannelOutboxItem {
+  id: string
+  workspace_id: string
+  channel_id: string
+  conversation_id: string | null
+  message_id: string | null
+  channel_type: string
+  external_user_id: string
+  idempotency_key: string
+  payload: unknown
+  status: 'pending' | 'processing' | 'sent' | 'dead' | string
+  attempts: number
+  max_attempts: number
+  next_attempt_at: string | null
+  locked_until: string | null
+  last_error: string
+  sent_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ChannelOutboxResponse {
+  items: ChannelOutboxItem[]
+  counts: Record<string, number>
+}
+
+export interface ADKFunctionDeclaration {
+  name?: string
+  description?: string
+  parameters?: Record<string, unknown>
+}
+
+export interface ADKToolDeclaration {
+  functionDeclarations?: ADKFunctionDeclaration[]
+}
+
+export interface ADKAgentInfo {
+  name: string
+  description: string
+  instruction: string
+  tools: ADKToolDeclaration[]
+  subAgents: string[]
+}
+
+export interface ADKAppInfoResponse {
+  name: string
+  rootAgentName: string
+  description: string
+  language: string
+  agents: Record<string, ADKAgentInfo>
+}
+
+export interface A2AAgentInterface {
+  url: string
+  protocolBinding: string
+  protocolVersion?: string
+  tenant?: string
+}
+
+export interface A2AAgentSkill {
+  id: string
+  name: string
+  description: string
+  tags?: string[]
+  examples?: string[]
+  inputModes?: string[]
+  outputModes?: string[]
+}
+
+export interface A2AAgentCard {
+  name: string
+  description: string
+  version: string
+  url?: string
+  preferredTransport?: string
+  protocolVersion?: string
+  defaultInputModes?: string[]
+  defaultOutputModes?: string[]
+  supportedInterfaces?: A2AAgentInterface[]
+  additionalInterfaces?: Array<{ url: string; transport?: string }>
+  capabilities?: {
+    streaming?: boolean
+    pushNotifications?: boolean
+    extendedAgentCard?: boolean
+    extensions?: Array<{ uri?: string; description?: string; required?: boolean }>
+  }
+  skills?: A2AAgentSkill[]
+}

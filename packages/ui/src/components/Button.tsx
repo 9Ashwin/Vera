@@ -25,25 +25,25 @@ export function Button({
       {...props}
       disabled={disabled || loading}
       className={cn(
-        'relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--vera-control-radius)] border font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-100 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/50 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45',
-        size === 'xs' && 'h-6 px-2 text-[11px]',
-        size === 'sm' && 'h-7 px-2.5 text-xs',
-        size === 'md' && 'h-8 px-3 text-xs',
-        size === 'lg' && 'h-9 px-4 text-sm',
+        'relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--vera-control-radius)] border font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D6E6E]/35 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45',
+        size === 'xs' && 'h-7 px-2.5 text-[12px]',
+        size === 'sm' && 'h-8 px-3 text-[13px]',
+        size === 'md' && 'h-9 px-3.5 text-[13px]',
+        size === 'lg' && 'h-10 px-4 text-sm',
         size === 'icon' && 'h-8 w-8 p-0',
         variant === 'primary' &&
-          'border-zinc-900 bg-zinc-900 text-white shadow-2xs inset-shadow-[0_1px_rgba(255,255,255,0.16)] hover:bg-zinc-800 active:shadow-none',
+          'border-[#0D6E6E] bg-[#0D6E6E] text-white shadow-2xs hover:border-[#095757] hover:bg-[#095757] active:shadow-none',
         (variant === 'secondary' || variant === 'outline') &&
-          'border-zinc-200/90 bg-white text-zinc-700 shadow-2xs hover:bg-zinc-50 hover:text-zinc-950 active:shadow-none',
+          'border-[var(--vera-border-control)] bg-white text-[#101B1E] shadow-2xs hover:border-[#101B1E]/25 hover:bg-[#EEF1F4]/60 active:shadow-none',
         variant === 'ghost' &&
-          'border-transparent bg-transparent text-zinc-600 hover:bg-zinc-900/[0.05] hover:text-zinc-950',
+          'border-transparent bg-transparent text-[#4A5A60] hover:bg-[#101B1E]/[0.05] hover:text-[#101B1E]',
         variant === 'danger' &&
-          'border-rose-600 bg-rose-600 text-white shadow-2xs inset-shadow-[0_1px_rgba(255,255,255,0.16)] hover:bg-rose-700 active:shadow-none',
+          'border-[#C82838] bg-[#C82838] text-white shadow-2xs hover:border-[#A61F2D] hover:bg-[#A61F2D] active:shadow-none',
         className,
       )}
     >
       {loading && (
-        <span className="h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+        <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
       )}
       {children}
     </button>
@@ -112,7 +112,7 @@ export function CopyButton({
       size={size}
       variant={variant}
       onClick={() => void copy(value)}
-      className={cn(copied && 'text-emerald-700', className)}
+      className={cn(copied && 'text-[#0F7B55]', className)}
     >
       {copied ? copiedLabel : copyLabel}
     </Button>

@@ -63,6 +63,9 @@ const lockedZeroCJKFiles = [
   'src/pages/DeskMetricsPage.tsx',
   'src/pages/DeskApprovalsPage.tsx',
   'src/pages/DeskLayout.tsx',
+  'src/pages/DeskLoginPage.tsx',
+  'src/pages/DeskInvitePage.tsx',
+  'src/pages/DeskRuntimePage.tsx',
   'src/components/AgentProfilesPanel.tsx',
   'src/components/WorkspaceSkillsPanel.tsx',
 ]

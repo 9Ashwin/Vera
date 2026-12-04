@@ -11,11 +11,11 @@ export function Table({
   return (
     <div
       className={cn(
-        'w-full overflow-x-auto rounded-xl border border-zinc-200/80 bg-white',
+        'w-full overflow-x-auto rounded-[var(--vera-panel-radius)] border border-[var(--vera-border-hairline)] bg-white',
         className,
       )}
     >
-      <table className="w-full border-collapse text-left text-xs">{children}</table>
+      <table className="w-full border-collapse text-left text-[13px]">{children}</table>
     </div>
   )
 }
@@ -28,7 +28,12 @@ export function TableHead({
   className?: string
 }) {
   return (
-    <thead className={cn('border-b border-zinc-200/70 bg-zinc-50/70 text-[11px] text-zinc-500', className)}>
+    <thead
+      className={cn(
+        'border-b border-[var(--vera-border-hairline)] bg-[#F6F7F9] text-[13px] text-[#4A5A60]',
+        className,
+      )}
+    >
       {children}
     </thead>
   )
@@ -41,7 +46,7 @@ export function TableBody({
   children: ReactNode
   className?: string
 }) {
-  return <tbody className={cn('divide-y divide-zinc-100', className)}>{children}</tbody>
+  return <tbody className={cn('divide-y divide-[var(--vera-border-hairline)]', className)}>{children}</tbody>
 }
 
 export function TableRow({
@@ -57,7 +62,7 @@ export function TableRow({
     <tr
       onClick={onClick}
       className={cn(
-        'transition-colors hover:bg-zinc-50/80',
+        'transition-colors duration-150 ease-out hover:bg-[#F6F7F9]/80',
         onClick && 'cursor-pointer',
         className,
       )}
@@ -74,7 +79,7 @@ export function TableHeaderCell({
   children?: ReactNode
   className?: string
 }) {
-  return <th className={cn('px-3.5 py-2.5 font-medium', className)}>{children}</th>
+  return <th className={cn('px-4 py-2.5 font-medium', className)}>{children}</th>
 }
 
 export function TableCell({
@@ -84,5 +89,5 @@ export function TableCell({
   children?: ReactNode
   className?: string
 }) {
-  return <td className={cn('px-3.5 py-2.5 text-zinc-700', className)}>{children}</td>
+  return <td className={cn('px-4 py-3 text-[#101B1E]', className)}>{children}</td>
 }

@@ -78,73 +78,100 @@ export function DeskInvitePage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F8F8FA] px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-200/90 bg-white p-7 shadow-sm">
+    <div className="flex min-h-screen items-center justify-center bg-[#F6F7F9] px-5 py-10 text-[#101B1E]">
+      <div className="w-full max-w-[400px] rounded-2xl border border-[var(--vera-border-hairline)] bg-white p-7 shadow-[0_1px_2px_rgba(16,27,30,0.04),0_12px_28px_-12px_rgba(16,27,30,0.09)] sm:p-8">
         <div className="flex items-center gap-3">
-          <img src="/icons/vera-mascot.svg" alt="Vera" className="h-10 w-10" />
+          <img src="/icons/vera-mascot.svg" alt="Vera" className="h-9 w-9" />
           <div>
-            <h1 className="text-base font-semibold tracking-tight text-zinc-900">{t('invite.title')}</h1>
-            <p className="text-xs text-zinc-500">{t('invite.subtitle')}</p>
+            <h1 className="text-[18px] font-semibold tracking-[-0.02em] text-[#101B1E]">
+              {t('invite.title')}
+            </h1>
+            <p className="mt-0.5 text-[13px] text-[#4A5A60]">{t('invite.subtitle')}</p>
           </div>
         </div>
 
         {loading ? (
-          <div className="mt-6 py-8 text-center text-xs text-zinc-400">{t('common.loading')}</div>
+          <div className="mt-6 py-8 text-center text-[13px] text-[#64767E]">
+            {t('common.loading')}
+          </div>
         ) : loadError || !preview ? (
           <div className="mt-6 space-y-4">
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs text-rose-700">
+            <div
+              role="alert"
+              className="rounded-lg border border-[#C82838]/25 bg-[#C82838]/[0.07] px-3.5 py-3 text-[13px] text-[#C82838]"
+            >
               {loadError || t('invite.invalid')}
             </div>
             <Link
               to="/desk/login"
-              className="inline-flex w-full items-center justify-center rounded-xl border border-zinc-200 px-4 py-2 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
+              className="inline-flex h-9 w-full items-center justify-center rounded-lg border border-[var(--vera-border-control)] bg-white px-4 text-[13px] font-medium text-[#101B1E] transition-colors duration-150 ease-out hover:bg-[#EEF1F4]/70"
             >
               {t('invite.backToLogin')}
             </Link>
           </div>
         ) : (
           <>
-            <div className="mt-5 rounded-xl border border-zinc-200/80 bg-[#FAFAFA] p-3.5 text-xs">
+            <div className="mt-5 rounded-xl bg-[#EEF1F4]/75 p-4 text-[13px]">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-zinc-900">{preview.workspace_name}</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-white">
-                  <ShieldCheck className="h-3 w-3" />
+                <span className="font-semibold text-[#101B1E]">{preview.workspace_name}</span>
+                <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#0D6E6E]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
                   {roleLabel(preview.role)}
                 </span>
               </div>
-              {preview.note && <p className="mt-1.5 text-[11px] text-zinc-500">{preview.note}</p>}
-              <p className="mt-1.5 text-[11px] text-zinc-400">
+              {preview.note && <p className="mt-1.5 text-[13px] text-[#4A5A60]">{preview.note}</p>}
+              <p className="mt-1.5 text-[13px] text-[#64767E] tabular-nums">
                 {t('invite.expiresAt', { time: formatTime(preview.expires_at) })}
               </p>
             </div>
 
-            <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-3.5">
+            <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">{t('invite.nameLabel')}</label>
+                <label
+                  htmlFor="vera-invite-name"
+                  className="mb-1.5 block text-[13px] font-medium text-[#101B1E]"
+                >
+                  {t('invite.nameLabel')}
+                </label>
                 <input
+                  id="vera-invite-name"
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder={t('invite.namePlaceholder')}
-                  className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-sm focus:border-zinc-500 focus:bg-white focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#101B1E] placeholder:text-[#64767E] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#0D6E6E] focus:outline-none focus:ring-2 focus:ring-[#0D6E6E]/15"
                 />
               </div>
+
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">{t('login.email')}</label>
+                <label
+                  htmlFor="vera-invite-email"
+                  className="mb-1.5 block text-[13px] font-medium text-[#101B1E]"
+                >
+                  {t('login.email')}
+                </label>
                 <input
+                  id="vera-invite-email"
                   type="email"
                   required
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={t('login.emailPlaceholder')}
-                  className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-sm focus:border-zinc-500 focus:bg-white focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#101B1E] placeholder:text-[#64767E] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#0D6E6E] focus:outline-none focus:ring-2 focus:ring-[#0D6E6E]/15"
                 />
               </div>
+
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-700">{t('login.password')}</label>
+                <label
+                  htmlFor="vera-invite-password"
+                  className="mb-1.5 block text-[13px] font-medium text-[#101B1E]"
+                >
+                  {t('login.password')}
+                </label>
                 <input
+                  id="vera-invite-password"
                   type="password"
                   required
                   minLength={8}
@@ -152,18 +179,23 @@ export function DeskInvitePage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={t('invite.passwordMinHint')}
-                  className="w-full rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-sm focus:border-zinc-500 focus:bg-white focus:outline-none"
+                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#101B1E] placeholder:text-[#64767E] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#0D6E6E] focus:outline-none focus:ring-2 focus:ring-[#0D6E6E]/15"
                 />
               </div>
+
               {submitError && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <div
+                  role="alert"
+                  className="rounded-lg border border-[#C82838]/25 bg-[#C82838]/[0.07] px-3.5 py-2.5 text-[13px] text-[#C82838]"
+                >
                   {submitError}
                 </div>
               )}
+
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-50"
+                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#0D6E6E] px-4 text-sm font-medium text-white transition-colors duration-150 ease-out hover:bg-[#095757] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D6E6E]/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <UserPlus className="h-4 w-4" />
                 {submitting ? t('invite.joining') : t('invite.joinSubmit')}

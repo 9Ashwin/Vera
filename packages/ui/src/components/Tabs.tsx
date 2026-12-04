@@ -19,7 +19,7 @@ export function UnderlineTabs<T extends string>({
   className?: string
 }) {
   return (
-    <div role="tablist" className={cn('flex items-center gap-5', className)}>
+    <div role="tablist" className={cn('flex items-center gap-6 overflow-x-auto', className)}>
       {items.map((item) => {
         const active = item.id === value
         return (
@@ -30,10 +30,10 @@ export function UnderlineTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(item.id)}
             className={cn(
-              'relative inline-flex items-center gap-1.5 py-3.5 text-xs font-medium transition-colors',
+              'relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 py-4 text-[13px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:text-[#0D6E6E]',
               active
-                ? 'text-zinc-950 after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-zinc-900'
-                : 'text-zinc-500 hover:text-zinc-900',
+                ? 'text-[#101B1E] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#0D6E6E]'
+                : 'text-[#4A5A60] hover:text-[#101B1E]',
             )}
           >
             <span>{item.label}</span>
@@ -62,7 +62,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       className={cn(
-        'inline-flex items-center rounded-lg bg-zinc-100 p-0.5 text-zinc-500',
+        'inline-flex items-center rounded-lg border border-[var(--vera-border-hairline)] bg-[#EEF1F4] p-0.5 text-[#4A5A60]',
         className,
       )}
     >
@@ -76,9 +76,11 @@ export function SegmentedControl<T extends string>({
             aria-checked={active}
             onClick={() => onChange(item.id)}
             className={cn(
-              'rounded-md font-medium transition-all',
-              size === 'xs' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs',
-              active ? 'bg-white text-zinc-950 shadow-2xs' : 'hover:text-zinc-900',
+              'cursor-pointer whitespace-nowrap rounded-md font-medium transition-[background-color,color,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D6E6E]/35',
+              size === 'xs' ? 'px-2.5 py-1 text-[12px]' : 'px-3 py-1 text-[13px]',
+              active
+                ? 'bg-white text-[#101B1E] shadow-2xs ring-1 ring-[#101B1E]/[0.06]'
+                : 'hover:text-[#101B1E]',
             )}
           >
             {item.label}

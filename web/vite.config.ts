@@ -24,6 +24,10 @@ export default defineConfig({
         target: apiTarget,
         changeOrigin: true,
       },
+      '/.well-known': {
+        target: apiTarget,
+        changeOrigin: true,
+      },
       '/widget.js': {
         target: apiTarget,
         changeOrigin: true,

@@ -1157,4 +1157,49 @@ export const deskApi = {
         headers: { Authorization: `Bearer ${token}` },
       },
     ),
+
+  // --- Vera 2.0 Runtime Control Plane: Model Catalog, Channel Outbox & ADK/A2A ---
+
+  getModelCatalog: (token: string) =>
+    requestJSON<import('./types').ModelCatalogResponse>('/api/v1/desk/models/catalog', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  listChannelOutbox: (token: string, status = '', limit = 50) => {
+    const qs = new URLSearchParams()
+    if (status) qs.set('status', status)
+    if (limit > 0) qs.set('limit', String(limit))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return requestJSON<import('./types').ChannelOutboxResponse>(
+      `/api/v1/desk/channels/outbox${suffix}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    )
+  },
+
+  retryChannelOutbox: (token: string, id: string) =>
+    requestJSON<import('./types').ChannelOutboxItem>(
+      `/api/v1/desk/channels/outbox/${encodeURIComponent(id)}/retry`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+
+  listADKApps: (token: string) =>
+    requestJSON<string[]>('/api/v1/adk/list-apps', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  getADKAppInfo: (token: string, appName = 'vera') =>
+    requestJSON<import('./types').ADKAppInfoResponse>(
+      `/api/v1/adk/apps/${encodeURIComponent(appName)}/app-info`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+
+  getAgentCard: () =>
+    requestJSON<import('./types').A2AAgentCard>('/.well-known/agent-card.json'),
 }
