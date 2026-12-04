@@ -8,7 +8,7 @@
   <p><strong>开源的 AI 智能客服与售后工作台框架（Vera 2.0 · ADK-Go v2 原生运行时）</strong><br/>
   面向电商与售后业务场景，把知识库检索、订单查询、退款审批、全渠道可靠触达与人工协同整合在同一套 Light / True-Black Dark 开放画布工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-18181B?style=flat-square" alt="Release v0.2.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-18181B?style=flat-square" alt="Release v2.0.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,14 +17,15 @@
     <img src="https://img.shields.io/badge/Langfuse-OTLP_%2B_Datasets_%2B_Scores-4355E8?style=flat-square" alt="Langfuse" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v0.2.0.md">v0.2.0 发布说明</a>
+    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.0.0.md">v2.0.0 发布说明</a>
   </p>
 </div>
 
-https://github.com/user-attachments/assets/6aa91cf2-ff10-49ce-89a8-6cd885f41f47
+<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera 2.0 — 48s 1080p Product Walkthrough" width="100%" /></a></p>
 
 <p align="center">
-  <sub>▲ <strong>48 秒全链路实录演示（1080p 有声）</strong>：Vera 2.0 ADK-Go v2 原生运行时 · Light / True-Black Dark 开放画布工作台 · 混合 RAG 流式溯源与两级退款护栏 · ADK 运行时与渠道出站控制台</sub>
+  <sub>▲ <strong>48 秒全链路实录演示（1080p 有声）</strong>：Vera 2.0 ADK-Go v2 原生运行时 · Light / True-Black Dark 开放画布工作台 · 混合 RAG 流式溯源与两级退款护栏 · ADK 运行时与渠道出站控制台<br/>
+  ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>文档站高清播放 (Docs HD Player)</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.0.0/vera-promo-v2.mp4"><strong>下载 1080p MP4 (Download 1080p MP4)</strong></a></sub>
 </p>
 
 > 为什么叫 Vera？ — 源自拉丁语 *vera*，意为「真实、经核验、可信赖」。在交易型客服场景中，回复“说得通顺”远远不够：每一条答复都必须建立在经核验的官方政策与实时订单事实之上，每一笔退款/退货等资金写操作都必须经过确定性两级审批与幂等账本约束，复杂异常则无缝移交人工坐席处理。

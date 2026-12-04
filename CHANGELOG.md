@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-04
+
 ### Added
 - **Vera 2.0 ADK-Go v2 Native Runtime & Surfaces**:
   - Migrated the assistant runtime, Copilot (`NewCopilotAgent`), Eval Studio Judge (`NewJudgeAgent`), multi-provider routing (`ResilientRouter` across OpenAI Completions/Responses, Anthropic, and Gemini), and guardrail plugin (`NewGuardrailPlugin`) onto `google.golang.org/adk/v2` (`v2.9.0`), removing `github.com/felinics/twilight` completely.
@@ -82,6 +84,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Full `sqlc` coverage across core and `sample-commerce` queries guarded by `scripts/check-sqlc-guard.sh`.
   - Dual-stack linting (`golangci-lint` v2 + ESLint 10 + `pnpm check:i18n` + TypeScript strict check), Playwright E2E test suite (`web/e2e/`), version metadata (`--version` & `/healthz`), modular GitHub Actions workflows (`go-lint.yml`, `backend-test.yml`, `frontend.yml`, `release.yml`), and `scripts/release.sh`.
 
-[Unreleased]: https://github.com/9Ashwin/Vera/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/9Ashwin/Vera/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/9Ashwin/Vera/compare/v0.2.0...v2.0.0
 [0.2.0]: https://github.com/9Ashwin/Vera/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/9Ashwin/Vera/releases/tag/v0.1.0

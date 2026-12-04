@@ -8,7 +8,7 @@
   <p><strong>An open-source AI customer support desk &amp; after-sales workflow framework (Vera 2.0 · ADK-Go v2 Native)</strong><br/>
   Bringing policy retrieval, order lookup, approval guardrails, durable omnichannel delivery, and human handoff into one Light &amp; True-Black Dark open-canvas workspace — Go API + Mobile H5 / Widget + 3-Column Operator Desk</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-18181B?style=flat-square" alt="Release v0.2.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-18181B?style=flat-square" alt="Release v2.0.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,14 +17,15 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4355E8?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v0.2.0.md">v0.2.0 Release Notes</a>
+    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.0.0.md">v2.0.0 Release Notes</a>
   </p>
 </div>
 
-https://github.com/user-attachments/assets/6aa91cf2-ff10-49ce-89a8-6cd885f41f47
+<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera 2.0 — 48s 1080p Product Walkthrough" width="100%" /></a></p>
 
 <p align="center">
-  <sub>▲ <strong>48s Live Full-Stack Walkthrough (1080p with audio)</strong>: Vera 2.0 ADK-Go v2 native runtime · Light &amp; True-Black Dark open-canvas workbench · Hybrid RAG citations &amp; two-tier refund guardrails · ADK Runtime &amp; Channels Control Plane</sub>
+  <sub>▲ <strong>48s Live Full-Stack Walkthrough (1080p with audio)</strong>: Vera 2.0 ADK-Go v2 native runtime · Light &amp; True-Black Dark open-canvas workbench · Hybrid RAG citations &amp; two-tier refund guardrails · ADK Runtime &amp; Channels Control Plane<br/>
+  ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>Docs HD Player</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.0.0/vera-promo-v2.mp4"><strong>Download 1080p MP4</strong></a></sub>
 </p>
 
 > **Why "Vera"?** — From Latin ***vera*** (*true, verified, faithful*). In customer support, sounding fluent is not enough: every answer must stay grounded in **verified store policies and real-time order state**, and every monetary action must pass through a **deterministic approval &amp; idempotency ledger** with seamless human handoff when judgment is required.
