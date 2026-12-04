@@ -28,7 +28,10 @@
     "retrying": "Retrying...",
     "none": "None",
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "themeLight": "Light mode",
+    "themeDark": "Dark mode",
+    "toggleTheme": "Switch theme"
   },
   "nav": {
     "inbox": "Inbox",
@@ -51,7 +54,9 @@
     "logout": "Sign Out",
     "storeDefault": "Flagship",
     "switchStore": "Switch Store / Workspace",
-    "guide": "Guide"
+    "guide": "Guide",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar"
   },
   "onboarding": {
     "title": "Vera Quick-Start Guide",

@@ -35,7 +35,7 @@ export function Tooltip({
         <span
           role="tooltip"
           className={cn(
-            'pointer-events-none absolute z-50 whitespace-nowrap rounded-md bg-zinc-900 px-2 py-1 text-[10px] font-medium text-white shadow-md',
+            'pointer-events-none absolute z-50 whitespace-nowrap rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] px-2 py-1 text-[10px] font-medium text-white shadow-md',
             pos,
           )}
         >
@@ -52,7 +52,7 @@ export function InfoHint({ text, className }: { text: string; className?: string
       <span
         tabIndex={0}
         aria-label={text}
-        className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-zinc-300 text-[10px] font-medium text-zinc-500 hover:border-zinc-500 hover:text-zinc-800"
+        className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-[var(--input)] text-[10px] font-medium text-[var(--muted-foreground)] hover:border-zinc-500 hover:text-[var(--foreground)]"
       >
         ?
       </span>

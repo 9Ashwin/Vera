@@ -15,23 +15,23 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'flex shrink-0 flex-col border-b border-[var(--vera-border-hairline)] bg-white px-4 md:min-h-[var(--vera-topbar-height)] md:flex-row md:items-center md:justify-between md:gap-4 md:px-6',
+        'flex shrink-0 flex-col border-b border-[var(--border)] bg-[var(--background)] px-4 md:min-h-[var(--workspace-topbar-height)] md:flex-row md:items-center md:justify-between md:gap-4 md:px-6',
         className,
       )}
     >
-      <div className="flex min-w-0 items-center justify-between gap-3 py-3 md:justify-start md:gap-6 md:py-0">
-        <h1 className="shrink-0 text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
+      <div className="flex min-w-0 items-center justify-between gap-3 py-2.5 md:justify-start md:gap-6 md:py-0">
+        <h1 className="shrink-0 text-[15px] font-semibold tracking-[-0.015em] text-[var(--foreground)]">
           {title}
         </h1>
         {tabs && <div className="hidden min-w-0 md:block">{tabs}</div>}
-        {actions && <div className="flex shrink-0 items-center gap-2 md:hidden">{actions}</div>}
+        {actions && <div className="flex shrink-0 items-center gap-1.5 md:hidden">{actions}</div>}
       </div>
       {tabs && (
-        <div className="-mx-4 border-t border-[var(--vera-border-hairline)] px-4 md:hidden">
+        <div className="-mx-4 border-t border-[var(--border)] px-4 md:hidden">
           {tabs}
         </div>
       )}
-      {actions && <div className="hidden shrink-0 items-center gap-2 py-2 md:flex">{actions}</div>}
+      {actions && <div className="hidden shrink-0 items-center gap-1.5 py-2 md:flex">{actions}</div>}
     </header>
   )
 }
@@ -47,7 +47,7 @@ export function SettingsGroup({
     <div
       data-slot="settings-group"
       className={cn(
-        'divide-y divide-[var(--vera-border-hairline)] overflow-hidden rounded-[var(--vera-panel-radius)] border border-[var(--vera-border-hairline)] bg-white',
+        'divide-y divide-[var(--border)] overflow-hidden rounded-[var(--vera-panel-radius)] border border-[var(--border)] bg-[var(--card)]',
         className,
       )}
     >
@@ -76,9 +76,9 @@ export function SettingsRow({
     >
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
-          <div className="text-[14px] font-medium text-[#0F172A]">{title}</div>
+          <div className="text-[13.5px] font-medium text-[var(--foreground)]">{title}</div>
           {description && (
-            <div className="mt-0.5 text-[13px] leading-relaxed text-[#475569]">{description}</div>
+            <div className="mt-0.5 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">{description}</div>
           )}
         </div>
         {control && <div className="shrink-0">{control}</div>}
@@ -105,8 +105,8 @@ export function SectionBlock({
     <section className={cn('py-6 first:pt-0', className)}>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">{title}</h2>
-          {description && <p className="mt-1 text-[13px] text-[#475569]">{description}</p>}
+          <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-[var(--foreground)]">{title}</h2>
+          {description && <p className="mt-1 text-[13px] text-[var(--muted-foreground)]">{description}</p>}
         </div>
         {action}
       </div>
@@ -127,7 +127,7 @@ export function Separator({
       role="separator"
       aria-orientation={orientation}
       className={cn(
-        'shrink-0 bg-[var(--vera-border-hairline)]',
+        'shrink-0 bg-[var(--border)]',
         orientation === 'horizontal' ? 'h-px w-full' : 'h-full w-px',
         className,
       )}

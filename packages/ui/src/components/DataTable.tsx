@@ -11,7 +11,7 @@ export function Table({
   return (
     <div
       className={cn(
-        'w-full overflow-x-auto rounded-[var(--vera-panel-radius)] border border-[var(--vera-border-hairline)] bg-white',
+        'w-full overflow-x-auto rounded-[var(--vera-panel-radius)] border border-[var(--border)] bg-[var(--card)]',
         className,
       )}
     >
@@ -30,7 +30,7 @@ export function TableHead({
   return (
     <thead
       className={cn(
-        'border-b border-[var(--vera-border-hairline)] bg-[#F8FAFC] text-[13px] text-[#475569]',
+        'border-b border-[var(--border)] bg-[var(--secondary)] text-[12px] text-[var(--muted-foreground)]',
         className,
       )}
     >
@@ -46,7 +46,7 @@ export function TableBody({
   children: ReactNode
   className?: string
 }) {
-  return <tbody className={cn('divide-y divide-[var(--vera-border-hairline)]', className)}>{children}</tbody>
+  return <tbody className={cn('divide-y divide-[var(--border)]', className)}>{children}</tbody>
 }
 
 export function TableRow({
@@ -62,7 +62,7 @@ export function TableRow({
     <tr
       onClick={onClick}
       className={cn(
-        'transition-colors duration-150 ease-out hover:bg-[#F8FAFC]',
+        'transition-colors duration-150 ease-out hover:bg-[var(--accent)]',
         onClick && 'cursor-pointer',
         className,
       )}
@@ -89,5 +89,5 @@ export function TableCell({
   children?: ReactNode
   className?: string
 }) {
-  return <td className={cn('px-4 py-3 text-[#0F172A]', className)}>{children}</td>
+  return <td className={cn('px-4 py-3 text-[var(--foreground)]', className)}>{children}</td>
 }

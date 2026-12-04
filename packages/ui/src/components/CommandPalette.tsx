@@ -90,7 +90,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-zinc-950/25 px-4 pt-[14vh] backdrop-blur-[3px]"
+      className="vera-backdrop fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
@@ -101,19 +101,19 @@ export function CommandPalette({
         aria-label={ariaLabel}
         className="vera-glass-dialog w-full max-w-[540px] overflow-hidden rounded-2xl"
       >
-        <div className="flex items-center gap-2.5 border-b border-zinc-200/70 px-4 py-3">
+        <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-4 py-3">
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={placeholder}
-            className="min-w-0 flex-1 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none"
+            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
           />
           <Kbd>Esc</Kbd>
         </div>
         <div className="max-h-[340px] overflow-y-auto p-1.5">
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-xs text-zinc-400">{emptyText}</div>
+            <div className="py-10 text-center text-xs text-[var(--muted-foreground)]">{emptyText}</div>
           ) : (
             filtered.map((item, idx) => {
               const selected = idx === activeIdx
@@ -127,22 +127,24 @@ export function CommandPalette({
                     item.onSelect()
                   }}
                   className={cn(
-                    'flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors',
-                    selected ? 'bg-zinc-900/[0.06] text-zinc-950' : 'text-zinc-700',
+                    'flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors',
+                    selected
+                      ? 'bg-[var(--accent)] text-[var(--foreground)]'
+                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
                   )}
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    {item.icon && <span className="shrink-0 text-zinc-400">{item.icon}</span>}
+                    {item.icon && <span className="shrink-0 text-[var(--muted-foreground)]">{item.icon}</span>}
                     <div className="min-w-0">
-                      <div className="truncate text-xs font-medium">{item.label}</div>
+                      <div className="truncate text-xs font-medium text-[var(--foreground)]">{item.label}</div>
                       {item.hint && (
-                        <div className="truncate text-[11px] text-zinc-400">{item.hint}</div>
+                        <div className="truncate text-[11px] text-[var(--muted-foreground)]">{item.hint}</div>
                       )}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     {item.group && (
-                      <span className="text-[10px] text-zinc-400">{item.group}</span>
+                      <span className="text-[10px] text-[var(--muted-foreground)]">{item.group}</span>
                     )}
                     {item.shortcut && <Kbd>{item.shortcut}</Kbd>}
                   </div>
@@ -151,7 +153,7 @@ export function CommandPalette({
             })
           )}
         </div>
-        <div className="flex items-center justify-between border-t border-zinc-100 bg-zinc-50/70 px-4 py-2 text-[10px] text-zinc-400">
+        <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--secondary)] px-4 py-2 text-[10px] text-[var(--muted-foreground)]">
           <span>{footerNavHint}</span>
           <span>{footerShortcutHint}</span>
         </div>

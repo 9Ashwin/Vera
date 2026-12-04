@@ -9,23 +9,23 @@ const STATUS_META: Record<
 > = {
   ai_handling: {
     label: 'AI 接待中',
-    dot: 'bg-emerald-500',
-    text: 'text-[#475569]',
+    dot: 'bg-[var(--success)]',
+    text: 'text-[var(--muted-foreground)]',
   },
   awaiting_approval: {
     label: '待审批',
-    dot: 'bg-amber-500',
-    text: 'text-amber-700',
+    dot: 'bg-[var(--warning)]',
+    text: 'text-[var(--warning-foreground)]',
   },
   human_handling: {
     label: '人工处理中',
-    dot: 'bg-[#2563EB]',
-    text: 'text-[#1D4ED8]',
+    dot: 'bg-[var(--primary)]',
+    text: 'text-[var(--primary)]',
   },
   resolved: {
     label: '已解决',
-    dot: 'bg-emerald-500',
-    text: 'text-emerald-700',
+    dot: 'bg-[var(--success)]',
+    text: 'text-[var(--success-foreground)]',
   },
 }
 

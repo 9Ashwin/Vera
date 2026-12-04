@@ -51,18 +51,18 @@ export function DropdownMenu({
                 item.onSelect()
               }}
               className={cn(
-                'flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors disabled:pointer-events-none disabled:opacity-40',
+                'flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors disabled:pointer-events-none disabled:opacity-40',
                 item.danger
-                  ? 'text-rose-600 hover:bg-rose-50'
-                  : 'text-zinc-700 hover:bg-zinc-900/[0.05] hover:text-zinc-950',
+                  ? 'text-[var(--error-foreground)] hover:bg-[var(--error-surface)]'
+                  : 'text-[var(--foreground)] hover:bg-[var(--accent)]',
               )}
             >
               <span className="flex min-w-0 items-center gap-2">
-                {item.icon && <span className="shrink-0 opacity-75">{item.icon}</span>}
+                {item.icon && <span className="shrink-0 text-[var(--muted-foreground)]">{item.icon}</span>}
                 <span className="truncate">{item.label}</span>
               </span>
               {item.shortcut && (
-                <span className="shrink-0 text-[10px] text-zinc-400">{item.shortcut}</span>
+                <span className="shrink-0 text-[10px] text-[var(--muted-foreground)]">{item.shortcut}</span>
               )}
             </button>
           ))}

@@ -132,19 +132,19 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
   }
 
   const categoryBadge = (cat: string) => {
-    if (cat === 'read_only') return { label: t('agents.toolReadOnly'), cls: 'bg-emerald-50 text-emerald-700' }
-    if (cat === 'approval_guarded') return { label: t('agents.toolApproval'), cls: 'bg-amber-50 text-amber-700' }
-    return { label: t('agents.toolHandoff'), cls: 'bg-[#EFF6FF] text-[#1D4ED8]' }
+    if (cat === 'read_only') return { label: t('agents.toolReadOnly'), cls: 'bg-[var(--success-surface)] text-[var(--success-foreground)]' }
+    if (cat === 'approval_guarded') return { label: t('agents.toolApproval'), cls: 'bg-[var(--warning-surface)] text-[var(--warning-foreground)]' }
+    return { label: t('agents.toolHandoff'), cls: 'bg-[var(--primary)]/10 text-[var(--primary)]' }
   }
 
   return (
     <section className="space-y-5 py-6">
       {/* Explicit Zero-Sandbox Architecture Boundary Banner */}
-      <div className="flex items-start gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF]/60 px-4 py-3 text-xs">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
+      <div className="flex items-start gap-3 rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-3 text-xs">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--primary)]" />
         <div>
-          <div className="font-semibold text-[#0F172A]">{t('agents.boundaryTitle')}</div>
-          <p className="mt-0.5 leading-relaxed text-[#475569]">{t('agents.boundaryDesc')}</p>
+          <div className="font-semibold text-[var(--foreground)]">{t('agents.boundaryTitle')}</div>
+          <p className="mt-0.5 leading-relaxed text-[var(--muted-foreground)]">{t('agents.boundaryDesc')}</p>
         </div>
       </div>
 
@@ -154,7 +154,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
           <button
             type="button"
             onClick={openNew}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:brightness-105"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('agents.newProfile')}
@@ -166,16 +166,16 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
       {editing && (
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="space-y-4 rounded-2xl border border-zinc-200 bg-[#FAFAFA]/70 p-5 text-xs"
+          className="space-y-4 rounded-2xl border border-[var(--border)] bg-[#FAFAFA]/70 p-5 text-xs"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-zinc-900">
+            <h3 className="text-sm font-semibold text-[var(--foreground)]">
               {profiles.some((p) => p.slug === slug) ? t('agents.editProfile') : t('agents.newProfile')}
             </h3>
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-200/60 hover:text-zinc-700"
+              className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]/85"
             >
               <X className="h-4 w-4" />
             </button>
@@ -183,44 +183,44 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-medium text-zinc-700">{t('agents.slug')}</label>
+              <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('agents.slug')}</label>
               <input
                 required
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
                 placeholder={t('agents.slugPlaceholder')}
-                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs focus:border-zinc-400 focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 font-mono text-xs focus:border-[var(--ring)] focus:outline-none"
               />
             </div>
             <div>
-              <label className="mb-1 block font-medium text-zinc-700">{t('agents.name')}</label>
+              <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('agents.name')}</label>
               <input
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('agents.namePlaceholder')}
-                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs focus:border-zinc-400 focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs focus:border-[var(--ring)] focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block font-medium text-zinc-700">{t('agents.description')}</label>
+            <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('agents.description')}</label>
             <input
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t('agents.descriptionPlaceholder')}
-              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs focus:border-zinc-400 focus:outline-none"
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs focus:border-[var(--ring)] focus:outline-none"
             />
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-medium text-zinc-700">{t('agents.skillGroup')}</label>
+              <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('agents.skillGroup')}</label>
               <select
                 value={skillGroupSlug}
                 onChange={(e) => setSkillGroupSlug(e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs focus:border-zinc-400 focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs focus:border-[var(--ring)] focus:outline-none"
               >
                 {skillGroups.length > 0 ? (
                   skillGroups.map((sg) => (
@@ -238,20 +238,20 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-medium text-zinc-700">{t('agents.maxTurns')}</label>
+              <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('agents.maxTurns')}</label>
               <input
                 type="number"
                 min={1}
                 max={30}
                 value={maxTurns}
                 onChange={(e) => setMaxTurns(Number(e.target.value) || 10)}
-                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs tabular-nums focus:border-zinc-400 focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs tabular-nums focus:border-[var(--ring)] focus:outline-none"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block font-medium text-zinc-700">{t('agents.allowedTools')}</label>
+            <label className="mb-1.5 block font-medium text-[var(--foreground)]/85">{t('agents.allowedTools')}</label>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {toolCatalog.map((tool) => {
                 const checked = allowedTools.includes(tool.name)
@@ -260,24 +260,24 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                   <label
                     key={tool.name}
                     className={cn(
-                      'flex cursor-pointer items-start gap-2.5 rounded-xl border bg-white p-2.5 transition-colors',
-                      checked ? 'border-zinc-900/60 bg-zinc-50/60' : 'border-zinc-200/80 opacity-70',
+                      'flex cursor-pointer items-start gap-2.5 rounded-xl border bg-[var(--card)] p-2.5 transition-colors',
+                      checked ? 'border-[var(--primary)]/60 bg-[var(--secondary)]/60' : 'border-[var(--border)] opacity-70',
                     )}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleTool(tool.name)}
-                      className="mt-0.5 rounded border-zinc-300"
+                      className="mt-0.5 rounded border-[var(--input)]"
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono font-semibold text-zinc-900">{tool.name}</span>
+                        <span className="font-mono font-semibold text-[var(--foreground)]">{tool.name}</span>
                         <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-medium', badge.cls)}>
                           {badge.label}
                         </span>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-zinc-500">{tool.description}</div>
+                      <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{tool.description}</div>
                     </div>
                   </label>
                 )
@@ -286,7 +286,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
           </div>
 
           <div>
-            <label className="mb-1 block font-medium text-zinc-700">{t('agents.handoffTriggers')}</label>
+            <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('agents.handoffTriggers')}</label>
             <TagsInput
               value={handoffTriggers}
               onChange={setHandoffTriggers}
@@ -295,28 +295,28 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
           </div>
 
           <div>
-            <label className="mb-1 block font-medium text-zinc-700">{t('agents.systemPrompt')}</label>
+            <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('agents.systemPrompt')}</label>
             <textarea
               rows={3}
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
               placeholder={t('agents.systemPromptPlaceholder')}
-              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs leading-relaxed focus:border-zinc-400 focus:outline-none"
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex items-center gap-5">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-zinc-700">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[var(--foreground)]/85">
                 <Switch checked={enabled} onCheckedChange={setEnabled} ariaLabel={t('agents.enabled')} />
                 {t('agents.enabled')}
               </label>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-zinc-700">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[var(--foreground)]/85">
                 <input
                   type="checkbox"
                   checked={isDefault}
                   onChange={(e) => setIsDefault(e.target.checked)}
-                  className="rounded border-zinc-300"
+                  className="rounded border-[var(--input)]"
                 />
                 {t('agents.isDefault')}
               </label>
@@ -325,14 +325,14 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
               <button
                 type="button"
                 onClick={() => setEditing(false)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
+                className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
               >
                 {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={saving || !slug.trim() || !name.trim()}
-                className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E293B] disabled:opacity-40"
+                className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-105 disabled:opacity-40"
               >
                 {saving ? t('settings.saving') : t('agents.saveProfile')}
               </button>
@@ -342,38 +342,38 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
       )}
 
       {/* Profile List */}
-      <div className="divide-y divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-white">
+      <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)]">
         {profiles.map((p) => (
           <div key={p.id} className="flex items-start justify-between gap-4 p-4">
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Bot className="h-4 w-4 text-[#2563EB]" />
-                <span className="text-sm font-semibold text-[#0F172A]">{p.name}</span>
-                <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 font-mono text-[11px] text-[#475569]">
+                <Bot className="h-4 w-4 text-[var(--primary)]" />
+                <span className="text-sm font-semibold text-[var(--foreground)]">{p.name}</span>
+                <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
                   {p.slug}
                 </span>
                 {p.skill_group_slug && (
-                  <span className="rounded bg-[#EFF6FF] px-1.5 py-0.5 text-[11px] font-medium text-[#1D4ED8]">
+                  <span className="rounded bg-[var(--primary)]/10 px-1.5 py-0.5 text-[11px] font-medium text-[var(--primary)]">
                     {p.skill_group_slug}
                   </span>
                 )}
                 {p.is_default && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-foreground)]">
                     {t('agents.defaultBadge')}
                   </span>
                 )}
                 {!p.enabled && (
-                  <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                  <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">
                     {t('agents.disabledBadge')}
                   </span>
                 )}
               </div>
-              {p.description && <p className="text-xs leading-relaxed text-zinc-600">{p.description}</p>}
-              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-zinc-500">
-                <span className="rounded-md bg-zinc-50 px-2 py-0.5 ring-1 ring-zinc-200/70">
+              {p.description && <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">{p.description}</p>}
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                <span className="rounded-md bg-[var(--secondary)] px-2 py-0.5 ring-1 ring-[var(--border)]">
                   {t('agents.toolsCount', { count: p.allowed_tools.length })}
                 </span>
-                <span className="rounded-md bg-zinc-50 px-2 py-0.5 ring-1 ring-zinc-200/70">
+                <span className="rounded-md bg-[var(--secondary)] px-2 py-0.5 ring-1 ring-[var(--border)]">
                   {t('agents.turnsBadge', { count: p.max_turns_before_handoff })}
                 </span>
                 {p.handoff_triggers.length > 0 && (
@@ -389,7 +389,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                 <button
                   type="button"
                   onClick={() => openEdit(p)}
-                  className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-800"
+                  className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
                   title={t('agents.editProfile')}
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -398,7 +398,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                   <button
                     type="button"
                     onClick={() => void handleDelete(p)}
-                    className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                    className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-[var(--error-foreground)]"
                     title={t('common.delete')}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

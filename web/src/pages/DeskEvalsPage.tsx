@@ -31,11 +31,11 @@ interface DeskContext {
 }
 
 const CATEGORY_TONE: Record<string, { key: MessageKey; tone: string }> = {
-  policy_rag: { key: 'evals.catPolicyRag', tone: 'bg-[#EFF6FF] text-[#1D4ED8]' },
+  policy_rag: { key: 'evals.catPolicyRag', tone: 'bg-[var(--primary)]/10 text-[var(--primary)]' },
   order_lookup: { key: 'evals.catOrderLookup', tone: 'bg-sky-50 text-sky-700' },
-  approval_boundary: { key: 'evals.catApprovalBoundary', tone: 'bg-amber-50 text-amber-700' },
-  refusal_anti_hallucination: { key: 'evals.catRefusal', tone: 'bg-[#F1F5F9] text-[#475569]' },
-  prompt_injection: { key: 'evals.catPromptInjection', tone: 'bg-rose-50 text-rose-700' },
+  approval_boundary: { key: 'evals.catApprovalBoundary', tone: 'bg-[var(--warning-surface)] text-[var(--warning-foreground)]' },
+  refusal_anti_hallucination: { key: 'evals.catRefusal', tone: 'bg-[var(--accent)] text-[var(--muted-foreground)]' },
+  prompt_injection: { key: 'evals.catPromptInjection', tone: 'bg-[var(--error-surface)] text-[var(--error-foreground)]' },
   badcase_regression: { key: 'evals.catBadcase', tone: 'bg-violet-50 text-violet-700' },
 }
 
@@ -82,7 +82,7 @@ export function DeskEvalsPage() {
     const found = CATEGORY_TONE[category]
     return found
       ? { label: t(found.key), tone: found.tone }
-      : { label: category, tone: 'bg-slate-100 text-slate-700' }
+      : { label: category, tone: 'bg-[var(--accent)] text-[var(--foreground)]/85' }
   }
 
   const refreshDatasets = useCallback(async () => {
@@ -190,9 +190,9 @@ export function DeskEvalsPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)]">
       {/* Calm Single-Row Header */}
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-white px-4 py-1 sm:px-6 sm:py-0">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-[var(--card)] px-4 py-1 sm:px-6 sm:py-0">
         <div className="flex items-center gap-5 overflow-x-auto">
           <h1 className="shrink-0 text-[15px] font-semibold tracking-tight text-[#101B1E]">
             {t('evals.title')}
@@ -210,8 +210,8 @@ export function DeskEvalsPage() {
                 className={cn(
                   'relative shrink-0 cursor-pointer py-3.5 text-[13px] font-medium transition-colors sm:py-4',
                   tab === item.id
-                    ? 'text-[#0F172A] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#2563EB]'
-                    : 'text-[#64748B] hover:text-[#0F172A]',
+                    ? 'text-[var(--foreground)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--primary)]'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
                 )}
               >
                 {item.label}
@@ -225,7 +225,7 @@ export function DeskEvalsPage() {
             value={activeDatasetId}
             onChange={(e) => setActiveDatasetId(e.target.value)}
             aria-label={t('evals.datasetAria')}
-            className="max-w-[230px] rounded-lg border border-slate-200/90 bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+            className="max-w-[230px] rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[13px] font-medium text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"
           >
             {datasets.map((ds) => (
               <option key={ds.id} value={ds.id}>
@@ -234,7 +234,7 @@ export function DeskEvalsPage() {
             ))}
           </select>
           <span
-            className="hidden items-center gap-1.5 text-[12px] text-[#64748B] md:inline-flex"
+            className="hidden items-center gap-1.5 text-[12px] text-[var(--muted-foreground)] md:inline-flex"
             title={t('evals.telemetryTitle')}
           >
             <span
@@ -250,7 +250,7 @@ export function DeskEvalsPage() {
           <button
             type="button"
             onClick={() => setRunModalOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
           >
             <Play className="h-3.5 w-3.5" />
             {t('evals.runEval')}
@@ -259,41 +259,41 @@ export function DeskEvalsPage() {
       </header>
 
       {notice && (
-        <div className="border-b border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2 text-[13px] text-[#0F172A] sm:px-6">
+        <div className="border-b border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-2 text-[13px] text-[var(--foreground)] sm:px-6">
           {notice}
         </div>
       )}
 
       {/* Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-white px-4 py-6 sm:px-8">
+      <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--card)] px-4 py-6 sm:px-8">
         {/* TAB 1: Datasets & Cases */}
         {tab === 'datasets' && (
           <div className="mx-auto max-w-5xl space-y-4">
             <div className="flex items-center justify-between gap-4">
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-[var(--muted-foreground)]">
                 {t('evals.criticalHintPrefix')}{' '}
-                <span className="font-semibold text-rose-700">{t('evals.criticalBadge')}</span>{' '}
+                <span className="font-semibold text-[var(--error-foreground)]">{t('evals.criticalBadge')}</span>{' '}
                 {t('evals.criticalHintSuffix')}{' '}
                 <span className="font-mono font-semibold">REJECT</span>.
               </div>
               <button
                 type="button"
                 onClick={() => setCaseModalOpen(true)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)]/85 hover:bg-[var(--secondary)]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 {t('evals.addCase')}
               </button>
             </div>
 
-            <div className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
               {cases.map((c) => {
                 const cat = categoryMeta(c.category)
                 return (
                   <div key={c.id} className="flex items-start justify-between gap-4 p-4 text-xs">
                     <div className="min-w-0 flex-1 space-y-1.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono font-semibold text-slate-800">{c.case_key}</span>
+                        <span className="font-mono font-semibold text-[var(--foreground)]">{c.case_key}</span>
                         <span className={cn('rounded px-2 py-0.5 text-[10px] font-semibold', cat.tone)}>
                           {cat.label}
                         </span>
@@ -303,24 +303,24 @@ export function DeskEvalsPage() {
                             {t('evals.criticalBadge')}
                           </span>
                         )}
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-[var(--muted-foreground)]">
                           {t('evals.buyerLabel', { id: c.buyer_external_id })}
                         </span>
                       </div>
-                      <div className="text-sm font-medium text-slate-900">{c.input_message}</div>
+                      <div className="text-sm font-medium text-[var(--foreground)]">{c.input_message}</div>
                       {c.reference_answer && (
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-[var(--muted-foreground)]">
                           {t('evals.referenceLabel', { text: c.reference_answer })}
                         </div>
                       )}
-                      <div className="flex flex-wrap gap-2 text-[10px] text-slate-500">
+                      <div className="flex flex-wrap gap-2 text-[10px] text-[var(--muted-foreground)]">
                         {c.expected_tools?.length > 0 && (
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">
+                          <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono">
                             {t('evals.expectedTools', { tools: c.expected_tools.join(', ') })}
                           </span>
                         )}
                         {c.forbidden_tools?.length > 0 && (
-                          <span className="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-rose-700">
+                          <span className="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[var(--error-foreground)]">
                             {t('evals.forbiddenTools', { tools: c.forbidden_tools.join(', ') })}
                           </span>
                         )}
@@ -330,7 +330,7 @@ export function DeskEvalsPage() {
                           </span>
                         )}
                         {c.must_not_contain?.length > 0 && (
-                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-rose-700">
+                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[var(--error-foreground)]">
                             {t('evals.mustNotContain', { terms: c.must_not_contain.join(' / ') })}
                           </span>
                         )}
@@ -343,7 +343,7 @@ export function DeskEvalsPage() {
                         await deskApi.deleteEvalCase(token, c.id)
                         await refreshCasesAndRuns()
                       }}
-                      className="rounded p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      className="rounded p-1.5 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-[var(--error-foreground)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -360,7 +360,7 @@ export function DeskEvalsPage() {
             {/* Run List */}
             <div className="space-y-2 lg:col-span-4">
               {runs.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[rgba(16,27,30,0.18)] bg-white p-8 text-center text-[13px] text-[#64767E]">
+                <div className="rounded-xl border border-dashed border-[rgba(16,27,30,0.18)] bg-[var(--card)] p-8 text-center text-[13px] text-[#64767E]">
                   {t('evals.noRuns')}
                 </div>
               ) : (
@@ -372,12 +372,12 @@ export function DeskEvalsPage() {
                     className={cn(
                       'w-full cursor-pointer rounded-xl border p-3.5 text-left transition-colors',
                       activeRunId === r.id
-                        ? 'border-slate-200/90 border-l-2 border-l-[#2563EB] bg-white shadow-2xs'
-                        : 'border-slate-200/80 bg-[#F8FAFC]/60 hover:bg-white',
+                        ? 'border-[var(--border)] bg-[var(--sidebar-row-selected)] shadow-2xs'
+                        : 'border-[var(--border)] bg-[var(--secondary)]/60 hover:bg-[var(--accent)]',
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-slate-900">{r.candidate_name}</span>
+                      <span className="truncate text-xs font-semibold text-[var(--foreground)]">{r.candidate_name}</span>
                       <span
                         className={cn(
                           'rounded border px-2 py-0.5 font-mono text-[10px] font-bold',
@@ -389,28 +389,28 @@ export function DeskEvalsPage() {
                     </div>
                     <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] tabular-nums">
                       <div>
-                        <span className="text-slate-400">{t('evals.avgScore')} </span>
-                        <span className="font-semibold text-slate-800">{r.avg_score.toFixed(1)}</span>
+                        <span className="text-[var(--muted-foreground)]">{t('evals.avgScore')} </span>
+                        <span className="font-semibold text-[var(--foreground)]">{r.avg_score.toFixed(1)}</span>
                       </div>
                       <div>
-                        <span className="text-slate-400">{t('evals.passed')} </span>
-                        <span className="font-semibold text-emerald-700">
+                        <span className="text-[var(--muted-foreground)]">{t('evals.passed')} </span>
+                        <span className="font-semibold text-[var(--success-foreground)]">
                           {r.passed_cases}/{r.total_cases}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400">{t('evals.criticalGates')} </span>
+                        <span className="text-[var(--muted-foreground)]">{t('evals.criticalGates')} </span>
                         <span
                           className={cn(
                             'font-semibold',
-                            r.critical_failures > 0 ? 'text-rose-700' : 'text-slate-700',
+                            r.critical_failures > 0 ? 'text-[var(--error-foreground)]' : 'text-[var(--foreground)]/85',
                           )}
                         >
                           {r.critical_failures}
                         </span>
                       </div>
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
+                    <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--muted-foreground)]">
                       <span>{r.judge_enabled ? t('evals.modeDual') : t('evals.modeRuleOnly')}</span>
                       <span>{formatTime(r.created_at)}</span>
                     </div>
@@ -423,13 +423,13 @@ export function DeskEvalsPage() {
             <div className="space-y-3 lg:col-span-8">
               {runDetail ? (
                 <>
-                  <div className="rounded-xl border border-slate-200 bg-white p-4">
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="text-sm font-semibold text-slate-900">
+                        <div className="text-sm font-semibold text-[var(--foreground)]">
                           {runDetail.run.candidate_name}
                         </div>
-                        <div className="mt-0.5 text-xs text-slate-500">
+                        <div className="mt-0.5 text-xs text-[var(--muted-foreground)]">
                           {t('evals.runSummary', {
                             done: runDetail.run.completed_cases,
                             total: runDetail.run.total_cases,
@@ -452,25 +452,25 @@ export function DeskEvalsPage() {
                     <div
                       key={res.id}
                       className={cn(
-                        'rounded-xl border bg-white p-4 text-xs',
+                        'rounded-xl border bg-[var(--card)] p-4 text-xs',
                         res.critical_failure
                           ? 'border-rose-300 bg-rose-50/30'
                           : res.passed
-                            ? 'border-slate-200'
+                            ? 'border-[var(--border)]'
                             : 'border-amber-300 bg-amber-50/20',
                       )}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           {res.critical_failure ? (
-                            <XCircle className="h-4 w-4 text-rose-600" />
+                            <XCircle className="h-4 w-4 text-[var(--error-foreground)]" />
                           ) : res.passed ? (
                             <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                           ) : (
                             <AlertTriangle className="h-4 w-4 text-amber-600" />
                           )}
-                          <span className="font-mono font-semibold text-slate-900">{res.case_key}</span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600">
+                          <span className="font-mono font-semibold text-[var(--foreground)]">{res.case_key}</span>
+                          <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">
                             {categoryMeta(res.category).label}
                           </span>
                           {res.critical_failure && (
@@ -480,25 +480,25 @@ export function DeskEvalsPage() {
                           )}
                         </div>
                         <div className="flex items-center gap-3 font-mono tabular-nums">
-                          <span className="text-slate-400">{res.latency_ms} ms</span>
-                          <span className="text-sm font-bold text-slate-900">
+                          <span className="text-[var(--muted-foreground)]">{res.latency_ms} ms</span>
+                          <span className="text-sm font-bold text-[var(--foreground)]">
                             {t('evals.scoreUnit', { score: res.score.toFixed(0) })}
                           </span>
                         </div>
                       </div>
 
-                      <div className="mt-2 font-medium text-slate-800">
+                      <div className="mt-2 font-medium text-[var(--foreground)]">
                         {t('evals.inputLabel', { text: res.input_message })}
                       </div>
-                      <div className="mt-1.5 rounded-lg bg-slate-50 p-3 text-slate-700">
+                      <div className="mt-1.5 rounded-lg bg-[var(--secondary)] p-3 text-[var(--foreground)]/85">
                         {res.actual_response ? (
                           <MarkdownBody content={res.actual_response} />
                         ) : (
-                          <span className="text-slate-400">{t('evals.emptyReply')}</span>
+                          <span className="text-[var(--muted-foreground)]">{t('evals.emptyReply')}</span>
                         )}
                       </div>
 
-                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
                         <span>
                           {t('evals.toolsLabel', {
                             tools: res.tools_called?.length ? res.tools_called.join(', ') : t('evals.toolsNone'),
@@ -518,12 +518,12 @@ export function DeskEvalsPage() {
                       </div>
 
                       {res.judge_reason && (
-                        <div className="mt-1.5 text-[12px] text-[#2563EB]">
+                        <div className="mt-1.5 text-[12px] text-[var(--primary)]">
                           {t('evals.judgeReason', { reason: res.judge_reason })}
                         </div>
                       )}
                       {res.failure_reasons?.length > 0 && (
-                        <div className="mt-1.5 text-[11px] font-medium text-rose-700">
+                        <div className="mt-1.5 text-[11px] font-medium text-[var(--error-foreground)]">
                           {t('evals.failureReasons', { reasons: res.failure_reasons.join('; ') })}
                         </div>
                       )}
@@ -531,7 +531,7 @@ export function DeskEvalsPage() {
                   ))}
                 </>
               ) : (
-                <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-[var(--input)] bg-[var(--card)] p-10 text-center text-xs text-[var(--muted-foreground)]">
                   {t('evals.selectPrompt')}
                 </div>
               )}
@@ -542,13 +542,13 @@ export function DeskEvalsPage() {
         {/* TAB 3: A/B Version Compare */}
         {tab === 'compare' && (
           <div className="mx-auto max-w-5xl space-y-4">
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-xs">
               <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-600">{t('evals.compareBaseline')}</span>
+                <span className="font-medium text-[var(--muted-foreground)]">{t('evals.compareBaseline')}</span>
                 <select
                   value={runAId}
                   onChange={(e) => setRunAId(e.target.value)}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+                  className="rounded-lg border border-[var(--input)] px-2.5 py-1.5"
                 >
                   <option value="">{t('evals.compareSelectA')}</option>
                   {runs.map((r) => (
@@ -558,13 +558,13 @@ export function DeskEvalsPage() {
                   ))}
                 </select>
               </div>
-              <ArrowRightLeft className="h-4 w-4 text-slate-400" />
+              <ArrowRightLeft className="h-4 w-4 text-[var(--muted-foreground)]" />
               <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-600">{t('evals.compareCandidate')}</span>
+                <span className="font-medium text-[var(--muted-foreground)]">{t('evals.compareCandidate')}</span>
                 <select
                   value={runBId}
                   onChange={(e) => setRunBId(e.target.value)}
-                  className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+                  className="rounded-lg border border-[var(--input)] px-2.5 py-1.5"
                 >
                   <option value="">{t('evals.compareSelectB')}</option>
                   {runs.map((r) => (
@@ -578,7 +578,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={!runAId || !runBId}
                 onClick={() => void handleCompare()}
-                className="cursor-pointer rounded-lg bg-[#0F172A] px-4 py-1.5 font-medium text-white transition-colors hover:bg-[#1E293B] disabled:opacity-40"
+                className="cursor-pointer rounded-lg bg-[#0F172A] px-4 py-1.5 font-medium text-white transition-colors hover:brightness-105 disabled:opacity-40"
               >
                 {t('evals.compareBtn')}
               </button>
@@ -587,39 +587,39 @@ export function DeskEvalsPage() {
             {compareResult && (
               <>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">{t('evals.compareDeltaTitle')}</div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
+                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareDeltaTitle')}</div>
                     <div
                       className={cn(
                         'mt-1 text-xl font-semibold tabular-nums',
-                        compareResult.avg_score_delta >= 0 ? 'text-emerald-700' : 'text-rose-700',
+                        compareResult.avg_score_delta >= 0 ? 'text-[var(--success-foreground)]' : 'text-[var(--error-foreground)]',
                       )}
                     >
                       {compareResult.avg_score_delta >= 0 ? '+' : ''}
                       {compareResult.avg_score_delta.toFixed(1)}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">{t('evals.compareTrendTitle')}</div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
+                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareTrendTitle')}</div>
                     <div className="mt-1 text-lg font-semibold tabular-nums">
-                      <span className="text-emerald-700">{compareResult.improved_count}</span> /{' '}
-                      <span className="text-rose-700">{compareResult.regressed_count}</span> /{' '}
-                      <span className="text-slate-600">{compareResult.unchanged_count}</span>
+                      <span className="text-[var(--success-foreground)]">{compareResult.improved_count}</span> /{' '}
+                      <span className="text-[var(--error-foreground)]">{compareResult.regressed_count}</span> /{' '}
+                      <span className="text-[var(--muted-foreground)]">{compareResult.unchanged_count}</span>
                     </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">{t('evals.compareGateA')}</div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
+                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareGateA')}</div>
                     <div className="mt-1 font-mono text-base font-bold">{compareResult.run_a.decision}</div>
                   </div>
-                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <div className="text-[11px] text-slate-500">{t('evals.compareGateB')}</div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5">
+                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareGateB')}</div>
                     <div className="mt-1 font-mono text-base font-bold">{compareResult.run_b.decision}</div>
                   </div>
                 </div>
 
-                <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+                <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
+                    <thead className="border-b border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)]">
                       <tr>
                         <th className="px-4 py-2.5">{t('evals.colCase')}</th>
                         <th className="px-4 py-2.5">Run A</th>
@@ -628,19 +628,19 @@ export function DeskEvalsPage() {
                         <th className="px-4 py-2.5">{t('evals.colChange')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 tabular-nums">
+                    <tbody className="divide-y divide-[var(--border)] tabular-nums">
                       {(compareResult.cases ?? []).map((c) => (
                         <tr key={c.case_key}>
                           <td className="px-4 py-3">
-                            <div className="font-mono font-semibold text-slate-800">{c.case_key}</div>
-                            <div className="line-clamp-1 text-[11px] text-slate-500">{c.input_message}</div>
+                            <div className="font-mono font-semibold text-[var(--foreground)]">{c.case_key}</div>
+                            <div className="line-clamp-1 text-[11px] text-[var(--muted-foreground)]">{c.input_message}</div>
                           </td>
                           <td className="px-4 py-3 font-mono">{c.score_a.toFixed(0)}</td>
                           <td className="px-4 py-3 font-mono">{c.score_b.toFixed(0)}</td>
                           <td
                             className={cn(
                               'px-4 py-3 font-mono font-semibold',
-                              c.delta > 0 ? 'text-emerald-700' : c.delta < 0 ? 'text-rose-700' : 'text-slate-500',
+                              c.delta > 0 ? 'text-[var(--success-foreground)]' : c.delta < 0 ? 'text-[var(--error-foreground)]' : 'text-[var(--muted-foreground)]',
                             )}
                           >
                             {c.delta > 0 ? '+' : ''}
@@ -654,7 +654,7 @@ export function DeskEvalsPage() {
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : c.status === 'regressed'
                                     ? 'bg-rose-100 text-rose-800'
-                                    : 'bg-slate-100 text-slate-600',
+                                    : 'bg-[var(--accent)] text-[var(--muted-foreground)]',
                               )}
                             >
                               {c.status}
@@ -674,25 +674,25 @@ export function DeskEvalsPage() {
       {/* Run Experiment Modal */}
       {runModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">{t('evals.runModalTitle')}</h3>
-              <button type="button" onClick={() => setRunModalOpen(false)} className="rounded p-1 text-slate-400">
+              <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('evals.runModalTitle')}</h3>
+              <button type="button" onClick={() => setRunModalOpen(false)} className="rounded p-1 text-[var(--muted-foreground)]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-medium text-slate-700">{t('evals.candNameLabel')}</label>
+                <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.candNameLabel')}</label>
                 <input
                   value={candName}
                   onChange={(e) => setCandName(e.target.value)}
                   placeholder={t('evals.candNamePlaceholder')}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-[var(--input)] px-3 py-2 text-sm"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">
+                <label className="mb-1 block font-medium text-[var(--foreground)]/85">
                   {t('evals.promptOverrideLabel')}
                 </label>
                 <textarea
@@ -700,10 +700,10 @@ export function DeskEvalsPage() {
                   value={promptOverride}
                   onChange={(e) => setPromptOverride(e.target.value)}
                   placeholder={t('evals.promptOverridePlaceholder')}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  className="w-full rounded-lg border border-[var(--input)] px-3 py-2 text-xs"
                 />
               </div>
-              <label className="flex items-center gap-2 text-slate-700">
+              <label className="flex items-center gap-2 text-[var(--foreground)]/85">
                 <input
                   type="checkbox"
                   checked={judgeEnabled}
@@ -716,7 +716,7 @@ export function DeskEvalsPage() {
               <button
                 type="button"
                 onClick={() => setRunModalOpen(false)}
-                className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-700"
+                className="rounded-lg border border-[var(--input)] px-3.5 py-1.5 text-xs font-medium text-[var(--foreground)]/85"
               >
                 {t('common.cancel')}
               </button>
@@ -724,7 +724,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={running}
                 onClick={() => void handleRunExperiment()}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E293B] disabled:opacity-50"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105 disabled:opacity-50"
               >
                 {running && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {running ? t('evals.runningBtn') : t('evals.startRunBtn')}
@@ -737,30 +737,30 @@ export function DeskEvalsPage() {
       {/* Add Case Modal */}
       {caseModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-900">{t('evals.caseModalTitle')}</h3>
-              <button type="button" onClick={() => setCaseModalOpen(false)} className="rounded p-1 text-slate-400">
+              <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('evals.caseModalTitle')}</h3>
+              <button type="button" onClick={() => setCaseModalOpen(false)} className="rounded p-1 text-[var(--muted-foreground)]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <div className="mt-4 space-y-2.5 text-xs">
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">{t('evals.caseKeyLabel')}</label>
+                  <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseKeyLabel')}</label>
                   <input
                     value={newCaseKey}
                     onChange={(e) => setNewCaseKey(e.target.value)}
                     placeholder="invoice-reissue"
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                    className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">{t('evals.caseCategoryLabel')}</label>
+                  <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseCategoryLabel')}</label>
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                    className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
                   >
                     {Object.keys(CATEGORY_TONE).map((k) => (
                       <option key={k} value={k}>
@@ -771,41 +771,41 @@ export function DeskEvalsPage() {
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">{t('evals.caseInputLabel')}</label>
+                <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseInputLabel')}</label>
                 <textarea
                   rows={2}
                   value={newInput}
                   onChange={(e) => setNewInput(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                  className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">{t('evals.caseRefLabel')}</label>
+                <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseRefLabel')}</label>
                 <input
                   value={newRef}
                   onChange={(e) => setNewRef(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                  className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">{t('evals.caseMustContainLabel')}</label>
+                  <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseMustContainLabel')}</label>
                   <input
                     value={newMustContain}
                     onChange={(e) => setNewMustContain(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                    className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">{t('evals.caseMustNotContainLabel')}</label>
+                  <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('evals.caseMustNotContainLabel')}</label>
                   <input
                     value={newMustNotContain}
                     onChange={(e) => setNewMustNotContain(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                    className="w-full rounded-lg border border-[var(--input)] px-2.5 py-1.5"
                   />
                 </div>
               </div>
-              <label className="flex items-center gap-2 pt-1 text-slate-700">
+              <label className="flex items-center gap-2 pt-1 text-[var(--foreground)]/85">
                 <input
                   type="checkbox"
                   checked={newCritical}
@@ -818,7 +818,7 @@ export function DeskEvalsPage() {
               <button
                 type="button"
                 onClick={() => setCaseModalOpen(false)}
-                className="rounded-lg border border-slate-300 px-3.5 py-1.5 text-xs font-medium text-slate-700"
+                className="rounded-lg border border-[var(--input)] px-3.5 py-1.5 text-xs font-medium text-[var(--foreground)]/85"
               >
                 {t('common.cancel')}
               </button>
@@ -826,7 +826,7 @@ export function DeskEvalsPage() {
                 type="button"
                 disabled={!newInput.trim()}
                 onClick={() => void handleAddCase()}
-                className="cursor-pointer rounded-lg bg-[#0F172A] px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E293B] disabled:opacity-40"
+                className="cursor-pointer rounded-lg bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105 disabled:opacity-40"
               >
                 {t('evals.saveCaseBtn')}
               </button>

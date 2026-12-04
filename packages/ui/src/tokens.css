@@ -1,71 +1,171 @@
 :root {
-  /* Swiss Gallery Light surfaces */
-  --vera-surface-canvas: #FFFFFF;
-  --vera-surface-sheet: #FFFFFF;
-  --vera-surface-chrome: #F8F9FB;
-  --vera-surface-subtle: #F1F5F9;
-  --vera-surface-elevated: rgba(255, 255, 255, 0.96);
+  color-scheme: light;
 
-  /* Cool Alabaster sidebar & navigation chrome */
-  --vera-rail-bg: #F8F9FB;
-  --vera-rail-hover: rgba(15, 23, 42, 0.04);
-  --vera-rail-active: #FFFFFF;
-  --vera-rail-border: rgba(15, 23, 42, 0.08);
-  --vera-rail-ink: #0F172A;
-  --vera-rail-muted: #475569;
+  /* Authentic T3 Code Light Palette (Zinc-25 canvas, Zinc-50 sidebar, Crisp Royal Indigo primary) */
+  --radius: 0.5rem;
+  --background: oklch(99.2% 0 0);
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: oklch(0.488 0.217 264);
+  --primary-hex: #4355e8;
+  --primary-foreground: #ffffff;
+  --secondary: #fafafa;
+  --secondary-foreground: #27272a;
+  --muted: #fafafa;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --border: #e4e4e7;
+  --input: #d4d4d8;
+  --ring: var(--primary);
 
-  /* Crisp hairline & control borders */
-  --vera-border-hairline: rgba(15, 23, 42, 0.08);
-  --vera-border-control: rgba(15, 23, 42, 0.15);
-  --vera-border-strong: rgba(15, 23, 42, 0.25);
+  /* Quiet neutral user turn surface */
+  --message-surface: color-mix(in srgb, #e4e4e7 55%, #f4f4f5);
+  --message-foreground: var(--foreground);
 
-  /* Obsidian Graphite ink scale (WCAG AA >= 4.5:1) */
-  --vera-ink-primary: #0F172A;
-  --vera-ink-secondary: #475569;
-  --vera-ink-muted: #64748B;
+  /* Sidebar hierarchy */
+  --sidebar: #fafafa;
+  --sidebar-foreground: #18181b;
+  --sidebar-muted-foreground: #71717a;
+  --sidebar-border: #e4e4e7;
+  --sidebar-row-hover: #fcfcfd;
+  --sidebar-row-selected: #ffffff;
+  --surface-raised: #ffffff;
+  --code-background: #f4f4f5;
 
-  /* Interaction overlays */
-  --vera-overlay-hover: rgba(15, 23, 42, 0.04);
-  --vera-overlay-active: rgba(15, 23, 42, 0.08);
+  /* Semantic statuses */
+  --success: #10b981;
+  --success-foreground: #047857;
+  --success-surface: color-mix(in srgb, var(--success) 10%, transparent);
+  --warning: #f59e0b;
+  --warning-foreground: #b45309;
+  --warning-surface: color-mix(in srgb, var(--warning) 10%, transparent);
+  --error: #ef4444;
+  --error-foreground: #b91c1c;
+  --error-surface: color-mix(in srgb, var(--error) 10%, transparent);
+  --destructive: var(--error);
+  --destructive-foreground: var(--error-foreground);
+  --info: var(--primary);
+  --info-foreground: var(--primary);
 
-  /* Deliberate brand accent: Precision Cobalt */
-  --vera-accent: #2563EB;
-  --vera-accent-hover: #1D4ED8;
-  --vera-accent-tint: #EFF6FF;
-  --vera-accent-border: #BFDBFE;
-  --vera-focus-ring: rgba(37, 99, 235, 0.24);
-
-  /* Semantic status signals (reserved for real status states) */
-  --vera-success: #059669;
-  --vera-warning: #D97706;
-  --vera-danger: #E11D48;
-  --vera-info: #2563EB;
+  /* Glass, shadow & layout metrics */
+  --glass-blur: 12px;
+  --glass-opacity: 82%;
+  --glass-saturation: 1.14;
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%), 0 10px 28px -14px rgb(0 0 0 / 10%);
+  --workspace-topbar-height: 52px;
+  --workspace-titlebar-scroll-fade-height: 1.5rem;
+  --chat-content-max-width: 46rem;
+  --app-scrollbar-width: 6px;
+  --app-scrollbar-thumb: rgb(217 217 217);
+  --app-scrollbar-thumb-hover: rgb(191 191 191);
 
   /* Typography */
-  --vera-font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --text-heading: 1.125rem;
+  --vera-font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Plus Jakarta Sans", "PingFang SC", "Hiragino Sans GB", system-ui, sans-serif;
+  --vera-font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --text-heading: 1.0625rem;
   --text-body: 0.875rem;
   --text-sm: 0.8125rem;
-
-  /* Frosted floating surfaces */
-  --vera-glass-blur: 14px;
-  --vera-glass-saturation: 1.15;
 
   /* Compact semantic geometry */
   --vera-control-radius: 0.5rem;
   --vera-panel-radius: 0.75rem;
   --vera-dialog-radius: 1rem;
-  --vera-topbar-height: 56px;
+  --vera-topbar-height: 52px;
 
-  /* Calibrated ease-out motion timings */
+  /* Motion */
   --vera-motion-fast: 140ms;
   --vera-motion-normal: 180ms;
   --vera-motion-slow: 220ms;
-  --vera-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --vera-motion-ease: cubic-bezier(0.32, 0.72, 0, 1);
 
-  /* Density scale (overridden by [data-density="compact"]) */
+  /* Density scale */
   --vera-density-row-py: 0.875rem;
   --vera-density-row-px: 1rem;
+
+  /* Legacy aliases mapped to T3 Code semantic tokens */
+  --vera-surface-canvas: var(--background);
+  --vera-surface-sheet: var(--card);
+  --vera-surface-chrome: var(--sidebar);
+  --vera-surface-subtle: var(--accent);
+  --vera-surface-elevated: color-mix(in srgb, var(--card) 96%, transparent);
+  --vera-rail-bg: var(--sidebar);
+  --vera-rail-hover: var(--sidebar-row-hover);
+  --vera-rail-active: var(--sidebar-row-selected);
+  --vera-rail-border: var(--sidebar-border);
+  --vera-rail-ink: var(--sidebar-foreground);
+  --vera-rail-muted: var(--sidebar-muted-foreground);
+  --vera-border-hairline: var(--border);
+  --vera-border-control: var(--input);
+  --vera-border-strong: color-mix(in srgb, var(--foreground) 24%, transparent);
+  --vera-ink-primary: var(--foreground);
+  --vera-ink-secondary: var(--muted-foreground);
+  --vera-ink-muted: var(--muted-foreground);
+  --vera-overlay-hover: var(--accent);
+  --vera-overlay-active: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --vera-accent: var(--primary);
+  --vera-accent-hover: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+  --vera-accent-tint: color-mix(in srgb, var(--primary) 10%, transparent);
+  --vera-accent-border: color-mix(in srgb, var(--primary) 28%, transparent);
+  --vera-focus-ring: color-mix(in srgb, var(--primary) 26%, transparent);
+  --vera-success: var(--success);
+  --vera-warning: var(--warning);
+  --vera-danger: var(--error);
+  --vera-info: var(--primary);
+  --vera-glass-blur: var(--glass-blur);
+  --vera-glass-saturation: var(--glass-saturation);
+}
+
+html.dark {
+  color-scheme: dark;
+
+  /* Authentic T3 Code True-Black OLED Dark Palette */
+  --background: #000000;
+  --foreground: #f5f5f5;
+  --card: color-mix(in srgb, #0a0a0a 97%, #ffffff);
+  --card-foreground: #f5f5f5;
+  --popover: #0f0f10;
+  --popover-foreground: #f5f5f5;
+  --primary: oklch(0.571 0.21 264);
+  --primary-hex: #5b6ef5;
+  --primary-foreground: #ffffff;
+  --secondary: rgba(255, 255, 255, 0.03);
+  --secondary-foreground: #f5f5f5;
+  --muted: rgba(255, 255, 255, 0.03);
+  --muted-foreground: #a1a1aa;
+  --accent: rgba(255, 255, 255, 0.04);
+  --accent-foreground: #f5f5f5;
+  --border: rgba(255, 255, 255, 0.08);
+  --input: rgba(255, 255, 255, 0.11);
+
+  --message-surface: color-mix(in srgb, #0a0a0a 92%, #ffffff);
+  --message-foreground: #f5f5f5;
+
+  --sidebar: #0f0f10;
+  --sidebar-foreground: #f5f5f5;
+  --sidebar-muted-foreground: #a1a1aa;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-row-hover: rgba(255, 255, 255, 0.04);
+  --sidebar-row-selected: rgba(255, 255, 255, 0.06);
+  --surface-raised: #0f0f10;
+  --code-background: rgba(255, 255, 255, 0.06);
+
+  --success-foreground: #34d399;
+  --success-surface: rgba(16, 185, 129, 0.14);
+  --warning-foreground: #fbbf24;
+  --warning-surface: rgba(245, 158, 11, 0.14);
+  --error: color-mix(in srgb, #ef4444 90%, #ffffff);
+  --error-foreground: #f87171;
+  --error-surface: rgba(239, 68, 68, 0.16);
+
+  --glass-blur: 16px;
+  --glass-saturation: 1.08;
+  --shadow-composer: 0 14px 32px -18px rgb(0 0 0 / 78%);
+  --app-scrollbar-thumb: rgb(255 255 255 / 36%);
+  --app-scrollbar-thumb-hover: rgb(255 255 255 / 48%);
 }
 
 :root[data-density='compact'] {
@@ -115,33 +215,146 @@
   }
 }
 
-.vera-glass-popover {
-  background: rgba(255, 255, 255, 0.94);
-  -webkit-backdrop-filter: blur(var(--vera-glass-blur)) saturate(var(--vera-glass-saturation));
-  backdrop-filter: blur(var(--vera-glass-blur)) saturate(var(--vera-glass-saturation));
-  border: 1px solid var(--vera-border-hairline);
+@keyframes live-tool-shine {
+  from {
+    background-position:
+      -4.5rem 0,
+      0 0;
+  }
+  to {
+    background-position:
+      calc(100% + 4.5rem) 0,
+      0 0;
+  }
+}
+
+/* T3 Code signature glass utilities */
+.surface-glass {
+  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+}
+
+.composer-glass {
+  background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid rgb(0 0 0 / 8%);
+  box-shadow: var(--shadow-composer);
+}
+
+html.dark .composer-glass {
+  background: color-mix(in srgb, var(--surface-raised) 86%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.05),
-    0 12px 32px -4px rgba(15, 23, 42, 0.12);
+    inset 0 1px rgb(255 255 255 / 4%),
+    var(--shadow-composer);
+}
+
+.topbar-scroll-fade {
+  -webkit-mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0%,
+      rgb(0 0 0 / 12%) 12%,
+      rgb(0 0 0 / 34%) 28%,
+      rgb(0 0 0 / 64%) 48%,
+      rgb(0 0 0 / 88%) 72%,
+      black 100%
+    ),
+    linear-gradient(black, black),
+    linear-gradient(black, black);
+  -webkit-mask-position: top, bottom, right;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size:
+    100% calc(var(--workspace-titlebar-scroll-fade-height) + 1px),
+    100% calc(100% - var(--workspace-titlebar-scroll-fade-height)),
+    var(--app-scrollbar-width) 100%;
+  mask-image:
+    linear-gradient(
+      to bottom,
+      transparent 0%,
+      rgb(0 0 0 / 12%) 12%,
+      rgb(0 0 0 / 34%) 28%,
+      rgb(0 0 0 / 64%) 48%,
+      rgb(0 0 0 / 88%) 72%,
+      black 100%
+    ),
+    linear-gradient(black, black),
+    linear-gradient(black, black);
+  mask-position: top, bottom, right;
+  mask-repeat: no-repeat;
+  mask-size:
+    100% calc(var(--workspace-titlebar-scroll-fade-height) + 1px),
+    100% calc(100% - var(--workspace-titlebar-scroll-fade-height)),
+    var(--app-scrollbar-width) 100%;
+}
+
+.live-tool-shine {
+  color: var(--muted-foreground);
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .live-tool-shine {
+    color: transparent;
+    background-image:
+      linear-gradient(to right, transparent, var(--foreground), transparent),
+      linear-gradient(var(--muted-foreground), var(--muted-foreground));
+    background-size:
+      4.5rem 100%,
+      100% 100%;
+    background-repeat: no-repeat;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation: live-tool-shine 2.2s steps(30) infinite;
+  }
+}
+
+.vera-glass-popover {
+  background: color-mix(in srgb, var(--popover) 92%, transparent);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  border: 1px solid var(--border);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 6%),
+    0 12px 32px -4px rgb(0 0 0 / 12%);
   animation: vera-pop-in var(--vera-motion-fast) var(--vera-motion-ease) both;
 }
 
-.vera-glass-dialog {
-  background: rgba(255, 255, 255, 0.97);
-  -webkit-backdrop-filter: blur(18px) saturate(var(--vera-glass-saturation));
-  backdrop-filter: blur(18px) saturate(var(--vera-glass-saturation));
-  border: 1px solid var(--vera-border-hairline);
+html.dark .vera-glass-popover {
+  border-color: rgba(255, 255, 255, 0.09);
   box-shadow:
-    0 2px 6px rgba(15, 23, 42, 0.06),
-    0 24px 48px -12px rgba(15, 23, 42, 0.18);
+    inset 0 1px rgb(255 255 255 / 4%),
+    0 16px 40px -10px rgb(0 0 0 / 80%);
+}
+
+.vera-glass-dialog {
+  background: color-mix(in srgb, var(--popover) 95%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(var(--glass-saturation));
+  backdrop-filter: blur(18px) saturate(var(--glass-saturation));
+  border: 1px solid var(--border);
+  box-shadow:
+    0 2px 6px rgb(0 0 0 / 6%),
+    0 24px 64px -20px rgb(0 0 0 / 22%);
   animation: vera-pop-in var(--vera-motion-normal) var(--vera-motion-ease) both;
 }
 
+html.dark .vera-glass-dialog {
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 4%),
+    0 24px 72px -20px rgb(0 0 0 / 92%);
+}
+
 .vera-backdrop {
-  background: rgba(15, 23, 42, 0.28);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
+  background: color-mix(in srgb, var(--background) 60%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   animation: vera-fade-in var(--vera-motion-fast) ease-out both;
+}
+
+html.dark .vera-backdrop {
+  background: rgb(0 0 0 / 68%);
 }
 
 .vera-drawer-right {

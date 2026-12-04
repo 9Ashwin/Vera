@@ -165,7 +165,7 @@ export const TimelineMinimap = memo(function TimelineMinimap({
                     ? 'bg-zinc-900'
                     : isActive
                       ? 'bg-zinc-600'
-                      : 'bg-zinc-300/90 group-hover:bg-zinc-500',
+                      : 'bg-zinc-300/90 group-hover:bg-[var(--secondary)]0',
                 )}
               />
             </button>
@@ -180,14 +180,14 @@ export const TimelineMinimap = memo(function TimelineMinimap({
           className="vera-glass-popover pointer-events-none absolute left-9 z-30 w-80 -translate-y-1/2 rounded-2xl px-3.5 py-2.5 transition-[top] duration-100 ease-out"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-[13px] font-semibold text-zinc-950">
+            <span className="truncate text-[13px] font-semibold text-[var(--foreground)]">
               {previewTurn.userText}
             </span>
-            <span className="shrink-0 text-[10px] text-zinc-400 tabular-nums">
+            <span className="shrink-0 text-[10px] text-[var(--muted-foreground)] tabular-nums">
               {formatTime(previewTurn.createdAt)}
             </span>
           </div>
-          <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-zinc-500">
+          <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-[var(--muted-foreground)]">
             {previewTurn.assistantText || resolvedNoReply}
           </p>
         </div>

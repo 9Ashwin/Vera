@@ -28,7 +28,10 @@
     "retrying": "重试中...",
     "none": "无",
     "yes": "是",
-    "no": "否"
+    "no": "否",
+    "themeLight": "浅色模式",
+    "themeDark": "深色模式",
+    "toggleTheme": "切换深浅主题"
   },
   "nav": {
     "inbox": "会话",
@@ -51,7 +54,9 @@
     "logout": "退出登录",
     "storeDefault": "旗舰店",
     "switchStore": "切换店铺 / 工作空间",
-    "guide": "引导"
+    "guide": "引导",
+    "collapseSidebar": "收起侧边栏",
+    "expandSidebar": "展开侧边栏"
   },
   "onboarding": {
     "title": "Vera 快速上手向导",

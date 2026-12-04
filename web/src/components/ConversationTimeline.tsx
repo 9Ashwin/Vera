@@ -66,10 +66,10 @@ export function isDifferentDay(prevIso?: string, currIso?: string): boolean {
 
 export function TimelineDayDivider({ label }: { label: string }) {
   return (
-    <div className="flex items-center gap-3 py-1 text-[11px] text-zinc-400 select-none">
-      <span aria-hidden="true" className="h-px flex-1 bg-zinc-200/70" />
+    <div className="flex items-center gap-3 py-1.5 text-[11px] text-[var(--muted-foreground)] select-none">
+      <span aria-hidden="true" className="h-px flex-1 bg-[var(--border)]" />
       <span className="font-medium">{label}</span>
-      <span aria-hidden="true" className="h-px flex-1 bg-zinc-200/70" />
+      <span aria-hidden="true" className="h-px flex-1 bg-[var(--border)]" />
     </div>
   )
 }
@@ -219,6 +219,7 @@ function stepIcon(name: string) {
   return Wrench
 }
 
+/** T3 Code borderless WorkLogRow disclosure for assistant verification steps. */
 export function AssistantWorkLog({
   toolSteps,
   reasoning,
@@ -236,57 +237,66 @@ export function AssistantWorkLog({
   const hasReasoning = Boolean(reasoning && reasoning.trim())
   if (steps.length === 0 && !hasReasoning) return null
 
-  const summaryLabel = buildWorkSummaryTitle(steps, locale)
+  const running = steps.find((s) => s.status === 'running')
+  const summaryLabel = running
+    ? getToolStepLabel(running, locale, true)
+    : buildWorkSummaryTitle(steps, locale)
 
   return (
-    <div className="mb-2">
+    <div className="mb-1.5">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="group inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200/90 bg-[#F8FAFC] px-2.5 py-1 text-[11px] font-medium text-[#475569] transition-colors hover:border-[#BFDBFE] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+        className="group inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-md py-0.5 text-[12.5px] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40"
       >
-        <Sparkles className="h-3 w-3 text-[#2563EB]" />
-        <span>{summaryLabel}</span>
+        {running ? (
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--primary)]" />
+        ) : (
+          <Sparkles className="h-3.5 w-3.5 shrink-0 opacity-75 transition-opacity group-hover:opacity-100" />
+        )}
+        <span className={cn('truncate', running && 'live-tool-shine')}>{summaryLabel}</span>
         {typeof latencyMs === 'number' && latencyMs > 0 && (
-          <span className="font-normal text-[#64748B] tabular-nums">
+          <span className="shrink-0 text-[11px] opacity-70 tabular-nums">
             · {(latencyMs / 1000).toFixed(1)}s
           </span>
         )}
         <ChevronRight
           className={cn(
-            'h-3 w-3 text-[#64748B] transition-transform duration-150',
+            'h-3 w-3 shrink-0 opacity-60 transition-transform duration-150',
             open && 'rotate-90',
           )}
         />
       </button>
 
       {open && (
-        <div className="mt-2 ml-2 space-y-2 border-l border-slate-200 pl-3.5 text-[11px]">
+        <div className="mt-1.5 ml-1.5 space-y-1.5 border-l border-[var(--border)] pl-3.5 text-[12px]">
           {steps.map((s, idx) => {
             const key = (s.name || s.tool || '').trim()
             const label = getToolStepLabel(s, locale)
             const Icon = stepIcon(key)
             const detail = s.summary || s.target
             return (
-              <div key={s.call_id || idx} className="flex items-start justify-between gap-3">
+              <div key={s.call_id || idx} className="flex items-start justify-between gap-3 py-0.5">
                 <div className="flex min-w-0 items-start gap-2">
                   {s.status === 'running' ? (
-                    <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[#2563EB]" />
+                    <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-[var(--primary)]" />
                   ) : (
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
                   )}
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-medium text-zinc-700">
-                      <Icon className="h-3 w-3 shrink-0 text-zinc-400" />
+                    <div className="flex items-center gap-1.5 font-medium text-[var(--foreground)]">
+                      <Icon className="h-3 w-3 shrink-0 text-[var(--muted-foreground)]" />
                       <span>{label}</span>
                     </div>
                     {detail && (
-                      <div className="mt-0.5 truncate text-[11px] text-zinc-500">{detail}</div>
+                      <div className="mt-0.5 truncate text-[11px] text-[var(--muted-foreground)]">
+                        {detail}
+                      </div>
                     )}
                   </div>
                 </div>
                 {typeof s.duration_ms === 'number' && s.duration_ms > 0 && (
-                  <span className="shrink-0 font-mono text-[10px] text-zinc-400 tabular-nums">
+                  <span className="shrink-0 font-mono text-[10px] text-[var(--muted-foreground)] tabular-nums">
                     {s.duration_ms} ms
                   </span>
                 )}
@@ -294,7 +304,7 @@ export function AssistantWorkLog({
             )
           })}
           {hasReasoning && (
-            <p className="whitespace-pre-wrap pt-0.5 leading-relaxed text-zinc-500">
+            <p className="whitespace-pre-wrap pt-0.5 text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">
               {reasoning!.trim()}
             </p>
           )}
@@ -339,14 +349,14 @@ export function MessageCopyButton({
       title={label}
       aria-label={label}
       className={cn(
-        'inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-zinc-400 transition hover:bg-zinc-900/[0.05] hover:text-zinc-700 active:scale-[0.96]',
+        'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] active:scale-[0.96]',
         className,
       )}
     >
       {copied ? (
         <>
-          <Check className="h-3 w-3 text-emerald-600" />
-          <span className="text-emerald-700">{label}</span>
+          <Check className="h-3 w-3 text-[var(--success)]" />
+          <span className="text-[var(--success-foreground)]">{label}</span>
         </>
       ) : (
         <Copy className="h-3 w-3" />
@@ -387,12 +397,12 @@ export function MessageMetaBar({
               type="button"
               onClick={() => onSelectCitation?.(c)}
               title={locale === 'en' ? 'Click to view cited policy excerpt' : '点击查看引用政策原文'}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-[#F1F5F9] px-2 py-0.5 text-[11px] font-medium text-[#475569] transition-colors hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--input)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
             >
-              <BookOpen className="h-2.5 w-2.5 text-zinc-400" />
+              <BookOpen className="h-2.5 w-2.5 opacity-70" />
               <span>{c.title}</span>
               {typeof c.score === 'number' && (
-                <span className="font-mono text-[9px] text-zinc-400 tabular-nums">
+                <span className="font-mono text-[9px] opacity-60 tabular-nums">
                   {c.score.toFixed(2)}
                 </span>
               )}
@@ -402,10 +412,12 @@ export function MessageMetaBar({
       )}
       <div className="flex items-center gap-1.5 opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 focus-within:opacity-100">
         {createdAt && (
-          <span className="text-[10px] text-zinc-400 tabular-nums">{formatTime(createdAt)}</span>
+          <span className="text-[10.5px] text-[var(--muted-foreground)] tabular-nums">
+            {formatTime(createdAt)}
+          </span>
         )}
         {typeof latencyMs === 'number' && latencyMs > 0 && (
-          <span className="text-[10px] text-zinc-300 tabular-nums">
+          <span className="text-[10.5px] text-[var(--muted-foreground)] opacity-70 tabular-nums">
             · {(latencyMs / 1000).toFixed(1)}s
           </span>
         )}
@@ -429,7 +441,7 @@ export function ScrollToBottomButton({
       <button
         type="button"
         onClick={onClick}
-        className="vera-glass-popover pointer-events-auto inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium text-zinc-700 transition hover:text-zinc-950 active:scale-[0.97]"
+        className="vera-glass-popover pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)] active:scale-[0.97]"
       >
         <ArrowDown className="h-3 w-3" />
         {locale === 'en' ? 'Back to latest' : '回到底部'}

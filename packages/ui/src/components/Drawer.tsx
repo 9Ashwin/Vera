@@ -41,26 +41,26 @@ export function Drawer({
         aria-modal="true"
         aria-label={title || 'Panel'}
         className={cn(
-          'flex h-full w-full max-w-md flex-col bg-white shadow-2xl',
+          'flex h-full w-full max-w-md flex-col bg-[var(--card)] text-[var(--foreground)] shadow-2xl',
           side === 'right'
-            ? 'vera-drawer-right border-l border-zinc-200/80'
-            : 'vera-drawer-left border-r border-zinc-200/80',
+            ? 'vera-drawer-right border-l border-[var(--border)]'
+            : 'vera-drawer-left border-r border-[var(--border)]',
           className,
         )}
       >
         {(title || description) && (
-          <div className="flex items-start justify-between gap-3 border-b border-zinc-200/70 px-5 py-4">
+          <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] px-5 py-4">
             <div className="min-w-0">
               {title && (
-                <h3 className="text-sm font-semibold tracking-tight text-zinc-950">{title}</h3>
+                <h3 className="text-sm font-semibold tracking-tight text-[var(--foreground)]">{title}</h3>
               )}
-              {description && <p className="mt-0.5 text-xs text-zinc-500">{description}</p>}
+              {description && <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{description}</p>}
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label={closeLabel}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-800"
+              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
             >
               ✕
             </button>
@@ -68,7 +68,7 @@ export function Drawer({
         )}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer && (
-          <div className="flex items-center justify-end gap-2 border-t border-zinc-200/70 px-5 py-3">
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
             {footer}
           </div>
         )}

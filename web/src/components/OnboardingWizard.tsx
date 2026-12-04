@@ -5,7 +5,6 @@ import {
   BookOpen,
   Bot,
   CheckCircle2,
-  Compass,
   FlaskConical,
   Settings,
   X,
@@ -137,36 +136,31 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t('onboarding.title')}>
-      {/* Clickable dim backdrop (when spotlight is active, the cutout ring casts the backdrop shadow) */}
-      {!rect && <div className="fixed inset-0 bg-zinc-950/40 backdrop-blur-[1px]" onClick={dismiss} />}
+      {!rect && <div className="vera-backdrop fixed inset-0" onClick={dismiss} />}
 
-      {/* Animated Spotlight Cutout Ring around Target Nav Element */}
       {rect && (
         <div
-          className="pointer-events-none fixed rounded-2xl ring-2 ring-[#2563EB] transition-[top,left,width,height] duration-200 ease-out"
+          className="pointer-events-none fixed rounded-2xl ring-2 ring-[var(--primary)] transition-[top,left,width,height] duration-200 ease-out"
           style={{
             top: rect.top,
             left: rect.left,
             width: rect.width,
             height: rect.height,
-            boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.36)',
+            boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.36)',
           }}
         />
       )}
 
-      {/* Floating Tour Popover anchored next to spotlighted element */}
       <div
-        className="fixed w-[420px] max-w-[calc(100vw-110px)] overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl transition-[top,left,opacity] duration-200 ease-out"
+        className="vera-glass-dialog fixed w-[420px] max-w-[calc(100vw-110px)] overflow-hidden rounded-2xl transition-[top,left,opacity] duration-200 ease-out"
         style={{ top: cardTop, left: cardLeft }}
       >
-        <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0F172A] text-white">
-              <Compass className="h-3.5 w-3.5" />
-            </div>
+            <img src="/icons/vera-icon.png" alt="Vera" className="h-7 w-7 shrink-0 object-contain" />
             <div>
-              <h2 className="text-[13px] font-semibold text-[#0F172A]">{t('onboarding.title')}</h2>
-              <p className="text-[11px] text-[#64748B]">
+              <h2 className="text-[13px] font-semibold text-[var(--foreground)]">{t('onboarding.title')}</h2>
+              <p className="text-[11px] text-[var(--muted-foreground)]">
                 {t('onboarding.stepCounter', { current: step + 1, total: steps.length })}
               </p>
             </div>
@@ -174,14 +168,14 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
           <button
             type="button"
             onClick={dismiss}
-            className="rounded-lg p-1 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+            className="cursor-pointer rounded-lg p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
             aria-label={t('onboarding.skip')}
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex gap-1 border-b border-slate-200/80 bg-[#F8FAFC] px-5 py-2">
+        <div className="flex gap-1 border-b border-[var(--border)] bg-[var(--secondary)] px-5 py-2">
           {steps.map((s, idx) => (
             <button
               key={s.id}
@@ -190,10 +184,10 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
               className={cn(
                 'flex-1 cursor-pointer rounded-full py-1 text-[11px] font-medium transition-colors',
                 idx === step
-                  ? 'bg-[#0F172A] text-white'
+                  ? 'bg-[var(--primary)] text-[var(--primary-foreground)]'
                   : idx < step
-                    ? 'bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]'
-                    : 'bg-[#F1F5F9] text-[#64748B] hover:text-[#0F172A]',
+                    ? 'bg-[var(--primary)]/12 text-[var(--primary)]'
+                    : 'bg-[var(--accent)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
               )}
             >
               {idx + 1}. {s.title}
@@ -203,19 +197,19 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
 
         <div className="px-5 py-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] text-[#2563EB]">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--primary)]/20 bg-[var(--primary)]/10 text-[var(--primary)]">
               <Icon className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold tracking-tight text-[#0F172A]">{current.title}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#475569]">{current.desc}</p>
+              <h3 className="text-sm font-semibold tracking-tight text-[var(--foreground)]">{current.title}</h3>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--muted-foreground)]">{current.desc}</p>
             </div>
           </div>
 
-          <ul className="mt-3.5 space-y-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
+          <ul className="mt-3.5 space-y-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3.5">
             {current.highlights.map((item) => (
-              <li key={item} className="flex items-start gap-2 text-xs text-[#0F172A]">
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
+              <li key={item} className="flex items-start gap-2 text-xs text-[var(--foreground)]">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
                 <span>{item}</span>
               </li>
             ))}
@@ -228,7 +222,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
                 dismiss()
                 navigate(current.route)
               }}
-              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[#2563EB] underline-offset-4 hover:text-[#1D4ED8] hover:underline"
+              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[var(--primary)] underline-offset-4 hover:underline"
             >
               {current.ctaLabel}
               <ArrowRight className="h-3.5 w-3.5" />
@@ -238,7 +232,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
                 href={visitorPortalUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs text-[#475569] underline-offset-4 hover:text-[#0F172A] hover:underline"
+                className="text-xs text-[var(--muted-foreground)] underline-offset-4 hover:text-[var(--foreground)] hover:underline"
               >
                 {t('onboarding.openVisitor')}
               </a>
@@ -246,11 +240,11 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
           </div>
         </div>
 
-        <div className="flex items-center justify-between border-t border-slate-200/80 bg-[#F8FAFC] px-5 py-3">
+        <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--secondary)] px-5 py-3">
           <button
             type="button"
             onClick={dismiss}
-            className="text-xs text-[#64748B] transition-colors hover:text-[#0F172A]"
+            className="cursor-pointer text-xs text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
           >
             {t('onboarding.skip')}
           </button>
@@ -259,7 +253,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
               <button
                 type="button"
                 onClick={() => setStep((s) => s - 1)}
-                className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9]"
+                className="cursor-pointer rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--accent)]"
               >
                 {t('onboarding.prev')}
               </button>
@@ -268,7 +262,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
               <button
                 type="button"
                 onClick={() => setStep((s) => s + 1)}
-                className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E293B]"
+                className="cursor-pointer rounded-lg bg-[var(--primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--primary-foreground)] transition-colors hover:brightness-105"
               >
                 {t('onboarding.next')}
               </button>
@@ -279,7 +273,7 @@ export function OnboardingWizard({ open, onClose, visitorPortalUrl }: Onboarding
                   dismiss()
                   navigate('/desk')
                 }}
-                className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#1E293B]"
+                className="cursor-pointer rounded-lg bg-[var(--primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--primary-foreground)] transition-colors hover:brightness-105"
               >
                 {t('onboarding.finish')}
               </button>

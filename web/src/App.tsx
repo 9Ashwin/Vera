@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { I18nProvider, useI18n } from '@/i18n'
+import { ThemeProvider } from '@/lib/theme'
 import { VisitorChatPage } from '@/pages/VisitorChatPage'
 import { DeskLoginPage } from '@/pages/DeskLoginPage'
 import { DeskInvitePage } from '@/pages/DeskInvitePage'
@@ -31,70 +32,57 @@ function TitleSync() {
 }
 
 export function App() {
-  if (APP_MODE === 'visitor') {
-    return (
-      <I18nProvider>
-        <TitleSync />
-        <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<VisitorChatPage />} />
-            <Route path="/chat" element={<VisitorChatPage />} />
-            <Route path="/embed" element={<VisitorChatPage embedMode />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </I18nProvider>
+  const routes =
+    APP_MODE === 'visitor' ? (
+      <Routes>
+        <Route path="/" element={<VisitorChatPage />} />
+        <Route path="/chat" element={<VisitorChatPage />} />
+        <Route path="/embed" element={<VisitorChatPage embedMode />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    ) : APP_MODE === 'desk' ? (
+      <Routes>
+        <Route path="/desk/login" element={<DeskLoginPage />} />
+        <Route path="/desk/invite" element={<DeskInvitePage />} />
+        <Route path="/desk" element={<DeskLayout />}>
+          <Route index element={<DeskWorkbenchPage />} />
+          <Route path="tickets" element={<DeskTicketsPage />} />
+          <Route path="approvals" element={<DeskApprovalsPage />} />
+          <Route path="knowledge" element={<DeskKnowledgePage />} />
+          <Route path="evals" element={<DeskEvalsPage />} />
+          <Route path="metrics" element={<DeskMetricsPage />} />
+          <Route path="runtime" element={<DeskRuntimePage />} />
+          <Route path="settings" element={<DeskSettingsPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/desk" replace />} />
+      </Routes>
+    ) : (
+      <Routes>
+        <Route path="/" element={<Navigate to="/chat" replace />} />
+        <Route path="/chat" element={<VisitorChatPage />} />
+        <Route path="/embed" element={<VisitorChatPage embedMode />} />
+        <Route path="/desk/login" element={<DeskLoginPage />} />
+        <Route path="/desk/invite" element={<DeskInvitePage />} />
+        <Route path="/desk" element={<DeskLayout />}>
+          <Route index element={<DeskWorkbenchPage />} />
+          <Route path="tickets" element={<DeskTicketsPage />} />
+          <Route path="approvals" element={<DeskApprovalsPage />} />
+          <Route path="knowledge" element={<DeskKnowledgePage />} />
+          <Route path="evals" element={<DeskEvalsPage />} />
+          <Route path="metrics" element={<DeskMetricsPage />} />
+          <Route path="runtime" element={<DeskRuntimePage />} />
+          <Route path="settings" element={<DeskSettingsPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/chat" replace />} />
+      </Routes>
     )
-  }
-
-  if (APP_MODE === 'desk') {
-    return (
-      <I18nProvider>
-        <TitleSync />
-        <BrowserRouter>
-          <Routes>
-            <Route path="/desk/login" element={<DeskLoginPage />} />
-            <Route path="/desk/invite" element={<DeskInvitePage />} />
-            <Route path="/desk" element={<DeskLayout />}>
-              <Route index element={<DeskWorkbenchPage />} />
-              <Route path="tickets" element={<DeskTicketsPage />} />
-              <Route path="approvals" element={<DeskApprovalsPage />} />
-              <Route path="knowledge" element={<DeskKnowledgePage />} />
-              <Route path="evals" element={<DeskEvalsPage />} />
-              <Route path="metrics" element={<DeskMetricsPage />} />
-              <Route path="runtime" element={<DeskRuntimePage />} />
-              <Route path="settings" element={<DeskSettingsPage />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/desk" replace />} />
-          </Routes>
-        </BrowserRouter>
-      </I18nProvider>
-    )
-  }
 
   return (
-    <I18nProvider>
-      <TitleSync />
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Navigate to="/chat" replace />} />
-          <Route path="/chat" element={<VisitorChatPage />} />
-          <Route path="/embed" element={<VisitorChatPage embedMode />} />
-          <Route path="/desk/login" element={<DeskLoginPage />} />
-          <Route path="/desk/invite" element={<DeskInvitePage />} />
-          <Route path="/desk" element={<DeskLayout />}>
-            <Route index element={<DeskWorkbenchPage />} />
-            <Route path="tickets" element={<DeskTicketsPage />} />
-            <Route path="approvals" element={<DeskApprovalsPage />} />
-            <Route path="knowledge" element={<DeskKnowledgePage />} />
-            <Route path="evals" element={<DeskEvalsPage />} />
-            <Route path="metrics" element={<DeskMetricsPage />} />
-            <Route path="runtime" element={<DeskRuntimePage />} />
-            <Route path="settings" element={<DeskSettingsPage />} />
-          </Route>
-          <Route path="*" element={<Navigate to="/chat" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </I18nProvider>
+    <ThemeProvider>
+      <I18nProvider>
+        <TitleSync />
+        <BrowserRouter>{routes}</BrowserRouter>
+      </I18nProvider>
+    </ThemeProvider>
   )
 }

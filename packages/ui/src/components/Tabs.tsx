@@ -19,7 +19,7 @@ export function UnderlineTabs<T extends string>({
   className?: string
 }) {
   return (
-    <div role="tablist" className={cn('flex items-center gap-6 overflow-x-auto', className)}>
+    <div role="tablist" className={cn('flex items-center gap-5 overflow-x-auto', className)}>
       {items.map((item) => {
         const active = item.id === value
         return (
@@ -30,10 +30,10 @@ export function UnderlineTabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(item.id)}
             className={cn(
-              'relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 py-4 text-[13px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:text-[#2563EB]',
+              'relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 py-3.5 text-[13px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:text-[var(--primary)]',
               active
-                ? 'text-[#0F172A] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#2563EB]'
-                : 'text-[#475569] hover:text-[#0F172A]',
+                ? 'text-[var(--foreground)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--primary)]'
+                : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
             )}
           >
             <span>{item.label}</span>
@@ -62,7 +62,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       className={cn(
-        'inline-flex items-center rounded-lg border border-[var(--vera-border-hairline)] bg-[#F1F5F9] p-0.5 text-[#475569]',
+        'inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--accent)] p-0.5 text-[var(--muted-foreground)]',
         className,
       )}
     >
@@ -76,11 +76,11 @@ export function SegmentedControl<T extends string>({
             aria-checked={active}
             onClick={() => onChange(item.id)}
             className={cn(
-              'cursor-pointer whitespace-nowrap rounded-md font-medium transition-[background-color,color,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
-              size === 'xs' ? 'px-2.5 py-1 text-[12px]' : 'px-3 py-1 text-[13px]',
+              'cursor-pointer whitespace-nowrap rounded-md font-medium transition-[background-color,color,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30',
+              size === 'xs' ? 'px-2.5 py-1 text-[12px]' : 'px-2.5 py-1 text-[12.5px]',
               active
-                ? 'bg-white text-[#0F172A] shadow-2xs ring-1 ring-slate-200/80'
-                : 'hover:text-[#0F172A]',
+                ? 'bg-[var(--sidebar-row-selected)] text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
+                : 'hover:text-[var(--foreground)]',
             )}
           >
             {item.label}

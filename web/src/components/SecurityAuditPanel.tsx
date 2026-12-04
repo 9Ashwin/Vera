@@ -137,17 +137,17 @@ export function SecurityAuditPanel({
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-base font-semibold tracking-tight text-zinc-950">{t('security.title')}</h2>
-        <p className="mt-1 text-xs text-zinc-500">{t('security.subtitle')}</p>
+        <h2 className="text-base font-semibold tracking-tight text-[var(--foreground)]">{t('security.title')}</h2>
+        <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('security.subtitle')}</p>
       </div>
 
       {/* Personal Password Change (all roles) */}
-      <form onSubmit={(e) => void handleChangePassword(e)} className="rounded-2xl border border-zinc-200/80 bg-white p-5 space-y-3.5">
+      <form onSubmit={(e) => void handleChangePassword(e)} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-3.5">
         <div className="flex items-center gap-2">
-          <Lock className="h-4 w-4 text-zinc-700" />
-          <h3 className="text-xs font-semibold text-zinc-900">{t('security.changePasswordTitle')}</h3>
+          <Lock className="h-4 w-4 text-[var(--foreground)]/85" />
+          <h3 className="text-xs font-semibold text-[var(--foreground)]">{t('security.changePasswordTitle')}</h3>
         </div>
-        <p className="text-[11px] text-zinc-500">{t('security.changePasswordDesc')}</p>
+        <p className="text-[11px] text-[var(--muted-foreground)]">{t('security.changePasswordDesc')}</p>
         <div className="grid gap-3 sm:grid-cols-3">
           <input
             type="password"
@@ -156,7 +156,7 @@ export function SecurityAuditPanel({
             value={curPw}
             onChange={(e) => setCurPw(e.target.value)}
             placeholder={t('security.currentPasswordPlaceholder')}
-            className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-zinc-400 focus:bg-white focus:outline-none"
+            className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
           />
           <input
             type="password"
@@ -166,7 +166,7 @@ export function SecurityAuditPanel({
             value={newPw}
             onChange={(e) => setNewPw(e.target.value)}
             placeholder={t('security.newPasswordPlaceholder')}
-            className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-zinc-400 focus:bg-white focus:outline-none"
+            className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
           />
           <input
             type="password"
@@ -176,13 +176,13 @@ export function SecurityAuditPanel({
             value={confirmPw}
             onChange={(e) => setConfirmPw(e.target.value)}
             placeholder={t('security.confirmPasswordPlaceholder')}
-            className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-zinc-400 focus:bg-white focus:outline-none"
+            className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
           />
         </div>
         <button
           type="submit"
           disabled={changingPw}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] px-4 py-2 text-xs font-medium text-white hover:brightness-105 disabled:opacity-50"
         >
           <Lock className="h-3.5 w-3.5" />
           {changingPw ? t('common.saving') : t('security.changePasswordSubmit')}
@@ -191,14 +191,14 @@ export function SecurityAuditPanel({
 
       {/* Owner-Only Workspace API Keys */}
       {isOwner && (
-        <div className="rounded-2xl border border-zinc-200/80 bg-white p-5 space-y-4">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <Key className="h-4 w-4 text-zinc-700" />
-                <h3 className="text-xs font-semibold text-zinc-900">{t('security.apiKeysTitle')}</h3>
+                <Key className="h-4 w-4 text-[var(--foreground)]/85" />
+                <h3 className="text-xs font-semibold text-[var(--foreground)]">{t('security.apiKeysTitle')}</h3>
               </div>
-              <p className="mt-0.5 text-[11px] text-zinc-500">{t('security.apiKeysDesc')}</p>
+              <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{t('security.apiKeysDesc')}</p>
             </div>
           </div>
 
@@ -206,7 +206,7 @@ export function SecurityAuditPanel({
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
               <div className="text-[11px] font-medium text-emerald-900">{t('security.apiKeyOnceHint')}</div>
               <div className="mt-2 flex items-center gap-2">
-                <code className="flex-1 overflow-x-auto rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-xs text-zinc-900 select-all">
+                <code className="flex-1 overflow-x-auto rounded-lg border border-emerald-200 bg-[var(--card)] px-2.5 py-1.5 font-mono text-xs text-[var(--foreground)] select-all">
                   {plainKey}
                 </code>
                 <button
@@ -228,34 +228,34 @@ export function SecurityAuditPanel({
               value={newKeyName}
               onChange={(e) => setNewKeyName(e.target.value)}
               placeholder={t('security.apiKeyNamePlaceholder')}
-              className="flex-1 rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs focus:border-zinc-400 focus:bg-white focus:outline-none"
+              className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
             />
             <button
               type="submit"
               disabled={creatingKey}
-              className="rounded-xl bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+              className="rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] px-4 py-2 text-xs font-medium text-white hover:brightness-105 disabled:opacity-50"
             >
               {t('security.apiKeyCreateBtn')}
             </button>
           </form>
 
           {apiKeys.length > 0 && (
-            <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-100">
+            <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
               {apiKeys.map((k) => (
                 <div key={k.id} className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-zinc-900">{k.name}</span>
-                      <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+                      <span className="font-medium text-[var(--foreground)]">{k.name}</span>
+                      <code className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted-foreground)]">
                         {k.key_prefix}…
                       </code>
                       {k.revoked_at && (
-                        <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] text-rose-600">
+                        <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] text-[var(--error-foreground)]">
                           {t('security.revokedBadge')}
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-zinc-400">
+                    <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                       {formatTime(k.created_at)}
                     </div>
                   </div>
@@ -263,7 +263,7 @@ export function SecurityAuditPanel({
                     <button
                       type="button"
                       onClick={() => void handleRevokeAPIKey(k.id)}
-                      className="rounded-lg border border-zinc-200 p-1.5 text-zinc-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                      className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted-foreground)] hover:border-rose-200 hover:bg-rose-50 hover:text-[var(--error-foreground)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -277,33 +277,33 @@ export function SecurityAuditPanel({
 
       {/* Admin+ Audit Logs */}
       {isAdmin && (
-        <div className="rounded-2xl border border-zinc-200/80 bg-white">
-          <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-3.5">
+        <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+          <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
             <div className="flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-zinc-700" />
-              <h3 className="text-xs font-semibold text-zinc-900">{t('security.auditTitle')}</h3>
+              <ShieldAlert className="h-4 w-4 text-[var(--foreground)]/85" />
+              <h3 className="text-xs font-semibold text-[var(--foreground)]">{t('security.auditTitle')}</h3>
             </div>
-            <span className="text-[11px] text-zinc-400">{t('security.auditCount', { count: auditLogs.length })}</span>
+            <span className="text-[11px] text-[var(--muted-foreground)]">{t('security.auditCount', { count: auditLogs.length })}</span>
           </div>
           {loadingLogs ? (
-            <div className="px-4 py-8 text-center text-xs text-zinc-400">{t('common.loading')}</div>
+            <div className="px-4 py-8 text-center text-xs text-[var(--muted-foreground)]">{t('common.loading')}</div>
           ) : auditLogs.length === 0 ? (
-            <div className="px-4 py-8 text-center text-xs text-zinc-400">{t('security.auditEmpty')}</div>
+            <div className="px-4 py-8 text-center text-xs text-[var(--muted-foreground)]">{t('security.auditEmpty')}</div>
           ) : (
-            <div className="max-h-96 divide-y divide-zinc-100 overflow-y-auto">
+            <div className="max-h-96 divide-y divide-[var(--border)] overflow-y-auto">
               {auditLogs.map((log) => (
                 <div key={log.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <code className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-800">
+                      <code className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--foreground)]">
                         {log.action}
                       </code>
-                      <span className="truncate text-[11px] text-zinc-500">
+                      <span className="truncate text-[11px] text-[var(--muted-foreground)]">
                         {log.resource_type} · {log.resource_id.slice(0, 12)}
                       </span>
                     </div>
                   </div>
-                  <div className="text-[11px] text-zinc-400 tabular-nums">
+                  <div className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
                     {formatTime(log.created_at)}
                   </div>
                 </div>

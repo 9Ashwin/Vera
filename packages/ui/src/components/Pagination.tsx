@@ -19,7 +19,7 @@ export function Pagination({
   if (totalPages <= 1) return null
   return (
     <div className={cn('flex items-center justify-between gap-2 text-xs', className)}>
-      <span className="text-[11px] text-zinc-500">
+      <span className="text-[11px] text-[var(--muted-foreground)]">
         {page} / {totalPages}
       </span>
       <div className="flex items-center gap-1.5">

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowRight, Compass, KeyRound, Lock } from 'lucide-react'
+import { ArrowRight, Compass, KeyRound, Lock, Moon, Sun } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { useTheme } from '@/lib/theme'
 import type { PublicAuthConfig } from '@/lib/types'
 import { cn } from '@/components/ui'
 
@@ -10,6 +11,7 @@ export function DeskLoginPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { locale, setLocale, t } = useI18n()
+  const { theme, toggleTheme } = useTheme()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -99,112 +101,78 @@ export function DeskLoginPage() {
     }
   }
 
-  const renderLangToggle = () => (
-    <div
-      role="radiogroup"
-      aria-label={t('login.langAria')}
-      className="inline-flex items-center rounded-lg border border-slate-200/90 bg-white/80 p-0.5 shadow-2xs"
-    >
-      {(
-        [
-          { id: 'zh' as const, label: t('login.langZh') },
-          { id: 'en' as const, label: t('login.langEn') },
-        ] as const
-      ).map((opt) => {
-        const active = locale === opt.id
-        return (
-          <button
-            key={opt.id}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => setLocale(opt.id)}
-            className={cn(
-              'cursor-pointer rounded-md px-2.5 py-1 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30',
-              active
-                ? 'bg-[#0F172A] text-white shadow-2xs'
-                : 'text-[#475569] hover:text-[#0F172A]',
-            )}
-          >
-            {opt.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-
   return (
-    <div className="grid min-h-screen bg-white text-[#0F172A] lg:grid-cols-[1.08fr_1fr]">
-      {/* Left Swiss Gallery Light Editorial Brand Panel */}
-      <aside className="relative hidden flex-col justify-between overflow-hidden border-r border-slate-200/80 bg-gradient-to-br from-[#F8FAFC] via-[#F1F5F9] to-[#EFF6FF] px-12 py-10 text-[#0F172A] lg:flex xl:px-16">
-        {/* Ultra-subtle cobalt-slate architectural grid motif */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 800 900"
-          fill="none"
-          className="pointer-events-none absolute inset-0 h-full w-full"
-          preserveAspectRatio="xMidYMid slice"
+    <div className="relative flex min-h-screen flex-col bg-[var(--background)] text-[var(--foreground)]">
+      {/* Top-right quiet floating utility controls (Theme + Language) */}
+      <header className="flex h-[52px] shrink-0 items-center justify-end gap-2 px-5 sm:px-8">
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={t('common.toggleTheme')}
+          title={theme === 'dark' ? t('common.themeLight') : t('common.themeDark')}
+          className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-[var(--muted-foreground)] transition-colors duration-150 hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40"
         >
-          <defs>
-            <pattern id="vera-arch-grid" width="64" height="64" patternUnits="userSpaceOnUse">
-              <path d="M 64 0 L 0 0 0 64" stroke="#94A3B8" strokeWidth="0.7" strokeOpacity="0.18" />
-            </pattern>
-            <radialGradient id="vera-arch-glow" cx="22%" cy="28%" r="65%">
-              <stop offset="0%" stopColor="#2563EB" stopOpacity="0.09" />
-              <stop offset="100%" stopColor="#F8FAFC" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <rect width="800" height="900" fill="url(#vera-arch-grid)" />
-          <rect width="800" height="900" fill="url(#vera-arch-glow)" />
-          <circle cx="640" cy="720" r="240" stroke="#2563EB" strokeWidth="1" strokeOpacity="0.12" />
-          <circle cx="640" cy="720" r="152" stroke="#2563EB" strokeWidth="0.75" strokeOpacity="0.09" />
-          <line x1="0" y1="640" x2="800" y2="380" stroke="#2563EB" strokeWidth="0.75" strokeOpacity="0.1" />
-        </svg>
+          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
 
-        <div className="relative z-10 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <img src="/icons/vera-mascot.svg" alt="Vera" className="h-9 w-9" />
-            <span className="text-[19px] font-bold tracking-[-0.02em] text-[#0F172A]">Vera</span>
+        <div
+          role="radiogroup"
+          aria-label={t('login.langAria')}
+          className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5"
+        >
+          {(
+            [
+              { id: 'zh' as const, label: t('login.langZh') },
+              { id: 'en' as const, label: t('login.langEn') },
+            ] as const
+          ).map((opt) => {
+            const active = locale === opt.id
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setLocale(opt.id)}
+                className={cn(
+                  'cursor-pointer rounded-md px-2.5 py-1 text-[12px] font-medium transition-[background-color,color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40',
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--foreground)]'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
+                )}
+              >
+                {opt.label}
+              </button>
+            )
+          })}
+        </div>
+      </header>
+
+      {/* Centered T3 Code Gallery Auth Stage */}
+      <main className="flex flex-1 flex-col items-center justify-center px-5 pb-14 pt-4">
+        <div className="w-full max-w-[400px]">
+          {/* Brand Icon + Display Title */}
+          <div className="mb-7 flex flex-col items-center text-center">
+            <img
+              src="/icons/vera-icon.png"
+              alt="Vera"
+              className="h-16 w-16 object-contain drop-shadow-[0_10px_24px_rgba(67,85,232,0.16)]"
+            />
+            <h1 className="mt-4 text-[22px] font-semibold tracking-[-0.025em] text-[var(--foreground)]">
+              {t('login.title')}
+            </h1>
+            <p className="mt-1.5 max-w-[34ch] text-[13.5px] leading-relaxed text-[var(--muted-foreground)]">
+              {t('login.brandSupporting')}
+            </p>
           </div>
-          {renderLangToggle()}
-        </div>
 
-        <div className="relative z-10 my-auto max-w-[34rem] py-12">
-          <h1 className="text-[clamp(2.25rem,3.4vw,3.15rem)] font-semibold leading-[1.1] tracking-[-0.03em] text-[#0F172A]">
-            {t('login.brandHeadline')}
-          </h1>
-          <p className="mt-5 max-w-[44ch] text-[15px] leading-relaxed text-[#475569]">
-            {t('login.brandSupporting')}
-          </p>
-        </div>
-
-        <div className="relative z-10 h-4" />
-      </aside>
-
-      {/* Right Gallery White Sign-In Canvas */}
-      <main className="flex min-h-screen flex-col bg-white">
-        <div className="flex items-center justify-between px-5 pt-5 lg:hidden">
-          <div className="flex items-center gap-2.5">
-            <img src="/icons/vera-mascot.svg" alt="Vera" className="h-8 w-8" />
-            <span className="text-[17px] font-bold tracking-[-0.02em] text-[#0F172A]">Vera</span>
-          </div>
-          {renderLangToggle()}
-        </div>
-
-        <div className="flex flex-1 items-center justify-center px-5 py-10 sm:px-8">
-          <div className="w-full max-w-[400px] rounded-2xl border border-slate-200/80 bg-white p-7 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_28px_-12px_rgba(15,23,42,0.08)] sm:p-8">
-            <div>
-              <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[#0F172A]">
-                {t('login.title')}
-              </h2>
-              <p className="mt-1 text-[13.5px] text-[#475569]">{t('login.subtitle')}</p>
-            </div>
-
-            <form onSubmit={(e) => void handleSubmit(e)} className="mt-6 space-y-4">
+          {/* Elevated Auth Surface */}
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_1px_2px_rgb(0_0_0/4%),0_16px_40px_-20px_rgb(0_0_0/12%)] dark:shadow-none sm:p-7">
+            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
               <div>
                 <label
                   htmlFor="vera-login-email"
-                  className="mb-1.5 block text-[13px] font-medium text-[#0F172A]"
+                  className="mb-1.5 block text-[12.5px] font-medium text-[var(--foreground)]"
                 >
                   {t('login.email')}
                 </label>
@@ -216,14 +184,14 @@ export function DeskLoginPage() {
                   placeholder={t('login.emailPlaceholder')}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#0F172A] placeholder:text-[#64748B] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                  className="h-9 w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 text-[13.5px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] transition-[border-color,box-shadow] duration-150 focus:border-[var(--ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="vera-login-password"
-                  className="mb-1.5 block text-[13px] font-medium text-[#0F172A]"
+                  className="mb-1.5 block text-[12.5px] font-medium text-[var(--foreground)]"
                 >
                   {t('login.password')}
                 </label>
@@ -235,14 +203,14 @@ export function DeskLoginPage() {
                   placeholder={t('login.passwordPlaceholder')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-sm text-[#0F172A] placeholder:text-[#64748B] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                  className="h-9 w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 text-[13.5px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] transition-[border-color,box-shadow] duration-150 focus:border-[var(--ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
                 />
               </div>
 
               {error && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[13px] text-rose-700"
+                  className="rounded-lg border border-[var(--error)]/25 bg-[var(--error-surface)] px-3 py-2 text-[12.5px] text-[var(--error-foreground)]"
                 >
                   {error}
                 </div>
@@ -251,21 +219,21 @@ export function DeskLoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#0F172A] px-4 text-sm font-medium text-white shadow-2xs transition-colors duration-150 ease-out hover:bg-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/40 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--primary)] bg-[var(--primary)] px-4 text-[13.5px] font-medium text-[var(--primary-foreground)] shadow-xs inset-shadow-[0_1px_rgb(255_255_255/16%)] transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <Lock className="h-4 w-4" />
+                <Lock className="h-3.5 w-3.5" />
                 {loading ? t('login.submitting') : t('login.submit')}
               </button>
             </form>
 
             {authCfg.sandbox_enabled && (
-              <div className="mt-6 border-t border-[var(--vera-border-hairline)] pt-5">
+              <div className="mt-5 border-t border-[var(--border)] pt-5">
                 {existingSandboxSlug && (
                   <button
                     type="button"
                     disabled={sandboxLoading}
                     onClick={() => void handleResumeSandbox()}
-                    className="mb-2.5 inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 text-[13px] font-medium text-[#1D4ED8] transition-colors duration-150 ease-out hover:bg-[#DBEAFE] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mb-2.5 inline-flex h-8.5 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-3 text-[13px] font-medium text-[var(--primary)] transition-colors duration-150 hover:bg-[var(--primary)]/15 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <ArrowRight className="h-3.5 w-3.5" />
                     {t('login.resumeSandbox', { slug: existingSandboxSlug })}
@@ -276,7 +244,7 @@ export function DeskLoginPage() {
                   <div className="mb-3">
                     <label
                       htmlFor="vera-sandbox-code"
-                      className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium text-[#475569]"
+                      className="mb-1.5 flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--muted-foreground)]"
                     >
                       <KeyRound className="h-3.5 w-3.5" />
                       {t('login.sandboxCodeLabel')}
@@ -287,7 +255,7 @@ export function DeskLoginPage() {
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value)}
                       placeholder={t('login.sandboxCodePlaceholder')}
-                      className="h-9 w-full rounded-lg border border-[var(--vera-border-control)] bg-white px-3 text-[13px] text-[#0F172A] placeholder:text-[#64748B] transition-[border-color,box-shadow] duration-150 ease-out focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                      className="h-8.5 w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 text-[13px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
                     />
                   </div>
                 )}
@@ -296,12 +264,12 @@ export function DeskLoginPage() {
                   type="button"
                   disabled={sandboxLoading}
                   onClick={() => void handleLaunchSandbox()}
-                  className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--vera-border-control)] bg-[#F8FAFC] px-3.5 text-[13px] font-medium text-[#0F172A] transition-colors duration-150 ease-out hover:bg-[#F1F5F9] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-8.5 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--secondary)] px-3 text-[13px] font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--accent)] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <Compass className="h-4 w-4 text-[#2563EB]" />
+                  <Compass className="h-3.5 w-3.5 text-[var(--primary)]" />
                   {sandboxLoading ? t('login.launchingSandbox') : t('login.launchSandbox')}
                 </button>
-                <p className="mt-2 text-center text-[13px] text-[#64748B] tabular-nums">
+                <p className="mt-2 text-center text-[12px] text-[var(--muted-foreground)] tabular-nums">
                   {t('login.sandboxHintQuota', {
                     hours: authCfg.sandbox_ttl_hours,
                     turns: authCfg.sandbox_max_ai_turns,
@@ -311,8 +279,8 @@ export function DeskLoginPage() {
             )}
 
             {authCfg.demo_quick_login && (
-              <div className="mt-5 border-t border-[var(--vera-border-hairline)] pt-4">
-                <div className="mb-2 text-[13px] font-medium text-[#475569]">
+              <div className="mt-5 border-t border-[var(--border)] pt-4">
+                <div className="mb-2 text-[12px] font-medium text-[var(--muted-foreground)]">
                   {t('login.demoRoles')}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -322,7 +290,7 @@ export function DeskLoginPage() {
                       setEmail('admin@vera.local')
                       setPassword('vera-admin-123')
                     }}
-                    className="h-9 cursor-pointer rounded-lg border border-[var(--vera-border-control)] bg-white text-[13px] font-medium text-[#0F172A] transition-colors duration-150 ease-out hover:bg-[#F8FAFC]"
+                    className="h-8 cursor-pointer rounded-lg border border-[var(--input)] bg-[var(--card)] text-[12.5px] font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--accent)]"
                   >
                     {t('layout.roleOwner')}
                   </button>
@@ -332,25 +300,25 @@ export function DeskLoginPage() {
                       setEmail('operator@vera.local')
                       setPassword('vera-admin-123')
                     }}
-                    className="h-9 cursor-pointer rounded-lg border border-[var(--vera-border-control)] bg-white text-[13px] font-medium text-[#0F172A] transition-colors duration-150 ease-out hover:bg-[#F8FAFC]"
+                    className="h-8 cursor-pointer rounded-lg border border-[var(--input)] bg-[var(--card)] text-[12.5px] font-medium text-[var(--foreground)] transition-colors duration-150 hover:bg-[var(--accent)]"
                   >
                     {t('layout.roleOperator')}
                   </button>
                 </div>
               </div>
             )}
-
-            {import.meta.env.VITE_APP_MODE !== 'desk' && (
-              <div className="mt-5 text-center">
-                <Link
-                  to="/chat"
-                  className="text-[13px] font-medium text-[#2563EB] underline-offset-4 transition-colors duration-150 ease-out hover:text-[#1D4ED8] hover:underline"
-                >
-                  {t('login.goVisitor')}
-                </Link>
-              </div>
-            )}
           </div>
+
+          {import.meta.env.VITE_APP_MODE !== 'desk' && (
+            <div className="mt-5 text-center">
+              <Link
+                to="/chat"
+                className="text-[12.5px] font-medium text-[var(--muted-foreground)] underline-offset-4 transition-colors duration-150 hover:text-[var(--foreground)] hover:underline"
+              >
+                {t('login.goVisitor')}
+              </Link>
+            </div>
+          )}
         </div>
       </main>
     </div>

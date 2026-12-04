@@ -19,7 +19,7 @@ export function CodePanel({
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-xl border border-zinc-200/80 bg-zinc-950 text-zinc-100',
+        'overflow-hidden rounded-xl border border-[var(--border)] bg-zinc-950 text-zinc-100',
         className,
       )}
     >

@@ -36,18 +36,18 @@ export function ModalDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cn('vera-glass-dialog w-full max-w-md rounded-2xl p-5', className)}
+        className={cn('vera-glass-dialog w-full max-w-md rounded-2xl p-5 text-[var(--foreground)]', className)}
       >
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-semibold tracking-tight text-zinc-950">{title}</h3>
-            {description && <p className="mt-0.5 text-xs text-zinc-500">{description}</p>}
+            <h3 className="text-sm font-semibold tracking-tight text-[var(--foreground)]">{title}</h3>
+            {description && <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{description}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-900/[0.06] hover:text-zinc-800"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
           >
             ✕
           </button>

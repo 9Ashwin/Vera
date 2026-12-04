@@ -51,7 +51,7 @@ export const PRESET_AVATARS: PresetAvatar[] = [
     id: 'preset:agent-alex',
     label: 'Agent Alex',
     image: '/avatars/agent-alex.jpg',
-    bg: 'linear-gradient(135deg,#2563EB,#4F46E5)',
+    bg: 'linear-gradient(135deg,#4355E8,#6366F1)',
     fg: '#FFFFFF',
     kind: 'agent',
     glyph: 'A',
@@ -77,10 +77,10 @@ export const PRESET_AVATARS: PresetAvatar[] = [
 ]
 
 const MONOGRAM_COLORS = [
-  'bg-zinc-100 text-zinc-700',
-  'bg-slate-100 text-slate-700',
-  'bg-stone-100 text-stone-700',
-  'bg-neutral-100 text-neutral-700',
+  'bg-[var(--accent)] text-[var(--foreground)] border border-[var(--border)]',
+  'bg-[var(--accent)] text-[var(--foreground)] border border-[var(--border)]',
+  'bg-[var(--accent)] text-[var(--foreground)] border border-[var(--border)]',
+  'bg-[var(--accent)] text-[var(--foreground)] border border-[var(--border)]',
 ]
 
 function colorForName(name: string): string {

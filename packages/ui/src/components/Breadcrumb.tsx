@@ -23,12 +23,12 @@ export function Breadcrumb({
               <button
                 type="button"
                 onClick={item.onClick}
-                className="text-zinc-500 transition-colors hover:text-zinc-900"
+                className="text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
               >
                 {item.label}
               </button>
             ) : (
-              <span className={cn(isLast ? 'font-medium text-zinc-900' : 'text-zinc-500')}>
+              <span className={cn(isLast ? 'font-medium text-[var(--foreground)]' : 'text-[var(--muted-foreground)]')}>
                 {item.label}
               </span>
             )}

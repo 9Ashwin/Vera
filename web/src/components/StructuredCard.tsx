@@ -37,30 +37,36 @@ function LogisticsCardView({
   return (
     <div
       className={cn(
-        'overflow-hidden rounded-xl border bg-white text-left shadow-2xs',
-        card.anomaly ? 'border-amber-200/90' : 'border-zinc-200/80',
+        'overflow-hidden rounded-xl border bg-[var(--card)] text-left',
+        card.anomaly ? 'border-[var(--warning)]/35' : 'border-[var(--border)]',
       )}
     >
       <div
         className={cn(
           'flex items-center justify-between gap-2 border-b px-3 py-2',
-          card.anomaly ? 'border-amber-100 bg-amber-50/70' : 'border-zinc-100 bg-zinc-50/70',
+          card.anomaly
+            ? 'border-[var(--warning)]/25 bg-[var(--warning-surface)]'
+            : 'border-[var(--border)] bg-[var(--secondary)]',
         )}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           {card.anomaly ? (
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--warning-foreground)]" />
           ) : (
-            <Truck className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
+            <Truck className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />
           )}
-          <span className="truncate text-xs font-semibold text-zinc-900">
+          <span className="truncate text-xs font-semibold text-[var(--foreground)]">
             {card.carrier || '物流轨迹'}
           </span>
           {card.tracking_no && (
-            <span className="truncate font-mono text-[10px] text-zinc-500">{card.tracking_no}</span>
+            <span className="truncate font-mono text-[10px] text-[var(--muted-foreground)]">
+              {card.tracking_no}
+            </span>
           )}
         </div>
-        <span className="shrink-0 font-mono text-[10px] text-zinc-400">{card.order_id}</span>
+        <span className="shrink-0 font-mono text-[10px] text-[var(--muted-foreground)]">
+          {card.order_id}
+        </span>
       </div>
 
       <div className="space-y-2.5 px-3 py-2.5">
@@ -73,28 +79,32 @@ function LogisticsCardView({
                   className={cn(
                     'mt-1 h-2 w-2 shrink-0 rounded-full',
                     cp.state === 'warning'
-                      ? 'bg-amber-500 ring-2 ring-amber-100'
+                      ? 'bg-[var(--warning)] ring-2 ring-[var(--warning)]/20'
                       : cp.state === 'current'
-                        ? 'bg-[#2563EB] ring-2 ring-[#EFF6FF]'
-                        : 'bg-emerald-500',
+                        ? 'bg-[var(--primary)] ring-2 ring-[var(--primary)]/20'
+                        : 'bg-[var(--success)]',
                   )}
                 />
-                {!isLast && <span className="mt-1 h-full w-px bg-zinc-200" />}
+                {!isLast && <span className="mt-1 h-full w-px bg-[var(--border)]" />}
               </div>
               <div className="min-w-0 flex-1 pb-1">
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={cn(
                       'text-xs font-medium',
-                      cp.state === 'warning' ? 'text-amber-800' : 'text-zinc-900',
+                      cp.state === 'warning'
+                        ? 'text-[var(--warning-foreground)]'
+                        : 'text-[var(--foreground)]',
                     )}
                   >
                     {cp.title}
                   </span>
-                  {cp.time && <span className="text-[10px] text-zinc-400">{cp.time}</span>}
+                  {cp.time && <span className="text-[10px] text-[var(--muted-foreground)]">{cp.time}</span>}
                 </div>
                 {cp.detail && (
-                  <p className="mt-0.5 text-[11px] leading-snug text-zinc-500">{cp.detail}</p>
+                  <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted-foreground)]">
+                    {cp.detail}
+                  </p>
                 )}
               </div>
             </div>
@@ -102,17 +112,17 @@ function LogisticsCardView({
         })}
 
         {onAction && actions.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 border-t border-zinc-100 pt-2">
+          <div className="flex flex-wrap gap-1.5 border-t border-[var(--border)] pt-2">
             {actions.map((act) => (
               <button
                 key={act.id}
                 type="button"
                 onClick={() => onAction({ action_uri: act.action_uri, prompt: act.prompt })}
                 className={cn(
-                  'rounded-lg px-2.5 py-1 text-[11px] font-medium transition',
+                  'cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
                   act.variant === 'primary'
-                    ? 'bg-[#0F172A] text-white hover:bg-[#1E293B]'
-                    : 'border border-slate-200 bg-white text-[#0F172A] hover:bg-[#F8FAFC]',
+                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] hover:brightness-105'
+                    : 'border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--accent)]',
                 )}
               >
                 {act.label}
@@ -135,41 +145,43 @@ function AfterSalesOptionsView({
   const options = Array.isArray(card.options) ? card.options : []
 
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-200/80 bg-white text-left shadow-2xs">
-      <div className="border-b border-zinc-100 bg-zinc-50/70 px-3 py-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#2563EB]" />
+    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-left">
+      <div className="border-b border-[var(--border)] bg-[var(--secondary)] px-3 py-2">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+          <ShieldCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
           <span>{card.title}</span>
         </div>
-        {card.subtitle && <p className="mt-0.5 text-[11px] text-zinc-500">{card.subtitle}</p>}
+        {card.subtitle && (
+          <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{card.subtitle}</p>
+        )}
       </div>
 
-      <div className="divide-y divide-zinc-100">
+      <div className="divide-y divide-[var(--border)]">
         {options.map((opt) => (
           <button
             key={opt.id}
             type="button"
             disabled={!onAction}
             onClick={() => onAction?.({ action_uri: opt.action_uri, prompt: opt.prompt })}
-            className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-zinc-50 disabled:cursor-default disabled:hover:bg-white"
+            className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[var(--accent)] disabled:cursor-default disabled:hover:bg-transparent"
           >
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-3 w-3 shrink-0 text-zinc-400" />
-                <span className="text-xs font-medium text-zinc-900">{opt.label}</span>
+                <CheckCircle2 className="h-3 w-3 shrink-0 text-[var(--muted-foreground)]" />
+                <span className="text-xs font-medium text-[var(--foreground)]">{opt.label}</span>
                 {opt.badge && (
-                  <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600">
+                  <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
                     {opt.badge}
                   </span>
                 )}
               </div>
               {opt.description && (
-                <p className="mt-0.5 pl-4 text-[11px] leading-snug text-zinc-500">
+                <p className="mt-0.5 pl-4 text-[11px] leading-snug text-[var(--muted-foreground)]">
                   {opt.description}
                 </p>
               )}
             </div>
-            {onAction && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-400" />}
+            {onAction && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />}
           </button>
         ))}
       </div>

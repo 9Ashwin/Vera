@@ -2,8 +2,8 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { cn } from '../cn'
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline'
-export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'icon'
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'ghost-muted' | 'danger' | 'outline'
+export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant
@@ -25,20 +25,23 @@ export function Button({
       {...props}
       disabled={disabled || loading}
       className={cn(
-        'relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--vera-control-radius)] border font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-45',
+        'relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--vera-control-radius)] border font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)] disabled:pointer-events-none disabled:opacity-50',
         size === 'xs' && 'h-7 px-2.5 text-[12px]',
-        size === 'sm' && 'h-8 px-3 text-[13px]',
-        size === 'md' && 'h-9 px-3.5 text-[13px]',
-        size === 'lg' && 'h-10 px-4 text-sm',
+        size === 'sm' && 'h-7.5 px-2.5 text-[13px]',
+        size === 'md' && 'h-8 px-3 text-[13px]',
+        size === 'lg' && 'h-9 px-3.5 text-sm',
         size === 'icon' && 'h-8 w-8 p-0',
+        size === 'icon-sm' && 'h-7 w-7 p-0',
         variant === 'primary' &&
-          'border-[#0F172A] bg-[#0F172A] text-white shadow-2xs hover:border-[#1E293B] hover:bg-[#1E293B] active:shadow-none',
+          'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xs inset-shadow-[0_1px_rgb(255_255_255/16%)] hover:brightness-105 active:shadow-none',
         (variant === 'secondary' || variant === 'outline') &&
-          'border-[var(--vera-border-control)] bg-white text-[#0F172A] shadow-2xs hover:border-slate-300 hover:bg-[#F8FAFC] active:shadow-none',
+          'border-[var(--input)] bg-[var(--popover)] text-[var(--foreground)] shadow-2xs hover:bg-[var(--accent)] active:shadow-none dark:bg-white/[0.04] dark:hover:bg-white/[0.08]',
         variant === 'ghost' &&
-          'border-transparent bg-transparent text-[#475569] hover:bg-slate-900/[0.04] hover:text-[#0F172A]',
+          'border-transparent bg-transparent text-[var(--foreground)] hover:bg-[var(--accent)]',
+        variant === 'ghost-muted' &&
+          'border-transparent bg-transparent text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
         variant === 'danger' &&
-          'border-rose-600 bg-rose-600 text-white shadow-2xs hover:border-rose-700 hover:bg-rose-700 active:shadow-none',
+          'border-[var(--destructive)] bg-[var(--destructive)] text-white shadow-xs inset-shadow-[0_1px_rgb(255_255_255/16%)] hover:brightness-105 active:shadow-none',
         className,
       )}
     >
@@ -52,8 +55,8 @@ export function Button({
 
 export function IconButton({
   label,
-  size = 'icon',
-  variant = 'ghost',
+  size = 'icon-sm',
+  variant = 'ghost-muted',
   className,
   ...props
 }: ButtonProps & { label: string }) {
@@ -95,7 +98,7 @@ export function CopyButton({
   copyLabel = 'Copy',
   copiedLabel = 'Copied',
   size = 'xs',
-  variant = 'ghost',
+  variant = 'ghost-muted',
   className,
 }: {
   value: string
@@ -112,7 +115,7 @@ export function CopyButton({
       size={size}
       variant={variant}
       onClick={() => void copy(value)}
-      className={cn(copied && 'text-emerald-600', className)}
+      className={cn(copied && 'text-[var(--success-foreground)]', className)}
     >
       {copied ? copiedLabel : copyLabel}
     </Button>

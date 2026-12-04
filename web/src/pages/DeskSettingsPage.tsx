@@ -62,7 +62,7 @@ type SettingsTab =
   | 'tools'
   | 'automations'
 
-const COLOR_SWATCHES = ['#2563EB', '#0F172A', '#0284C7', '#7C3AED', '#E11D48', '#D97706']
+const COLOR_SWATCHES = ['#4355E8', '#0F172A', '#0284C7', '#7C3AED', '#E11D48', '#D97706']
 
 export function DeskSettingsPage() {
   const { token, operator, openOnboarding, openVisitorPreview, onTokenRotated } = useOutletContext<{
@@ -373,24 +373,24 @@ export function DeskSettingsPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white md:flex-row">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--card)] md:flex-row">
       {/* Calm Left Settings Navigation (Categorized Sidebar + Live Search) */}
-      <aside className="flex w-full shrink-0 flex-col border-b border-slate-200/80 bg-[#F8F9FB] px-3 py-3 md:w-[236px] md:border-r md:border-b-0 md:py-5">
-        <h1 className="px-3 text-[15px] font-semibold tracking-tight text-[#0F172A]">{t('settings.title')}</h1>
+      <aside className="flex w-full shrink-0 flex-col border-b border-[var(--border)] bg-[var(--sidebar)] px-3 py-3 md:w-[236px] md:border-r md:border-b-0 md:py-5">
+        <h1 className="px-3 text-[15px] font-semibold tracking-tight text-[var(--foreground)]">{t('settings.title')}</h1>
 
         <div className="relative mt-2.5 hidden px-1 md:block">
-          <Search className="pointer-events-none absolute top-2 left-3.5 h-3.5 w-3.5 text-[#64748B]" />
+          <Search className="pointer-events-none absolute top-2 left-3.5 h-3.5 w-3.5 text-[var(--muted-foreground)]" />
           <input
             value={settingsSearch}
             onChange={(e) => setSettingsSearch(e.target.value)}
             placeholder={t('settings.searchPlaceholder')}
-            className="w-full rounded-lg border border-slate-200/90 bg-white py-1.5 pr-2.5 pl-8 text-xs text-[#0F172A] placeholder:text-[#64748B] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] py-1.5 pr-2.5 pl-8 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
           />
         </div>
 
         <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1 md:mt-4 md:block md:space-y-5 md:overflow-visible md:pb-0">
           <div className="flex shrink-0 items-center gap-1 md:block">
-            <div className="mb-1.5 hidden px-3 text-[11px] font-medium text-[#64748B] md:block">
+            <div className="mb-1.5 hidden px-3 text-[11px] font-medium text-[var(--muted-foreground)] md:block">
               {t('settings.groupPrefs')}
             </div>
             <nav className="flex gap-1 md:block md:space-y-0.5">
@@ -410,11 +410,11 @@ export function DeskSettingsPage() {
                       className={cn(
                         'flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-[background-color,color,box-shadow] md:w-full',
                         tab === item.id
-                          ? 'bg-white font-semibold text-[#0F172A] shadow-2xs ring-1 ring-slate-200/80'
-                          : 'font-medium text-[#475569] hover:bg-slate-900/[0.04] hover:text-[#0F172A]',
+                          ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
+                          : 'font-medium text-[var(--muted-foreground)] hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]',
                       )}
                     >
-                      <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[#2563EB]' : 'text-[#64748B]')} />
+                      <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]')} />
                       {item.label}
                     </button>
                   )
@@ -423,7 +423,7 @@ export function DeskSettingsPage() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1 md:block">
-            <div className="mb-1.5 hidden px-3 text-[11px] font-medium text-[#64748B] md:block">
+            <div className="mb-1.5 hidden px-3 text-[11px] font-medium text-[var(--muted-foreground)] md:block">
               {t('settings.groupWorkspace')}
             </div>
             <nav className="flex gap-1 md:block md:space-y-0.5">
@@ -445,11 +445,11 @@ export function DeskSettingsPage() {
                       className={cn(
                         'flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-[background-color,color,box-shadow] md:w-full',
                         tab === item.id
-                          ? 'bg-white font-semibold text-[#0F172A] shadow-2xs ring-1 ring-slate-200/80'
-                          : 'font-medium text-[#475569] hover:bg-slate-900/[0.04] hover:text-[#0F172A]',
+                          ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
+                          : 'font-medium text-[var(--muted-foreground)] hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]',
                       )}
                     >
-                      <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[#2563EB]' : 'text-[#64748B]')} />
+                      <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]')} />
                       {item.label}
                     </button>
                   )
@@ -460,7 +460,7 @@ export function DeskSettingsPage() {
       </aside>
 
       {/* Pure White Editorial Settings Canvas */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-white">
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
         <FloatingToast
           message={errorMsg || notice}
           tone={errorMsg ? 'error' : 'default'}
@@ -473,9 +473,9 @@ export function DeskSettingsPage() {
         <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-10 sm:py-8">
           <div className="mx-auto max-w-[760px]">
             {/* Page Heading + Single Primary Action */}
-            <div className="flex items-center justify-between border-b border-slate-200/80 pb-5">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-5">
               <div>
-                <h2 className="text-lg font-semibold tracking-tight text-[#0F172A]">
+                <h2 className="text-lg font-semibold tracking-tight text-[var(--foreground)]">
                   {tab === 'general'
                     ? t('settings.tabGeneral')
                     : tab === 'members'
@@ -498,7 +498,7 @@ export function DeskSettingsPage() {
                   type="button"
                   disabled={saving || !settings}
                   onClick={() => void handleSaveSettings()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B] disabled:opacity-40"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105 disabled:opacity-40"
                 >
                   <Save className="h-3.5 w-3.5" />
                   {saving ? t('settings.saving') : t('settings.save')}
@@ -530,7 +530,7 @@ export function DeskSettingsPage() {
                                 className={cn(
                                   'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
                                   locale === opt.id
-                                    ? 'bg-white text-[#101B1E] shadow-2xs'
+                                    ? 'bg-[var(--card)] text-[#101B1E] shadow-2xs'
                                     : 'text-[#4A5A60] hover:text-[#101B1E]',
                                 )}
                               >
@@ -580,7 +580,7 @@ export function DeskSettingsPage() {
                                 className={cn(
                                   'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
                                   prefs.density === opt.id
-                                    ? 'bg-white text-[#101B1E] shadow-2xs'
+                                    ? 'bg-[var(--card)] text-[#101B1E] shadow-2xs'
                                     : 'text-[#4A5A60] hover:text-[#101B1E]',
                                 )}
                               >
@@ -595,10 +595,10 @@ export function DeskSettingsPage() {
 
                   <section className="py-6">
                     <div className="mb-3">
-                      <h3 className="text-xs font-semibold text-zinc-900">
+                      <h3 className="text-xs font-semibold text-[var(--foreground)]">
                         {t('settings.shortcutsTitle')}
                       </h3>
-                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                      <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                         {t('settings.shortcutsDesc')}
                       </p>
                     </div>
@@ -628,10 +628,10 @@ export function DeskSettingsPage() {
 
                   <section className="py-6">
                     <div className="mb-3">
-                      <h3 className="text-xs font-semibold text-zinc-900">
+                      <h3 className="text-xs font-semibold text-[var(--foreground)]">
                         {t('settings.quickActionsTitle')}
                       </h3>
-                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                      <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
                         {t('settings.quickActionsDesc')}
                       </p>
                     </div>
@@ -643,9 +643,9 @@ export function DeskSettingsPage() {
                           <button
                             type="button"
                             onClick={() => openOnboarding?.()}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)]/85 hover:bg-[var(--secondary)]"
                           >
-                            <Compass className="h-3.5 w-3.5 text-zinc-500" />
+                            <Compass className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />
                             {t('settings.reopenGuideBtn')}
                           </button>
                         }
@@ -657,9 +657,9 @@ export function DeskSettingsPage() {
                           <button
                             type="button"
                             onClick={() => openVisitorPreview?.()}
-                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] shadow-2xs transition-colors hover:bg-[#F8FAFC]"
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] shadow-2xs transition-colors hover:bg-[var(--secondary)]"
                           >
-                            <MessageCircle className="h-3.5 w-3.5 text-[#2563EB]" />
+                            <MessageCircle className="h-3.5 w-3.5 text-[var(--primary)]" />
                             {t('layout.visitorPreviewBtn')}
                           </button>
                         }
@@ -670,7 +670,7 @@ export function DeskSettingsPage() {
                         control={
                           <Link
                             to="/desk/runtime?tab=models"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-medium text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE]"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-3 py-1.5 text-xs font-medium text-[var(--primary)] transition-colors hover:bg-[#DBEAFE]"
                           >
                             <Activity className="h-3.5 w-3.5" />
                             {t('settings.openRuntime')}
@@ -725,16 +725,16 @@ export function DeskSettingsPage() {
                 <>
 
                   <section className="py-6">
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF]/60 px-4 py-3">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-3">
                       <div className="min-w-0">
-                        <div className="text-[13px] font-semibold text-[#0F172A]">
+                        <div className="text-[13px] font-semibold text-[var(--foreground)]">
                           {t('settings.runtimeModelsTitle')}
                         </div>
-                        <p className="mt-0.5 text-[12px] text-[#475569]">{t('settings.runtimeModelsDesc')}</p>
+                        <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">{t('settings.runtimeModelsDesc')}</p>
                       </div>
                       <Link
                         to="/desk/runtime?tab=models"
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[12px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[12px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
                       >
                         {t('settings.openRuntime')}
                         <ArrowUpRight className="h-3.5 w-3.5" />
@@ -743,10 +743,10 @@ export function DeskSettingsPage() {
 
                     <div className="flex items-center justify-between">
                       <div>
-                        <h3 className="text-sm font-medium text-[#0F172A]">
+                        <h3 className="text-sm font-medium text-[var(--foreground)]">
                           {t('settings.modelSectionTitle')}
                         </h3>
-                        <p className="mt-0.5 text-xs text-[#64748B]">
+                        <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
                           {t('settings.modelSectionDesc')}
                         </p>
                       </div>
@@ -754,9 +754,9 @@ export function DeskSettingsPage() {
                         type="button"
                         disabled={testingModel}
                         onClick={() => void handleTestModel()}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] shadow-2xs transition-colors hover:bg-[#F8FAFC]"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] shadow-2xs transition-colors hover:bg-[var(--secondary)]"
                       >
-                        <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
+                        <Sparkles className="h-3.5 w-3.5 text-[var(--primary)]" />
                         {testingModel ? t('settings.testing') : t('settings.testConn')}
                       </button>
                     </div>
@@ -774,17 +774,17 @@ export function DeskSettingsPage() {
 
                     <div className="mt-5 grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1.5 block text-xs text-zinc-600">
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
                           {t('settings.baseUrl')}
                         </label>
                         <input
                           value={settings.llm_base_url}
                           onChange={(e) => setSettings({ ...settings, llm_base_url: e.target.value })}
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-1.5 block text-xs text-zinc-600">
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
                           {t('settings.apiKey', {
                             status: settings.has_api_key
                               ? t('settings.apiKeyConfigured')
@@ -796,50 +796,50 @@ export function DeskSettingsPage() {
                           value={apiKeyInput}
                           onChange={(e) => setApiKeyInput(e.target.value)}
                           placeholder={t('settings.apiKeyPlaceholder')}
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-1.5 block text-xs text-zinc-600">
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
                           {t('settings.primaryModel')}
                         </label>
                         <input
                           value={settings.primary_model}
                           onChange={(e) => setSettings({ ...settings, primary_model: e.target.value })}
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-1.5 block text-xs text-zinc-600">
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
                           {t('settings.visionModel')}
                         </label>
                         <input
                           value={settings.vision_model}
                           onChange={(e) => setSettings({ ...settings, vision_model: e.target.value })}
                           placeholder={t('settings.visionPlaceholder')}
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
                         />
                       </div>
                     </div>
                   </section>
 
                   <section className="py-6">
-                    <h3 className="text-sm font-medium text-zinc-900">
+                    <h3 className="text-sm font-medium text-[var(--foreground)]">
                       {t('settings.riskSectionTitle')}
                     </h3>
                     <div className="mt-4 grid gap-4 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1.5 block text-xs text-zinc-600">
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
                           {t('settings.brandName')}
                         </label>
                         <input
                           value={settings.brand_name}
                           onChange={(e) => setSettings({ ...settings, brand_name: e.target.value })}
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
                         />
                       </div>
                       <div>
-                        <label className="mb-1.5 block text-xs text-zinc-600">
+                        <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
                           {t('settings.refundLimit')}
                         </label>
                         <input
@@ -849,12 +849,12 @@ export function DeskSettingsPage() {
                           onChange={(e) =>
                             setSettings({ ...settings, refund_auto_limit_cny: Number(e.target.value) || 500 })
                           }
-                          className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs focus:border-zinc-400 focus:outline-none"
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
                         />
                       </div>
                     </div>
                     <div className="mt-4">
-                      <label className="mb-1.5 block text-xs text-zinc-600">
+                      <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
                         {t('settings.systemPromptLabel')}
                       </label>
                       <textarea
@@ -862,7 +862,7 @@ export function DeskSettingsPage() {
                         value={settings.system_prompt}
                         onChange={(e) => setSettings({ ...settings, system_prompt: e.target.value })}
                         placeholder={t('settings.systemPromptPlaceholder')}
-                        className="w-full rounded-lg border border-zinc-200 bg-white p-3 text-xs leading-relaxed focus:border-zinc-400 focus:outline-none"
+                        className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] p-3 text-xs leading-relaxed focus:border-[var(--ring)] focus:outline-none"
                       />
                     </div>
                   </section>
@@ -875,10 +875,10 @@ export function DeskSettingsPage() {
                   <section className="py-6">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-sm font-semibold text-zinc-900">{t('settings.widgetTitle')}</h2>
-                      <p className="mt-0.5 text-xs text-zinc-500">{t('settings.widgetDesc')}</p>
+                      <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('settings.widgetTitle')}</h2>
+                      <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('settings.widgetDesc')}</p>
                     </div>
-                    <div className="inline-flex items-center gap-2 text-xs text-zinc-600">
+                    <div className="inline-flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
                       <span>{settings.widget_enabled ? t('common.enabled') : t('common.disabled')}</span>
                       <Switch
                         checked={settings.widget_enabled}
@@ -890,7 +890,7 @@ export function DeskSettingsPage() {
 
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-zinc-600">
+                    <label className="mb-1.5 block text-xs font-medium text-[var(--muted-foreground)]">
                       {t('settings.widgetColor')}
                     </label>
                     <div className="flex items-center gap-2">
@@ -901,7 +901,7 @@ export function DeskSettingsPage() {
                           onClick={() => setSettings({ ...settings, primary_color: c })}
                           className={cn(
                             'h-7 w-7 rounded-full border-2 transition',
-                            settings.primary_color === c ? 'scale-110 border-zinc-900' : 'border-transparent',
+                            settings.primary_color === c ? 'scale-110 border-[var(--primary)]' : 'border-transparent',
                           )}
                           style={{ backgroundColor: c }}
                         />
@@ -909,7 +909,7 @@ export function DeskSettingsPage() {
                     </div>
                   </div>
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-zinc-600">
+                    <label className="mb-1.5 block text-xs font-medium text-[var(--muted-foreground)]">
                       {t('settings.widgetPosition')}
                     </label>
                     <div className="flex gap-2">
@@ -924,8 +924,8 @@ export function DeskSettingsPage() {
                           className={cn(
                             'cursor-pointer rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors',
                             settings.widget_position === pos.id
-                              ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]'
-                              : 'border-slate-200 text-[#475569] hover:bg-[#F8FAFC]',
+                              ? 'border-[var(--primary)]/25 bg-[var(--primary)]/10 text-[var(--primary)]'
+                              : 'border-[var(--border)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]',
                           )}
                         >
                           {pos.label}
@@ -936,7 +936,7 @@ export function DeskSettingsPage() {
                 </div>
 
                 {/* Bot Avatar Selector */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3">
                   <div className="flex items-center gap-3">
                     <UserAvatar
                       src={settings.bot_avatar_url || 'preset:bot-indigo'}
@@ -944,10 +944,10 @@ export function DeskSettingsPage() {
                       size="lg"
                     />
                     <div>
-                      <div className="text-xs font-semibold text-[#0F172A]">
+                      <div className="text-xs font-semibold text-[var(--foreground)]">
                         {t('settings.botAvatarTitle')}
                       </div>
-                      <div className="text-[11px] text-[#64748B]">{t('settings.botAvatarDesc')}</div>
+                      <div className="text-[11px] text-[var(--muted-foreground)]">{t('settings.botAvatarDesc')}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -959,7 +959,7 @@ export function DeskSettingsPage() {
                         className={cn(
                           'cursor-pointer rounded-full p-0.5 transition-opacity',
                           (settings.bot_avatar_url || 'preset:bot-indigo') === p.id
-                            ? 'ring-2 ring-[#2563EB]'
+                            ? 'ring-2 ring-[var(--primary)]'
                             : 'opacity-80 hover:opacity-100',
                         )}
                         title={p.label}
@@ -967,8 +967,8 @@ export function DeskSettingsPage() {
                         <UserAvatar src={p.id} size="sm" />
                       </button>
                     ))}
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#0F172A] transition-colors hover:bg-[#F8FAFC]">
-                      <Camera className="h-3 w-3 text-[#2563EB]" />
+                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)]">
+                      <Camera className="h-3 w-3 text-[var(--primary)]" />
                       {t('settings.uploadAvatar')}
                       <input
                         type="file"
@@ -988,39 +988,39 @@ export function DeskSettingsPage() {
 
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#475569]">
+                    <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
                       {t('settings.welcomeMsg')}
                     </label>
                     <textarea
                       rows={3}
                       value={settings.welcome_message}
                       onChange={(e) => setSettings({ ...settings, welcome_message: e.target.value })}
-                      className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-2.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[#475569]">
+                    <label className="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">
                       {t('settings.quickPrompts')}
                     </label>
                     <textarea
                       rows={3}
                       value={promptsText}
                       onChange={(e) => setPromptsText(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-2.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Embed Snippet Box */}
-                <div className="mt-4 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3.5">
+                <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[#0F172A]">
+                    <span className="text-xs font-semibold text-[var(--foreground)]">
                       {t('settings.embedSnippetTitle')}
                     </span>
                     <button
                       type="button"
                       onClick={() => void copyWidgetSnippet()}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-[#1E293B]"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:brightness-105"
                     >
                       {copiedSnippet ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                       {copiedSnippet ? t('common.copied') : t('settings.copyCode')}
@@ -1029,37 +1029,37 @@ export function DeskSettingsPage() {
                   <pre className="mt-2 overflow-x-auto rounded-lg bg-[#0F172A] p-2.5 font-mono text-[11px] text-slate-100">
                     {widgetSnippet}
                   </pre>
-                  <p className="mt-2 text-[11px] text-[#64748B]">{t('settings.embedApiHint')}</p>
+                  <p className="mt-2 text-[11px] text-[var(--muted-foreground)]">{t('settings.embedApiHint')}</p>
                 </div>
               </section>
 
               {/* Multi-Channel Adapter Manager */}
               <section className="py-6">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF]/60 px-4 py-3">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-3">
                   <div className="min-w-0">
-                    <div className="text-[13px] font-semibold text-[#0F172A]">
+                    <div className="text-[13px] font-semibold text-[var(--foreground)]">
                       {t('settings.runtimeOutboxTitle')}
                     </div>
-                    <p className="mt-0.5 text-[12px] text-[#475569]">{t('settings.runtimeOutboxDesc')}</p>
+                    <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">{t('settings.runtimeOutboxDesc')}</p>
                   </div>
                   <Link
                     to="/desk/runtime?tab=outbox"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[12px] font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[12px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
                   >
                     {t('settings.openRuntime')}
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
 
-                <h2 className="text-sm font-semibold text-[#0F172A]">{t('settings.channelsTitle')}</h2>
-                <p className="mt-0.5 text-xs text-[#64748B]">{t('settings.channelsDesc')}</p>
+                <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('settings.channelsTitle')}</h2>
+                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('settings.channelsDesc')}</p>
 
                 {isAdmin && (
                   <form onSubmit={(e) => void handleCreateChannel(e)} className="mt-4 flex flex-wrap gap-2">
                     <select
                       value={newChKind}
                       onChange={(e) => setNewChKind(e.target.value as ChannelRecord['kind'])}
-                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                      className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"
                     >
                       {channelKindOptions.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1071,12 +1071,12 @@ export function DeskSettingsPage() {
                       value={newChName}
                       onChange={(e) => setNewChName(e.target.value)}
                       placeholder={t('settings.chNamePlaceholder')}
-                      className="min-w-[200px] flex-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                      className="min-w-[200px] flex-1 rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={!newChName.trim()}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-[#1E293B] disabled:opacity-40"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-medium text-white shadow-2xs transition-colors hover:brightness-105 disabled:opacity-40"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       {t('settings.chAdd')}
@@ -1084,16 +1084,16 @@ export function DeskSettingsPage() {
                   </form>
                 )}
 
-                <div className="mt-4 divide-y divide-slate-200/80 rounded-xl border border-slate-200/80">
+                <div className="mt-4 divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
                   {channels.map((ch) => (
                     <div key={ch.id} className="p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="rounded-md bg-[#EFF6FF] px-2.5 py-0.5 text-[11px] font-medium text-[#1D4ED8]">
+                          <span className="rounded-md bg-[var(--primary)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--primary)]">
                             {channelLabel(ch.kind)}
                           </span>
-                          <span className="text-xs font-semibold text-[#0F172A]">{ch.name}</span>
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#475569]">
+                          <span className="text-xs font-semibold text-[var(--foreground)]">{ch.name}</span>
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
                             <span
                               className={cn(
                                 'h-1.5 w-1.5 rounded-full',
@@ -1108,7 +1108,7 @@ export function DeskSettingsPage() {
                             type="button"
                             disabled={simulatingId === ch.id}
                             onClick={() => void handleSimulateInbound(ch)}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-2.5 py-1 text-[11px] font-medium text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE]"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--primary)] transition-colors hover:bg-[#DBEAFE]"
                           >
                             <Send className="h-3 w-3" />
                             {simulatingId === ch.id ? t('settings.chSimulating') : t('settings.chSimulate')}
@@ -1120,14 +1120,14 @@ export function DeskSettingsPage() {
                                 await deskApi.deleteChannel(token, ch.id)
                                 await refreshAll()
                               }}
-                              className="cursor-pointer rounded-lg p-1.5 text-[#64748B] transition-colors hover:bg-rose-50 hover:text-rose-600"
+                              className="cursor-pointer rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-rose-50 hover:text-[var(--error-foreground)]"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           )}
                         </div>
                       </div>
-                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[#64748B]">
+                      <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-[var(--muted-foreground)]">
                         <span className="font-mono">
                           {t('settings.chWebhookUrl', {
                             url: `${apiOrigin}/api/v1/channels/${ch.id}/webhook`,
@@ -1140,8 +1140,8 @@ export function DeskSettingsPage() {
                         )}
                       </div>
                       {simResult?.channelId === ch.id && (
-                        <div className="mt-2 rounded-lg bg-[#F8FAFC] p-2.5 text-xs text-[#475569]">
-                          <span className="font-medium text-[#2563EB]">
+                        <div className="mt-2 rounded-lg bg-[var(--secondary)] p-2.5 text-xs text-[var(--muted-foreground)]">
+                          <span className="font-medium text-[var(--primary)]">
                             {t('settings.chSimReplyLabel')}
                           </span>
                           {simResult.reply}
@@ -1158,8 +1158,8 @@ export function DeskSettingsPage() {
           {tab === 'tools' && settings && (
             <>
             <section className="py-6">
-              <h2 className="text-sm font-semibold text-zinc-900">{t('settings.mcpTitle')}</h2>
-              <p className="mt-0.5 text-xs text-zinc-500">{t('settings.mcpDesc')}</p>
+              <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('settings.mcpTitle')}</h2>
+              <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('settings.mcpDesc')}</p>
 
               {isAdmin && (
                 <form onSubmit={(e) => void handleAddExternalTool(e)} className="mt-4 grid gap-2 sm:grid-cols-12">
@@ -1167,24 +1167,24 @@ export function DeskSettingsPage() {
                     value={newToolName}
                     onChange={(e) => setNewToolName(e.target.value)}
                     placeholder={t('settings.mcpNamePlaceholder')}
-                    className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs sm:col-span-3"
+                    className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-xs sm:col-span-3"
                   />
                   <input
                     value={newToolEndpoint}
                     onChange={(e) => setNewToolEndpoint(e.target.value)}
                     placeholder={t('settings.mcpEndpointPlaceholder')}
-                    className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs sm:col-span-4"
+                    className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-xs sm:col-span-4"
                   />
                   <input
                     value={newToolDesc}
                     onChange={(e) => setNewToolDesc(e.target.value)}
                     placeholder={t('settings.mcpDescPlaceholder')}
-                    className="rounded-xl border border-zinc-200 bg-zinc-50/50 px-3 py-2 text-xs sm:col-span-3"
+                    className="rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-2 text-xs sm:col-span-3"
                   />
                   <button
                     type="submit"
                     disabled={!newToolName.trim() || !newToolEndpoint.trim()}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-zinc-900 px-3 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40 sm:col-span-2"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl bg-[var(--primary)] text-[var(--primary-foreground)] px-3 py-2 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40 sm:col-span-2"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     {t('settings.mcpAdd')}
@@ -1194,36 +1194,36 @@ export function DeskSettingsPage() {
 
               <div className="mt-4 space-y-2.5">
                 {(settings.mcp_servers ?? []).length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-zinc-200 py-8 text-center text-xs text-zinc-400">
+                  <div className="rounded-xl border border-dashed border-[var(--border)] py-8 text-center text-xs text-[var(--muted-foreground)]">
                     {t('settings.mcpEmpty')}
                   </div>
                 ) : (
                   settings.mcp_servers.map((srv) => (
                     <div
                       key={srv.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200/80 p-3.5"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] p-3.5"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-semibold text-zinc-900">{srv.name}</span>
+                          <span className="text-xs font-semibold text-[var(--foreground)]">{srv.name}</span>
                           <span
                             className={cn(
                               'rounded-full px-2 py-0.5 text-[10px] font-medium',
-                              srv.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-500',
+                              srv.enabled ? 'bg-[var(--success-surface)] text-[var(--success-foreground)]' : 'bg-[var(--accent)] text-[var(--muted-foreground)]',
                             )}
                           >
                             {srv.enabled ? t('common.enabled') : t('common.disabled')}
                           </span>
                         </div>
-                        <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
+                        <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--muted-foreground)]">
                           {srv.endpoint}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-zinc-500">{srv.description}</div>
+                        <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{srv.description}</div>
                         {toolProbeMap[srv.id] && (
                           <div
                             className={cn(
                               'mt-1.5 text-[11px]',
-                              toolProbeMap[srv.id].ok ? 'text-emerald-700' : 'text-rose-700',
+                              toolProbeMap[srv.id].ok ? 'text-[var(--success-foreground)]' : 'text-[var(--error-foreground)]',
                             )}
                           >
                             {toolProbeMap[srv.id].message}
@@ -1234,7 +1234,7 @@ export function DeskSettingsPage() {
                         <button
                           type="button"
                           onClick={() => void handleTestTool(srv)}
-                          className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
+                          className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)]/85 hover:bg-[var(--secondary)]"
                         >
                           {t('settings.mcpProbe')}
                         </button>
@@ -1248,7 +1248,7 @@ export function DeskSettingsPage() {
                                 )
                                 void handleSaveSettings(updated)
                               }}
-                              className="rounded-lg border border-zinc-200 px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
+                              className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)]/85 hover:bg-[var(--secondary)]"
                             >
                               {srv.enabled ? t('common.disable') : t('common.enable')}
                             </button>
@@ -1258,7 +1258,7 @@ export function DeskSettingsPage() {
                                 const updated = settings.mcp_servers.filter((x) => x.id !== srv.id)
                                 void handleSaveSettings(updated)
                               }}
-                              className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                              className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-[var(--error-foreground)]"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -1273,32 +1273,32 @@ export function DeskSettingsPage() {
 
             {/* Declarative No-Code HTTP API Tool Groups + Inline Debugger */}
             <section className="py-6">
-              <h2 className="text-sm font-semibold text-zinc-900">{t('settings.apiGroupTitle')}</h2>
-              <p className="mt-0.5 text-xs text-zinc-500">{t('settings.apiGroupDesc')}</p>
+              <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('settings.apiGroupTitle')}</h2>
+              <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('settings.apiGroupDesc')}</p>
 
               {isAdmin && (
                 <form
                   onSubmit={(e) => void handleCreateAPIToolGroup(e)}
-                  className="mt-4 grid gap-2 rounded-xl border border-zinc-200/80 bg-[#FAFAFA]/60 p-3.5 sm:grid-cols-12"
+                  className="mt-4 grid gap-2 rounded-xl border border-[var(--border)] bg-[#FAFAFA]/60 p-3.5 sm:grid-cols-12"
                 >
                   <input
                     value={tgName}
                     onChange={(e) => setTgName(e.target.value)}
                     placeholder={t('settings.apiGroupNamePlaceholder')}
-                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs sm:col-span-4"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs sm:col-span-4"
                   />
                   <input
                     value={tgBaseURL}
                     onChange={(e) => setTgBaseURL(e.target.value)}
                     placeholder={t('settings.apiGroupBasePlaceholder')}
-                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs sm:col-span-5"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs sm:col-span-5"
                   />
                   <select
                     value={tgAuthKind}
                     onChange={(e) =>
                       setTgAuthKind(e.target.value as 'none' | 'bearer' | 'hmac_sha256')
                     }
-                    className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-3"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs sm:col-span-3"
                   >
                     <option value="hmac_sha256">{t('settings.apiGroupAuthHmac')}</option>
                     <option value="bearer">{t('settings.apiGroupAuthBearer')}</option>
@@ -1307,7 +1307,7 @@ export function DeskSettingsPage() {
                   <select
                     value={tgMethod}
                     onChange={(e) => setTgMethod(e.target.value as 'GET' | 'POST')}
-                    className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs sm:col-span-2"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs sm:col-span-2"
                   >
                     <option value="GET">GET</option>
                     <option value="POST">POST</option>
@@ -1316,19 +1316,19 @@ export function DeskSettingsPage() {
                     value={tgPath}
                     onChange={(e) => setTgPath(e.target.value)}
                     placeholder={t('settings.apiGroupPathPlaceholder')}
-                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs sm:col-span-4"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 font-mono text-xs sm:col-span-4"
                   />
                   <input
                     type="password"
                     value={tgSecret}
                     onChange={(e) => setTgSecret(e.target.value)}
                     placeholder={t('settings.apiGroupSecretPlaceholder')}
-                    className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs sm:col-span-4"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs sm:col-span-4"
                   />
                   <button
                     type="submit"
                     disabled={!tgName.trim() || !tgBaseURL.trim()}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40 sm:col-span-2"
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] px-3 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40 sm:col-span-2"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     {t('common.add')}
@@ -1338,19 +1338,19 @@ export function DeskSettingsPage() {
 
               <div className="mt-4 space-y-2.5">
                 {apiToolGroups.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-zinc-200 py-7 text-center text-xs text-zinc-400">
+                  <div className="rounded-xl border border-dashed border-[var(--border)] py-7 text-center text-xs text-[var(--muted-foreground)]">
                     {t('settings.apiGroupEmpty')}
                   </div>
                 ) : (
                   apiToolGroups.map((g) => {
                     const dbg = tgDebugResult[g.id]
                     return (
-                      <div key={g.id} className="rounded-xl border border-zinc-200/80 p-3.5">
+                      <div key={g.id} className="rounded-xl border border-[var(--border)] p-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                              <span className="text-xs font-semibold text-zinc-900">{g.name}</span>
-                              <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-600">
+                              <span className="text-xs font-semibold text-[var(--foreground)]">{g.name}</span>
+                              <span className="rounded-md bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted-foreground)]">
                                 {g.auth_kind === 'hmac_sha256'
                                   ? 'HMAC-SHA256'
                                   : g.auth_kind === 'bearer'
@@ -1358,7 +1358,7 @@ export function DeskSettingsPage() {
                                     : 'No Auth'}
                               </span>
                             </div>
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-zinc-400">
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--muted-foreground)]">
                               {g.base_url}
                               {g.tools[0] ? ` · ${g.tools[0].method} ${g.tools[0].path}` : ''}
                             </div>
@@ -1368,7 +1368,7 @@ export function DeskSettingsPage() {
                               type="button"
                               disabled={tgTestingId === g.id}
                               onClick={() => void handleTestAPIToolGroup(g)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 hover:bg-zinc-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)]/85 hover:bg-[var(--secondary)]"
                             >
                               <Play className="h-3 w-3" />
                               {tgTestingId === g.id
@@ -1382,7 +1382,7 @@ export function DeskSettingsPage() {
                                   await deskApi.deleteAPIToolGroup(token, g.id)
                                   await refreshAll()
                                 }}
-                                className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                                className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-[var(--error-foreground)]"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -1390,12 +1390,12 @@ export function DeskSettingsPage() {
                           </div>
                         </div>
                         {dbg && (
-                          <div className="mt-2.5 rounded-lg bg-zinc-50 p-2.5 font-mono text-[11px]">
-                            <div className={dbg.ok ? 'text-emerald-700' : 'text-rose-700'}>
+                          <div className="mt-2.5 rounded-lg bg-[var(--secondary)] p-2.5 font-mono text-[11px]">
+                            <div className={dbg.ok ? 'text-[var(--success-foreground)]' : 'text-[var(--error-foreground)]'}>
                               {dbg.ok ? `HTTP ${dbg.status_code}` : t('settings.apiGroupCallFailed')} ·{' '}
                               {dbg.latency_ms}ms · {dbg.request_url}
                             </div>
-                            <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap text-zinc-600">
+                            <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap text-[var(--muted-foreground)]">
                               {dbg.error_detail || dbg.response || t('common.emptyResponse')}
                             </pre>
                           </div>
@@ -1429,8 +1429,8 @@ export function DeskSettingsPage() {
           {tab === 'automations' && (
             <section className="py-6">
               <div className="mb-4">
-                <h3 className="text-sm font-medium text-zinc-900">{t('settings.autoTitle')}</h3>
-                <p className="mt-0.5 text-xs text-zinc-500">{t('settings.autoDesc')}</p>
+                <h3 className="text-sm font-medium text-[var(--foreground)]">{t('settings.autoTitle')}</h3>
+                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('settings.autoDesc')}</p>
               </div>
 
               <SettingsGroup>
@@ -1453,7 +1453,7 @@ export function DeskSettingsPage() {
                           type="button"
                           disabled={runningRuleId === rule.id}
                           onClick={() => void handleRunAutomationNow(rule)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-[11px] font-medium text-zinc-700 shadow-2xs transition hover:bg-zinc-50 active:scale-[0.97] disabled:opacity-40"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)]/85 shadow-2xs transition hover:bg-[var(--secondary)] active:scale-[0.97] disabled:opacity-40"
                         >
                           <Play className="h-3 w-3" />
                           {runningRuleId === rule.id

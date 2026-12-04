@@ -10,7 +10,7 @@ export function Label({
   return (
     <label
       {...props}
-      className={cn('block text-[11px] font-medium text-zinc-700', className)}
+      className={cn('block text-[11px] font-medium text-[var(--foreground)]/85', className)}
     >
       {children}
       {required && <span className="ml-0.5 text-rose-500">*</span>}
@@ -44,9 +44,9 @@ export function Field({
       )}
       {children}
       {error ? (
-        <p className="text-[11px] text-rose-600">{error}</p>
+        <p className="text-[11px] text-[var(--error-foreground)]">{error}</p>
       ) : hint ? (
-        <p className="text-[11px] text-zinc-400">{hint}</p>
+        <p className="text-[11px] text-[var(--muted-foreground)]">{hint}</p>
       ) : null}
     </div>
   )

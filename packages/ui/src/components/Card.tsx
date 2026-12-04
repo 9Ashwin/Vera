@@ -11,7 +11,7 @@ export function Card({
   return (
     <div
       className={cn(
-        'rounded-[var(--vera-panel-radius)] border border-[var(--vera-border-hairline)] bg-white',
+        'rounded-[var(--vera-panel-radius)] border border-[var(--border)] bg-[var(--card)] text-[var(--card-foreground)]',
         className,
       )}
     >
@@ -34,13 +34,13 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        'flex items-start justify-between gap-3 border-b border-[var(--vera-border-hairline)] px-4 py-3.5',
+        'flex items-start justify-between gap-3 border-b border-[var(--border)] px-4 py-3',
         className,
       )}
     >
       <div className="min-w-0">
-        <h3 className="text-sm font-semibold text-[#0F172A]">{title}</h3>
-        {description && <p className="mt-0.5 text-[13px] text-[#475569]">{description}</p>}
+        <h3 className="text-sm font-semibold text-[var(--foreground)]">{title}</h3>
+        {description && <p className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
@@ -67,7 +67,7 @@ export function CardFooter({
   return (
     <div
       className={cn(
-        'flex items-center justify-end gap-2 border-t border-[var(--vera-border-hairline)] bg-[#F8FAFC] px-4 py-3',
+        'flex items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--secondary)] px-4 py-3',
         className,
       )}
     >
@@ -104,21 +104,21 @@ export function ActionCard({
         }
       }}
       className={cn(
-        'flex items-center justify-between gap-3 rounded-[var(--vera-panel-radius)] border border-[var(--vera-border-hairline)] bg-white px-4 py-3 transition-colors duration-150 ease-out',
-        interactive && 'cursor-pointer hover:border-[#2563EB]/35 hover:bg-[#F8FAFC]',
+        'flex items-center justify-between gap-3 rounded-[var(--vera-panel-radius)] border border-[var(--border)] bg-[var(--card)] px-4 py-3 transition-colors duration-150 ease-out',
+        interactive && 'cursor-pointer hover:border-[var(--input)] hover:bg-[var(--accent)]',
         className,
       )}
     >
       <div className="flex min-w-0 items-center gap-3">
         {icon && (
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F1F5F9] text-[#475569]">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent)] text-[var(--muted-foreground)]">
             {icon}
           </span>
         )}
         <div className="min-w-0">
-          <div className="truncate text-[13px] font-medium text-[#0F172A]">{title}</div>
+          <div className="truncate text-[13px] font-medium text-[var(--foreground)]">{title}</div>
           {description && (
-            <div className="mt-0.5 truncate text-[13px] text-[#475569]">{description}</div>
+            <div className="mt-0.5 truncate text-[13px] text-[var(--muted-foreground)]">{description}</div>
           )}
         </div>
       </div>

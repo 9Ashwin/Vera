@@ -16,7 +16,7 @@ export function Progress({
       aria-valuenow={Math.round(pct)}
       aria-valuemin={0}
       aria-valuemax={100}
-      className={cn('h-1.5 w-full overflow-hidden rounded-full bg-zinc-100', className)}
+      className={cn('h-1.5 w-full overflow-hidden rounded-full bg-[var(--accent)]', className)}
     >
       <div
         className="h-full rounded-full bg-zinc-900 transition-[width] duration-200"
@@ -39,7 +39,7 @@ export function Spinner({
       role="status"
       aria-label="Loading"
       className={cn(
-        'inline-block animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-900',
+        'inline-block animate-spin rounded-full border-2 border-[var(--input)] border-t-zinc-900',
         dim,
         className,
       )}
@@ -55,7 +55,7 @@ export function InlineLoadingRow({
   className?: string
 }) {
   return (
-    <div className={cn('flex items-center gap-2 py-2 text-xs text-zinc-500', className)}>
+    <div className={cn('flex items-center gap-2 py-2 text-xs text-[var(--muted-foreground)]', className)}>
       <Spinner size="xs" />
       <span>{label}</span>
     </div>
@@ -63,5 +63,5 @@ export function InlineLoadingRow({
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn('animate-pulse rounded-md bg-zinc-100', className)} />
+  return <div className={cn('animate-pulse rounded-md bg-[var(--accent)]', className)} />
 }

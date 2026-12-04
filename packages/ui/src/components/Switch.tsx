@@ -21,8 +21,8 @@ export function Switch({
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/60 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-45',
-        checked ? 'bg-zinc-900' : 'bg-zinc-200 hover:bg-zinc-300',
+        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/50 focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--background)] disabled:cursor-not-allowed disabled:opacity-45',
+        checked ? 'bg-[var(--primary)]' : 'bg-[var(--input)] hover:opacity-90',
       )}
     >
       <span
@@ -55,10 +55,10 @@ export function Toggle({
       disabled={disabled}
       onClick={() => onPressedChange(!pressed)}
       className={cn(
-        'inline-flex h-7 items-center gap-1.5 rounded-[var(--vera-control-radius)] border px-2.5 text-xs font-medium transition-colors',
+        'inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[var(--vera-control-radius)] border px-2.5 text-xs font-medium transition-colors',
         pressed
-          ? 'border-zinc-900 bg-zinc-900 text-white'
-          : 'border-zinc-200/90 bg-white text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950',
+          ? 'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]'
+          : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
         className,
       )}
     >

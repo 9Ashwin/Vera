@@ -186,7 +186,7 @@ func (h *Phase4Handler) GetPublicWidgetConfig(w http.ResponseWriter, r *http.Req
 func (h *Phase4Handler) ServeWidgetJS(w http.ResponseWriter, r *http.Request) {
 	slug := cmp.Or(strings.TrimSpace(r.URL.Query().Get("workspace")), "default")
 	cfg, resolvedSlug, _ := h.settingsSvc.GetByWorkspaceSlug(r.Context(), slug)
-	color := cmp.Or(cfg.PrimaryColor, "#2563EB")
+	color := cmp.Or(cfg.PrimaryColor, "#4355E8")
 	title := cmp.Or(cfg.BrandName, "Vera 智能客服")
 	posSide := "right: 24px;"
 	if cfg.WidgetPosition == "bottom-left" {

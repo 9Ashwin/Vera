@@ -97,8 +97,8 @@ export function DeskMetricsPage() {
   const s = metrics?.summary
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-white">
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-white px-4 sm:px-6">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)]">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-[var(--card)] px-4 sm:px-6">
         <div className="flex items-center gap-6 overflow-x-auto">
           <h1 className="shrink-0 text-[15px] font-semibold tracking-tight text-[#101B1E]">
             {t('metrics.title')}
@@ -118,8 +118,8 @@ export function DeskMetricsPage() {
                 className={cn(
                   'relative shrink-0 cursor-pointer py-4 text-[13px] font-medium transition-colors',
                   tab === item.id
-                    ? 'text-[#0F172A] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#2563EB]'
-                    : 'text-[#64748B] hover:text-[#0F172A]',
+                    ? 'text-[var(--foreground)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--primary)]'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
                 )}
               >
                 {item.label}
@@ -132,19 +132,19 @@ export function DeskMetricsPage() {
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto bg-white px-4 py-6 sm:px-8">
+      <div className="flex-1 overflow-y-auto bg-[var(--card)] px-4 py-6 sm:px-8">
         <div className="mx-auto max-w-[1040px] space-y-6">
           {tab === 'qa' && (
             <>
-              <div className="grid grid-cols-2 divide-y divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-white sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="grid grid-cols-2 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                 <MetricCard
-                  icon={<ShieldCheck className="h-4 w-4 text-[#2563EB]" />}
+                  icon={<ShieldCheck className="h-4 w-4 text-[var(--primary)]" />}
                   label={t('metrics.qaInspected')}
                   value={String(qaSummary?.total_inspected ?? 0)}
                   sub={t('metrics.qaFlaggedSub', { count: qaSummary?.flagged_count ?? 0 })}
                 />
                 <MetricCard
-                  icon={<Activity className="h-4 w-4 text-[#2563EB]" />}
+                  icon={<Activity className="h-4 w-4 text-[var(--primary)]" />}
                   label={t('metrics.qaAvgScore')}
                   value={(qaSummary?.avg_score ?? 0).toFixed(1)}
                   sub={t('metrics.qaOutOf')}
@@ -163,7 +163,7 @@ export function DeskMetricsPage() {
                 />
               </div>
 
-              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-5">
+              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="text-[14px] font-semibold text-[#101B1E]">{t('metrics.qaDetailTitle')}</h2>
                   {notice && <span className="text-xs font-medium text-[#0F7B55]">{notice}</span>}
@@ -225,7 +225,7 @@ export function DeskMetricsPage() {
                                   setNotice(t('metrics.qaReviewedNotice'))
                                   await refresh()
                                 }}
-                                className="cursor-pointer rounded-lg bg-[#0F172A] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-[#1E293B]"
+                                className="cursor-pointer rounded-lg bg-[#0F172A] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:brightness-105"
                               >
                                 {t('metrics.qaMarkReviewed')}
                               </button>
@@ -251,15 +251,15 @@ export function DeskMetricsPage() {
 
           {tab === 'overview' && (
             <>
-              <div className="grid grid-cols-2 divide-y divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-white sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
+              <div className="grid grid-cols-2 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)] sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
                 <MetricCard
-                  icon={<Activity className="h-3.5 w-3.5 text-[#2563EB]" />}
+                  icon={<Activity className="h-3.5 w-3.5 text-[var(--primary)]" />}
                   label={t('metrics.kpiRuns')}
                   value={String(s?.total_runs ?? 0)}
                   sub={t('metrics.kpiResolution', { rate: ((s?.resolution_rate ?? 0) * 100).toFixed(1) })}
                 />
                 <MetricCard
-                  icon={<ShieldCheck className="h-3.5 w-3.5 text-[#2563EB]" />}
+                  icon={<ShieldCheck className="h-3.5 w-3.5 text-[var(--primary)]" />}
                   label={t('metrics.kpiApprovalHandoff')}
                   value={`${s?.awaiting_approval_runs ?? 0} / ${s?.handed_off_runs ?? 0}`}
                   sub={t('metrics.kpiHandoffRate', { rate: ((s?.handoff_rate ?? 0) * 100).toFixed(1) })}
@@ -299,13 +299,13 @@ export function DeskMetricsPage() {
               </div>
 
               {notice && (
-                <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2.5 text-[13px] text-[#0F172A]">
+                <div className="rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-2.5 text-[13px] text-[var(--foreground)]">
                   {notice}
                 </div>
               )}
 
               {/* Negative Feedback / Badcase Queue */}
-              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-5">
+              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] pb-3">
                   <div className="flex items-center gap-2 text-[14px] font-semibold text-[#101B1E]">
                     <ThumbsDown className="h-4 w-4 text-[#64767E]" />
@@ -362,7 +362,7 @@ export function DeskMetricsPage() {
                               <button
                                 type="button"
                                 onClick={() => void handlePromoteToKB(row)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-[#1E293B]"
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:brightness-105"
                               >
                                 <BookPlus className="h-3.5 w-3.5" />
                                 {t('metrics.badcaseToKB')}
@@ -377,7 +377,7 @@ export function DeskMetricsPage() {
               </section>
 
               {/* Deterministic Fallback Rules */}
-              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-5">
+              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] pb-3">
                   <div className="flex items-center gap-2 text-[14px] font-semibold text-[#101B1E]">
                     <ShieldAlert className="h-4 w-4 text-[#64767E]" />
@@ -408,8 +408,8 @@ export function DeskMetricsPage() {
                             className={cn(
                               'rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors',
                               rule.enabled
-                                ? 'bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#DBEAFE]'
-                                : 'text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]',
+                                ? 'bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[#DBEAFE]'
+                                : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
                             )}
                           >
                             {rule.enabled ? t('metrics.fallbackEnabled') : t('metrics.fallbackDisabled')}
@@ -422,7 +422,7 @@ export function DeskMetricsPage() {
               </section>
 
               {/* Recent Runs */}
-              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-5">
+              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
                 <div className="border-b border-[rgba(16,27,30,0.09)] pb-3 text-[14px] font-semibold text-[#101B1E]">
                   {t('metrics.recentRunsTitle', { count: metrics?.recent_runs.length ?? 0 })}
                 </div>
@@ -456,7 +456,7 @@ export function DeskMetricsPage() {
 
               {/* Audit Logs */}
               {audits.length > 0 && (
-                <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-white p-5">
+                <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
                   <div className="border-b border-[rgba(16,27,30,0.09)] pb-3 text-[14px] font-semibold text-[#101B1E]">
                     {t('metrics.auditTitle', { count: audits.length })}
                   </div>

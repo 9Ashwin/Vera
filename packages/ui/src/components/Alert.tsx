@@ -3,11 +3,11 @@ import { cn } from '../cn'
 import type { StatusTone } from './Badge'
 
 const CALLOUT_STYLES: Record<StatusTone, string> = {
-  neutral: 'border-zinc-200/80 bg-zinc-50 text-zinc-700',
-  info: 'border-blue-200/80 bg-blue-50/70 text-blue-900',
-  success: 'border-emerald-200/80 bg-emerald-50/70 text-emerald-900',
-  warning: 'border-amber-200/80 bg-amber-50/80 text-amber-900',
-  danger: 'border-rose-200/80 bg-rose-50/80 text-rose-900',
+  neutral: 'border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]',
+  info: 'border-[var(--primary)]/25 bg-[var(--primary)]/8 text-[var(--foreground)]',
+  success: 'border-[var(--success)]/25 bg-[var(--success-surface)] text-[var(--success-foreground)]',
+  warning: 'border-[var(--warning)]/25 bg-[var(--warning-surface)] text-[var(--warning-foreground)]',
+  danger: 'border-[var(--error)]/25 bg-[var(--error-surface)] text-[var(--error-foreground)]',
 }
 
 export function CalloutBanner({
