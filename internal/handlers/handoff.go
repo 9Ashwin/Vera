@@ -168,17 +168,23 @@ func (h *HandoffHandler) StreamVisitorEvents(w http.ResponseWriter, r *http.Requ
 
 	sub := h.broker.SubscribeConversation(r.Context(), convID)
 	defer sub.Close()
-	streamPubSub(w, r, sub)
+	streamPubSub(w, r, sub, h.broker.Done())
 }
 
 func (h *HandoffHandler) StreamDeskEvents(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	sub := h.broker.SubscribeWorkspace(r.Context(), p.WorkspaceID)
 	defer sub.Close()
-	streamPubSub(w, r, sub)
+	streamPubSub(w, r, sub, h.broker.Done())
 }
 
-func streamPubSub(w http.ResponseWriter, r *http.Request, sub *redis.PubSub) {
+func streamPubSub(w http.ResponseWriter, r *http.Request, sub *redis.PubSub, shutdownDone <-chan struct{}) {
+	select {
+	case <-shutdownDone:
+		return
+	default:
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Connection", "keep-alive")
@@ -198,6 +204,8 @@ func streamPubSub(w http.ResponseWriter, r *http.Request, sub *redis.PubSub) {
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-shutdownDone:
 			return
 		case <-ticker.C:
 			_, _ = fmt.Fprint(w, ": keepalive\n\n")

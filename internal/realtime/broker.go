@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/coord"
@@ -22,11 +23,36 @@ type Event struct {
 
 // Broker provides Redis-backed Pub/Sub fan-out, per-conversation execution locks, and burst message coalescing.
 type Broker struct {
-	rdb *redis.Client
+	rdb      *redis.Client
+	stopCh   chan struct{}
+	stopOnce sync.Once
 }
 
 func NewBroker(rdb *redis.Client) *Broker {
-	return &Broker{rdb: rdb}
+	return &Broker{
+		rdb:    rdb,
+		stopCh: make(chan struct{}),
+	}
+}
+
+// Close signals all active SSE Pub/Sub and stream-resume subscribers to terminate cleanly.
+func (b *Broker) Close() {
+	if b == nil {
+		return
+	}
+	b.stopOnce.Do(func() {
+		if b.stopCh != nil {
+			close(b.stopCh)
+		}
+	})
+}
+
+// Done returns a channel that is closed when Close is called during graceful server shutdown.
+func (b *Broker) Done() <-chan struct{} {
+	if b == nil {
+		return nil
+	}
+	return b.stopCh
 }
 
 func convChannel(convID uuid.UUID) string { return "vera:conv:" + convID.String() }

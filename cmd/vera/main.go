@@ -38,19 +38,25 @@ func main() {
 		fmt.Println("vera", version.GetInfo())
 		return
 	}
+	if err := runServer(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func runServer() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	cfg, err := config.Load()
 	if err != nil {
 		slog.Error("load config failed", "error", err)
-		os.Exit(1)
+		return err
 	}
 
 	app, err := boot.New(ctx, cfg)
 	if err != nil {
 		slog.Error("bootstrap failed", "error", err)
-		os.Exit(1)
+		return err
 	}
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -63,6 +69,11 @@ func main() {
 		Handler:           app.Handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	srv.RegisterOnShutdown(func() {
+		if app.Broker != nil {
+			app.Broker.Close()
+		}
+	})
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -76,17 +87,24 @@ func main() {
 	select {
 	case <-ctx.Done():
 		slog.Info("shutting down vera")
+		if app.Broker != nil {
+			app.Broker.Close()
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			slog.Error("graceful shutdown failed", "error", err)
-			os.Exit(1)
+			_ = srv.Close()
+			return err
 		}
+		slog.Info("vera stopped cleanly")
+		return nil
 	case err := <-errCh:
 		if err != nil {
 			slog.Error("server error", "error", err)
-			os.Exit(1)
+			return err
 		}
+		return nil
 	}
 }
 

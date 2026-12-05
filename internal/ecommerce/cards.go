@@ -1,7 +1,9 @@
 package ecommerce
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -31,6 +33,121 @@ type AfterSalesOption struct {
 	Badge       string `json:"badge,omitempty"`
 	ActionURI   string `json:"action_uri,omitempty"`
 	Prompt      string `json:"prompt"`
+}
+
+// AfterSalesOptionList accepts standard []AfterSalesOption payloads as well as
+// stringified JSON arrays/objects, arrays of plain labels, or plain prose strings
+// occasionally emitted by smaller LLMs (falling back cleanly to built-in defaults).
+type AfterSalesOptionList []AfterSalesOption
+
+// UnmarshalJSON parses flexible LLM-supplied after-sales option shapes without failing tool calls.
+func (l *AfterSalesOptionList) UnmarshalJSON(data []byte) error {
+	opts, err := unmarshalAfterSalesOptions(data, 0)
+	if err != nil {
+		return err
+	}
+	*l = opts
+	return nil
+}
+
+func unmarshalAfterSalesOptions(data []byte, depth int) ([]AfterSalesOption, error) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+
+	switch trimmed[0] {
+	case '[':
+		var objs []AfterSalesOption
+		if err := json.Unmarshal(trimmed, &objs); err == nil {
+			return filterNonEmptyAfterSalesOptions(objs), nil
+		}
+		var rawItems []json.RawMessage
+		if err := json.Unmarshal(trimmed, &rawItems); err != nil {
+			return nil, nil
+		}
+		out := make([]AfterSalesOption, 0, len(rawItems))
+		for _, rawItem := range rawItems {
+			item := bytes.TrimSpace(rawItem)
+			if len(item) == 0 || bytes.Equal(item, []byte("null")) {
+				continue
+			}
+			switch item[0] {
+			case '"':
+				var s string
+				if err := json.Unmarshal(item, &s); err != nil {
+					continue
+				}
+				s = strings.TrimSpace(s)
+				if s == "" {
+					continue
+				}
+				if depth < 2 && strings.HasPrefix(s, "{") {
+					var opt AfterSalesOption
+					if err := json.Unmarshal([]byte(s), &opt); err == nil && hasAfterSalesOptionContent(opt) {
+						out = append(out, opt)
+						continue
+					}
+				}
+				out = append(out, AfterSalesOption{Label: s, Prompt: s})
+			case '{':
+				var opt AfterSalesOption
+				if err := json.Unmarshal(item, &opt); err == nil && hasAfterSalesOptionContent(opt) {
+					out = append(out, opt)
+				}
+			}
+		}
+		if len(out) == 0 {
+			return nil, nil
+		}
+		return out, nil
+
+	case '{':
+		var opt AfterSalesOption
+		if err := json.Unmarshal(trimmed, &opt); err == nil && hasAfterSalesOptionContent(opt) {
+			return []AfterSalesOption{opt}, nil
+		}
+		return nil, nil
+
+	case '"':
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return nil, err
+		}
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return nil, nil
+		}
+		if depth < 2 && (strings.HasPrefix(s, "[") || strings.HasPrefix(s, "{") || strings.HasPrefix(s, `"`)) {
+			parsed, err := unmarshalAfterSalesOptions([]byte(s), depth+1)
+			if err != nil {
+				return nil, nil
+			}
+			return parsed, nil
+		}
+		// Plain prose / delimiter strings fall back to nil so AfterSalesOptionsCardPayload renders clean defaults.
+		return nil, nil
+
+	default:
+		return nil, nil
+	}
+}
+
+func hasAfterSalesOptionContent(opt AfterSalesOption) bool {
+	return strings.TrimSpace(opt.Label) != "" || strings.TrimSpace(opt.Prompt) != ""
+}
+
+func filterNonEmptyAfterSalesOptions(opts []AfterSalesOption) []AfterSalesOption {
+	out := make([]AfterSalesOption, 0, len(opts))
+	for _, opt := range opts {
+		if hasAfterSalesOptionContent(opt) {
+			out = append(out, opt)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // LogisticsTimelineCardPayload builds a structured logistics_timeline UI card from an order and shipping status map.
@@ -159,8 +276,16 @@ func AfterSalesOptionsCardPayload(ord Order, title, subtitle string, options []A
 		}
 	} else {
 		for i := range options {
+			options[i].Label = strings.TrimSpace(options[i].Label)
+			options[i].Prompt = strings.TrimSpace(options[i].Prompt)
 			if options[i].ID == "" {
 				options[i].ID = fmt.Sprintf("opt-%d", i+1)
+			}
+			if options[i].Label == "" {
+				options[i].Label = cmp.Or(options[i].Prompt, options[i].ID)
+			}
+			if options[i].Prompt == "" {
+				options[i].Prompt = fmt.Sprintf("我选择对订单 %s 办理%s，请帮我处理。", ord.OrderID, options[i].Label)
 			}
 			if options[i].ActionURI == "" {
 				options[i].ActionURI = "action://prompt/" + options[i].ID

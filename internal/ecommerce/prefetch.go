@@ -108,7 +108,7 @@ func NewOrderPrefetchContextProvider(svc Provider) assistant.ContextProvider {
 		telemetry.FinishChildObservation(obsSpan, fmt.Sprintf("candidate_orders=%d cards=%d", len(lines), cardLimit), nil)
 
 		if len(prioritized) > 1 {
-			return "[Verified Prefetched Buyer Orders — clickable OrderCards for the top candidate orders are ALREADY attached below your reply in the customer's chat UI. Do NOT list order IDs, product names, prices, or dates in prose unless the customer explicitly asks to compare/list them. Reply with ONE crisp clarifying sentence (<=35 Chinese chars or <=18 English words) inviting the customer to tap a card below or reply with the order ID.]\n" +
+			return "[Verified Prefetched Buyer Orders — clickable OrderCards for the top candidate orders are ALREADY attached below your reply in the customer's chat UI. Do NOT call list_buyer_orders, query_order, or present_after_sales_options on this turn — wait for the customer to pick an order first. Do NOT list order IDs, product names, prices, or dates in prose unless the customer explicitly asks to compare/list them. Reply with ONE crisp clarifying sentence (<=35 Chinese chars or <=18 English words) inviting the customer to tap a card below or reply with the order ID.]\n" +
 				strings.Join(lines, "\n"), nil
 		}
 		return "[Verified Prefetched Buyer Orders — the OrderCard for this buyer's order is ALREADY attached below your reply. Keep prose to 1-2 short sentences citing the order_id and concrete next step.]\n" +

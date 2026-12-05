@@ -132,3 +132,81 @@ func TestTurnOrderWriteGuard_BlocksDualWriteSameTurn(t *testing.T) {
 		t.Fatalf("expected distinct invocation inv-2 for ORD-10087 to succeed, got dup=%v prev=%q", dup, prev)
 	}
 }
+
+func TestPresentAfterSalesOptions_SchemaAndFlexibleUnmarshal(t *testing.T) {
+	t.Parallel()
+
+	svc := NewService()
+	eng := assistant.NewEngine(nil, nil)
+	RegisterTools(eng, svc, nil)
+
+	var presentTool assistant.Tool
+	found := false
+	for _, tl := range eng.BaseTools() {
+		if tl.Name() == "present_after_sales_options" {
+			presentTool = tl
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("expected present_after_sales_options tool to be registered")
+	}
+
+	var schemaDoc map[string]any
+	if err := json.Unmarshal(presentTool.JSONSchema, &schemaDoc); err != nil {
+		t.Fatalf("unmarshal schema: %v", err)
+	}
+	props, _ := schemaDoc["properties"].(map[string]any)
+	optProp, _ := props["options"].(map[string]any)
+	typVal, _ := optProp["type"].(string)
+	hasArrayType := typVal == "array"
+	if typesSlice, ok := optProp["type"].([]any); ok {
+		for _, item := range typesSlice {
+			if item == "array" {
+				hasArrayType = true
+			}
+		}
+	}
+	if !hasArrayType {
+		t.Fatalf("expected options property JSON schema to remain array type, got %+v", optProp)
+	}
+
+	t.Run("plain string options falls back to defaults without error", func(t *testing.T) {
+		var cards []map[string]any
+		ctx := assistant.WithTurnContext(context.Background(), assistant.TurnContext{
+			BuyerExternalID: "buyer-alice",
+			RecordCard:      func(c map[string]any) { cards = append(cards, c) },
+		})
+		res, err := presentTool.Execute(ctx, json.RawMessage(`{"order_id":"ORD-10086","options":"退货退款 / 仅退款"}`))
+		if err != nil {
+			t.Fatalf("Execute plain string options: %v", err)
+		}
+		if len(cards) != 1 {
+			t.Fatalf("expected 1 recorded card, got %d", len(cards))
+		}
+		opts, ok := cards[0]["options"].([]AfterSalesOption)
+		if !ok || len(opts) != 3 {
+			t.Fatalf("expected 3 default []AfterSalesOption entries, got ok=%v opts=%+v res=%+v", ok, cards[0]["options"], res)
+		}
+	})
+
+	t.Run("stringified JSON array options preserves custom entry", func(t *testing.T) {
+		var cards []map[string]any
+		ctx := assistant.WithTurnContext(context.Background(), assistant.TurnContext{
+			BuyerExternalID: "buyer-alice",
+			RecordCard:      func(c map[string]any) { cards = append(cards, c) },
+		})
+		_, err := presentTool.Execute(ctx, json.RawMessage(`{"order_id":"ORD-10086","options":"[{\"label\":\"极速退款\",\"prompt\":\"申请极速退款\"}]"}`))
+		if err != nil {
+			t.Fatalf("Execute stringified json array options: %v", err)
+		}
+		if len(cards) != 1 {
+			t.Fatalf("expected 1 recorded card, got %d", len(cards))
+		}
+		opts, ok := cards[0]["options"].([]AfterSalesOption)
+		if !ok || len(opts) != 1 || opts[0].Label != "极速退款" {
+			t.Fatalf("expected custom 极速退款 option, got ok=%v opts=%+v", ok, cards[0]["options"])
+		}
+	})
+}

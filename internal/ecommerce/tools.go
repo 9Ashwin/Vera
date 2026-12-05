@@ -38,10 +38,10 @@ type returnInput struct {
 }
 
 type presentOptionsInput struct {
-	OrderID  string             `json:"order_id" jsonschema:"Verified order ID such as ORD-10086"`
-	Title    string             `json:"title,omitempty" jsonschema:"Optional card heading"`
-	Subtitle string             `json:"subtitle,omitempty" jsonschema:"Optional concise subtitle"`
-	Options  []AfterSalesOption `json:"options,omitempty" jsonschema:"Optional custom list of after-sales resolution options"`
+	OrderID  string               `json:"order_id" jsonschema:"Verified order ID such as ORD-10086"`
+	Title    string               `json:"title,omitempty" jsonschema:"Optional card heading"`
+	Subtitle string               `json:"subtitle,omitempty" jsonschema:"Optional concise subtitle"`
+	Options  AfterSalesOptionList `json:"options,omitempty" jsonschema:"Optional custom list of after-sales resolution option objects; omit to use the default options"`
 }
 
 // RegisterTools registers read and write e-commerce tools plus the sequencing & two-tier ADK ApprovalGate on engine.
@@ -81,14 +81,14 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 
 	presentOptionsTool := assistant.MustNewTool(
 		"present_after_sales_options",
-		"Present a structured interactive after-sales resolution options card (return/refund/specialist) for a verified order so the Visitor can pick their preferred action with one tap.",
+		"Present a structured interactive after-sales resolution options card (return/refund/specialist) for a SINGLE verified order_id that the Visitor has already explicitly identified. Leave options omitted to use standard defaults. NEVER call this during multi-order disambiguation when candidate OrderCards are already attached.",
 		func(ctx context.Context, in presentOptionsInput) (map[string]any, error) {
 			tc, _ := assistant.TurnContextFrom(ctx)
 			ord, err := ecom.QueryOrder(ctx, tc.BuyerExternalID, in.OrderID)
 			if err != nil {
 				return nil, err
 			}
-			card := AfterSalesOptionsCardPayload(ord, in.Title, in.Subtitle, in.Options)
+			card := AfterSalesOptionsCardPayload(ord, in.Title, in.Subtitle, []AfterSalesOption(in.Options))
 			if tc.RecordCard != nil {
 				tc.RecordCard(card)
 			}

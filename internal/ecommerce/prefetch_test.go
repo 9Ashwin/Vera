@@ -118,6 +118,9 @@ func TestNewOrderPrefetchContextProvider(t *testing.T) {
 		if !strings.Contains(block, "clickable OrderCards for the top candidate orders") {
 			t.Fatalf("expected disambiguation card header in block, got %q", block)
 		}
+		if !strings.Contains(block, "present_after_sales_options") {
+			t.Fatalf("expected disambiguation block to forbid premature present_after_sales_options calls, got %q", block)
+		}
 		if len(cards) == 0 || len(cards) > 3 {
 			t.Fatalf("expected 1..3 candidate OrderCards, got %d (%+v)", len(cards), cards)
 		}

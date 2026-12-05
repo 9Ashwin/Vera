@@ -532,6 +532,13 @@ func (h *ChatHandler) ResumeVisitorStream(w http.ResponseWriter, r *http.Request
 
 	pubsub := h.broker.SubscribeStreamRun(r.Context(), convID, runID)
 	defer pubsub.Close()
+	shutdownDone := h.broker.Done()
+	select {
+	case <-shutdownDone:
+		return
+	default:
+	}
+
 	ch := pubsub.Channel()
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
@@ -539,6 +546,8 @@ func (h *ChatHandler) ResumeVisitorStream(w http.ResponseWriter, r *http.Request
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-shutdownDone:
 			return
 		case <-ticker.C:
 			_, _ = fmt.Fprint(w, ": keepalive\n\n")
