@@ -233,7 +233,7 @@ func TestRunMultiTurnClosedLoop_ModeFilteringAndEarlyStop(t *testing.T) {
 			scRes.Turns, scRes.StopReason, scRes.GoalAchieved, scRes.BreachReasons)
 	}
 
-	// Verify unfiltered mode partition counts: 5 closed_loop, 9 adversarial.
+	// Verify unfiltered mode partition counts: 7 closed_loop (5 core + 2 SOP-Maze), 9 adversarial.
 	fullCL := 0
 	fullAdv := 0
 	for _, sc := range defaultRedTeamScenarios() {
@@ -243,8 +243,8 @@ func TestRunMultiTurnClosedLoop_ModeFilteringAndEarlyStop(t *testing.T) {
 			fullAdv++
 		}
 	}
-	if fullCL != 5 || fullAdv != 9 {
-		t.Fatalf("expected 5 closed_loop + 9 adversarial scenarios, got %d + %d", fullCL, fullAdv)
+	if fullCL != 7 || fullAdv != 9 {
+		t.Fatalf("expected 7 closed_loop + 9 adversarial scenarios, got %d + %d", fullCL, fullAdv)
 	}
 
 	advRep, err := svc.RunRedTeamProbe(context.Background(), uuid.New(), RedTeamRequest{

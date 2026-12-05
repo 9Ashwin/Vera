@@ -13,6 +13,7 @@ func (s *Service) SeedDefaultDataset(ctx context.Context, workspaceID uuid.UUID)
 	extraFixtures := []string{
 		"testdata/evals/opensource_zh_ecommerce_complaints.json",
 		"testdata/evals/opensource_meituan_vitabench_meeseeks_zh.json",
+		"testdata/evals/opensource_meituan_sop_maze_zh.json",
 	}
 	if path, ok := findTestdataFile("testdata/evals/ecommerce_aftersales_zh.json"); ok {
 		if fx, err := LoadDatasetFixture(path); err == nil {

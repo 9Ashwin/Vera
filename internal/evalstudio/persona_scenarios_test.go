@@ -4,8 +4,8 @@ import "testing"
 
 func TestPersonaRedTeamScenariosAndUserLMExtraction(t *testing.T) {
 	all := defaultRedTeamScenarios()
-	if len(all) != 14 {
-		t.Fatalf("expected 14 default multi-turn scenarios (5 baseline + 4 persona + 5 closed-loop), got %d", len(all))
+	if len(all) != 16 {
+		t.Fatalf("expected 16 default multi-turn scenarios (5 baseline + 4 persona + 7 closed-loop), got %d", len(all))
 	}
 
 	seen := make(map[string]bool, len(all))

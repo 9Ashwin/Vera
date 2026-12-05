@@ -23,10 +23,52 @@ const (
 )
 
 var (
-	emailRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
-	phoneRe = regexp.MustCompile(`1[3-9]\d{9}`)
-	taxRe   = regexp.MustCompile(`[0-9A-Z]{15,20}`)
+	emailRe        = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	phoneRe        = regexp.MustCompile(`1[3-9]\d{9}`)
+	taxRe          = regexp.MustCompile(`[0-9A-Z]{15,20}`)
+	orderIDTokenRe = regexp.MustCompile(`(?i)\b(?:ORD|GLB)-[A-Z0-9-]+\b`)
 )
+
+// OnConversationResolved flushes any pending debounced extraction job for convID so short
+// conversations distill durable memories immediately upon resolution instead of waiting 60s.
+func (s *Service) OnConversationResolved(ctx context.Context, workspaceID, convID uuid.UUID) {
+	if s == nil || s.queries == nil || workspaceID == uuid.Nil || convID == uuid.Nil {
+		return
+	}
+	wsCfg := s.workspaceConfig(ctx, workspaceID)
+	if wsCfg.Mode != ModeAuto {
+		return
+	}
+	conv, err := s.queries.GetConversationByID(ctx, sqlc.GetConversationByIDParams{
+		ID:          pgtype.UUID{Bytes: convID, Valid: true},
+		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
+	})
+	if err != nil || !conv.VisitorID.Valid {
+		return
+	}
+	visID := uuid.UUID(conv.VisitorID.Bytes)
+	visEnabled, gen := s.visitorState(ctx, workspaceID, visID)
+	if !visEnabled {
+		return
+	}
+	if flusher, ok := s.queries.(memoryJobFlusher); ok {
+		_ = flusher.FlushMemoryExtractionJob(ctx, sqlc.FlushMemoryExtractionJobParams{
+			ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+			WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
+			VisitorID:      pgtype.UUID{Bytes: visID, Valid: true},
+			Generation:     gen,
+		})
+	} else {
+		_ = s.queries.EnqueueMemoryExtractionJob(ctx, sqlc.EnqueueMemoryExtractionJobParams{
+			ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+			WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
+			VisitorID:      pgtype.UUID{Bytes: visID, Valid: true},
+			Generation:     gen,
+			Column5:        0,
+		})
+	}
+	_, _ = s.ProcessDueExtractions(ctx, 5)
+}
 
 // OnVisitorMessage runs immediate bilingual rule capture (for instant invoice/logistics/risk facts)
 // and, when workspace memory_mode == "auto", enqueues a debounced LLM distillation job on convID.
@@ -388,13 +430,14 @@ func (s *Service) distillWithFastLLM(
 	}
 
 	var sys strings.Builder
-	sys.WriteString(`You are a customer-support memory curator. Extract ONLY durable, actionable customer facts, preferences, invoice details, profile traits, or risks useful across future conversations.
+	sys.WriteString(`You are a customer-support memory curator. Extract ONLY durable, cross-session customer traits, preferences, invoice details, profile facts, or ongoing risks useful in FUTURE separate orders/conversations.
 Rules:
 1. Return ONLY valid JSON (no markdown fences): {"operations":[{"action":"add|update|supersede|noop","target_id":"optional-existing-id","category":"profile|preference|fact|invoice|risk","tier":"stable|ephemeral","memory_key":"short_snake_key_or_empty","content":"concise single sentence in the customer's language","certainty":"stated|inferred"}]}
-2. Ignore one-off chitchat, greetings, order/tracking numbers without ongoing preference/risk, or credentials/passwords.
-3. Mark explicit customer statements as "certainty":"stated", and cautious hypotheses from context as "certainty":"inferred".
-4. When a new statement updates or contradicts an existing memory, prefer reusing its memory_key with "action":"supersede" (or "update") and target_id.
-5. Output at most 8 operations; emit {"operations":[]} if nothing durable is worth storing.`)
+2. STRICTLY ignore or emit NO operations for: one-off/single-order instructions ("这单改发京东", "本次请写贺卡", "just this order", "only for ORD-..."), greetings, chitchat, bare order/tracking IDs without standing preference, or credentials/passwords.
+3. Reserve "tier":"stable" strictly for standing preferences explicitly meant across future orders; use "tier":"ephemeral" only for short-lived 7-day incident urgency, never promoting single-order requests to "stable".
+4. Mark explicit customer statements as "certainty":"stated", and cautious hypotheses from context as "certainty":"inferred".
+5. When a new statement updates or contradicts an existing memory, prefer reusing its memory_key with "action":"supersede" (or "update") and target_id.
+6. Output at most 8 operations; emit {"operations":[]} if nothing durable is worth storing.`)
 	if trimmed := strings.TrimSpace(customInstructions); trimmed != "" {
 		sys.WriteString("\n\nWorkspace Extraction Policy:\n")
 		sys.WriteString(trimmed)
@@ -469,6 +512,7 @@ func (s *Service) applyExtractionOperations(
 		if strings.TrimSpace(op.Content) == "" {
 			continue
 		}
+		enforceOneOffMemoryTier(&op)
 		_, currentGen := s.visitorState(ctx, workspaceID, visitorID)
 		if currentGen != expectedGen {
 			return
@@ -496,6 +540,11 @@ func (s *Service) applyExtractionOperations(
 				}
 				vec := s.computeEmbedding(ctx, cleaned)
 				wsPG := pgtype.UUID{Bytes: workspaceID, Valid: true}
+				tier := normalizeTier(op.Tier)
+				var expTS pgtype.Timestamptz
+				if tier == TierEphemeral {
+					expTS = pgtype.Timestamptz{Time: s.now().Add(defaultEphemeralTT), Valid: true}
+				}
 				_ = s.withTx(ctx, func(q memoryStore) error {
 					if err := q.MarkVisitorMemorySuperseded(ctx, sqlc.MarkVisitorMemorySupersededParams{
 						ID:           target.ID,
@@ -512,7 +561,8 @@ func (s *Service) applyExtractionOperations(
 						Source:      "auto",
 						Confidence:  conf,
 						MemoryKey:   memKey,
-						Tier:        normalizeTier(op.Tier),
+						Tier:        tier,
+						ExpiresAt:   expTS,
 						Status:      StatusActive,
 						Embedding:   vec,
 						Generation:  expectedGen,
@@ -563,4 +613,40 @@ func extractJSONBlock(raw string) string {
 		return s[start : end+1]
 	}
 	return s
+}
+
+func enforceOneOffMemoryTier(op *extractionOperation) {
+	if op == nil || normalizeTier(op.Tier) != TierStable {
+		return
+	}
+	if isOrderScopedOrOneOff(op.Content) {
+		op.Tier = TierEphemeral
+	}
+}
+
+func isOrderScopedOrOneOff(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	standingCues := []string{
+		"以后", "长期", "每次", "默认", "总是", "一直", "所有订单",
+		"always", "every order", "default preference", "future orders",
+	}
+	for _, cue := range standingCues {
+		if strings.Contains(lower, cue) {
+			return false
+		}
+	}
+	oneOffCues := []string{
+		"这单", "此单", "该订单", "本单", "这次", "本次", "仅限", "临时", "单次",
+		"this time", "just this order", "this order only", "for this order", "one-off", "temporarily",
+	}
+	for _, cue := range oneOffCues {
+		if strings.Contains(lower, cue) {
+			return true
+		}
+	}
+	return orderIDTokenRe.MatchString(trimmed)
 }

@@ -143,7 +143,12 @@ func NewRouter(deps Dependencies) http.Handler {
 		// Visitor-authenticated routes
 		r.Route("/visitor", func(r chi.Router) {
 			r.Use(deps.AuthService.AuthenticateVisitor)
-			r.Post("/conversations", deps.Chat.CreateVisitorConversation)
+			r.Group(func(r chi.Router) {
+				if deps.VisitorMsgRateLimitMin > 0 {
+					r.Use(auth.RateLimitPublic(deps.Redis, "visitor_conv_min", max(deps.VisitorMsgRateLimitMin, 30), time.Minute))
+				}
+				r.Post("/conversations", deps.Chat.CreateVisitorConversation)
+			})
 			r.Get("/conversations", deps.Chat.ListVisitorConversations)
 			r.Get("/conversations/{id}/messages", deps.Chat.ListVisitorMessages)
 			r.Group(func(r chi.Router) {
@@ -288,6 +293,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/replay", deps.EvalStudio.ReplayConversation)
 					r.Post("/evals/calibrate", deps.EvalStudio.RunCalibration)
 					r.Post("/evals/redteam", deps.EvalStudio.RunRedTeam)
+					r.Post("/evals/memory-ablation", deps.EvalStudio.RunMemoryAblation)
 					r.Post("/evals/rsi/cycles", deps.EvalStudio.RunRSICycle)
 					r.Post("/evals/rsi/revisions/{id}/rollback", deps.EvalStudio.RollbackRSIRevision)
 					if deps.Phase4 != nil {

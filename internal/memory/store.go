@@ -45,6 +45,10 @@ func mapMemoryRows[T sqlcMemoryRow](rows []T) []memoryRow {
 	return out
 }
 
+type memoryJobFlusher interface {
+	FlushMemoryExtractionJob(ctx context.Context, arg sqlc.FlushMemoryExtractionJobParams) error
+}
+
 type sqlcMemoryStore struct {
 	*sqlc.Queries
 }

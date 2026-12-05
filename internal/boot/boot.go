@@ -519,7 +519,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}))
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	automationSvc.SetTicketService(ticketSvc)
-	wireCAREQualityLoop(opsProSvc, automationSvc)
+	wireCAREQualityLoop(opsProSvc, automationSvc, evalStudioSvc, memorySvc)
 	provisioner := provision.New(provision.Dependencies{
 		Settings:   settingsSvc,
 		Knowledge:  knowledgeSvc,
@@ -563,9 +563,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 			}
 		},
 		func(wsID, convID uuid.UUID) {
-			qaCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_, _ = opsProSvc.InspectConversation(qaCtx, wsID, convID)
+			handleConversationResolved(opsProSvc, memorySvc, wsID, convID)
 		},
 	)
 	handoffSvc.SetSlotFreedHook(func(wsID uuid.UUID) {

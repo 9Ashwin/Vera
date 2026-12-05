@@ -66,6 +66,7 @@ type RunExperimentInput struct {
 	PromptOverride string
 	SkillOverrides map[string]string
 	ExtraKBContext string
+	MemoryMode     string // "" | "default" | "on" | "off"
 	Splits         []string
 	Trials         int // 1..5; Pass^k requires all Trials to pass
 	JudgeEnabled   bool
@@ -121,6 +122,7 @@ type Service struct {
 	engine            *assistant.Engine
 	tp                *telemetry.Provider
 	knowledgeUpserter KnowledgeUpserter
+	memorySeeder      MemoryAblationSeeder
 }
 
 func NewService(queries *sqlc.Queries, convSvc *conversation.Service, engine *assistant.Engine, tps ...*telemetry.Provider) *Service {
@@ -139,6 +141,11 @@ func NewService(queries *sqlc.Queries, convSvc *conversation.Service, engine *as
 // SetKnowledgeUpserter attaches the optional KB patch publisher used when promoting knowledge_gap fixes.
 func (s *Service) SetKnowledgeUpserter(u KnowledgeUpserter) {
 	s.knowledgeUpserter = u
+}
+
+// SetMemorySeeder attaches an optional memory governance adapter for isolated ON/OFF ablation benchmarks.
+func (s *Service) SetMemorySeeder(m MemoryAblationSeeder) {
+	s.memorySeeder = m
 }
 
 func (s *Service) ListDatasets(ctx context.Context, workspaceID uuid.UUID) ([]sqlc.ListEvalDatasetsRow, error) {

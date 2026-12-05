@@ -359,6 +359,13 @@ func (s *Service) ExecuteMacro(ctx context.Context, actor auth.Principal, convID
 					Payload: map[string]any{"status": string(conversation.StatusResolved)},
 				})
 			}
+			if s.onConversationResolved != nil {
+				go func(wsID, cID uuid.UUID) {
+					rCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					s.onConversationResolved(rCtx, wsID, cID)
+				}(actor.WorkspaceID, convID)
+			}
 			res.ExecutedSteps = append(res.ExecutedSteps, "resolve_conversation")
 
 		case "return_to_ai":

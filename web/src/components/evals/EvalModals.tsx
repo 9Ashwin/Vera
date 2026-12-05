@@ -1,16 +1,19 @@
 import { Loader2, X } from 'lucide-react'
 import { useI18n } from '@/i18n'
+import type { EvalMemoryMode } from '@/lib/evalMemoryAblation'
 
 interface RunEvalModalProps {
   open: boolean
   candName: string
   promptOverride: string
+  memoryMode: EvalMemoryMode
   trialsCount: number
   judgeEnabled: boolean
   running: boolean
   onClose: () => void
   onCandNameChange: (v: string) => void
   onPromptOverrideChange: (v: string) => void
+  onMemoryModeChange: (v: EvalMemoryMode) => void
   onTrialsCountChange: (v: number) => void
   onJudgeEnabledChange: (v: boolean) => void
   onSubmit: () => void
@@ -20,12 +23,14 @@ export function RunEvalModal({
   open,
   candName,
   promptOverride,
+  memoryMode,
   trialsCount,
   judgeEnabled,
   running,
   onClose,
   onCandNameChange,
   onPromptOverrideChange,
+  onMemoryModeChange,
   onTrialsCountChange,
   onJudgeEnabledChange,
   onSubmit,
@@ -63,6 +68,20 @@ export function RunEvalModal({
               placeholder={t('evals.promptOverridePlaceholder')}
               className="w-full rounded-lg border border-[var(--input)] px-3 py-2 text-xs"
             />
+          </div>
+          <div>
+            <label className="mb-1 block font-medium text-[var(--foreground)]/85">
+              {t('evals.memoryModeLabel')}
+            </label>
+            <select
+              value={memoryMode}
+              onChange={(e) => onMemoryModeChange(e.target.value as EvalMemoryMode)}
+              className="w-full rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 py-1.5 text-xs"
+            >
+              <option value="default">{t('evals.memoryModeDefault')}</option>
+              <option value="on">{t('evals.memoryModeOn')}</option>
+              <option value="off">{t('evals.memoryModeOff')}</option>
+            </select>
           </div>
           <div>
             <label className="mb-1 block font-medium text-[var(--foreground)]/85">

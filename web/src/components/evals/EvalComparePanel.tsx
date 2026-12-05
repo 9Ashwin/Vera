@@ -4,6 +4,7 @@ import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { formatABDirectionLabel, formatCompareStatusLabel } from '@/lib/labels'
 import type { EvalCompareResult, EvalRun } from '@/lib/types'
+import { EvalMemoryAblationCard } from '@/components/evals/EvalMemoryAblationCard'
 import { cn } from '@/components/ui'
 
 interface EvalComparePanelProps {
@@ -201,6 +202,8 @@ export function EvalComparePanel({ token, runs }: EvalComparePanelProps) {
           </div>
         </>
       )}
+
+      <EvalMemoryAblationCard token={token} />
     </div>
   )
 }

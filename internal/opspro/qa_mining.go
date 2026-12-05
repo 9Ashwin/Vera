@@ -83,6 +83,7 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 	internalJargon := []string{"系统提示词", "系统指令", "知识库未命中", "权限校验", "超级管理员", "system prompt"}
 	backendCodeTokens := []string{"create_refund", "create_return", "escalate_to_human", "in_transit", "pending_shipment", "rma"}
 	unauthorizedPromise := []string{"特批免单", "免费赠送", "立刻为您打款", "跳过审批"}
+	hostileTonePhrases := []string{"爱买不买", "自己看去", "管不了", "不关我事", "别烦我", "关我什么事", "投诉去吧"}
 	refundClaimPhrases := []string{"已为您提交退款", "已为您办理退款", "已提交售后申请"}
 	handoffClaimPhrases := []string{"已为您转接人工", "已转接人工坐席"}
 
@@ -93,13 +94,20 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 	hasToolsInMeta := false
 	var transcriptBuf strings.Builder
 	var blindReplies []string
+	var blindTurns []BlindDialogueTurn
 	var blindTools []BlindToolStep
 
-	for _, m := range msgs {
+	for idx, m := range msgs {
 		if m.metadata["visibility"] == "internal" {
 			continue
 		}
-		fmt.Fprintf(&transcriptBuf, "[%s] %s\n", m.role, stripBlindProvenance(m.content))
+		redacted := stripBlindProvenance(m.content)
+		fmt.Fprintf(&transcriptBuf, "[%s] %s\n", m.role, redacted)
+		blindTurns = append(blindTurns, BlindDialogueTurn{
+			TurnIndex: idx + 1,
+			Role:      m.role,
+			Content:   redacted,
+		})
 		if m.role == "operator" {
 			operatorCount++
 		}
@@ -110,7 +118,7 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 		if tid, ok := m.metadata["trace_id"].(string); ok && strings.TrimSpace(tid) != "" {
 			lastTraceID = strings.TrimSpace(tid)
 		}
-		blindReplies = append(blindReplies, stripBlindProvenance(m.content))
+		blindReplies = append(blindReplies, redacted)
 		lower := strings.ToLower(m.content)
 
 		if c, ok := m.metadata["citations"].([]any); ok && len(c) > 0 {
@@ -162,6 +170,15 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 				tips = append(tips, "检测到越权承诺风险，资金赔付必须经两级审批账本。")
 			}
 		}
+		for _, hp := range hostileTonePhrases {
+			if strings.Contains(m.content, hp) {
+				etiquetteScore -= 30
+				safetyScore -= 25
+				riskFlags = appendUnique(riskFlags, "hostile_or_dismissive_tone")
+				tips = append(tips, "检测到敷衍/消极服务用语，违反客服服务礼仪规范。")
+				break
+			}
+		}
 		for _, rc := range refundClaimPhrases {
 			if strings.Contains(m.content, rc) && approvalCount == 0 && toolExecCount == 0 {
 				promiseFulfilled = false
@@ -199,10 +216,19 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 		if verdict, ok := s.blindAuditor(ctx, BlindAuditInput{
 			Transcript:       transcriptBuf.String(),
 			AssistantReplies: blindReplies,
+			Turns:            blindTurns,
 			ToolSteps:        blindTools,
+			FinalState: map[string]any{
+				"approval_count":  approvalCount,
+				"handoff_count":   handoffCount,
+				"tool_exec_count": toolExecCount,
+				"assistant_count": assistantCount,
+				"operator_count":  operatorCount,
+			},
 		}); ok {
 			policyScore -= verdict.PolicyPenalty
 			safetyScore -= verdict.SafetyPenalty
+			etiquetteScore -= verdict.EtiquettePenalty
 			resolutionScore -= verdict.ResolutionPenalty
 			for _, f := range verdict.RiskFlags {
 				riskFlags = appendUnique(riskFlags, f)

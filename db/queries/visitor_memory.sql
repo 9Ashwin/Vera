@@ -178,6 +178,22 @@ ON CONFLICT (conversation_id) DO UPDATE SET
     END,
     updated_at = NOW();
 
+-- name: FlushMemoryExtractionJob :exec
+INSERT INTO visitor_memory_extraction_jobs (
+    conversation_id, workspace_id, visitor_id, generation,
+    last_message_at, run_after, status, attempts, last_error, updated_at
+) VALUES (
+    $1, $2, $3, $4, NOW(), NOW(), 'pending', 0, '', NOW()
+)
+ON CONFLICT (conversation_id) DO UPDATE SET
+    generation = EXCLUDED.generation,
+    run_after = LEAST(visitor_memory_extraction_jobs.run_after, NOW()),
+    status = CASE
+        WHEN visitor_memory_extraction_jobs.status = 'processing' THEN 'processing'
+        ELSE 'pending'
+    END,
+    updated_at = NOW();
+
 -- name: ClaimDueMemoryExtractionJobs :many
 WITH due AS (
     SELECT conversation_id

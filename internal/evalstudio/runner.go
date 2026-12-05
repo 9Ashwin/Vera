@@ -400,18 +400,24 @@ func (s *Service) runSingleCaseTrial(
 	if caseExp.ID != "" && caseExp.ItemID != "" {
 		expPtr = &caseExp
 	}
+	memEnabled := memoryModeToBoolPtr(in.MemoryMode)
+	traceTags := []string{
+		"feature:eval",
+		"candidate:" + in.CandidateName,
+		"category:" + c.Category,
+		"split:" + c.Split,
+		"case:" + c.CaseKey,
+	}
+	if memEnabled != nil {
+		traceTags = append(traceTags, fmt.Sprintf("memory:%t", *memEnabled))
+	}
+
 	caseCtx, caseSpan := telemetry.StartObservation(ctx, telemetry.TraceMeta{
-		Name:      "eval-case-" + c.CaseKey,
-		SessionID: "eval-run-" + runID.String()[:8],
-		UserID:    c.BuyerExternalID,
-		Input:     c.InputMessage,
-		Tags: []string{
-			"feature:eval",
-			"candidate:" + in.CandidateName,
-			"category:" + c.Category,
-			"split:" + c.Split,
-			"case:" + c.CaseKey,
-		},
+		Name:       "eval-case-" + c.CaseKey,
+		SessionID:  "eval-run-" + runID.String()[:8],
+		UserID:     c.BuyerExternalID,
+		Input:      c.InputMessage,
+		Tags:       traceTags,
 		ObsType:    "agent",
 		Experiment: expPtr,
 	})
@@ -435,6 +441,7 @@ func (s *Service) runSingleCaseTrial(
 		Instructions:    in.PromptOverride,
 		SkillOverrides:  in.SkillOverrides,
 		ExtraKBContext:  in.ExtraKBContext,
+		MemoryEnabled:   memEnabled,
 		IsEval:          true,
 	}) {
 		if sErr != nil {

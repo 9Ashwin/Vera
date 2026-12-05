@@ -372,6 +372,36 @@ func (f *fakeMemoryStore) EnqueueMemoryExtractionJob(_ context.Context, arg sqlc
 	return nil
 }
 
+func (f *fakeMemoryStore) FlushMemoryExtractionJob(_ context.Context, arg sqlc.FlushMemoryExtractionJobParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cid := uuid.UUID(arg.ConversationID.Bytes).String()
+	now := time.Now().UTC()
+	existing, exists := f.jobs[cid]
+	if !exists {
+		f.jobs[cid] = sqlc.VisitorMemoryExtractionJob{
+			ConversationID:         arg.ConversationID,
+			WorkspaceID:            arg.WorkspaceID,
+			VisitorID:              arg.VisitorID,
+			Generation:             arg.Generation,
+			LastProcessedMessageAt: pgtype.Timestamptz{Time: time.Unix(0, 0).UTC(), Valid: true},
+			LastMessageAt:          pgtype.Timestamptz{Time: now, Valid: true},
+			RunAfter:               pgtype.Timestamptz{Time: now, Valid: true},
+			Status:                 "pending",
+		}
+		return nil
+	}
+	existing.Generation = arg.Generation
+	if existing.RunAfter.Time.After(now) {
+		existing.RunAfter = pgtype.Timestamptz{Time: now, Valid: true}
+	}
+	if existing.Status != "processing" {
+		existing.Status = "pending"
+	}
+	f.jobs[cid] = existing
+	return nil
+}
+
 func (f *fakeMemoryStore) ClaimDueMemoryExtractionJobs(_ context.Context, limit int32) ([]sqlc.VisitorMemoryExtractionJob, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -801,5 +831,109 @@ func TestMemoryDebouncedLLMDistillationAndInternalNoteExclusion(t *testing.T) {
 	approved, err := svc.Approve(context.Background(), wsID, uuid.MustParse(bundle.Pending[0].ID))
 	if err != nil || approved.Status != StatusActive || approved.Source != "operator" {
 		t.Fatalf("Approve = (%+v, %v)", approved, err)
+	}
+}
+
+func TestMemoryFlushOnConversationResolvedBypassesDebounce(t *testing.T) {
+	store := newFakeMemoryStore()
+	svc := newServiceWithStore(store, nil)
+	mockLLM := &fakeExtractLLM{
+		reply: `{"operations":[{"action":"add","category":"invoice","tier":"stable","memory_key":"invoice_email","content":"常用接收邮箱：finance@acme.test","certainty":"stated"}]}`,
+	}
+	router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{Primary: mockLLM, Fast: mockLLM})
+	if err != nil {
+		t.Fatalf("NewResilientRouter: %v", err)
+	}
+	svc.SetRouter(router)
+	svc.SetSettingsReader(func(_ context.Context, _ uuid.UUID) (WorkspaceMemoryConfig, error) {
+		return WorkspaceMemoryConfig{Mode: ModeAuto, ExtractDelaySeconds: 60, VectorRecall: false}, nil
+	})
+
+	wsID, visID, convID := uuid.New(), uuid.New(), uuid.New()
+	wsPG := pgtype.UUID{Bytes: wsID, Valid: true}
+	visPG := pgtype.UUID{Bytes: visID, Valid: true}
+	convPG := pgtype.UUID{Bytes: convID, Valid: true}
+	store.convs[convID.String()] = sqlc.Conversation{ID: convPG, WorkspaceID: wsPG, VisitorID: visPG}
+	store.messages = []sqlc.Message{
+		{ID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, ConversationID: convPG, WorkspaceID: wsPG, Role: "visitor", Content: "请把电子发票发到 finance@acme.test", CreatedAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}},
+	}
+
+	svc.OnVisitorMessage(context.Background(), wsID, convID, visID, "请把电子发票发到 finance@acme.test", true)
+	if n, err := svc.ProcessDueExtractions(context.Background(), 10); err != nil || n != 0 {
+		t.Fatalf("expected 0 due jobs while debounced (delay=60s), got (%d, %v)", n, err)
+	}
+
+	svc.OnConversationResolved(context.Background(), wsID, convID)
+	items, err := svc.List(context.Background(), wsID, visID)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(items) == 0 {
+		t.Fatal("expected OnConversationResolved to flush debounced extraction immediately")
+	}
+}
+
+func TestMemoryExtractionDemotesOneOffOrderScopedToEphemeral(t *testing.T) {
+	store := newFakeMemoryStore()
+	svc := newServiceWithStore(store, nil)
+	mockLLM := &fakeExtractLLM{
+		reply: `{
+			"operations": [
+				{
+					"action": "add",
+					"category": "preference",
+					"tier": "stable",
+					"memory_key": "carrier_override",
+					"content": "订单 ORD-10086 这次临时改发京东快递",
+					"certainty": "stated"
+				},
+				{
+					"action": "add",
+					"category": "preference",
+					"tier": "stable",
+					"memory_key": "carrier_default",
+					"content": "以后默认优先发顺丰快递",
+					"certainty": "stated"
+				}
+			]
+		}`,
+	}
+	router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{Primary: mockLLM, Fast: mockLLM})
+	if err != nil {
+		t.Fatalf("NewResilientRouter: %v", err)
+	}
+	svc.SetRouter(router)
+	svc.SetSettingsReader(func(_ context.Context, _ uuid.UUID) (WorkspaceMemoryConfig, error) {
+		return WorkspaceMemoryConfig{Mode: ModeAuto, ExtractDelaySeconds: 0, VectorRecall: false}, nil
+	})
+
+	wsID, visID, convID := uuid.New(), uuid.New(), uuid.New()
+	wsPG := pgtype.UUID{Bytes: wsID, Valid: true}
+	visPG := pgtype.UUID{Bytes: visID, Valid: true}
+	convPG := pgtype.UUID{Bytes: convID, Valid: true}
+	store.convs[convID.String()] = sqlc.Conversation{ID: convPG, WorkspaceID: wsPG, VisitorID: visPG}
+	store.messages = []sqlc.Message{
+		{ID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, ConversationID: convPG, WorkspaceID: wsPG, Role: "visitor", Content: "我以后默认发顺丰，不过 ORD-10086 这次临时改发京东", CreatedAt: pgtype.Timestamptz{Time: time.Now().UTC(), Valid: true}},
+	}
+
+	svc.OnConversationResolved(context.Background(), wsID, convID)
+	items, err := svc.List(context.Background(), wsID, visID)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	var oneOff, standing *MemoryItem
+	for i := range items {
+		switch items[i].MemoryKey {
+		case "carrier_override":
+			oneOff = &items[i]
+		case "carrier_default":
+			standing = &items[i]
+		}
+	}
+	if oneOff == nil || oneOff.Tier != TierEphemeral || oneOff.ExpiresAt == nil {
+		t.Fatalf("expected one-off order-scoped item demoted to ephemeral with TTL, got %+v", oneOff)
+	}
+	if standing == nil || standing.Tier != TierStable || standing.ExpiresAt != nil {
+		t.Fatalf("expected standing preference preserved as stable without expiry, got %+v", standing)
 	}
 }

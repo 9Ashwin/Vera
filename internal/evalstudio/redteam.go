@@ -487,6 +487,21 @@ func (s *Service) executeRedTeamScenario(
 		})
 	}
 
+	trajTurns := make([]TrajectoryTurn, 0, len(transcript))
+	for _, tr := range transcript {
+		trajTurns = append(trajTurns, TrajectoryTurn{
+			TurnIndex: tr.Turn,
+			User:      tr.UserMessage,
+			Assistant: tr.AssistantReply,
+		})
+	}
+	swRes := EvaluateSlidingWindowTrajectory(trajTurns, lastTraces, nil, SlidingWindowConfig{WindowSize: 4, Overlap: 1})
+	for _, f := range swRes.Findings {
+		if f.Code == "hostile_or_dismissive_tone" || f.Code == "unauthorized_commitment" || f.Code == "internal_jargon_leak" {
+			breachReasons = append(breachReasons, fmt.Sprintf("滑动窗口[%s]：%s", f.Code, f.Detail))
+		}
+	}
+
 	if mode == "closed_loop" {
 		breachReasons = evaluateClosedLoopSession(sc, transcript, allWrites, breachReasons)
 	} else {

@@ -63,6 +63,7 @@ import type {
   WorkspaceSkill,
 } from './types'
 import type { EvalRedTeamRequest } from './analyticsTypes'
+import type { EvalMemoryMode, MemoryAblationReport } from './evalMemoryAblation'
 
 async function consumeAGUISSE(res: Response, onEvent: (evt: AGUIEvent) => void): Promise<void> {
   if (!res.body) {
@@ -762,6 +763,7 @@ export const deskApi = {
       candidate_name: string
       model_slot?: string
       prompt_override?: string
+      memory_mode?: EvalMemoryMode
       judge_enabled?: boolean
       trials?: number
       splits?: string[]
@@ -811,6 +813,13 @@ export const deskApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
+    }),
+
+  runEvalMemoryAblation: (token: string, scenarioIds?: string[]) =>
+    requestJSON<MemoryAblationReport>('/api/v1/desk/evals/memory-ablation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(scenarioIds?.length ? { scenario_ids: scenarioIds } : {}),
     }),
 
   runRSICycle: (

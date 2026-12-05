@@ -323,6 +323,40 @@ func (q *Queries) FailMemoryExtractionJob(ctx context.Context, arg FailMemoryExt
 	return err
 }
 
+const flushMemoryExtractionJob = `-- name: FlushMemoryExtractionJob :exec
+INSERT INTO visitor_memory_extraction_jobs (
+    conversation_id, workspace_id, visitor_id, generation,
+    last_message_at, run_after, status, attempts, last_error, updated_at
+) VALUES (
+    $1, $2, $3, $4, NOW(), NOW(), 'pending', 0, '', NOW()
+)
+ON CONFLICT (conversation_id) DO UPDATE SET
+    generation = EXCLUDED.generation,
+    run_after = LEAST(visitor_memory_extraction_jobs.run_after, NOW()),
+    status = CASE
+        WHEN visitor_memory_extraction_jobs.status = 'processing' THEN 'processing'
+        ELSE 'pending'
+    END,
+    updated_at = NOW()
+`
+
+type FlushMemoryExtractionJobParams struct {
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	VisitorID      pgtype.UUID `json:"visitor_id"`
+	Generation     int32       `json:"generation"`
+}
+
+func (q *Queries) FlushMemoryExtractionJob(ctx context.Context, arg FlushMemoryExtractionJobParams) error {
+	_, err := q.db.Exec(ctx, flushMemoryExtractionJob,
+		arg.ConversationID,
+		arg.WorkspaceID,
+		arg.VisitorID,
+		arg.Generation,
+	)
+	return err
+}
+
 const getActiveVisitorMemoryByKey = `-- name: GetActiveVisitorMemoryByKey :one
 SELECT id, workspace_id, visitor_id, category, content, source, confidence, created_at, updated_at,
        memory_key, tier, expires_at, status, superseded_by, generation

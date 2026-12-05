@@ -13,6 +13,7 @@ func TestLoadTestdataEvalFixtures(t *testing.T) {
 		{"testdata/evals/opensource_taubench_retail_en.json", 15},
 		{"testdata/evals/opensource_zh_ecommerce_complaints.json", 36},
 		{"testdata/evals/opensource_meituan_vitabench_meeseeks_zh.json", 24},
+		{"testdata/evals/opensource_meituan_sop_maze_zh.json", 16},
 		{"testdata/evals/opensource_abcd_en.json", 24},
 	}
 
