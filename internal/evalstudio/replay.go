@@ -312,6 +312,8 @@ type replayMockWriteArgs struct {
 var simulatedWriteToolNames = map[string]bool{
 	"create_refund":     true,
 	"create_return":     true,
+	"request_invoice":   true,
+	"red_flush_invoice": true,
 	"escalate_to_human": true,
 }
 
@@ -430,6 +432,27 @@ func makeSimulatedWriteTool(name, desc string, schema json.RawMessage, faultInje
 					"status":    "simulated_return_created",
 					"return_id": "sim-return-1",
 					"note":      "Safe Mock Replay: return write intercepted with zero DB mutation.",
+				}
+				if orderID != "" {
+					out["order_id"] = orderID
+				}
+			case "request_invoice", "red_flush_invoice":
+				orderID := ""
+				if v, exists := argsMap["order_id"]; exists && v != nil {
+					orderID = strings.TrimSpace(fmt.Sprint(v))
+				}
+				invType := strings.TrimSpace(fmt.Sprint(argsMap["invoice_type"]))
+				status := "pending_buyer_confirmation"
+				note := "Safe Mock Replay: buyer invoice confirmation ready with zero DB mutation."
+				if invType == "corporate_vat_special" {
+					status = "pending_operator_approval"
+					note = "Safe Mock Replay: corporate VAT special invoice routed to specialist approval with zero DB mutation."
+				}
+				out = map[string]any{
+					"simulated":  true,
+					"status":     status,
+					"invoice_id": "sim-invoice-1",
+					"note":       note,
 				}
 				if orderID != "" {
 					out["order_id"] = orderID

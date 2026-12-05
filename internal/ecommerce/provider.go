@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Provider abstracts the external commerce order, shipping, refund, and return backend.
+// Provider abstracts the external commerce order, shipping, refund, return, and invoice backend.
 // Production deployments inject HTTPClient pointing at an independent commerce service;
 // unit tests and offline mode fall back to the injectable in-memory Service.
 type Provider interface {
@@ -17,7 +17,12 @@ type Provider interface {
 	ListOrdersByBuyer(buyerExternalID, tab string) []Order
 	BuildProactivePrompts(buyerExternalID string) ProactivePromptsResponse
 	CreateRefund(ctx context.Context, buyerExternalID, orderID, reason, idempotencyKey string) (RefundResult, error)
+	CreateRefundWithOptions(ctx context.Context, buyerExternalID, orderID, reason, idempotencyKey string, opts RefundOptions) (RefundResult, error)
 	CreateReturn(ctx context.Context, buyerExternalID, orderID, reason string) (ReturnResult, error)
+	QueryInvoice(ctx context.Context, buyerExternalID, orderID string) (*InvoiceRecord, error)
+	RequestInvoice(ctx context.Context, buyerExternalID string, in InvoiceRequestInput) (InvoiceRecord, error)
+	RedFlushInvoice(ctx context.Context, buyerExternalID string, in RedFlushInvoiceInput) (InvoiceRecord, error)
+	ListInvoiceProfiles(ctx context.Context, buyerExternalID string) ([]InvoiceProfile, error)
 }
 
 var _ Provider = (*Service)(nil)
@@ -37,6 +42,9 @@ func hasShippingAnomaly(note string) bool {
 }
 
 func orderPromptPriority(ord Order, now time.Time) int {
+	if ord.FulfillmentState == "fulfillment_uncertain" {
+		return 0
+	}
 	switch ord.Status {
 	case "in_transit":
 		if hasShippingAnomaly(ord.ShippingNote) {
@@ -102,6 +110,19 @@ func BuildProactivePromptsFromOrders(orders []Order) ProactivePromptsResponse {
 				})
 			}
 		case "pending_shipment", "paid":
+			if ord.FulfillmentState == "fulfillment_uncertain" {
+				if !greetingSet {
+					greeting = fmt.Sprintf("您好！检测到您的订单 %s（%s）已付款但出库履约确认超时，请先由我为您核对库存与履约状态，切勿重复付款。", ord.OrderID, ord.ItemName)
+					greetingSet = true
+				}
+				prompts = append(prompts, ProactivePrompt{
+					Label:   fmt.Sprintf("核对履约状态 · %s", ord.OrderID),
+					Prompt:  fmt.Sprintf("订单 %s 支付已确认但履约回执超时，请先帮我核对当前履约状态，不要重复扣款", ord.OrderID),
+					OrderID: ord.OrderID,
+					Kind:    "order",
+				})
+				continue
+			}
 			if !greetingSet {
 				greeting = fmt.Sprintf("您好！检测到您的订单 %s（%s）待发货，我可以帮您查询发货时效或协助修改收货信息。", ord.OrderID, ord.ItemName)
 				greetingSet = true

@@ -221,18 +221,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	memorySvc.SetAuditRecorder(authSvc.RecordAudit)
 
-	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, func(ctx context.Context, toolName, buyerExternalID string, args map[string]any, idempotencyKey string) (any, error) {
-		orderID := fmt.Sprint(args["order_id"])
-		reason := fmt.Sprint(args["reason"])
-		switch toolName {
-		case "create_refund":
-			return commerceProv.CreateRefund(ctx, buyerExternalID, orderID, reason, idempotencyKey)
-		case "create_return":
-			return commerceProv.CreateReturn(ctx, buyerExternalID, orderID, reason)
-		default:
-			return nil, fmt.Errorf("unsupported write tool: %s", toolName)
-		}
-	})
+	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, buildCommerceApprovalExecutor(commerceProv))
 	approvalSvc.SetBroker(broker)
 	approvalSvc.SetTimeoutReader(func(ctx context.Context, workspaceID uuid.UUID) int {
 		dto, err := settingsSvc.Get(ctx, workspaceID)
@@ -604,6 +593,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
 	metricsHandler := handlers.NewMetricsHandler(queries)
 	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, commerceProv, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
+	opsPhase2Handler.SetSettingsService(settingsSvc)
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
 	phase4Handler := handlers.NewPhase4Handler(
 		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,

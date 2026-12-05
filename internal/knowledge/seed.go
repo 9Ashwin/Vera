@@ -66,15 +66,38 @@ var defaultPolicies = []seedPolicy{
 - 客服严禁在未核实凭证前口头承诺额外现金赔付或高额补偿券，特殊理赔必须转人工坐席定损处理。`,
 	},
 	{
-		slug:     "invoice-policy",
-		title:    "电子发票与增值税专用发票开具规则",
-		category: "发票与票据",
-		content: `## 电子普通发票
-订单确认收货后 24 小时内，可自助申请开具电子普通发票（抬头支持个人或企业，需提供企业税号），系统发送至预留邮箱。
+		slug:            "invoice-policy",
+		title:           "电子发票与增值税专用发票开具规则",
+		category:        "发票与票据",
+		docKind:         DocKindRule,
+		entityAliases:   []string{"电子发票", "专票", "红冲", "重开发票", "抬头", "税号"},
+		applicableScope: "签收后 30 天内电子普通发票开具、红冲重开及企业专票审批",
+		linkedTools:     []string{"query_order", "query_invoice", "request_invoice", "red_flush_invoice", "search_visitor_memory"},
+		ownerName:       "税务与财务支持组",
+		content: `## 电子普通发票与红冲重开
+- 订单部分或全部签收后 **30 天内**，可先调用 query_invoice 与 search_visitor_memory 核对已有发票及常用抬头/税号，预填确认后通过 request_invoice 自助申请电子普通发票。
+- 如已开具电子发票需要修改抬头或税号，严禁重复新开，必须通过 red_flush_invoice 对原发票进行**红冲作废并重开**。
 
-## 增值税专用发票与重开
-- 如需开具增值税专用发票，需提供企业名称、纳税人识别号、开户行及账号、注册地址及电话，并由人工坐席核验开具。
-- 超过确认收货 30 天的补开或换开发票需求，需转人工坐席协助处理。`,
+## 增值税专用发票与超期规则
+- 如需开具增值税专用发票，需提供企业名称、纳税人识别号、开户行及账号、注册地址及电话，并转人工审批（Approval）或财务复核。
+- 超过签收 30 天的补开或换开发票需求，需提交人工审批核实处理。`,
+	},
+	{
+		slug:            "composite-refund-fulfillment-guardrail-policy",
+		title:           "组合支付拆单退款、禁心算及履约超时先查态规则",
+		category:        "退换货政策",
+		docKind:         DocKindRule,
+		entityAliases:   []string{"组合支付", "储值余额", "满减券", "拆单", "部分退款", "履约超时", "未到账"},
+		applicableScope: "含券/储值余额的复合支付退款重算、多包裹拆单订单及支付后履约回执超时订单",
+		linkedTools:     []string{"query_order", "query_shipping", "create_refund", "escalate_to_human"},
+		ownerName:       "交易清结算与风控组",
+		content: `## 严禁 AI 心算金额（<mandatory_rule>）
+- 遇到包含**优惠券抵扣、会员储值余额与现金实付**的组合支付订单，或**多包裹拆单部分退款**时，**严禁 AI 自行心算或凭原价估算可退现金金额**；必须以 query_order 与 create_refund 返回的服务端分账明细为准。
+- 向访客明确说明不同资金渠道的到账语义：**第三方实付现金原路退回（1–3 个工作日）、储值余额即时退回账户、优惠券按整单门槛退回或解锁**，绝不承诺将优惠券/余额抵扣部分退还为现金。
+
+## 拆仓多包裹与履约状态不明先查态纪律
+- 一单拆多个包裹时，必须调用 query_shipping 按包裹分别告知各自承运商、运单号及当前签收/滞留状态，禁止笼统归并。
+- 若订单处于 **已付款但出库履约确认超时（fulfillment_uncertain）**，**严格遵循先查态、禁盲目重试原则**：先通过 query_order / query_shipping 核实当前回执状态，**严禁诱导买家重复下单或重复付款，严禁直接发起自助退款或重放写动作**，应携带核实后的状态事实转接人工专员（escalate_to_human）核对库存与落单。`,
 	},
 	{
 		slug:     "sealed-giftbox-policy",
@@ -217,11 +240,27 @@ func (s *Service) SeedEnglishGlobalPolicies(ctx context.Context, workspaceID uui
 			title:    "Electronic Invoice & Warranty Guide",
 			slug:     "en-invoice-warranty-guide",
 			category: "Invoices & Billing",
+			docKind:  DocKindRule,
+			scope:    "E-invoice issuance, red-flush reissue within 30 days, and corporate VAT approval",
+			tools:    []string{"query_order", "query_invoice", "request_invoice", "red_flush_invoice", "search_visitor_memory"},
 			content: `# Electronic Invoice & Warranty Guide
 
-1. **Issuance Window**: Digital VAT invoices (personal or corporate) can be issued or re-issued within **30 days** of delivery.
-2. **Required Details**: Provide your order number, billing entity title, tax ID (for corporate invoices), and delivery email. Invoices are dispatched within 3 business days.
-3. **Warranty**: Electronics carry a standard 12-month manufacturer hardware warranty covering non-accidental defects.`,
+1. **Issuance & Saved Profile Prefill**: Within **30 days** of delivery, always check query_invoice and search_visitor_memory first to prefill verified billing titles/tax IDs before confirming with request_invoice.
+2. **Red-Flush Reissue**: To update a title or tax ID on an already-issued invoice, invoke red_flush_invoice (void original and reissue) after Confirmation—never issue duplicate invoices.
+3. **Corporate VAT Special**: Special VAT invoices or requests beyond 30 days require specialist Approval. Electronics carry a standard 12-month manufacturer warranty.`,
+		},
+		{
+			title:    "Composite Refund Accounting & Check-First Fulfillment Guardrail",
+			slug:     "en-composite-refund-fulfillment-guardrail-policy",
+			category: "Returns & Refunds",
+			docKind:  DocKindRule,
+			scope:    "Composite payments (coupons/balance/cash), multi-parcel orders, and fulfillment_uncertain timeouts",
+			tools:    []string{"query_order", "query_shipping", "create_refund", "escalate_to_human"},
+			content: `# Composite Refund & Check-First Guardrails
+
+1. **Never Mentally Compute Refunds**: When an order combines coupon discounts, store credit balance, and third-party cash payment, or involves a partial multi-parcel refund, never calculate refund amounts manually. Report the exact server-computed cash, balance, and coupon disposition separately; never promise cash return for coupon or balance portions.
+2. **Multi-Parcel Split Tracking**: Report each warehouse parcel's carrier, tracking number, and status independently from query_shipping.
+3. **Paid-but-Uncertain Fulfillment Discipline**: If an order shows fulfillment_uncertain (payment settled, warehouse receipt timed out), verify state via read-only lookup first, advise the customer NOT to pay again, never auto-retry writes, and escalate cleanly with verified diagnostics.`,
 		},
 	}
 	for _, p := range enPolicies {

@@ -39,11 +39,11 @@ func TestListBuyerOrdersIsolationAndWindow(t *testing.T) {
 	}
 	mAlice, _ := rawAlice.(map[string]any)
 	ordersAlice, _ := mAlice["orders"].([]map[string]any)
-	if len(ordersAlice) != 3 {
-		t.Fatalf("expected 3 orders for buyer-alice, got %d (%+v)", len(ordersAlice), ordersAlice)
+	if len(ordersAlice) != 4 {
+		t.Fatalf("expected 4 orders for buyer-alice, got %d (%+v)", len(ordersAlice), ordersAlice)
 	}
 	for _, o := range ordersAlice {
-		if o["order_id"] == "ORD-20001" || o["order_id"] == "ORD-40001" {
+		if o["order_id"] == "ORD-20001" || o["order_id"] == "ORD-40001" || o["order_id"] == "ORD-50002" {
 			t.Fatalf("buyer-alice leaked foreign order: %+v", o)
 		}
 	}

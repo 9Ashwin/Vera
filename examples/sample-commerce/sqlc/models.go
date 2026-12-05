@@ -41,37 +41,74 @@ type CommerceInvoice struct {
 	Title           string             `json:"title"`
 	TaxID           string             `json:"tax_id"`
 	InvoiceType     string             `json:"invoice_type"`
+	Email           string             `json:"email"`
 	AmountCny       float64            `json:"amount_cny"`
 	Status          string             `json:"status"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-}
-
-type CommerceOrder struct {
-	OrderID         string             `json:"order_id"`
-	BuyerExternalID string             `json:"buyer_external_id"`
-	Sku             string             `json:"sku"`
-	ItemName        string             `json:"item_name"`
-	AmountCny       float64            `json:"amount_cny"`
-	Status          string             `json:"status"`
-	DeliveredAt     pgtype.Timestamptz `json:"delivered_at"`
-	Carrier         string             `json:"carrier"`
-	TrackingNo      string             `json:"tracking_no"`
-	ShippingAddress string             `json:"shipping_address"`
-	ShippingNote    string             `json:"shipping_note"`
-	RefundID        string             `json:"refund_id"`
+	RedStatus       string             `json:"red_status"`
+	PdfUrl          string             `json:"pdf_url"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
 }
 
-type CommerceRefund struct {
-	RefundID        string             `json:"refund_id"`
-	OrderID         string             `json:"order_id"`
+type CommerceInvoiceProfile struct {
+	ProfileID       string             `json:"profile_id"`
 	BuyerExternalID string             `json:"buyer_external_id"`
-	AmountCny       float64            `json:"amount_cny"`
-	Reason          string             `json:"reason"`
-	IdempotencyKey  pgtype.Text        `json:"idempotency_key"`
-	Status          string             `json:"status"`
+	TitleType       string             `json:"title_type"`
+	Title           string             `json:"title"`
+	TaxID           string             `json:"tax_id"`
+	Email           string             `json:"email"`
+	IsDefault       bool               `json:"is_default"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type CommerceOrder struct {
+	OrderID            string             `json:"order_id"`
+	BuyerExternalID    string             `json:"buyer_external_id"`
+	Sku                string             `json:"sku"`
+	ItemName           string             `json:"item_name"`
+	AmountCny          float64            `json:"amount_cny"`
+	SubtotalCny        float64            `json:"subtotal_cny"`
+	CouponDiscountCny  float64            `json:"coupon_discount_cny"`
+	BalanceDeductedCny float64            `json:"balance_deducted_cny"`
+	ShippingFeeCny     float64            `json:"shipping_fee_cny"`
+	CashPaidCny        float64            `json:"cash_paid_cny"`
+	ItemSnapshotJson   []byte             `json:"item_snapshot_json"`
+	FulfillmentState   string             `json:"fulfillment_state"`
+	Status             string             `json:"status"`
+	DeliveredAt        pgtype.Timestamptz `json:"delivered_at"`
+	Carrier            string             `json:"carrier"`
+	TrackingNo         string             `json:"tracking_no"`
+	ShippingAddress    string             `json:"shipping_address"`
+	ShippingNote       string             `json:"shipping_note"`
+	RefundID           string             `json:"refund_id"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+}
+
+type CommerceOrderParcel struct {
+	ParcelID     string             `json:"parcel_id"`
+	OrderID      string             `json:"order_id"`
+	Warehouse    string             `json:"warehouse"`
+	Carrier      string             `json:"carrier"`
+	TrackingNo   string             `json:"tracking_no"`
+	ItemsSummary string             `json:"items_summary"`
+	Status       string             `json:"status"`
+	ShippingNote string             `json:"shipping_note"`
+	DeliveredAt  pgtype.Timestamptz `json:"delivered_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type CommerceRefund struct {
+	RefundID            string             `json:"refund_id"`
+	OrderID             string             `json:"order_id"`
+	BuyerExternalID     string             `json:"buyer_external_id"`
+	AmountCny           float64            `json:"amount_cny"`
+	Reason              string             `json:"reason"`
+	RefundMode          string             `json:"refund_mode"`
+	RefundBreakdownJson []byte             `json:"refund_breakdown_json"`
+	IdempotencyKey      pgtype.Text        `json:"idempotency_key"`
+	Status              string             `json:"status"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 }
 
 type CommerceReturn struct {
@@ -87,6 +124,7 @@ type CommerceReturn struct {
 type CommerceShipmentEvent struct {
 	ID         int64              `json:"id"`
 	OrderID    string             `json:"order_id"`
+	ParcelID   string             `json:"parcel_id"`
 	Location   string             `json:"location"`
 	Status     string             `json:"status"`
 	Detail     string             `json:"detail"`

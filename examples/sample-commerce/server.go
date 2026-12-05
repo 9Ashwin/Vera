@@ -23,13 +23,18 @@ var commerceSchemaDDL string
 
 // Type aliases preserve clean imports for callers of package samplecommerce.
 type (
-	Order          = model.Order
-	ShipmentEvent  = model.ShipmentEvent
-	ShippingDetail = model.ShippingDetail
-	RefundRecord   = model.RefundRecord
-	ReturnRecord   = model.ReturnRecord
-	InventoryItem  = model.InventoryItem
-	InvoiceRecord  = model.InvoiceRecord
+	Order             = model.Order
+	OrderParcel       = model.OrderParcel
+	PaymentBreakdown  = model.PaymentBreakdown
+	RefundBreakdown   = model.RefundBreakdown
+	OrderItemSnapshot = model.OrderItemSnapshot
+	ShipmentEvent     = model.ShipmentEvent
+	ShippingDetail    = model.ShippingDetail
+	RefundRecord      = model.RefundRecord
+	ReturnRecord      = model.ReturnRecord
+	InventoryItem     = model.InventoryItem
+	InvoiceRecord     = model.InvoiceRecord
+	InvoiceProfile    = model.InvoiceProfile
 )
 
 // Server is an independent, PostgreSQL-backed e-commerce microservice that Vera calls over HMAC-signed HTTP.

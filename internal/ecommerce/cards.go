@@ -166,7 +166,7 @@ func LogisticsTimelineCardPayload(ord Order, shipping map[string]any) map[string
 	}
 	status := cmp.Or(ord.Status, "in_transit")
 
-	isAnomaly := strings.Contains(note, "滞留") || strings.Contains(note, "延迟") || strings.Contains(strings.ToLower(note), "delay") || status == "shipping_exception"
+	isAnomaly := strings.Contains(note, "滞留") || strings.Contains(note, "延迟") || strings.Contains(note, "延误") || strings.Contains(note, "异常") || strings.Contains(strings.ToLower(note), "delay") || status == "shipping_exception" || ord.FulfillmentState == "fulfillment_uncertain"
 
 	checkpoints := []LogisticsCheckpoint{
 		{
@@ -176,8 +176,21 @@ func LogisticsTimelineCardPayload(ord Order, shipping map[string]any) map[string
 		},
 	}
 
-	switch status {
-	case "delivered", "refunded", "return_requested":
+	switch {
+	case ord.FulfillmentState == "fulfillment_uncertain":
+		checkpoints = []LogisticsCheckpoint{
+			{
+				Title:  "支付网关已确认扣款",
+				Detail: "实付款已成功记录，正在等待仓库出库回执确认",
+				State:  "done",
+			},
+			{
+				Title:  "出库履约确认超时",
+				Detail: cmp.Or(note, "仓库出库回执确认超时，待系统或人工核对库存占用（请勿重复下单/付款）"),
+				State:  "warning",
+			},
+		}
+	case status == "delivered" || status == "refunded" || status == "return_requested":
 		checkpoints = append(checkpoints,
 			LogisticsCheckpoint{
 				Title:  "干线运输完成",
@@ -221,18 +234,25 @@ func LogisticsTimelineCardPayload(ord Order, shipping map[string]any) map[string
 		},
 	}
 
-	return map[string]any{
-		"type":        "logistics_timeline",
-		"order_id":    ord.OrderID,
-		"item_name":   ord.ItemName,
-		"carrier":     carrier,
-		"tracking_no": trackingNo,
-		"status":      status,
-		"anomaly":     isAnomaly,
-		"summary":     note,
-		"checkpoints": checkpoints,
-		"actions":     actions,
+	out := map[string]any{
+		"type":              "logistics_timeline",
+		"order_id":          ord.OrderID,
+		"item_name":         ord.ItemName,
+		"carrier":           carrier,
+		"tracking_no":       trackingNo,
+		"status":            status,
+		"fulfillment_state": ord.FulfillmentState,
+		"anomaly":           isAnomaly,
+		"summary":           note,
+		"checkpoints":       checkpoints,
+		"actions":           actions,
 	}
+	if parcels, ok := shipping["parcels"]; ok && parcels != nil {
+		out["parcels"] = parcels
+	} else if len(ord.Parcels) > 0 {
+		out["parcels"] = ord.Parcels
+	}
+	return out
 }
 
 // AfterSalesOptionsCardPayload builds an interactive after_sales_options UI card for a verified order.
@@ -240,12 +260,13 @@ func AfterSalesOptionsCardPayload(ord Order, title, subtitle string, options []A
 	if strings.TrimSpace(title) == "" {
 		title = fmt.Sprintf("订单 %s 可选售后方案", ord.OrderID)
 	}
+	paidVal := ActualPaidCNY(ord)
 	if strings.TrimSpace(subtitle) == "" {
-		subtitle = fmt.Sprintf("%s · 实付 ¥%.2f（点击方案后将按平台审批规则办理）", ord.ItemName, ord.AmountCNY)
+		subtitle = fmt.Sprintf("%s · 实付 ¥%.2f（点击方案后将按平台审批规则办理）", ord.ItemName, paidVal)
 	}
 	if len(options) == 0 {
 		refundBadge := "自助快速确认"
-		if ord.AmountCNY > 500 {
+		if paidVal > 500 {
 			refundBadge = "专员加急审批"
 		}
 		options = []AfterSalesOption{

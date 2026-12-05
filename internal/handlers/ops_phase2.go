@@ -16,6 +16,7 @@ import (
 	"github.com/9Ashwin/vera/internal/ecommerce"
 	"github.com/9Ashwin/vera/internal/fallback"
 	"github.com/9Ashwin/vera/internal/knowledge"
+	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/go-chi/chi/v5"
@@ -36,7 +37,12 @@ type OpsPhase2Handler struct {
 	ticketSvc   *ticket.Service
 	fallbackSvc *fallback.Service
 	authSvc     *auth.Service
+	settingsSvc *settings.Service
 	tp          *telemetry.Provider
+}
+
+func (h *OpsPhase2Handler) SetSettingsService(s *settings.Service) {
+	h.settingsSvc = s
 }
 
 func NewOpsPhase2Handler(
@@ -70,14 +76,10 @@ func (h *OpsPhase2Handler) ListVisitorOrders(w http.ResponseWriter, r *http.Requ
 	tab := r.URL.Query().Get("tab")
 	orders := h.ecomSvc.ListOrdersByBuyer(p.ExternalID, tab)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"orders": orders,
-		"tab":    tab,
-		"tabs": []map[string]string{
-			{"id": "all", "label": "全部订单"},
-			{"id": "in_transit", "label": "运输中"},
-			{"id": "delivered", "label": "已签收"},
-			{"id": "after_sales", "label": "售后中"},
-		},
+		"orders":        orders,
+		"tab":           tab,
+		"tabs":          visitorOrderTabs(),
+		"service_hours": buildServiceHoursHint(r.Context(), h.settingsSvc, p.WorkspaceID),
 	})
 }
 
@@ -196,35 +198,44 @@ func (h *OpsPhase2Handler) GetConversationCRM(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	orders := h.ecomSvc.ListOrdersByBuyer(vis.ExternalID, "all")
+	rawOrders := h.ecomSvc.ListOrdersByBuyer(vis.ExternalID, "all")
+	orders := maskOrderPII(rawOrders)
 	tickets, _ := h.ticketSvc.ListByVisitor(r.Context(), p.WorkspaceID, visitorID, 15)
 	convs, _ := h.convSvc.ListByVisitor(r.Context(), p.WorkspaceID, visitorID, 10)
 
 	tier := "普通会员"
 	tags := []string{"线上访客"}
-	for _, ord := range orders {
+	for _, ord := range rawOrders {
 		if ord.AmountCNY >= 1000 {
 			tier = "VIP 会员"
 			tags = append(tags, "高价值订单")
 			break
 		}
 	}
-	for _, ord := range orders {
+	for _, ord := range rawOrders {
 		if ord.Status == "in_transit" {
 			tags = append(tags, "在途包裹")
 			break
 		}
 	}
 
+	canReveal := p.Role == auth.RoleOperator || p.Role == auth.RoleAdmin || p.Role == auth.RoleOwner
+	phoneMasked := h.lookupMaskedBuyerPhone(r.Context(), vis.ExternalID)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"visitor": map[string]any{
 			"id":                 visitorID.String(),
 			"external_id":        vis.ExternalID,
 			"display_name":       vis.DisplayName,
+			"phone_masked":       phoneMasked,
 			"tier":               tier,
 			"tags":               tags,
 			"conversation_count": len(convs),
 			"created_at":         vis.CreatedAt.Time,
+		},
+		"pii_masking": map[string]any{
+			"masked":     true,
+			"can_reveal": canReveal,
 		},
 		"orders":  orders,
 		"tickets": tickets,

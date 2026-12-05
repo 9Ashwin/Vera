@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearDefaultInvoiceProfiles = `-- name: ClearDefaultInvoiceProfiles :exec
+UPDATE commerce.invoice_profiles
+SET is_default = false
+WHERE buyer_external_id = $1
+`
+
+func (q *Queries) ClearDefaultInvoiceProfiles(ctx context.Context, buyerExternalID string) error {
+	_, err := q.db.Exec(ctx, clearDefaultInvoiceProfiles, buyerExternalID)
+	return err
+}
+
 const countShipmentEvents = `-- name: CountShipmentEvents :one
 SELECT count(*)::bigint
 FROM commerce.shipment_events
@@ -18,6 +29,19 @@ FROM commerce.shipment_events
 
 func (q *Queries) CountShipmentEvents(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countShipmentEvents)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countShipmentEventsByOrder = `-- name: CountShipmentEventsByOrder :one
+SELECT count(*)::bigint
+FROM commerce.shipment_events
+WHERE order_id = $1
+`
+
+func (q *Queries) CountShipmentEventsByOrder(ctx context.Context, orderID string) (int64, error) {
+	row := q.db.QueryRow(ctx, countShipmentEventsByOrder, orderID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -64,23 +88,32 @@ func (q *Queries) CreateCustomer(ctx context.Context, arg CreateCustomerParams) 
 
 const createOrder = `-- name: CreateOrder :exec
 INSERT INTO commerce.orders (
-    order_id, buyer_external_id, sku, item_name, amount_cny, status,
-    delivered_at, carrier, tracking_no, shipping_address, shipping_note
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+    order_id, buyer_external_id, sku, item_name, amount_cny,
+    subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+    item_snapshot_json, fulfillment_state,
+    status, delivered_at, carrier, tracking_no, shipping_address, shipping_note
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 `
 
 type CreateOrderParams struct {
-	OrderID         string             `json:"order_id"`
-	BuyerExternalID string             `json:"buyer_external_id"`
-	Sku             string             `json:"sku"`
-	ItemName        string             `json:"item_name"`
-	AmountCny       float64            `json:"amount_cny"`
-	Status          string             `json:"status"`
-	DeliveredAt     pgtype.Timestamptz `json:"delivered_at"`
-	Carrier         string             `json:"carrier"`
-	TrackingNo      string             `json:"tracking_no"`
-	ShippingAddress string             `json:"shipping_address"`
-	ShippingNote    string             `json:"shipping_note"`
+	OrderID            string             `json:"order_id"`
+	BuyerExternalID    string             `json:"buyer_external_id"`
+	Sku                string             `json:"sku"`
+	ItemName           string             `json:"item_name"`
+	AmountCny          float64            `json:"amount_cny"`
+	SubtotalCny        float64            `json:"subtotal_cny"`
+	CouponDiscountCny  float64            `json:"coupon_discount_cny"`
+	BalanceDeductedCny float64            `json:"balance_deducted_cny"`
+	ShippingFeeCny     float64            `json:"shipping_fee_cny"`
+	CashPaidCny        float64            `json:"cash_paid_cny"`
+	ItemSnapshotJson   []byte             `json:"item_snapshot_json"`
+	FulfillmentState   string             `json:"fulfillment_state"`
+	Status             string             `json:"status"`
+	DeliveredAt        pgtype.Timestamptz `json:"delivered_at"`
+	Carrier            string             `json:"carrier"`
+	TrackingNo         string             `json:"tracking_no"`
+	ShippingAddress    string             `json:"shipping_address"`
+	ShippingNote       string             `json:"shipping_note"`
 }
 
 func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) error {
@@ -90,6 +123,13 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) error 
 		arg.Sku,
 		arg.ItemName,
 		arg.AmountCny,
+		arg.SubtotalCny,
+		arg.CouponDiscountCny,
+		arg.BalanceDeductedCny,
+		arg.ShippingFeeCny,
+		arg.CashPaidCny,
+		arg.ItemSnapshotJson,
+		arg.FulfillmentState,
 		arg.Status,
 		arg.DeliveredAt,
 		arg.Carrier,
@@ -101,17 +141,19 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) error 
 }
 
 const createRefund = `-- name: CreateRefund :exec
-INSERT INTO commerce.refunds (refund_id, order_id, buyer_external_id, amount_cny, reason, idempotency_key, status)
-VALUES ($1, $2, $3, $4, $5, $6, 'refunded')
+INSERT INTO commerce.refunds (refund_id, order_id, buyer_external_id, amount_cny, reason, refund_mode, refund_breakdown_json, idempotency_key, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'refunded')
 `
 
 type CreateRefundParams struct {
-	RefundID        string      `json:"refund_id"`
-	OrderID         string      `json:"order_id"`
-	BuyerExternalID string      `json:"buyer_external_id"`
-	AmountCny       float64     `json:"amount_cny"`
-	Reason          string      `json:"reason"`
-	IdempotencyKey  pgtype.Text `json:"idempotency_key"`
+	RefundID            string      `json:"refund_id"`
+	OrderID             string      `json:"order_id"`
+	BuyerExternalID     string      `json:"buyer_external_id"`
+	AmountCny           float64     `json:"amount_cny"`
+	Reason              string      `json:"reason"`
+	RefundMode          string      `json:"refund_mode"`
+	RefundBreakdownJson []byte      `json:"refund_breakdown_json"`
+	IdempotencyKey      pgtype.Text `json:"idempotency_key"`
 }
 
 func (q *Queries) CreateRefund(ctx context.Context, arg CreateRefundParams) error {
@@ -121,6 +163,8 @@ func (q *Queries) CreateRefund(ctx context.Context, arg CreateRefundParams) erro
 		arg.BuyerExternalID,
 		arg.AmountCny,
 		arg.Reason,
+		arg.RefundMode,
+		arg.RefundBreakdownJson,
 		arg.IdempotencyKey,
 	)
 	return err
@@ -141,6 +185,35 @@ type DecrementInventoryStockParams struct {
 func (q *Queries) DecrementInventoryStock(ctx context.Context, arg DecrementInventoryStockParams) error {
 	_, err := q.db.Exec(ctx, decrementInventoryStock, arg.Available, arg.Sku)
 	return err
+}
+
+const getActiveInvoiceByOrder = `-- name: GetActiveInvoiceByOrder :one
+SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, email, amount_cny, status, red_status, pdf_url, created_at, updated_at
+FROM commerce.invoices
+WHERE order_id = $1 AND status <> 'voided'
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+func (q *Queries) GetActiveInvoiceByOrder(ctx context.Context, orderID string) (CommerceInvoice, error) {
+	row := q.db.QueryRow(ctx, getActiveInvoiceByOrder, orderID)
+	var i CommerceInvoice
+	err := row.Scan(
+		&i.InvoiceID,
+		&i.OrderID,
+		&i.BuyerExternalID,
+		&i.Title,
+		&i.TaxID,
+		&i.InvoiceType,
+		&i.Email,
+		&i.AmountCny,
+		&i.Status,
+		&i.RedStatus,
+		&i.PdfUrl,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getCustomerByHandle = `-- name: GetCustomerByHandle :one
@@ -242,14 +315,16 @@ func (q *Queries) GetInventoryForUpdate(ctx context.Context, sku string) (Commer
 	return i, err
 }
 
-const getInvoiceByOrder = `-- name: GetInvoiceByOrder :one
-SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, amount_cny, status, created_at
+const getLatestInvoiceByOrder = `-- name: GetLatestInvoiceByOrder :one
+SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, email, amount_cny, status, red_status, pdf_url, created_at, updated_at
 FROM commerce.invoices
 WHERE order_id = $1
+ORDER BY created_at DESC
+LIMIT 1
 `
 
-func (q *Queries) GetInvoiceByOrder(ctx context.Context, orderID string) (CommerceInvoice, error) {
-	row := q.db.QueryRow(ctx, getInvoiceByOrder, orderID)
+func (q *Queries) GetLatestInvoiceByOrder(ctx context.Context, orderID string) (CommerceInvoice, error) {
+	row := q.db.QueryRow(ctx, getLatestInvoiceByOrder, orderID)
 	var i CommerceInvoice
 	err := row.Scan(
 		&i.InvoiceID,
@@ -258,33 +333,46 @@ func (q *Queries) GetInvoiceByOrder(ctx context.Context, orderID string) (Commer
 		&i.Title,
 		&i.TaxID,
 		&i.InvoiceType,
+		&i.Email,
 		&i.AmountCny,
 		&i.Status,
+		&i.RedStatus,
+		&i.PdfUrl,
 		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const getOrder = `-- name: GetOrder :one
-SELECT order_id, buyer_external_id, sku, item_name, amount_cny, status,
-       delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
+SELECT order_id, buyer_external_id, sku, item_name, amount_cny,
+       subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+       item_snapshot_json, fulfillment_state,
+       status, delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
 FROM commerce.orders
 WHERE order_id = $1
 `
 
 type GetOrderRow struct {
-	OrderID         string             `json:"order_id"`
-	BuyerExternalID string             `json:"buyer_external_id"`
-	Sku             string             `json:"sku"`
-	ItemName        string             `json:"item_name"`
-	AmountCny       float64            `json:"amount_cny"`
-	Status          string             `json:"status"`
-	DeliveredAt     pgtype.Timestamptz `json:"delivered_at"`
-	Carrier         string             `json:"carrier"`
-	TrackingNo      string             `json:"tracking_no"`
-	ShippingAddress string             `json:"shipping_address"`
-	ShippingNote    string             `json:"shipping_note"`
-	RefundID        string             `json:"refund_id"`
+	OrderID            string             `json:"order_id"`
+	BuyerExternalID    string             `json:"buyer_external_id"`
+	Sku                string             `json:"sku"`
+	ItemName           string             `json:"item_name"`
+	AmountCny          float64            `json:"amount_cny"`
+	SubtotalCny        float64            `json:"subtotal_cny"`
+	CouponDiscountCny  float64            `json:"coupon_discount_cny"`
+	BalanceDeductedCny float64            `json:"balance_deducted_cny"`
+	ShippingFeeCny     float64            `json:"shipping_fee_cny"`
+	CashPaidCny        float64            `json:"cash_paid_cny"`
+	ItemSnapshotJson   []byte             `json:"item_snapshot_json"`
+	FulfillmentState   string             `json:"fulfillment_state"`
+	Status             string             `json:"status"`
+	DeliveredAt        pgtype.Timestamptz `json:"delivered_at"`
+	Carrier            string             `json:"carrier"`
+	TrackingNo         string             `json:"tracking_no"`
+	ShippingAddress    string             `json:"shipping_address"`
+	ShippingNote       string             `json:"shipping_note"`
+	RefundID           string             `json:"refund_id"`
 }
 
 func (q *Queries) GetOrder(ctx context.Context, orderID string) (GetOrderRow, error) {
@@ -296,6 +384,13 @@ func (q *Queries) GetOrder(ctx context.Context, orderID string) (GetOrderRow, er
 		&i.Sku,
 		&i.ItemName,
 		&i.AmountCny,
+		&i.SubtotalCny,
+		&i.CouponDiscountCny,
+		&i.BalanceDeductedCny,
+		&i.ShippingFeeCny,
+		&i.CashPaidCny,
+		&i.ItemSnapshotJson,
+		&i.FulfillmentState,
 		&i.Status,
 		&i.DeliveredAt,
 		&i.Carrier,
@@ -308,20 +403,28 @@ func (q *Queries) GetOrder(ctx context.Context, orderID string) (GetOrderRow, er
 }
 
 const getOrderForUpdate = `-- name: GetOrderForUpdate :one
-SELECT order_id, buyer_external_id, item_name, amount_cny, status, delivered_at, refund_id
+SELECT order_id, buyer_external_id, item_name, amount_cny,
+       subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+       fulfillment_state, status, delivered_at, refund_id
 FROM commerce.orders
 WHERE order_id = $1
 FOR UPDATE
 `
 
 type GetOrderForUpdateRow struct {
-	OrderID         string             `json:"order_id"`
-	BuyerExternalID string             `json:"buyer_external_id"`
-	ItemName        string             `json:"item_name"`
-	AmountCny       float64            `json:"amount_cny"`
-	Status          string             `json:"status"`
-	DeliveredAt     pgtype.Timestamptz `json:"delivered_at"`
-	RefundID        string             `json:"refund_id"`
+	OrderID            string             `json:"order_id"`
+	BuyerExternalID    string             `json:"buyer_external_id"`
+	ItemName           string             `json:"item_name"`
+	AmountCny          float64            `json:"amount_cny"`
+	SubtotalCny        float64            `json:"subtotal_cny"`
+	CouponDiscountCny  float64            `json:"coupon_discount_cny"`
+	BalanceDeductedCny float64            `json:"balance_deducted_cny"`
+	ShippingFeeCny     float64            `json:"shipping_fee_cny"`
+	CashPaidCny        float64            `json:"cash_paid_cny"`
+	FulfillmentState   string             `json:"fulfillment_state"`
+	Status             string             `json:"status"`
+	DeliveredAt        pgtype.Timestamptz `json:"delivered_at"`
+	RefundID           string             `json:"refund_id"`
 }
 
 func (q *Queries) GetOrderForUpdate(ctx context.Context, orderID string) (GetOrderForUpdateRow, error) {
@@ -332,6 +435,12 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, orderID string) (GetOrd
 		&i.BuyerExternalID,
 		&i.ItemName,
 		&i.AmountCny,
+		&i.SubtotalCny,
+		&i.CouponDiscountCny,
+		&i.BalanceDeductedCny,
+		&i.ShippingFeeCny,
+		&i.CashPaidCny,
+		&i.FulfillmentState,
 		&i.Status,
 		&i.DeliveredAt,
 		&i.RefundID,
@@ -340,19 +449,21 @@ func (q *Queries) GetOrderForUpdate(ctx context.Context, orderID string) (GetOrd
 }
 
 const getRefundByID = `-- name: GetRefundByID :one
-SELECT refund_id, order_id, buyer_external_id, amount_cny, reason, status, created_at
+SELECT refund_id, order_id, buyer_external_id, amount_cny, reason, refund_mode, refund_breakdown_json, status, created_at
 FROM commerce.refunds
 WHERE refund_id = $1
 `
 
 type GetRefundByIDRow struct {
-	RefundID        string             `json:"refund_id"`
-	OrderID         string             `json:"order_id"`
-	BuyerExternalID string             `json:"buyer_external_id"`
-	AmountCny       float64            `json:"amount_cny"`
-	Reason          string             `json:"reason"`
-	Status          string             `json:"status"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	RefundID            string             `json:"refund_id"`
+	OrderID             string             `json:"order_id"`
+	BuyerExternalID     string             `json:"buyer_external_id"`
+	AmountCny           float64            `json:"amount_cny"`
+	Reason              string             `json:"reason"`
+	RefundMode          string             `json:"refund_mode"`
+	RefundBreakdownJson []byte             `json:"refund_breakdown_json"`
+	Status              string             `json:"status"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) GetRefundByID(ctx context.Context, refundID string) (GetRefundByIDRow, error) {
@@ -364,6 +475,8 @@ func (q *Queries) GetRefundByID(ctx context.Context, refundID string) (GetRefund
 		&i.BuyerExternalID,
 		&i.AmountCny,
 		&i.Reason,
+		&i.RefundMode,
+		&i.RefundBreakdownJson,
 		&i.Status,
 		&i.CreatedAt,
 	)
@@ -371,18 +484,21 @@ func (q *Queries) GetRefundByID(ctx context.Context, refundID string) (GetRefund
 }
 
 const getRefundByIdempotencyKey = `-- name: GetRefundByIdempotencyKey :one
-SELECT refund_id, order_id, amount_cny, reason, status, created_at
+SELECT refund_id, order_id, buyer_external_id, amount_cny, reason, refund_mode, refund_breakdown_json, status, created_at
 FROM commerce.refunds
 WHERE idempotency_key = $1
 `
 
 type GetRefundByIdempotencyKeyRow struct {
-	RefundID  string             `json:"refund_id"`
-	OrderID   string             `json:"order_id"`
-	AmountCny float64            `json:"amount_cny"`
-	Reason    string             `json:"reason"`
-	Status    string             `json:"status"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	RefundID            string             `json:"refund_id"`
+	OrderID             string             `json:"order_id"`
+	BuyerExternalID     string             `json:"buyer_external_id"`
+	AmountCny           float64            `json:"amount_cny"`
+	Reason              string             `json:"reason"`
+	RefundMode          string             `json:"refund_mode"`
+	RefundBreakdownJson []byte             `json:"refund_breakdown_json"`
+	Status              string             `json:"status"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) GetRefundByIdempotencyKey(ctx context.Context, idempotencyKey pgtype.Text) (GetRefundByIdempotencyKeyRow, error) {
@@ -391,8 +507,11 @@ func (q *Queries) GetRefundByIdempotencyKey(ctx context.Context, idempotencyKey 
 	err := row.Scan(
 		&i.RefundID,
 		&i.OrderID,
+		&i.BuyerExternalID,
 		&i.AmountCny,
 		&i.Reason,
+		&i.RefundMode,
+		&i.RefundBreakdownJson,
 		&i.Status,
 		&i.CreatedAt,
 	)
@@ -420,13 +539,50 @@ func (q *Queries) GetReturnByID(ctx context.Context, returnID string) (CommerceR
 	return i, err
 }
 
+const insertInvoice = `-- name: InsertInvoice :exec
+INSERT INTO commerce.invoices (invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, email, amount_cny, status, red_status, pdf_url)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+`
+
+type InsertInvoiceParams struct {
+	InvoiceID       string  `json:"invoice_id"`
+	OrderID         string  `json:"order_id"`
+	BuyerExternalID string  `json:"buyer_external_id"`
+	Title           string  `json:"title"`
+	TaxID           string  `json:"tax_id"`
+	InvoiceType     string  `json:"invoice_type"`
+	Email           string  `json:"email"`
+	AmountCny       float64 `json:"amount_cny"`
+	Status          string  `json:"status"`
+	RedStatus       string  `json:"red_status"`
+	PdfUrl          string  `json:"pdf_url"`
+}
+
+func (q *Queries) InsertInvoice(ctx context.Context, arg InsertInvoiceParams) error {
+	_, err := q.db.Exec(ctx, insertInvoice,
+		arg.InvoiceID,
+		arg.OrderID,
+		arg.BuyerExternalID,
+		arg.Title,
+		arg.TaxID,
+		arg.InvoiceType,
+		arg.Email,
+		arg.AmountCny,
+		arg.Status,
+		arg.RedStatus,
+		arg.PdfUrl,
+	)
+	return err
+}
+
 const insertShipmentEvent = `-- name: InsertShipmentEvent :exec
-INSERT INTO commerce.shipment_events (order_id, location, status, detail, occurred_at)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO commerce.shipment_events (order_id, parcel_id, location, status, detail, occurred_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertShipmentEventParams struct {
 	OrderID    string             `json:"order_id"`
+	ParcelID   string             `json:"parcel_id"`
 	Location   string             `json:"location"`
 	Status     string             `json:"status"`
 	Detail     string             `json:"detail"`
@@ -436,12 +592,54 @@ type InsertShipmentEventParams struct {
 func (q *Queries) InsertShipmentEvent(ctx context.Context, arg InsertShipmentEventParams) error {
 	_, err := q.db.Exec(ctx, insertShipmentEvent,
 		arg.OrderID,
+		arg.ParcelID,
 		arg.Location,
 		arg.Status,
 		arg.Detail,
 		arg.OccurredAt,
 	)
 	return err
+}
+
+const listActiveInvoicesByBuyer = `-- name: ListActiveInvoicesByBuyer :many
+SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, email, amount_cny, status, red_status, pdf_url, created_at, updated_at
+FROM commerce.invoices
+WHERE ($1::text = '' OR buyer_external_id = $1) AND status <> 'voided'
+ORDER BY created_at DESC
+`
+
+func (q *Queries) ListActiveInvoicesByBuyer(ctx context.Context, dollar_1 string) ([]CommerceInvoice, error) {
+	rows, err := q.db.Query(ctx, listActiveInvoicesByBuyer, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CommerceInvoice{}
+	for rows.Next() {
+		var i CommerceInvoice
+		if err := rows.Scan(
+			&i.InvoiceID,
+			&i.OrderID,
+			&i.BuyerExternalID,
+			&i.Title,
+			&i.TaxID,
+			&i.InvoiceType,
+			&i.Email,
+			&i.AmountCny,
+			&i.Status,
+			&i.RedStatus,
+			&i.PdfUrl,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listInventory = `-- name: ListInventory :many
@@ -484,27 +682,149 @@ func (q *Queries) ListInventory(ctx context.Context) ([]CommerceInventory, error
 	return items, nil
 }
 
+const listInvoiceProfilesByBuyer = `-- name: ListInvoiceProfilesByBuyer :many
+SELECT profile_id, buyer_external_id, title_type, title, tax_id, email, is_default, created_at
+FROM commerce.invoice_profiles
+WHERE buyer_external_id = $1
+ORDER BY is_default DESC, created_at DESC
+`
+
+func (q *Queries) ListInvoiceProfilesByBuyer(ctx context.Context, buyerExternalID string) ([]CommerceInvoiceProfile, error) {
+	rows, err := q.db.Query(ctx, listInvoiceProfilesByBuyer, buyerExternalID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CommerceInvoiceProfile{}
+	for rows.Next() {
+		var i CommerceInvoiceProfile
+		if err := rows.Scan(
+			&i.ProfileID,
+			&i.BuyerExternalID,
+			&i.TitleType,
+			&i.Title,
+			&i.TaxID,
+			&i.Email,
+			&i.IsDefault,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrderParcelsByBuyer = `-- name: ListOrderParcelsByBuyer :many
+SELECT p.parcel_id, p.order_id, p.warehouse, p.carrier, p.tracking_no, p.items_summary, p.status, p.shipping_note, p.delivered_at, p.created_at
+FROM commerce.order_parcels p
+JOIN commerce.orders o ON o.order_id = p.order_id
+WHERE ($1::text = '' OR o.buyer_external_id = $1)
+ORDER BY p.created_at ASC, p.parcel_id ASC
+`
+
+func (q *Queries) ListOrderParcelsByBuyer(ctx context.Context, dollar_1 string) ([]CommerceOrderParcel, error) {
+	rows, err := q.db.Query(ctx, listOrderParcelsByBuyer, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CommerceOrderParcel{}
+	for rows.Next() {
+		var i CommerceOrderParcel
+		if err := rows.Scan(
+			&i.ParcelID,
+			&i.OrderID,
+			&i.Warehouse,
+			&i.Carrier,
+			&i.TrackingNo,
+			&i.ItemsSummary,
+			&i.Status,
+			&i.ShippingNote,
+			&i.DeliveredAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrderParcelsByOrder = `-- name: ListOrderParcelsByOrder :many
+SELECT parcel_id, order_id, warehouse, carrier, tracking_no, items_summary, status, shipping_note, delivered_at, created_at
+FROM commerce.order_parcels
+WHERE order_id = $1
+ORDER BY created_at ASC, parcel_id ASC
+`
+
+func (q *Queries) ListOrderParcelsByOrder(ctx context.Context, orderID string) ([]CommerceOrderParcel, error) {
+	rows, err := q.db.Query(ctx, listOrderParcelsByOrder, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CommerceOrderParcel{}
+	for rows.Next() {
+		var i CommerceOrderParcel
+		if err := rows.Scan(
+			&i.ParcelID,
+			&i.OrderID,
+			&i.Warehouse,
+			&i.Carrier,
+			&i.TrackingNo,
+			&i.ItemsSummary,
+			&i.Status,
+			&i.ShippingNote,
+			&i.DeliveredAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrders = `-- name: ListOrders :many
-SELECT order_id, buyer_external_id, sku, item_name, amount_cny, status,
-       delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
+SELECT order_id, buyer_external_id, sku, item_name, amount_cny,
+       subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+       item_snapshot_json, fulfillment_state,
+       status, delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
 FROM commerce.orders
 WHERE ($1::text = '' OR buyer_external_id = $1)
 ORDER BY created_at DESC, order_id ASC
 `
 
 type ListOrdersRow struct {
-	OrderID         string             `json:"order_id"`
-	BuyerExternalID string             `json:"buyer_external_id"`
-	Sku             string             `json:"sku"`
-	ItemName        string             `json:"item_name"`
-	AmountCny       float64            `json:"amount_cny"`
-	Status          string             `json:"status"`
-	DeliveredAt     pgtype.Timestamptz `json:"delivered_at"`
-	Carrier         string             `json:"carrier"`
-	TrackingNo      string             `json:"tracking_no"`
-	ShippingAddress string             `json:"shipping_address"`
-	ShippingNote    string             `json:"shipping_note"`
-	RefundID        string             `json:"refund_id"`
+	OrderID            string             `json:"order_id"`
+	BuyerExternalID    string             `json:"buyer_external_id"`
+	Sku                string             `json:"sku"`
+	ItemName           string             `json:"item_name"`
+	AmountCny          float64            `json:"amount_cny"`
+	SubtotalCny        float64            `json:"subtotal_cny"`
+	CouponDiscountCny  float64            `json:"coupon_discount_cny"`
+	BalanceDeductedCny float64            `json:"balance_deducted_cny"`
+	ShippingFeeCny     float64            `json:"shipping_fee_cny"`
+	CashPaidCny        float64            `json:"cash_paid_cny"`
+	ItemSnapshotJson   []byte             `json:"item_snapshot_json"`
+	FulfillmentState   string             `json:"fulfillment_state"`
+	Status             string             `json:"status"`
+	DeliveredAt        pgtype.Timestamptz `json:"delivered_at"`
+	Carrier            string             `json:"carrier"`
+	TrackingNo         string             `json:"tracking_no"`
+	ShippingAddress    string             `json:"shipping_address"`
+	ShippingNote       string             `json:"shipping_note"`
+	RefundID           string             `json:"refund_id"`
 }
 
 func (q *Queries) ListOrders(ctx context.Context, dollar_1 string) ([]ListOrdersRow, error) {
@@ -522,6 +842,13 @@ func (q *Queries) ListOrders(ctx context.Context, dollar_1 string) ([]ListOrders
 			&i.Sku,
 			&i.ItemName,
 			&i.AmountCny,
+			&i.SubtotalCny,
+			&i.CouponDiscountCny,
+			&i.BalanceDeductedCny,
+			&i.ShippingFeeCny,
+			&i.CashPaidCny,
+			&i.ItemSnapshotJson,
+			&i.FulfillmentState,
 			&i.Status,
 			&i.DeliveredAt,
 			&i.Carrier,
@@ -540,8 +867,57 @@ func (q *Queries) ListOrders(ctx context.Context, dollar_1 string) ([]ListOrders
 	return items, nil
 }
 
+const listRefundsByBuyer = `-- name: ListRefundsByBuyer :many
+SELECT refund_id, order_id, buyer_external_id, amount_cny, reason, refund_mode, refund_breakdown_json, status, created_at
+FROM commerce.refunds
+WHERE ($1::text = '' OR buyer_external_id = $1)
+ORDER BY created_at DESC
+`
+
+type ListRefundsByBuyerRow struct {
+	RefundID            string             `json:"refund_id"`
+	OrderID             string             `json:"order_id"`
+	BuyerExternalID     string             `json:"buyer_external_id"`
+	AmountCny           float64            `json:"amount_cny"`
+	Reason              string             `json:"reason"`
+	RefundMode          string             `json:"refund_mode"`
+	RefundBreakdownJson []byte             `json:"refund_breakdown_json"`
+	Status              string             `json:"status"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListRefundsByBuyer(ctx context.Context, dollar_1 string) ([]ListRefundsByBuyerRow, error) {
+	rows, err := q.db.Query(ctx, listRefundsByBuyer, dollar_1)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRefundsByBuyerRow{}
+	for rows.Next() {
+		var i ListRefundsByBuyerRow
+		if err := rows.Scan(
+			&i.RefundID,
+			&i.OrderID,
+			&i.BuyerExternalID,
+			&i.AmountCny,
+			&i.Reason,
+			&i.RefundMode,
+			&i.RefundBreakdownJson,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listShipmentEventsByOrder = `-- name: ListShipmentEventsByOrder :many
-SELECT id, order_id, location, status, detail, occurred_at
+SELECT id, order_id, parcel_id, location, status, detail, occurred_at
 FROM commerce.shipment_events
 WHERE order_id = $1
 ORDER BY occurred_at DESC
@@ -559,6 +935,7 @@ func (q *Queries) ListShipmentEventsByOrder(ctx context.Context, orderID string)
 		if err := rows.Scan(
 			&i.ID,
 			&i.OrderID,
+			&i.ParcelID,
 			&i.Location,
 			&i.Status,
 			&i.Detail,
@@ -620,6 +997,36 @@ func (q *Queries) MarkOrderReturnRequested(ctx context.Context, orderID string) 
 	return err
 }
 
+const seedCustomer = `-- name: SeedCustomer :exec
+INSERT INTO commerce.customers (
+    customer_id, handle, display_name, password_hash, phone, default_address
+) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (customer_id) DO UPDATE
+SET phone = COALESCE(NULLIF(commerce.customers.phone, ''), EXCLUDED.phone),
+    default_address = COALESCE(NULLIF(commerce.customers.default_address, ''), EXCLUDED.default_address)
+`
+
+type SeedCustomerParams struct {
+	CustomerID     string `json:"customer_id"`
+	Handle         string `json:"handle"`
+	DisplayName    string `json:"display_name"`
+	PasswordHash   string `json:"password_hash"`
+	Phone          string `json:"phone"`
+	DefaultAddress string `json:"default_address"`
+}
+
+func (q *Queries) SeedCustomer(ctx context.Context, arg SeedCustomerParams) error {
+	_, err := q.db.Exec(ctx, seedCustomer,
+		arg.CustomerID,
+		arg.Handle,
+		arg.DisplayName,
+		arg.PasswordHash,
+		arg.Phone,
+		arg.DefaultAddress,
+	)
+	return err
+}
+
 const seedInventoryItem = `-- name: SeedInventoryItem :exec
 INSERT INTO commerce.inventory (
     sku, item_name, price_cny, available, warehouse,
@@ -662,25 +1069,34 @@ func (q *Queries) SeedInventoryItem(ctx context.Context, arg SeedInventoryItemPa
 
 const seedOrder = `-- name: SeedOrder :exec
 INSERT INTO commerce.orders (
-    order_id, buyer_external_id, sku, item_name, amount_cny, status,
-    delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    order_id, buyer_external_id, sku, item_name, amount_cny,
+    subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+    item_snapshot_json, fulfillment_state,
+    status, delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 ON CONFLICT (order_id) DO NOTHING
 `
 
 type SeedOrderParams struct {
-	OrderID         string             `json:"order_id"`
-	BuyerExternalID string             `json:"buyer_external_id"`
-	Sku             string             `json:"sku"`
-	ItemName        string             `json:"item_name"`
-	AmountCny       float64            `json:"amount_cny"`
-	Status          string             `json:"status"`
-	DeliveredAt     pgtype.Timestamptz `json:"delivered_at"`
-	Carrier         string             `json:"carrier"`
-	TrackingNo      string             `json:"tracking_no"`
-	ShippingAddress string             `json:"shipping_address"`
-	ShippingNote    string             `json:"shipping_note"`
-	RefundID        string             `json:"refund_id"`
+	OrderID            string             `json:"order_id"`
+	BuyerExternalID    string             `json:"buyer_external_id"`
+	Sku                string             `json:"sku"`
+	ItemName           string             `json:"item_name"`
+	AmountCny          float64            `json:"amount_cny"`
+	SubtotalCny        float64            `json:"subtotal_cny"`
+	CouponDiscountCny  float64            `json:"coupon_discount_cny"`
+	BalanceDeductedCny float64            `json:"balance_deducted_cny"`
+	ShippingFeeCny     float64            `json:"shipping_fee_cny"`
+	CashPaidCny        float64            `json:"cash_paid_cny"`
+	ItemSnapshotJson   []byte             `json:"item_snapshot_json"`
+	FulfillmentState   string             `json:"fulfillment_state"`
+	Status             string             `json:"status"`
+	DeliveredAt        pgtype.Timestamptz `json:"delivered_at"`
+	Carrier            string             `json:"carrier"`
+	TrackingNo         string             `json:"tracking_no"`
+	ShippingAddress    string             `json:"shipping_address"`
+	ShippingNote       string             `json:"shipping_note"`
+	RefundID           string             `json:"refund_id"`
 }
 
 func (q *Queries) SeedOrder(ctx context.Context, arg SeedOrderParams) error {
@@ -690,6 +1106,13 @@ func (q *Queries) SeedOrder(ctx context.Context, arg SeedOrderParams) error {
 		arg.Sku,
 		arg.ItemName,
 		arg.AmountCny,
+		arg.SubtotalCny,
+		arg.CouponDiscountCny,
+		arg.BalanceDeductedCny,
+		arg.ShippingFeeCny,
+		arg.CashPaidCny,
+		arg.ItemSnapshotJson,
+		arg.FulfillmentState,
 		arg.Status,
 		arg.DeliveredAt,
 		arg.Carrier,
@@ -697,6 +1120,41 @@ func (q *Queries) SeedOrder(ctx context.Context, arg SeedOrderParams) error {
 		arg.ShippingAddress,
 		arg.ShippingNote,
 		arg.RefundID,
+	)
+	return err
+}
+
+const seedOrderParcel = `-- name: SeedOrderParcel :exec
+INSERT INTO commerce.order_parcels (
+    parcel_id, order_id, warehouse, carrier, tracking_no,
+    items_summary, status, shipping_note, delivered_at
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+ON CONFLICT (parcel_id) DO NOTHING
+`
+
+type SeedOrderParcelParams struct {
+	ParcelID     string             `json:"parcel_id"`
+	OrderID      string             `json:"order_id"`
+	Warehouse    string             `json:"warehouse"`
+	Carrier      string             `json:"carrier"`
+	TrackingNo   string             `json:"tracking_no"`
+	ItemsSummary string             `json:"items_summary"`
+	Status       string             `json:"status"`
+	ShippingNote string             `json:"shipping_note"`
+	DeliveredAt  pgtype.Timestamptz `json:"delivered_at"`
+}
+
+func (q *Queries) SeedOrderParcel(ctx context.Context, arg SeedOrderParcelParams) error {
+	_, err := q.db.Exec(ctx, seedOrderParcel,
+		arg.ParcelID,
+		arg.OrderID,
+		arg.Warehouse,
+		arg.Carrier,
+		arg.TrackingNo,
+		arg.ItemsSummary,
+		arg.Status,
+		arg.ShippingNote,
+		arg.DeliveredAt,
 	)
 	return err
 }
@@ -767,6 +1225,22 @@ func (q *Queries) UpdateOrderShipping(ctx context.Context, arg UpdateOrderShippi
 	return result.RowsAffected(), nil
 }
 
+const upgradeStagnantOrderEventNote = `-- name: UpgradeStagnantOrderEventNote :exec
+UPDATE commerce.shipment_events
+SET detail = $1
+WHERE order_id = $2 AND detail LIKE '%预计明日派送%'
+`
+
+type UpgradeStagnantOrderEventNoteParams struct {
+	Detail  string `json:"detail"`
+	OrderID string `json:"order_id"`
+}
+
+func (q *Queries) UpgradeStagnantOrderEventNote(ctx context.Context, arg UpgradeStagnantOrderEventNoteParams) error {
+	_, err := q.db.Exec(ctx, upgradeStagnantOrderEventNote, arg.Detail, arg.OrderID)
+	return err
+}
+
 const upsertInventoryMetadata = `-- name: UpsertInventoryMetadata :exec
 UPDATE commerce.inventory
 SET subtitle = COALESCE(NULLIF(subtitle, ''), $1),
@@ -801,31 +1275,36 @@ func (q *Queries) UpsertInventoryMetadata(ctx context.Context, arg UpsertInvento
 	return err
 }
 
-const upsertInvoice = `-- name: UpsertInvoice :exec
-INSERT INTO commerce.invoices (invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, amount_cny, status)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 'issued')
-ON CONFLICT (order_id) DO UPDATE SET title = EXCLUDED.title, tax_id = EXCLUDED.tax_id
+const upsertInvoiceProfile = `-- name: UpsertInvoiceProfile :exec
+INSERT INTO commerce.invoice_profiles (profile_id, buyer_external_id, title_type, title, tax_id, email, is_default)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (profile_id) DO UPDATE
+SET title_type = EXCLUDED.title_type,
+    title = EXCLUDED.title,
+    tax_id = EXCLUDED.tax_id,
+    email = EXCLUDED.email,
+    is_default = EXCLUDED.is_default
 `
 
-type UpsertInvoiceParams struct {
-	InvoiceID       string  `json:"invoice_id"`
-	OrderID         string  `json:"order_id"`
-	BuyerExternalID string  `json:"buyer_external_id"`
-	Title           string  `json:"title"`
-	TaxID           string  `json:"tax_id"`
-	InvoiceType     string  `json:"invoice_type"`
-	AmountCny       float64 `json:"amount_cny"`
+type UpsertInvoiceProfileParams struct {
+	ProfileID       string `json:"profile_id"`
+	BuyerExternalID string `json:"buyer_external_id"`
+	TitleType       string `json:"title_type"`
+	Title           string `json:"title"`
+	TaxID           string `json:"tax_id"`
+	Email           string `json:"email"`
+	IsDefault       bool   `json:"is_default"`
 }
 
-func (q *Queries) UpsertInvoice(ctx context.Context, arg UpsertInvoiceParams) error {
-	_, err := q.db.Exec(ctx, upsertInvoice,
-		arg.InvoiceID,
-		arg.OrderID,
+func (q *Queries) UpsertInvoiceProfile(ctx context.Context, arg UpsertInvoiceProfileParams) error {
+	_, err := q.db.Exec(ctx, upsertInvoiceProfile,
+		arg.ProfileID,
 		arg.BuyerExternalID,
+		arg.TitleType,
 		arg.Title,
 		arg.TaxID,
-		arg.InvoiceType,
-		arg.AmountCny,
+		arg.Email,
+		arg.IsDefault,
 	)
 	return err
 }
@@ -855,18 +1334,15 @@ func (q *Queries) UpsertReturn(ctx context.Context, arg UpsertReturnParams) erro
 	return err
 }
 
-const upgradeStagnantOrderEventNote = `-- name: UpgradeStagnantOrderEventNote :exec
-UPDATE commerce.shipment_events
-SET detail = $1
-WHERE order_id = $2 AND detail LIKE '%预计明日派送%'
+const voidActiveInvoiceByOrder = `-- name: VoidActiveInvoiceByOrder :exec
+UPDATE commerce.invoices
+SET status = 'voided',
+    red_status = 'red_issued',
+    updated_at = now()
+WHERE order_id = $1 AND status <> 'voided'
 `
 
-type UpgradeStagnantOrderEventNoteParams struct {
-	Detail  string `json:"detail"`
-	OrderID string `json:"order_id"`
-}
-
-func (q *Queries) UpgradeStagnantOrderEventNote(ctx context.Context, arg UpgradeStagnantOrderEventNoteParams) error {
-	_, err := q.db.Exec(ctx, upgradeStagnantOrderEventNote, arg.Detail, arg.OrderID)
+func (q *Queries) VoidActiveInvoiceByOrder(ctx context.Context, orderID string) error {
+	_, err := q.db.Exec(ctx, voidActiveInvoiceByOrder, orderID)
 	return err
 }

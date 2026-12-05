@@ -463,6 +463,10 @@ func approvalToolLabel(toolName string) string {
 		return "退款申请"
 	case "create_return":
 		return "退货申请"
+	case "request_invoice":
+		return "电子发票开具申请"
+	case "red_flush_invoice":
+		return "电子发票红冲重开申请"
 	default:
 		clean := strings.ReplaceAll(strings.TrimSpace(toolName), "_", " ")
 		if clean == "" {

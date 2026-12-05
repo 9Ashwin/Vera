@@ -276,6 +276,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/conversations/{id}/claim", deps.Handoff.ClaimConversation)
 					r.Post("/conversations/{id}/reply", deps.Handoff.OperatorReply)
 					r.Post("/conversations/{id}/assist", deps.OpsPhase2.GenerateCopilotAssist)
+					r.Post("/conversations/{id}/crm/reveal", deps.OpsPhase2.RevealCRMPII)
 					r.Post("/conversations/{id}/return-to-ai", deps.Handoff.ReturnToAI)
 					r.Post("/conversations/{id}/resolve", deps.Handoff.ResolveConversation)
 					r.Post("/tickets", deps.OpsPhase2.CreateTicket)

@@ -83,7 +83,7 @@ func NewOrderPrefetchContextProvider(svc Provider) assistant.ContextProvider {
 			return "", nil
 		}
 
-		prioritized := prioritizeOrdersForDisambiguation(orders)
+		prioritized := prioritizeOrdersForDisambiguation(orders, userMessage)
 		english := isLikelyEnglishQuery(userMessage)
 		selectLabel := "选择此订单"
 		if english {
@@ -116,17 +116,34 @@ func NewOrderPrefetchContextProvider(svc Provider) assistant.ContextProvider {
 	}
 }
 
-func prioritizeOrdersForDisambiguation(orders []Order) []Order {
-	active := make([]Order, 0, len(orders))
-	refunded := make([]Order, 0, len(orders))
-	for _, ord := range orders {
-		if strings.EqualFold(strings.TrimSpace(ord.Status), "refunded") {
-			refunded = append(refunded, ord)
-			continue
+func prioritizeOrdersForDisambiguation(orders []Order, userMessage string) []Order {
+	lower := strings.ToLower(userMessage)
+	isRefund := false
+	for _, kw := range refundIntentKeywords {
+		if strings.Contains(lower, kw) {
+			isRefund = true
+			break
 		}
-		active = append(active, ord)
 	}
-	return append(active, refunded...)
+	var delivered, activeOther, refunded []Order
+	for _, ord := range orders {
+		st := strings.ToLower(strings.TrimSpace(ord.Status))
+		switch st {
+		case "refunded":
+			refunded = append(refunded, ord)
+		case "delivered":
+			delivered = append(delivered, ord)
+		default:
+			activeOther = append(activeOther, ord)
+		}
+	}
+	if isRefund {
+		// Refund/return inquiries prioritize delivered orders first so canonical return candidates stay visible.
+		out := append(delivered, activeOther...)
+		return append(out, refunded...)
+	}
+	out := append(activeOther, delivered...)
+	return append(out, refunded...)
 }
 
 func isLikelyEnglishQuery(text string) bool {
@@ -212,8 +229,19 @@ func formatPrefetchedOrderLine(ord Order, now time.Time) string {
 			fmt.Fprintf(&b, " | within_7day_return_window=%v", ord.WithinReturnWindow(now))
 		}
 	}
-	if ord.Status == "delivered" && ord.AmountCNY > 0 {
-		fmt.Fprintf(&b, " | buyer_self_confirm=%v", ord.AmountCNY <= 500)
+	if ord.FulfillmentState != "" && ord.FulfillmentState != "normal" {
+		fmt.Fprintf(&b, " | fulfillment_state=%s", ord.FulfillmentState)
+	}
+	if ord.PaymentBreakdown != nil && (ord.PaymentBreakdown.CouponDiscountCNY > 0 || ord.PaymentBreakdown.BalanceDeductedCNY > 0) {
+		fmt.Fprintf(&b, " | subtotal=¥%.2f coupon=-¥%.2f balance=-¥%.2f cash_paid=¥%.2f",
+			ord.PaymentBreakdown.SubtotalCNY, ord.PaymentBreakdown.CouponDiscountCNY,
+			ord.PaymentBreakdown.BalanceDeductedCNY, ord.PaymentBreakdown.CashPaidCNY)
+	}
+	if len(ord.Parcels) > 1 {
+		fmt.Fprintf(&b, " | parcels=%d", len(ord.Parcels))
+	}
+	if ord.Status == "delivered" && ActualPaidCNY(ord) > 0 {
+		fmt.Fprintf(&b, " | buyer_self_confirm=%v", ActualPaidCNY(ord) <= 500)
 	}
 	if strings.TrimSpace(ord.Carrier) != "" {
 		fmt.Fprintf(&b, " | carrier=%s", ord.Carrier)

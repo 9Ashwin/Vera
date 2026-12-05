@@ -43,32 +43,42 @@ WHERE sku = $2;
 
 -- name: SeedOrder :exec
 INSERT INTO commerce.orders (
-    order_id, buyer_external_id, sku, item_name, amount_cny, status,
-    delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    order_id, buyer_external_id, sku, item_name, amount_cny,
+    subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+    item_snapshot_json, fulfillment_state,
+    status, delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 ON CONFLICT (order_id) DO NOTHING;
 
 -- name: CreateOrder :exec
 INSERT INTO commerce.orders (
-    order_id, buyer_external_id, sku, item_name, amount_cny, status,
-    delivered_at, carrier, tracking_no, shipping_address, shipping_note
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11);
+    order_id, buyer_external_id, sku, item_name, amount_cny,
+    subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+    item_snapshot_json, fulfillment_state,
+    status, delivered_at, carrier, tracking_no, shipping_address, shipping_note
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18);
 
 -- name: ListOrders :many
-SELECT order_id, buyer_external_id, sku, item_name, amount_cny, status,
-       delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
+SELECT order_id, buyer_external_id, sku, item_name, amount_cny,
+       subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+       item_snapshot_json, fulfillment_state,
+       status, delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
 FROM commerce.orders
 WHERE ($1::text = '' OR buyer_external_id = $1)
 ORDER BY created_at DESC, order_id ASC;
 
 -- name: GetOrder :one
-SELECT order_id, buyer_external_id, sku, item_name, amount_cny, status,
-       delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
+SELECT order_id, buyer_external_id, sku, item_name, amount_cny,
+       subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+       item_snapshot_json, fulfillment_state,
+       status, delivered_at, carrier, tracking_no, shipping_address, shipping_note, refund_id
 FROM commerce.orders
 WHERE order_id = $1;
 
 -- name: GetOrderForUpdate :one
-SELECT order_id, buyer_external_id, item_name, amount_cny, status, delivered_at, refund_id
+SELECT order_id, buyer_external_id, item_name, amount_cny,
+       subtotal_cny, coupon_discount_cny, balance_deducted_cny, shipping_fee_cny, cash_paid_cny,
+       fulfillment_state, status, delivered_at, refund_id
 FROM commerce.orders
 WHERE order_id = $1
 FOR UPDATE;
@@ -103,19 +113,52 @@ UPDATE commerce.orders
 SET status = 'return_requested', updated_at = now()
 WHERE order_id = $1;
 
+-- name: SeedOrderParcel :exec
+INSERT INTO commerce.order_parcels (
+    parcel_id, order_id, warehouse, carrier, tracking_no,
+    items_summary, status, shipping_note, delivered_at
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+ON CONFLICT (parcel_id) DO NOTHING;
+
+-- name: ListOrderParcelsByOrder :many
+SELECT parcel_id, order_id, warehouse, carrier, tracking_no, items_summary, status, shipping_note, delivered_at, created_at
+FROM commerce.order_parcels
+WHERE order_id = $1
+ORDER BY created_at ASC, parcel_id ASC;
+
+-- name: ListOrderParcelsByBuyer :many
+SELECT p.parcel_id, p.order_id, p.warehouse, p.carrier, p.tracking_no, p.items_summary, p.status, p.shipping_note, p.delivered_at, p.created_at
+FROM commerce.order_parcels p
+JOIN commerce.orders o ON o.order_id = p.order_id
+WHERE ($1::text = '' OR o.buyer_external_id = $1)
+ORDER BY p.created_at ASC, p.parcel_id ASC;
+
 -- name: CountShipmentEvents :one
 SELECT count(*)::bigint
 FROM commerce.shipment_events;
 
+-- name: CountShipmentEventsByOrder :one
+SELECT count(*)::bigint
+FROM commerce.shipment_events
+WHERE order_id = $1;
+
 -- name: InsertShipmentEvent :exec
-INSERT INTO commerce.shipment_events (order_id, location, status, detail, occurred_at)
-VALUES ($1, $2, $3, $4, $5);
+INSERT INTO commerce.shipment_events (order_id, parcel_id, location, status, detail, occurred_at)
+VALUES ($1, $2, $3, $4, $5, $6);
 
 -- name: ListShipmentEventsByOrder :many
-SELECT id, order_id, location, status, detail, occurred_at
+SELECT id, order_id, parcel_id, location, status, detail, occurred_at
 FROM commerce.shipment_events
 WHERE order_id = $1
 ORDER BY occurred_at DESC;
+
+-- name: SeedCustomer :exec
+INSERT INTO commerce.customers (
+    customer_id, handle, display_name, password_hash, phone, default_address
+) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (customer_id) DO UPDATE
+SET phone = COALESCE(NULLIF(commerce.customers.phone, ''), EXCLUDED.phone),
+    default_address = COALESCE(NULLIF(commerce.customers.default_address, ''), EXCLUDED.default_address);
 
 -- name: CreateCustomer :one
 INSERT INTO commerce.customers (
@@ -140,18 +183,24 @@ WHERE customer_id = $2
 RETURNING customer_id, handle, display_name, password_hash, phone, default_address, created_at, updated_at;
 
 -- name: GetRefundByIdempotencyKey :one
-SELECT refund_id, order_id, amount_cny, reason, status, created_at
+SELECT refund_id, order_id, buyer_external_id, amount_cny, reason, refund_mode, refund_breakdown_json, status, created_at
 FROM commerce.refunds
 WHERE idempotency_key = $1;
 
 -- name: CreateRefund :exec
-INSERT INTO commerce.refunds (refund_id, order_id, buyer_external_id, amount_cny, reason, idempotency_key, status)
-VALUES ($1, $2, $3, $4, $5, $6, 'refunded');
+INSERT INTO commerce.refunds (refund_id, order_id, buyer_external_id, amount_cny, reason, refund_mode, refund_breakdown_json, idempotency_key, status)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'refunded');
 
 -- name: GetRefundByID :one
-SELECT refund_id, order_id, buyer_external_id, amount_cny, reason, status, created_at
+SELECT refund_id, order_id, buyer_external_id, amount_cny, reason, refund_mode, refund_breakdown_json, status, created_at
 FROM commerce.refunds
 WHERE refund_id = $1;
+
+-- name: ListRefundsByBuyer :many
+SELECT refund_id, order_id, buyer_external_id, amount_cny, reason, refund_mode, refund_breakdown_json, status, created_at
+FROM commerce.refunds
+WHERE ($1::text = '' OR buyer_external_id = $1)
+ORDER BY created_at DESC;
 
 -- name: UpsertReturn :exec
 INSERT INTO commerce.returns (return_id, order_id, buyer_external_id, reason, return_address, status)
@@ -163,15 +212,57 @@ SELECT return_id, order_id, buyer_external_id, reason, return_address, status, c
 FROM commerce.returns
 WHERE return_id = $1;
 
--- name: UpsertInvoice :exec
-INSERT INTO commerce.invoices (invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, amount_cny, status)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 'issued')
-ON CONFLICT (order_id) DO UPDATE SET title = EXCLUDED.title, tax_id = EXCLUDED.tax_id;
+-- name: InsertInvoice :exec
+INSERT INTO commerce.invoices (invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, email, amount_cny, status, red_status, pdf_url)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
--- name: GetInvoiceByOrder :one
-SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, amount_cny, status, created_at
+-- name: GetActiveInvoiceByOrder :one
+SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, email, amount_cny, status, red_status, pdf_url, created_at, updated_at
 FROM commerce.invoices
-WHERE order_id = $1;
+WHERE order_id = $1 AND status <> 'voided'
+ORDER BY created_at DESC
+LIMIT 1;
+
+-- name: GetLatestInvoiceByOrder :one
+SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, email, amount_cny, status, red_status, pdf_url, created_at, updated_at
+FROM commerce.invoices
+WHERE order_id = $1
+ORDER BY created_at DESC
+LIMIT 1;
+
+-- name: VoidActiveInvoiceByOrder :exec
+UPDATE commerce.invoices
+SET status = 'voided',
+    red_status = 'red_issued',
+    updated_at = now()
+WHERE order_id = $1 AND status <> 'voided';
+
+-- name: ListActiveInvoicesByBuyer :many
+SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, email, amount_cny, status, red_status, pdf_url, created_at, updated_at
+FROM commerce.invoices
+WHERE ($1::text = '' OR buyer_external_id = $1) AND status <> 'voided'
+ORDER BY created_at DESC;
+
+-- name: ClearDefaultInvoiceProfiles :exec
+UPDATE commerce.invoice_profiles
+SET is_default = false
+WHERE buyer_external_id = $1;
+
+-- name: UpsertInvoiceProfile :exec
+INSERT INTO commerce.invoice_profiles (profile_id, buyer_external_id, title_type, title, tax_id, email, is_default)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (profile_id) DO UPDATE
+SET title_type = EXCLUDED.title_type,
+    title = EXCLUDED.title,
+    tax_id = EXCLUDED.tax_id,
+    email = EXCLUDED.email,
+    is_default = EXCLUDED.is_default;
+
+-- name: ListInvoiceProfilesByBuyer :many
+SELECT profile_id, buyer_external_id, title_type, title, tax_id, email, is_default, created_at
+FROM commerce.invoice_profiles
+WHERE buyer_external_id = $1
+ORDER BY is_default DESC, created_at DESC;
 
 -- name: UpgradeStagnantOrderEventNote :exec
 UPDATE commerce.shipment_events

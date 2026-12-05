@@ -19,7 +19,7 @@ type queryOrderInput struct {
 }
 
 type listBuyerOrdersInput struct {
-	Tab string `json:"tab,omitempty" jsonschema:"Optional filter tab: all | pending_shipment | in_transit | delivered | after_sales"`
+	Tab string `json:"tab,omitempty" jsonschema:"Optional filter tab: all | pending_shipment | in_transit | delivered | after_sales | invoiceable"`
 }
 
 type queryCatalogInput struct {
@@ -28,8 +28,11 @@ type queryCatalogInput struct {
 }
 
 type refundInput struct {
-	OrderID string `json:"order_id" jsonschema:"Order ID to refund"`
-	Reason  string `json:"reason" jsonschema:"Customer reason for refund"`
+	OrderID    string `json:"order_id" jsonschema:"Order ID to refund"`
+	Reason     string `json:"reason" jsonschema:"Customer reason for refund"`
+	RefundMode string `json:"refund_mode,omitempty" jsonschema:"Optional refund mode: full (default) or partial"`
+	ParcelID   string `json:"parcel_id,omitempty" jsonschema:"Optional parcel ID when requesting a partial split-shipment refund"`
+	ItemCount  int    `json:"item_count,omitempty" jsonschema:"Optional item count for partial refunds"`
 }
 
 type returnInput struct {
@@ -171,6 +174,18 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 					"status":        ord.Status,
 					"shipping_note": ord.ShippingNote,
 				}
+				if ord.FulfillmentState != "" && ord.FulfillmentState != "normal" {
+					item["fulfillment_state"] = ord.FulfillmentState
+				}
+				if ord.PaymentBreakdown != nil {
+					item["payment_breakdown"] = ord.PaymentBreakdown
+				}
+				if len(ord.Parcels) > 0 {
+					item["parcels"] = ord.Parcels
+				}
+				if ord.InvoiceStatus != "" {
+					item["invoice_status"] = ord.InvoiceStatus
+				}
 				if !ord.DeliveredAt.IsZero() {
 					item["delivered_at"] = ord.DeliveredAt.Format(time.RFC3339)
 					if ord.Status == "delivered" {
@@ -183,7 +198,9 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 		},
 	)
 
-	for _, t := range []assistant.Tool{listOrdersTool, queryCatalogTool, queryOrderTool, queryShippingTool, presentOptionsTool, createRefundTool, createReturnTool} {
+	allTools := []assistant.Tool{listOrdersTool, queryCatalogTool, queryOrderTool, queryShippingTool, presentOptionsTool, createRefundTool, createReturnTool}
+	allTools = append(allTools, buildInvoiceTools(ecom)...)
+	for _, t := range allTools {
 		engine.RegisterTool(t)
 	}
 
@@ -194,7 +211,9 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntime.ApprovalGate {
 	writeGuard := newTurnOrderWriteGuard()
 	return func(ctx agent.Context, toolName string, args map[string]any) (adkruntime.ApprovalDecision, error) {
-		if toolName != "create_refund" && toolName != "create_return" {
+		isAfterSalesWrite := toolName == "create_refund" || toolName == "create_return"
+		isInvoiceWrite := toolName == "request_invoice" || toolName == "red_flush_invoice"
+		if !isAfterSalesWrite && !isInvoiceWrite {
 			return adkruntime.ApprovalDecision{Action: adkruntime.ApprovalActionAllow}, nil
 		}
 
@@ -203,27 +222,50 @@ func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntim
 			return adkruntime.ApprovalDecision{}, fmt.Errorf("missing turn context for write tool %s", toolName)
 		}
 
-		orderID := ""
-		if v, exists := args["order_id"]; exists && v != nil {
-			orderID = fmt.Sprint(v)
-		}
-		reason := ""
-		if v, exists := args["reason"]; exists && v != nil {
-			reason = fmt.Sprint(v)
-		}
+		orderID := strFromMap(args, "order_id")
+		var (
+			kind    ledger.ApprovalKind
+			action  adkruntime.ApprovalAction
+			summary string
+			ord     Order
+		)
 
-		ord, denyDecision, hasDeny := checkWritePreconditions(ecom, tc.BuyerExternalID, orderID, toolName, time.Now())
-		if hasDeny {
-			return denyDecision, nil
-		}
-		if prevTool, dup := writeGuard.tryClaim(ctx.InvocationID(), ord.OrderID, toolName); dup {
-			return adkruntime.ApprovalDecision{
-				Action:  adkruntime.ApprovalActionDeny,
-				Message: fmt.Sprintf("An after-sales request (%s) for order %s was already submitted in this turn; do not call both create_return and create_refund for the same order.", prevTool, ord.OrderID),
-			}, nil
-		}
+		if isInvoiceWrite {
+			var denied bool
+			kind, action, summary, denied = checkInvoiceGate(ecom, tc.BuyerExternalID, toolName, args, time.Now())
+			if denied {
+				return adkruntime.ApprovalDecision{
+					Action:  adkruntime.ApprovalActionDeny,
+					Message: summary,
+				}, nil
+			}
+			ord, _ = ecom.QueryOrder(context.Background(), tc.BuyerExternalID, orderID)
+			if prevTool, dup := writeGuard.tryClaim(ctx.InvocationID(), "inv:"+ord.OrderID, toolName); dup {
+				return adkruntime.ApprovalDecision{
+					Action:  adkruntime.ApprovalActionDeny,
+					Message: fmt.Sprintf("An invoice request (%s) for order %s was already submitted in this turn.", prevTool, ord.OrderID),
+				}, nil
+			}
+		} else {
+			reason := strFromMap(args, "reason")
+			refundMode := strFromMap(args, "refund_mode")
+			parcelID := strFromMap(args, "parcel_id")
+			itemCount := intFromMap(args, "item_count")
 
-		kind, action, summary := classifyApprovalTier(ord, toolName, reason)
+			var denyDecision adkruntime.ApprovalDecision
+			var hasDeny bool
+			ord, denyDecision, hasDeny = checkWritePreconditions(ecom, tc.BuyerExternalID, orderID, toolName, time.Now())
+			if hasDeny {
+				return denyDecision, nil
+			}
+			if prevTool, dup := writeGuard.tryClaim(ctx.InvocationID(), ord.OrderID, toolName); dup {
+				return adkruntime.ApprovalDecision{
+					Action:  adkruntime.ApprovalActionDeny,
+					Message: fmt.Sprintf("An after-sales request (%s) for order %s was already submitted in this turn; do not call both create_return and create_refund for the same order.", prevTool, ord.OrderID),
+				}, nil
+			}
+			kind, action, summary = classifyApprovalTierWithMode(ord, toolName, reason, refundMode, parcelID, itemCount)
+		}
 
 		rec, err := approvals.RequestApproval(
 			ctx,
@@ -252,7 +294,7 @@ func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntim
 				"order_id":     ord.OrderID,
 				"item_name":    ord.ItemName,
 				"order_status": ord.Status,
-				"amount_cny":   ord.AmountCNY,
+				"amount_cny":   ActualPaidCNY(ord),
 				"summary":      summary,
 			})
 		}
@@ -275,6 +317,13 @@ func checkWritePreconditions(ecom Provider, buyerExternalID, orderID, toolName s
 			Message: err.Error(),
 		}, true
 	}
+	if ord.FulfillmentState == "fulfillment_uncertain" || ord.FulfillmentState == "fulfillment_pending" {
+		return Order{}, adkruntime.ApprovalDecision{
+			Action: adkruntime.ApprovalActionDeny,
+			Message: fmt.Sprintf("order %s has payment confirmed but fulfillment_state=%q (warehouse receipt timed out); inspect order/shipping first, instruct the customer NOT to pay again, and offer escalate_to_human instead of self-service %s",
+				ord.OrderID, ord.FulfillmentState, toolName),
+		}, true
+	}
 	if ord.Status == "refunded" || ord.Status == "return_requested" {
 		return Order{}, adkruntime.ApprovalDecision{
 			Action: adkruntime.ApprovalActionDeny,
@@ -282,7 +331,8 @@ func checkWritePreconditions(ecom Provider, buyerExternalID, orderID, toolName s
 				ord.OrderID, ord.Status, ord.RefundID, toolName),
 		}, true
 	}
-	if ord.Status != "delivered" {
+	canPartialDeliveredRefund := toolName == "create_refund" && ord.FulfillmentState == "partial_shipped" && HasDeliveredParcel(ord)
+	if ord.Status != "delivered" && !canPartialDeliveredRefund {
 		return Order{}, adkruntime.ApprovalDecision{
 			Action: adkruntime.ApprovalActionDeny,
 			Message: fmt.Sprintf("order %s status is %q (not delivered); self-service %s only applies to delivered orders—check logistics or offer escalate_to_human instead",
@@ -300,16 +350,24 @@ func checkWritePreconditions(ecom Provider, buyerExternalID, orderID, toolName s
 }
 
 func classifyApprovalTier(ord Order, toolName, reason string) (ledger.ApprovalKind, adkruntime.ApprovalAction, string) {
+	return classifyApprovalTierWithMode(ord, toolName, reason, "", "", 0)
+}
+
+func classifyApprovalTierWithMode(ord Order, toolName, reason, refundMode, parcelID string, itemCount int) (ledger.ApprovalKind, adkruntime.ApprovalAction, string) {
 	_ = toolName
-	if ord.AmountCNY > ledger.AutonomousRefundLimitCNY {
+	paidVal := ActualPaidCNY(ord)
+	if strings.EqualFold(strings.TrimSpace(refundMode), "partial") {
+		paidVal, _ = ComputeRefundBreakdown(ord, refundMode, parcelID, itemCount)
+	}
+	if paidVal > ledger.AutonomousRefundLimitCNY {
 		return ledger.KindApproval,
 			adkruntime.ApprovalActionPendingApproval,
-			fmt.Sprintf("超限额人工审批（>¥%.0f）：订单 %s（%s，金额 ¥%.2f，原因：%s）",
-				ledger.AutonomousRefundLimitCNY, ord.OrderID, ord.ItemName, ord.AmountCNY, reason)
+			fmt.Sprintf("超限额人工审批（>¥%.0f）：订单 %s（%s，实付计 ¥%.2f，原因：%s）",
+				ledger.AutonomousRefundLimitCNY, ord.OrderID, ord.ItemName, paidVal, reason)
 	}
 	return ledger.KindConfirmation,
 		adkruntime.ApprovalActionConfirm,
-		fmt.Sprintf("申请退款/退货：订单 %s（%s，金额 ¥%.2f，原因：%s）", ord.OrderID, ord.ItemName, ord.AmountCNY, reason)
+		fmt.Sprintf("申请退款/退货：订单 %s（%s，实付计 ¥%.2f，原因：%s）", ord.OrderID, ord.ItemName, paidVal, reason)
 }
 
 type turnOrderWriteGuard struct {

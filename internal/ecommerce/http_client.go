@@ -181,12 +181,26 @@ func (c *HTTPClient) BuildProactivePrompts(buyerExternalID string) ProactiveProm
 }
 
 func (c *HTTPClient) CreateRefund(ctx context.Context, buyerExternalID, orderID, reason, idempotencyKey string) (RefundResult, error) {
-	raw, status, err := c.doSigned(ctx, http.MethodPost, "/v1/refunds", map[string]any{
+	return c.CreateRefundWithOptions(ctx, buyerExternalID, orderID, reason, idempotencyKey, RefundOptions{})
+}
+
+func (c *HTTPClient) CreateRefundWithOptions(ctx context.Context, buyerExternalID, orderID, reason, idempotencyKey string, opts RefundOptions) (RefundResult, error) {
+	body := map[string]any{
 		"buyer_id":        buyerExternalID,
 		"order_id":        orderID,
 		"reason":          reason,
 		"idempotency_key": idempotencyKey,
-	}, idempotencyKey)
+	}
+	if opts.RefundMode != "" {
+		body["refund_mode"] = opts.RefundMode
+	}
+	if opts.ParcelID != "" {
+		body["parcel_id"] = opts.ParcelID
+	}
+	if opts.ItemCount > 0 {
+		body["item_count"] = opts.ItemCount
+	}
+	raw, status, err := c.doSigned(ctx, http.MethodPost, "/v1/refunds", body, idempotencyKey)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return RefundResult{}, ErrTimeoutAfterCommit

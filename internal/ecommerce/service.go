@@ -43,18 +43,24 @@ const (
 
 // Order represents an e-commerce order in the commerce domain.
 type Order struct {
-	OrderID         string    `json:"order_id"`
-	BuyerExternalID string    `json:"buyer_external_id"`
-	SKU             string    `json:"sku,omitempty"`
-	ItemName        string    `json:"item_name"`
-	AmountCNY       float64   `json:"amount_cny"`
-	Status          string    `json:"status"` // pending_shipment | in_transit | delivered | refunded | return_requested
-	DeliveredAt     time.Time `json:"delivered_at,omitzero"`
-	Carrier         string    `json:"carrier"`
-	TrackingNo      string    `json:"tracking_no"`
-	ShippingAddress string    `json:"shipping_address,omitempty"`
-	ShippingNote    string    `json:"shipping_note"`
-	RefundID        string    `json:"refund_id,omitempty"`
+	OrderID          string             `json:"order_id"`
+	BuyerExternalID  string             `json:"buyer_external_id"`
+	SKU              string             `json:"sku,omitempty"`
+	ItemName         string             `json:"item_name"`
+	AmountCNY        float64            `json:"amount_cny"`
+	PaymentBreakdown *PaymentBreakdown  `json:"payment_breakdown,omitempty"`
+	RefundBreakdown  *RefundBreakdown   `json:"refund_breakdown,omitempty"`
+	ItemSnapshot     *OrderItemSnapshot `json:"item_snapshot,omitempty"`
+	FulfillmentState string             `json:"fulfillment_state,omitempty"`
+	Parcels          []OrderParcel      `json:"parcels,omitempty"`
+	InvoiceStatus    string             `json:"invoice_status,omitempty"`
+	Status           string             `json:"status"` // pending_shipment | paid | in_transit | delivered | refunded | return_requested
+	DeliveredAt      time.Time          `json:"delivered_at,omitzero"`
+	Carrier          string             `json:"carrier"`
+	TrackingNo       string             `json:"tracking_no"`
+	ShippingAddress  string             `json:"shipping_address,omitempty"`
+	ShippingNote     string             `json:"shipping_note"`
+	RefundID         string             `json:"refund_id,omitempty"`
 }
 
 // ReturnWindowDays defines the self-service 7-day no-reason return eligibility period after delivery.
@@ -84,6 +90,24 @@ func OrderCardPayload(ord Order) map[string]any {
 		"shipping_note":    ord.ShippingNote,
 		"refund_id":        ord.RefundID,
 	}
+	if ord.PaymentBreakdown != nil {
+		payload["payment_breakdown"] = ord.PaymentBreakdown
+	}
+	if ord.RefundBreakdown != nil {
+		payload["refund_breakdown"] = ord.RefundBreakdown
+	}
+	if ord.ItemSnapshot != nil {
+		payload["item_snapshot"] = ord.ItemSnapshot
+	}
+	if ord.FulfillmentState != "" && ord.FulfillmentState != "normal" {
+		payload["fulfillment_state"] = ord.FulfillmentState
+	}
+	if len(ord.Parcels) > 0 {
+		payload["parcels"] = ord.Parcels
+	}
+	if ord.InvoiceStatus != "" {
+		payload["invoice_status"] = ord.InvoiceStatus
+	}
 	if !ord.DeliveredAt.IsZero() {
 		payload["delivered_at"] = ord.DeliveredAt.Format(time.RFC3339)
 		if ord.Status == "delivered" {
@@ -95,11 +119,12 @@ func OrderCardPayload(ord Order) map[string]any {
 
 // RefundResult is returned when a refund commits upstream.
 type RefundResult struct {
-	RefundID  string  `json:"refund_id"`
-	OrderID   string  `json:"order_id"`
-	AmountCNY float64 `json:"amount_cny"`
-	Reason    string  `json:"reason"`
-	Status    string  `json:"status"`
+	RefundID        string           `json:"refund_id"`
+	OrderID         string           `json:"order_id"`
+	AmountCNY       float64          `json:"amount_cny"`
+	RefundBreakdown *RefundBreakdown `json:"refund_breakdown,omitempty"`
+	Reason          string           `json:"reason"`
+	Status          string           `json:"status"`
 }
 
 // ReturnResult is returned when a return request commits upstream.
@@ -112,12 +137,15 @@ type ReturnResult struct {
 
 // Service is a thread-safe in-memory mock e-commerce backend with injectable failure modes.
 type Service struct {
-	mu           sync.RWMutex
-	orders       map[string]*Order
-	refundCounts map[string]int
-	catalog      []CatalogItem
-	customers    map[string]*memCustomer
-	failureMode  FailureMode
+	mu              sync.RWMutex
+	orders          map[string]*Order
+	refundCounts    map[string]int
+	invoices        map[string]*InvoiceRecord
+	invoiceSeq      int
+	invoiceProfiles map[string][]InvoiceProfile
+	catalog         []CatalogItem
+	customers       map[string]*memCustomer
+	failureMode     FailureMode
 }
 
 func NewService() *Service {
@@ -129,8 +157,10 @@ func NewService() *Service {
 		orderMap[ord.OrderID] = &ord
 	}
 	return &Service{
-		orders:       orderMap,
-		refundCounts: make(map[string]int),
+		orders:          orderMap,
+		refundCounts:    make(map[string]int),
+		invoices:        make(map[string]*InvoiceRecord),
+		invoiceProfiles: make(map[string][]InvoiceProfile),
 	}
 }
 
@@ -163,7 +193,7 @@ func (s *Service) QueryOrder(_ context.Context, buyerExternalID, orderID string)
 	return *ord, nil
 }
 
-// ListOrdersByBuyer returns orders owned by buyerExternalID, optionally filtered by tab (all|in_transit|delivered|after_sales).
+// ListOrdersByBuyer returns orders owned by buyerExternalID, optionally filtered by tab.
 func (s *Service) ListOrdersByBuyer(buyerExternalID, tab string) []Order {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -174,26 +204,34 @@ func (s *Service) ListOrdersByBuyer(buyerExternalID, tab string) []Order {
 		if buyerExternalID != "" && ord.BuyerExternalID != buyerExternalID {
 			continue
 		}
+		copyOrd := *ord
+		if inv, ok := s.invoices[ord.OrderID]; ok && inv.Status != "voided" {
+			copyOrd.InvoiceStatus = inv.Status
+		}
 		switch tab {
 		case "", "all":
 		case "pending_shipment":
-			if ord.Status != "pending_shipment" && ord.Status != "paid" {
+			if copyOrd.Status != "pending_shipment" && copyOrd.Status != "paid" && copyOrd.FulfillmentState != "fulfillment_uncertain" {
 				continue
 			}
 		case "in_transit":
-			if ord.Status != "in_transit" {
+			if copyOrd.Status != "in_transit" {
 				continue
 			}
 		case "delivered":
-			if ord.Status != "delivered" {
+			if copyOrd.Status != "delivered" {
 				continue
 			}
 		case "after_sales":
-			if ord.Status != "refunded" && ord.Status != "return_requested" {
+			if copyOrd.Status != "refunded" && copyOrd.Status != "return_requested" {
+				continue
+			}
+		case "invoiceable":
+			if copyOrd.Status == "refunded" || copyOrd.FulfillmentState == "fulfillment_uncertain" || (!HasDeliveredParcel(copyOrd) && copyOrd.InvoiceStatus == "") {
 				continue
 			}
 		}
-		out = append(out, *ord)
+		out = append(out, copyOrd)
 	}
 	slices.SortFunc(out, func(a, b Order) int {
 		return strings.Compare(a.OrderID, b.OrderID)
@@ -226,17 +264,28 @@ func (s *Service) QueryShipping(ctx context.Context, buyerExternalID, orderID st
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
-		"order_id":      ord.OrderID,
-		"carrier":       ord.Carrier,
-		"tracking_no":   ord.TrackingNo,
-		"status":        ord.Status,
-		"shipping_note": ord.ShippingNote,
-	}, nil
+	out := map[string]any{
+		"order_id":          ord.OrderID,
+		"carrier":           ord.Carrier,
+		"tracking_no":       ord.TrackingNo,
+		"status":            ord.Status,
+		"fulfillment_state": ord.FulfillmentState,
+		"shipping_note":     ord.ShippingNote,
+	}
+	if len(ord.Parcels) > 0 {
+		out["parcels"] = ord.Parcels
+	}
+	return out, nil
 }
 
 // CreateRefund executes an upstream refund, honoring ownership, 7-day return window, and injected failure modes.
-func (s *Service) CreateRefund(_ context.Context, buyerExternalID, orderID, reason, idempotencyKey string) (RefundResult, error) {
+func (s *Service) CreateRefund(ctx context.Context, buyerExternalID, orderID, reason, idempotencyKey string) (RefundResult, error) {
+	return s.CreateRefundWithOptions(ctx, buyerExternalID, orderID, reason, idempotencyKey, RefundOptions{})
+}
+
+// CreateRefundWithOptions executes an upstream full or partial refund and records server-computed breakdown channels.
+func (s *Service) CreateRefundWithOptions(_ context.Context, buyerExternalID, orderID, reason, idempotencyKey string, opts RefundOptions) (RefundResult, error) {
+	_ = idempotencyKey
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -246,6 +295,9 @@ func (s *Service) CreateRefund(_ context.Context, buyerExternalID, orderID, reas
 	}
 	if buyerExternalID != "" && ord.BuyerExternalID != buyerExternalID {
 		return RefundResult{}, ErrOrderForbidden
+	}
+	if ord.FulfillmentState == "fulfillment_uncertain" || ord.FulfillmentState == "fulfillment_pending" {
+		return RefundResult{}, ErrFulfillmentUncertain
 	}
 	if ord.Status == "refunded" {
 		return RefundResult{}, ErrAlreadyRefunded
@@ -261,6 +313,8 @@ func (s *Service) CreateRefund(_ context.Context, buyerExternalID, orderID, reas
 	// Simulate commit + timeout_after_commit so ledger marks uncertain and forbids auto-retry.
 	s.refundCounts[orderID]++
 	refundID := fmt.Sprintf("RF-%s-%d", orderID, s.refundCounts[orderID])
+	amt, bd := ComputeRefundBreakdown(*ord, opts.RefundMode, opts.ParcelID, opts.ItemCount)
+	ord.RefundBreakdown = &bd
 	ord.Status = "refunded"
 	ord.RefundID = refundID
 
@@ -269,11 +323,12 @@ func (s *Service) CreateRefund(_ context.Context, buyerExternalID, orderID, reas
 	}
 
 	return RefundResult{
-		RefundID:  refundID,
-		OrderID:   ord.OrderID,
-		AmountCNY: ord.AmountCNY,
-		Reason:    reason,
-		Status:    "refunded",
+		RefundID:        refundID,
+		OrderID:         ord.OrderID,
+		AmountCNY:       amt,
+		RefundBreakdown: &bd,
+		Reason:          reason,
+		Status:          "refunded",
 	}, nil
 }
 

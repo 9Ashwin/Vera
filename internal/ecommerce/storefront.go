@@ -72,6 +72,7 @@ type StorefrontProvider interface {
 	ListCatalog(ctx context.Context) ([]CatalogItem, error)
 	RegisterCustomer(ctx context.Context, in RegisterCustomerInput) (StorefrontCustomer, error)
 	LoginCustomer(ctx context.Context, in LoginCustomerInput) (StorefrontCustomer, error)
+	GetCustomer(ctx context.Context, customerID string) (StorefrontCustomer, error)
 	CheckoutOrder(ctx context.Context, in CheckoutInput) (Order, error)
 	AdvanceOrder(ctx context.Context, buyerExternalID, orderID, targetStatus string) (Order, error)
 	UpdateCustomerAddress(ctx context.Context, customerID, defaultAddress string) (StorefrontCustomer, error)
@@ -226,6 +227,11 @@ func (s *Service) ensureStorefrontSeedLocked() {
 	}
 	if s.customers == nil {
 		s.customers = make(map[string]*memCustomer)
+		for _, cust := range CanonicalDemoCustomers() {
+			s.customers[cust.Handle] = &memCustomer{
+				dto: cust,
+			}
+		}
 	}
 }
 

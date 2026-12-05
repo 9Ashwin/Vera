@@ -73,18 +73,35 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	if in.Carrier == "" {
 		in.Carrier = "顺丰速运"
 	}
+	pb := model.PaymentBreakdown{SubtotalCNY: in.AmountCNY, CashPaidCNY: in.AmountCNY}
+	if in.PaymentBreakdown != nil {
+		pb = *in.PaymentBreakdown
+	}
+	snapRaw := []byte("{}")
+	if in.ItemSnapshot != nil {
+		if encoded, err := json.Marshal(in.ItemSnapshot); err == nil {
+			snapRaw = encoded
+		}
+	}
 	err := h.st.Q.CreateOrder(r.Context(), commercesqlc.CreateOrderParams{
-		OrderID:         in.OrderID,
-		BuyerExternalID: in.BuyerExternalID,
-		Sku:             in.SKU,
-		ItemName:        in.ItemName,
-		AmountCny:       in.AmountCNY,
-		Status:          in.Status,
-		DeliveredAt:     store.ToPGTimestamp(in.DeliveredAt),
-		Carrier:         in.Carrier,
-		TrackingNo:      in.TrackingNo,
-		ShippingAddress: in.ShippingAddress,
-		ShippingNote:    in.ShippingNote,
+		OrderID:            in.OrderID,
+		BuyerExternalID:    in.BuyerExternalID,
+		Sku:                in.SKU,
+		ItemName:           in.ItemName,
+		AmountCny:          in.AmountCNY,
+		SubtotalCny:        pb.SubtotalCNY,
+		CouponDiscountCny:  pb.CouponDiscountCNY,
+		BalanceDeductedCny: pb.BalanceDeductedCny,
+		ShippingFeeCny:     pb.ShippingFeeCNY,
+		CashPaidCny:        pb.CashPaidCNY,
+		ItemSnapshotJson:   snapRaw,
+		FulfillmentState:   cmp.Or(in.FulfillmentState, "normal"),
+		Status:             in.Status,
+		DeliveredAt:        store.ToPGTimestamp(in.DeliveredAt),
+		Carrier:            in.Carrier,
+		TrackingNo:         in.TrackingNo,
+		ShippingAddress:    in.ShippingAddress,
+		ShippingNote:       in.ShippingNote,
 	})
 	if err != nil {
 		middleware.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
@@ -127,14 +144,29 @@ func (h *Handler) getShipping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	events, _ := h.st.ListShipmentEvents(r.Context(), o.OrderID)
+	parcels := make([]model.OrderParcel, len(o.Parcels))
+	copy(parcels, o.Parcels)
+	if len(parcels) > 0 && len(events) > 0 {
+		eventsByParcel := make(map[string][]model.ShipmentEvent, len(parcels))
+		for _, ev := range events {
+			if ev.ParcelID != "" {
+				eventsByParcel[ev.ParcelID] = append(eventsByParcel[ev.ParcelID], ev)
+			}
+		}
+		for i := range parcels {
+			parcels[i].Events = eventsByParcel[parcels[i].ParcelID]
+		}
+	}
 	middleware.WriteJSON(w, http.StatusOK, model.ShippingDetail{
-		OrderID:         o.OrderID,
-		Carrier:         o.Carrier,
-		TrackingNo:      o.TrackingNo,
-		Status:          o.Status,
-		ShippingAddress: o.ShippingAddress,
-		ShippingNote:    o.ShippingNote,
-		Events:          events,
+		OrderID:          o.OrderID,
+		Carrier:          o.Carrier,
+		TrackingNo:       o.TrackingNo,
+		Status:           o.Status,
+		FulfillmentState: o.FulfillmentState,
+		ShippingAddress:  o.ShippingAddress,
+		ShippingNote:     o.ShippingNote,
+		Parcels:          parcels,
+		Events:           events,
 	})
 }
 
@@ -293,17 +325,37 @@ func (h *Handler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
 		shippingNote += " · 备注：" + n
 	}
 
+	var specs []string
+	if len(inv.SpecsJson) > 0 {
+		_ = json.Unmarshal(inv.SpecsJson, &specs)
+	}
+	snapRaw, _ := json.Marshal(model.OrderItemSnapshot{
+		SKU:            sku,
+		ItemName:       inv.ItemName,
+		Specs:          specs,
+		UnitPriceCNY:   inv.PriceCny,
+		Quantity:       qty,
+		ImageURL:       inv.ImageUrl,
+		WarrantyPolicy: inv.WarrantyPolicy,
+		CapturedAt:     now.Format("2006-01-02 15:04"),
+	})
+	totalCNY := inv.PriceCny * float64(qty)
+
 	if err := qtx.CreateOrder(r.Context(), commercesqlc.CreateOrderParams{
-		OrderID:         orderID,
-		BuyerExternalID: buyerID,
-		Sku:             sku,
-		ItemName:        itemName,
-		AmountCny:       inv.PriceCny * float64(qty),
-		Status:          "pending_shipment",
-		Carrier:         "顺丰速运",
-		TrackingNo:      trackingNo,
-		ShippingAddress: addr,
-		ShippingNote:    shippingNote,
+		OrderID:          orderID,
+		BuyerExternalID:  buyerID,
+		Sku:              sku,
+		ItemName:         itemName,
+		AmountCny:        totalCNY,
+		SubtotalCny:      totalCNY,
+		CashPaidCny:      totalCNY,
+		ItemSnapshotJson: snapRaw,
+		FulfillmentState: "normal",
+		Status:           "pending_shipment",
+		Carrier:          "顺丰速运",
+		TrackingNo:       trackingNo,
+		ShippingAddress:  addr,
+		ShippingNote:     shippingNote,
 	}); err != nil {
 		middleware.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
