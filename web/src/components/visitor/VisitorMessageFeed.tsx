@@ -4,12 +4,14 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Loader2,
   ShieldCheck,
   ThumbsDown,
   ThumbsUp,
   XCircle,
 } from 'lucide-react'
 import { useI18n } from '@/i18n'
+import type { StarterPromptItem } from '@/lib/visitorPrompts'
 import type {
   ApprovalRecord,
   ChatMessage,
@@ -32,9 +34,12 @@ interface VisitorMessageFeedProps {
   visitor: Principal | null
   widgetCfg: PublicWidgetConfig | null
   proactive: ProactivePromptsResponse | null
-  starterPrompts: Array<{ label: string; prompt: string }>
+  starterPrompts: StarterPromptItem[]
   messages: ChatMessage[]
+  conversationResolved?: boolean
   sending: boolean
+  decidingApprovalId?: string | null
+  actedCardActions?: Record<string, string>
   streamingText: string
   streamingReasoning: string
   liveSteps: ToolStep[]
@@ -42,6 +47,7 @@ interface VisitorMessageFeedProps {
   visibleApprovals: ApprovalRecord[]
   feedbackMap: Record<string, 'up' | 'down'>
   onSend: (textOverride?: string, cardOverride?: OrderCard) => Promise<void>
+  onCardAction?: (cardKey: string, action: { action_uri?: string; prompt: string }) => void
   onDirectHandoff: () => Promise<void>
   onThumb: (msgId: string, rating: 'up' | 'down') => Promise<void>
   onConfirmApproval: (approvalId: string, approve: boolean) => Promise<void>
@@ -56,7 +62,10 @@ export function VisitorMessageFeed({
   proactive,
   starterPrompts,
   messages,
+  conversationResolved = false,
   sending,
+  decidingApprovalId = null,
+  actedCardActions = {},
   streamingText,
   streamingReasoning,
   liveSteps,
@@ -64,6 +73,7 @@ export function VisitorMessageFeed({
   visibleApprovals,
   feedbackMap,
   onSend,
+  onCardAction,
   onDirectHandoff,
   onThumb,
   onConfirmApproval,
@@ -121,7 +131,19 @@ export function VisitorMessageFeed({
                   onClick={() => void onSend(item.prompt)}
                   className="starter-row flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left text-[13.5px] text-[var(--foreground)] hover:bg-[var(--accent)]"
                 >
-                  <span className="min-w-0 truncate">{item.label}</span>
+                  <span className="flex min-w-0 items-center gap-2">
+                    {item.kind === 'order' && (
+                      <span className="shrink-0 rounded bg-[var(--primary)]/10 px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--primary)]">
+                        {t('visitor.starterKindOrder')}
+                      </span>
+                    )}
+                    {item.kind === 'handoff' && (
+                      <span className="shrink-0 rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--muted-foreground)]">
+                        {t('visitor.starterKindHandoff')}
+                      </span>
+                    )}
+                    <span className="truncate">{item.label}</span>
+                  </span>
                   <span className="inline-flex shrink-0 items-center gap-1 text-[12px] font-medium text-[var(--muted-foreground)]">
                     {t('visitor.askPromptCta')}
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -132,7 +154,7 @@ export function VisitorMessageFeed({
           </section>
 
           {/* Messages — Open-Canvas Assistant Prose + Quiet Neutral Visitor Turns */}
-          {messages.map((m) => {
+          {messages.map((m, msgIdx) => {
             const isVisitor = m.role === 'visitor'
             const isSystem = m.role === 'system'
             if (isSystem) {
@@ -253,20 +275,38 @@ export function VisitorMessageFeed({
 
                   {cards.length > 0 && (
                     <div className="mt-3 max-w-[34rem] space-y-2">
-                      {cards.map((c, idx) => (
-                        <StructuredCard
-                          key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
-                          card={c}
-                          compact={embedMode}
-                          onAction={(act) => {
-                            if (act.action_uri?.startsWith('action://handoff/')) {
-                              void onDirectHandoff()
-                            } else {
-                              void onSend(act.prompt)
+                      {cards.map((c, idx) => {
+                        const hasLaterVisitorTurn = messages
+                          .slice(msgIdx + 1)
+                          .some((later) => later.role === 'visitor')
+                        const cardKey = `${m.id}:${idx}`
+                        const selectedAction = actedCardActions[cardKey]
+                        const cardLocked = Boolean(
+                          conversationResolved || sending || hasLaterVisitorTurn || selectedAction,
+                        )
+                        return (
+                          <StructuredCard
+                            key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                            card={c}
+                            compact={embedMode}
+                            locked={cardLocked}
+                            selectedActionPrompt={selectedAction}
+                            lockedLabel={
+                              selectedAction
+                                ? t('visitor.cardActionSubmitted')
+                                : t('visitor.cardActionSettled')
                             }
-                          }}
-                        />
-                      ))}
+                            onAction={(act) => {
+                              onCardAction?.(cardKey, act)
+                              if (act.action_uri?.startsWith('action://handoff/')) {
+                                void onDirectHandoff()
+                              } else {
+                                void onSend(act.prompt)
+                              }
+                            }}
+                          />
+                        )
+                      })}
                     </div>
                   )}
 
@@ -423,25 +463,38 @@ export function VisitorMessageFeed({
                 <p className="mt-1.5 leading-relaxed text-[var(--muted-foreground)]">
                   {app.summary}
                 </p>
-                {!isPending && app.decision_note && (
-                  <p className="mt-1 text-[12px] text-[var(--muted-foreground)]">
-                    {t('visitor.approvalNote', { note: app.decision_note })}
-                  </p>
+                {!isPending && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/60 pt-1.5 text-[11.5px] text-[var(--muted-foreground)]">
+                    <span>
+                      {app.decision_note
+                        ? t('visitor.approvalNote', { note: app.decision_note })
+                        : ' '}
+                    </span>
+                    <span className="rounded bg-[var(--card)]/70 px-1.5 py-0.5 text-[10.5px] font-medium">
+                      {t('visitor.approvalLockedTerminal')}
+                    </span>
+                  </div>
                 )}
                 {isPending && app.kind === 'confirmation' && (
                   <div className="mt-3 flex items-center gap-2">
                     <button
                       type="button"
+                      disabled={decidingApprovalId === app.id}
                       onClick={() => void onConfirmApproval(app.id, true)}
-                      className="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--primary)] bg-[var(--primary)] px-3 text-[12px] font-medium text-[var(--primary-foreground)] shadow-2xs inset-shadow-[0_1px_rgb(255_255_255/16%)] transition-[filter,transform] hover:brightness-105 active:scale-[0.97]"
+                      className="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--primary)] bg-[var(--primary)] px-3 text-[12px] font-medium text-[var(--primary-foreground)] shadow-2xs inset-shadow-[0_1px_rgb(255_255_255/16%)] transition-[filter,transform] hover:brightness-105 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {decidingApprovalId === app.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      )}
                       {t('visitor.approvalConfirm')}
                     </button>
                     <button
                       type="button"
+                      disabled={decidingApprovalId === app.id}
                       onClick={() => void onConfirmApproval(app.id, false)}
-                      className="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--accent)] active:scale-[0.97]"
+                      className="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--accent)] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
                     >
                       <XCircle className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />
                       {t('visitor.approvalCancel')}

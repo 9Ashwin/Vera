@@ -18,6 +18,7 @@ import { useI18n } from '@/i18n'
 import { useEmbedBridge } from '@/hooks/useEmbedBridge'
 import { useStorefront } from '@/hooks/useStorefront'
 import { useVisitorConversation } from '@/hooks/useVisitorConversation'
+import { buildLifecycleStarterPrompts } from '@/lib/visitorPrompts'
 import type { Conversation, DemoBuyer, OrderCard, PublicWidgetConfig } from '@/lib/types'
 import { StorefrontAuthModal } from '@/components/storefront/StorefrontAuthModal'
 import { StorefrontOrdersView } from '@/components/storefront/StorefrontOrdersView'
@@ -337,24 +338,13 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const brandAccent = widgetCfg?.primary_color || VERA_PRIMARY_HEX
   const visibleApprovals = conv.approvals.slice(-3)
 
-  const starterPrompts = (() => {
-    const localizedPrompts = widgetCfg?.quick_prompts?.filter((q) =>
-      locale === 'en' ? !hasCjk(q) : true,
-    )
-    if (locale === 'en') {
-      const list = localizedPrompts?.length
-        ? localizedPrompts
-        : [t('visitor.quickPrompt1'), t('visitor.quickPrompt2'), t('visitor.quickPrompt3')]
-      return list.map((q) => ({ label: q, prompt: q }))
-    }
-    if (conv.proactive?.prompts?.length) {
-      return conv.proactive.prompts.slice(0, 4).map((p) => ({ label: p.label, prompt: p.prompt }))
-    }
-    const list = localizedPrompts?.length
-      ? localizedPrompts
-      : [t('visitor.quickPrompt1'), t('visitor.quickPrompt2'), t('visitor.quickPrompt3')]
-    return list.map((q) => ({ label: q, prompt: q }))
-  })()
+  const starterPrompts = buildLifecycleStarterPrompts({
+    locale,
+    proactive: conv.proactive,
+    orders: sf.customerOrders,
+    widgetPrompts: widgetCfg?.quick_prompts?.filter((q) => (locale === 'en' ? !hasCjk(q) : true)),
+    defaults: [t('visitor.quickPrompt1'), t('visitor.quickPrompt2'), t('visitor.quickPrompt3')],
+  })
 
   const selectedBuyer = buyers.find((b) => b.external_id === selectedBuyerExt)
   const storeDisplayLabel =
@@ -403,7 +393,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         proactive={conv.proactive}
         starterPrompts={starterPrompts}
         messages={conv.messages}
+        conversationResolved={conv.activeConv?.status === 'resolved'}
         sending={conv.stream.sending}
+        decidingApprovalId={conv.decidingApprovalId}
+        actedCardActions={conv.actedCardActions}
         streamingText={conv.stream.streamingText}
         streamingReasoning={conv.stream.streamingReasoning}
         liveSteps={conv.stream.liveSteps}
@@ -411,6 +404,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         visibleApprovals={visibleApprovals}
         feedbackMap={conv.feedbackMap}
         onSend={(txt, card) => conv.handleSend(txt, card)}
+        onCardAction={(cardKey, act) => conv.markCardActed(cardKey, act.prompt || act.action_uri || 'acted')}
         onDirectHandoff={conv.handleDirectHandoff}
         onThumb={conv.handleThumb}
         onConfirmApproval={conv.handleConfirmApproval}
@@ -450,6 +444,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         csatOpen={conv.csatOpen}
         onCloseCsat={() => conv.setCsatOpen(false)}
         csatSubmitted={conv.csatSubmitted}
+        csatSubmitting={conv.csatSubmitting}
         csatScore={conv.csatScore}
         onChangeCsatScore={conv.setCsatScore}
         csatTags={conv.csatTags}
@@ -471,6 +466,8 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onSwitchBuyer={switchBuyer}
         downModalMsgId={conv.downModalMsgId}
         onCloseDownModal={() => conv.setDownModalMsgId(null)}
+        downTags={conv.downTags}
+        onChangeDownTags={conv.setDownTags}
         downReason={conv.downReason}
         onChangeDownReason={conv.setDownReason}
         onSubmitDownFeedback={conv.submitDownFeedback}
@@ -530,6 +527,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
               await Promise.all([
                 sf.refreshCatalog(),
                 sf.refreshCustomerOrders(conv.token, sf.orderViewTab),
+                conv.refreshProactive(conv.token),
               ])
             }}
             onGoToOrders={() => {

@@ -1,3 +1,4 @@
+import { Loader2, Sparkles } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { ModalDialog } from '@vera/ui'
 
@@ -5,6 +6,7 @@ interface CreateTicketModalProps {
   open: boolean
   onClose: () => void
   busy: boolean
+  assistLoading?: boolean
   title: string
   onChangeTitle: (val: string) => void
   category: string
@@ -13,6 +15,7 @@ interface CreateTicketModalProps {
   onChangePriority: (val: string) => void
   description: string
   onChangeDescription: (val: string) => void
+  onAutoFillSummary?: () => void
   onSubmit: () => void
 }
 
@@ -20,6 +23,7 @@ export function CreateTicketModal({
   open,
   onClose,
   busy,
+  assistLoading = false,
   title,
   onChangeTitle,
   category,
@@ -28,6 +32,7 @@ export function CreateTicketModal({
   onChangePriority,
   description,
   onChangeDescription,
+  onAutoFillSummary,
   onSubmit,
 }: CreateTicketModalProps) {
   const { locale, t } = useI18n()
@@ -101,9 +106,26 @@ export function CreateTicketModal({
           </div>
         </div>
         <div>
-          <label className="mb-1 block font-medium text-[var(--foreground)]">问题描述</label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label className="font-medium text-[var(--foreground)]">{t('tickets.fieldDesc')}</label>
+            {onAutoFillSummary && (
+              <button
+                type="button"
+                disabled={assistLoading || busy}
+                onClick={onAutoFillSummary}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10 disabled:opacity-50"
+              >
+                {assistLoading ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3 w-3" />
+                )}
+                {t('tickets.autoFillSummaryBtn')}
+              </button>
+            )}
+          </div>
           <textarea
-            rows={3}
+            rows={4}
             value={description}
             onChange={(e) => onChangeDescription(e.target.value)}
             className="w-full rounded-lg border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"

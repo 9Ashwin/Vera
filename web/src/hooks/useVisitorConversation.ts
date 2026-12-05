@@ -56,8 +56,12 @@ export function useVisitorConversation({
   const [csatTags, setCsatTags] = useState<string[]>([])
   const [csatComment, setCsatComment] = useState('')
   const [csatSubmitted, setCsatSubmitted] = useState(false)
+  const [csatSubmitting, setCsatSubmitting] = useState(false)
+  const [decidingApprovalId, setDecidingApprovalId] = useState<string | null>(null)
+  const [actedCardActions, setActedCardActions] = useState<Record<string, string>>({})
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'up' | 'down'>>({})
   const [downModalMsgId, setDownModalMsgId] = useState<string | null>(null)
+  const [downTags, setDownTags] = useState<string[]>([])
   const [downReason, setDownReason] = useState('')
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
 
@@ -135,6 +139,7 @@ export function useVisitorConversation({
       setToken(tok)
       setVisitor(vis)
       clearPendingImages()
+      setActedCardActions({})
       setCsatSubmitted(false)
       const [convs, pro] = await Promise.all([
         visitorApi.listConversations(tok),
@@ -217,6 +222,7 @@ export function useVisitorConversation({
     setMessages([])
     setApprovals([])
     clearPendingImages()
+    setActedCardActions({})
     setCsatSubmitted(false)
     return created
   }, [clearPendingImages, embedMode, token])
@@ -378,32 +384,56 @@ export function useVisitorConversation({
     }
   }
 
+  const refreshProactive = useCallback(
+    async (tokOverride?: string) => {
+      const targetToken = tokOverride || token
+      if (!targetToken) return
+      const pro = await visitorApi.getProactivePrompts(targetToken).catch(() => null)
+      if (pro) setProactive(pro)
+    },
+    [token],
+  )
+
+  const markCardActed = useCallback((cardKey: string, actionValue: string) => {
+    setActedCardActions((prev) => ({ ...prev, [cardKey]: actionValue }))
+  }, [])
+
   const handleConfirmApproval = async (approvalId: string, approve: boolean) => {
-    if (!token || !activeConv) return
+    if (!token || !activeConv || decidingApprovalId) return
+    setDecidingApprovalId(approvalId)
     try {
       await visitorApi.decideConfirmation(token, approvalId, approve)
       setNotice(approve ? t('visitor.approvalConfirmedNotice') : t('visitor.approvalCanceledNotice'))
       await loadConversation(token, activeConv.id)
+      await refreshProactive(token)
       if (!embedMode) await onSyncOrdersRef.current(token)
     } catch (err: unknown) {
       setNotice(err instanceof Error ? err.message : t('visitor.approvalActionFailed'))
+    } finally {
+      setDecidingApprovalId(null)
     }
   }
 
   const handleSubmitCSAT = async () => {
-    if (!token || !activeConv) return
-    const commentText = [csatTags.join(', '), csatComment.trim()].filter(Boolean).join('; ')
-    await visitorApi.submitCSAT(token, activeConv.id, csatScore, commentText)
-    setCsatSubmitted(true)
-    setCsatOpen(false)
-    setNotice(t('visitor.csatThanksNotice'))
-    postToHost('satisfaction', { score: csatScore, comment: commentText })
+    if (!token || !activeConv || csatSubmitting) return
+    setCsatSubmitting(true)
+    try {
+      const commentText = [csatTags.join(', '), csatComment.trim()].filter(Boolean).join('; ')
+      await visitorApi.submitCSAT(token, activeConv.id, csatScore, commentText)
+      setCsatSubmitted(true)
+      setCsatOpen(false)
+      setNotice(t('visitor.csatThanksNotice'))
+      postToHost('satisfaction', { score: csatScore, comment: commentText })
+    } finally {
+      setCsatSubmitting(false)
+    }
   }
 
   const handleThumb = async (msgId: string, rating: 'up' | 'down') => {
     if (!token || !activeConv) return
     if (rating === 'down') {
       setDownModalMsgId(msgId)
+      setDownTags([])
       setDownReason('')
       return
     }
@@ -413,9 +443,11 @@ export function useVisitorConversation({
 
   const submitDownFeedback = async () => {
     if (!token || !activeConv || !downModalMsgId) return
-    await visitorApi.submitMessageFeedback(token, activeConv.id, downModalMsgId, 'down', downReason)
+    const combined = [...downTags, downReason.trim()].filter(Boolean).join('；')
+    await visitorApi.submitMessageFeedback(token, activeConv.id, downModalMsgId, 'down', combined)
     setFeedbackMap((prev) => ({ ...prev, [downModalMsgId]: 'down' }))
     setDownModalMsgId(null)
+    setDownTags([])
     setNotice(t('visitor.feedbackReceivedNotice'))
   }
 
@@ -476,9 +508,16 @@ export function useVisitorConversation({
     csatComment,
     setCsatComment,
     csatSubmitted,
+    csatSubmitting,
+    decidingApprovalId,
+    actedCardActions,
+    markCardActed,
+    refreshProactive,
     feedbackMap,
     downModalMsgId,
     setDownModalMsgId,
+    downTags,
+    setDownTags,
     downReason,
     setDownReason,
     lightboxUrl,

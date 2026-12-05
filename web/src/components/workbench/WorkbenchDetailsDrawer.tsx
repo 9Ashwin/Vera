@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { formatExecutionStatus, formatToolLabel } from '@/lib/labels'
+import type { AssistWithSummary } from '@/lib/sessionSummary'
 import type {
   AssistSuggestion,
   CRMProfileResponse,
@@ -34,11 +35,14 @@ interface WorkbenchDetailsDrawerProps {
   rightTab: 'copilot' | 'crm' | 'context'
   onChangeRightTab: (tab: 'copilot' | 'crm' | 'context') => void
   ticketNotice: string | null
-  assist: AssistSuggestion | null
+  assist: AssistWithSummary | null
   assistLoading: boolean
   onGenerateAssist: () => void
   onInsertReply: (reply: string) => void
   onSendReplyNow: (reply: string) => Promise<void>
+  onSelectCitation?: (citation: AssistSuggestion['citations'][number]) => void
+  onPrefillTicketFromSummary?: () => void
+  onOpenResolveWithSummary?: () => void
   busy: boolean
   crm: CRMProfileResponse | null
   insights: VisitorInsightsBundle | null
@@ -64,6 +68,9 @@ export function WorkbenchDetailsDrawer({
   onGenerateAssist,
   onInsertReply,
   onSendReplyNow,
+  onSelectCitation,
+  onPrefillTicketFromSummary,
+  onOpenResolveWithSummary,
   busy,
   crm,
   insights,
@@ -162,6 +169,61 @@ export function WorkbenchDetailsDrawer({
                       <span>{t('wb.copilotConfidence', { level: assist.confidence })}</span>
                     </div>
                     <p className="leading-relaxed text-[var(--foreground)]">{assist.summary}</p>
+                    {assist.structured_summary && (
+                      <div className="mt-2 space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--card)] p-2.5 text-[11px]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-[var(--foreground)]">
+                            {t('wb.copilotStructuredTitle')}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {onPrefillTicketFromSummary && (
+                              <button
+                                type="button"
+                                onClick={onPrefillTicketFromSummary}
+                                className="cursor-pointer font-medium text-[var(--primary)] hover:underline"
+                              >
+                                {t('wb.copilotToTicket')}
+                              </button>
+                            )}
+                            {onOpenResolveWithSummary && (
+                              <button
+                                type="button"
+                                onClick={onOpenResolveWithSummary}
+                                className="cursor-pointer font-medium text-[var(--primary)] hover:underline"
+                              >
+                                {t('wb.copilotToResolve')}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="space-y-1 text-[var(--muted-foreground)]">
+                          <div>
+                            <span className="font-medium text-[var(--foreground)]/85">
+                              {t('wb.copilotFieldBackground')}：
+                            </span>
+                            {assist.structured_summary.background}
+                          </div>
+                          <div>
+                            <span className="font-medium text-[var(--foreground)]/85">
+                              {t('wb.copilotFieldIssue')}：
+                            </span>
+                            {assist.structured_summary.customer_issue}
+                          </div>
+                          <div>
+                            <span className="font-medium text-[var(--foreground)]/85">
+                              {t('wb.copilotFieldProgress')}：
+                            </span>
+                            {assist.structured_summary.progress}
+                          </div>
+                          <div>
+                            <span className="font-medium text-[var(--foreground)]/85">
+                              {t('wb.copilotFieldResolution')}：
+                            </span>
+                            {assist.structured_summary.resolution}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="space-y-2.5 pt-4">
@@ -210,12 +272,23 @@ export function WorkbenchDetailsDrawer({
                       </div>
                       <div className="mt-1.5 divide-y divide-[var(--border)]">
                         {assist.citations.map((c) => (
-                          <div key={c.doc_id} className="py-2 first:pt-0">
-                            <div className="font-medium text-[var(--foreground)]">{c.title}</div>
-                            <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--muted-foreground)]">
-                              {c.excerpt}
-                            </p>
-                          </div>
+                          <button
+                            key={c.doc_id}
+                            type="button"
+                            onClick={() => onSelectCitation?.(c)}
+                            title={t('wb.copilotCitationInspect')}
+                            className="group flex w-full cursor-pointer items-start justify-between gap-2 py-2 text-left transition-colors first:pt-0 hover:text-[var(--primary)]"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="font-medium text-[var(--foreground)] group-hover:text-[var(--primary)]">
+                                {c.title}
+                              </div>
+                              <p className="mt-0.5 line-clamp-2 text-[11px] text-[var(--muted-foreground)]">
+                                {c.excerpt}
+                              </p>
+                            </div>
+                            <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)] opacity-60 group-hover:opacity-100" />
+                          </button>
                         ))}
                       </div>
                     </div>

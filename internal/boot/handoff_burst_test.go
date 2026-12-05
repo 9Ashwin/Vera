@@ -24,15 +24,25 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 
 	var llmCalls atomic.Int32
 	slowLLM := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Model  string `json:"model"`
+			Stream bool   `json:"stream"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if !req.Stream {
+			w.Header().Set("Content-Type", "application/json")
+			resp, _ := json.Marshal(map[string]any{
+				"id": "c-bg", "object": "chat.completion", "created": 1700000000, "model": req.Model,
+				"choices": []map[string]any{{"index": 0, "message": map[string]any{"role": "assistant", "content": `{"ops":[]}`}, "finish_reason": "stop"}},
+			})
+			_, _ = w.Write(resp)
+			return
+		}
 		n := llmCalls.Add(1)
 		// Hold turn 1 briefly so concurrent burst messages hit the Redis lock.
 		if n == 1 {
 			time.Sleep(180 * time.Millisecond)
 		}
-		var req struct {
-			Model string `json:"model"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
 
 		w.Header().Set("Content-Type", "text/event-stream")
 		chunk1, _ := json.Marshal(map[string]any{

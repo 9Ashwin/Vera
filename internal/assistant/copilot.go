@@ -28,16 +28,26 @@ type AssistInput struct {
 	Citations       []AssistCitation
 }
 
+// StructuredSessionSummary captures 4-field semi-structured wrap-up notes
+// (background / customer issue / progress / resolution) to slash operator ACW.
+type StructuredSessionSummary struct {
+	Background    string `json:"background"`
+	CustomerIssue string `json:"customer_issue"`
+	Progress      string `json:"progress"`
+	Resolution    string `json:"resolution"`
+}
+
 // AssistSuggestion is the non-intrusive Copilot output returned to the Operator workbench.
 type AssistSuggestion struct {
-	DraftID            string           `json:"draft_id,omitempty"`
-	SuggestedReply     string           `json:"suggested_reply"`
-	Summary            string           `json:"summary"`
-	RecommendedActions []string         `json:"recommended_actions"`
-	Citations          []AssistCitation `json:"citations"`
-	Confidence         string           `json:"confidence"` // high | medium | low
-	ModelName          string           `json:"model_name"`
-	LatencyMs          int64            `json:"latency_ms"`
+	DraftID            string                    `json:"draft_id,omitempty"`
+	SuggestedReply     string                    `json:"suggested_reply"`
+	Summary            string                    `json:"summary"`
+	StructuredSummary  *StructuredSessionSummary `json:"structured_summary,omitempty"`
+	RecommendedActions []string                  `json:"recommended_actions"`
+	Citations          []AssistCitation          `json:"citations"`
+	Confidence         string                    `json:"confidence"` // high | medium | low
+	ModelName          string                    `json:"model_name"`
+	LatencyMs          int64                     `json:"latency_ms"`
 }
 
 // RewriteDiff tracks how much an operator accepted vs edited a Copilot draft before sending.
@@ -102,6 +112,12 @@ const copilotSystemPrompt = `You are Vera Operator Copilot, assisting a human su
 You MUST output ONLY valid JSON (no markdown fences, no commentary) with this exact schema:
 {
   "summary": "1-2 sentence Chinese summary of the customer's situation and core issue",
+  "structured_summary": {
+    "background": "Concise Chinese background (order ID/status/account context if present)",
+    "customer_issue": "Core customer request or complaint in 1 sentence",
+    "progress": "Actions taken, policy verified, or current pending blocker",
+    "resolution": "Recommended or completed resolution next step"
+  },
   "suggested_reply": "Polite, accurate, ready-to-send Chinese reply grounded strictly in the provided orders and policy excerpts",
   "recommended_actions": ["short actionable next step 1", "short actionable next step 2"],
   "confidence": "high" | "medium" | "low"
@@ -176,15 +192,17 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 				raw := cleanJSONFence(resText)
 				if raw != "" {
 					var parsed struct {
-						Summary            string   `json:"summary"`
-						SuggestedReply     string   `json:"suggested_reply"`
-						RecommendedActions []string `json:"recommended_actions"`
-						Confidence         string   `json:"confidence"`
+						Summary            string                    `json:"summary"`
+						StructuredSummary  *StructuredSessionSummary `json:"structured_summary"`
+						SuggestedReply     string                    `json:"suggested_reply"`
+						RecommendedActions []string                  `json:"recommended_actions"`
+						Confidence         string                    `json:"confidence"`
 					}
 					if jErr := json.Unmarshal([]byte(raw), &parsed); jErr == nil && strings.TrimSpace(parsed.SuggestedReply) != "" {
 						out.Summary = strings.TrimSpace(parsed.Summary)
 						out.SuggestedReply = strings.TrimSpace(parsed.SuggestedReply)
 						out.RecommendedActions = parsed.RecommendedActions
+						out.StructuredSummary = mergeSessionSummary(parsed.StructuredSummary, buildDeterministicSessionSummary(in, out.Summary, out.SuggestedReply))
 						if parsed.Confidence == "high" || parsed.Confidence == "medium" || parsed.Confidence == "low" {
 							out.Confidence = parsed.Confidence
 						}
@@ -209,9 +227,81 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 		out.RecommendedActions = []string{"向访客确认订单号或问题描述", "如需跨部门处理请创建跟进工单"}
 	}
 	out.ModelName = "deterministic_copilot"
+	out.StructuredSummary = buildDeterministicSessionSummary(in, out.Summary, out.SuggestedReply)
 	out.LatencyMs = time.Since(start).Milliseconds()
 	finalOut = out
 	return out
+}
+
+func mergeSessionSummary(parsed, fallback *StructuredSessionSummary) *StructuredSessionSummary {
+	if parsed == nil {
+		return fallback
+	}
+	out := &StructuredSessionSummary{
+		Background:    strings.TrimSpace(parsed.Background),
+		CustomerIssue: strings.TrimSpace(parsed.CustomerIssue),
+		Progress:      strings.TrimSpace(parsed.Progress),
+		Resolution:    strings.TrimSpace(parsed.Resolution),
+	}
+	if out.Background == "" && fallback != nil {
+		out.Background = fallback.Background
+	}
+	if out.CustomerIssue == "" && fallback != nil {
+		out.CustomerIssue = fallback.CustomerIssue
+	}
+	if out.Progress == "" && fallback != nil {
+		out.Progress = fallback.Progress
+	}
+	if out.Resolution == "" && fallback != nil {
+		out.Resolution = fallback.Resolution
+	}
+	return out
+}
+
+func buildDeterministicSessionSummary(in AssistInput, summary, reply string) *StructuredSessionSummary {
+	bg := fmt.Sprintf("访客 %s 进线咨询，共 %d 轮最近消息。", firstNonEmpty(strings.TrimSpace(in.BuyerExternalID), "匿名客户"), len(in.Transcript))
+	if len(in.OrderSummaries) > 0 {
+		bg = fmt.Sprintf("访客 %s，关联订单：%s", firstNonEmpty(strings.TrimSpace(in.BuyerExternalID), "客户"), in.OrderSummaries[0])
+	}
+
+	issue := strings.TrimSpace(summary)
+	for i := len(in.Transcript) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(in.Transcript[i])
+		if strings.HasPrefix(line, "[visitor]") {
+			msg := strings.TrimSpace(strings.TrimPrefix(line, "[visitor]"))
+			if msg != "" {
+				issue = msg
+				break
+			}
+		}
+	}
+	if issue == "" {
+		issue = "访客售后/订单咨询待核实处理。"
+	}
+
+	progress := fmt.Sprintf("已核查最近 %d 条对话记录。", len(in.Transcript))
+	if len(in.Citations) > 0 {
+		progress = fmt.Sprintf("已检索并命中政策《%s》等 %d 条知识库片段。", in.Citations[0].Title, len(in.Citations))
+	}
+
+	resolution := strings.TrimSpace(reply)
+	if resolution == "" {
+		resolution = "待人工坐席核实具体订单与物流状态后给予明确答复或提交工单。"
+	}
+
+	return &StructuredSessionSummary{
+		Background:    bg,
+		CustomerIssue: issue,
+		Progress:      progress,
+		Resolution:    resolution,
+	}
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 func cleanJSONFence(raw string) string {

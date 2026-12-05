@@ -20,6 +20,7 @@ interface VisitorModalsProps {
   csatOpen: boolean
   onCloseCsat: () => void
   csatSubmitted: boolean
+  csatSubmitting?: boolean
   csatScore: number
   onChangeCsatScore: (score: number) => void
   csatTags: string[]
@@ -38,6 +39,8 @@ interface VisitorModalsProps {
   onSwitchBuyer: (externalId: string, displayName: string) => Promise<void>
   downModalMsgId: string | null
   onCloseDownModal: () => void
+  downTags: string[]
+  onChangeDownTags: React.Dispatch<React.SetStateAction<string[]>>
   downReason: string
   onChangeDownReason: (val: string) => void
   onSubmitDownFeedback: () => Promise<void>
@@ -59,6 +62,7 @@ export function VisitorModals({
   csatOpen,
   onCloseCsat,
   csatSubmitted,
+  csatSubmitting = false,
   csatScore,
   onChangeCsatScore,
   csatTags,
@@ -77,6 +81,8 @@ export function VisitorModals({
   onSwitchBuyer,
   downModalMsgId,
   onCloseDownModal,
+  downTags,
+  onChangeDownTags,
   downReason,
   onChangeDownReason,
   onSubmitDownFeedback,
@@ -95,16 +101,29 @@ export function VisitorModals({
   )
   const orderTabs = serverOrderTabs ?? defaultOrderTabs
 
-  const csatTagOptions = useMemo(
+  const csatPositiveOptions = useMemo(
+    () => [t('visitor.csatTag1'), t('visitor.csatTag2'), t('visitor.csatTag3'), t('visitor.csatTag4')],
+    [t],
+  )
+  const csatNegativeOptions = useMemo(
     () => [
-      t('visitor.csatTag1'),
-      t('visitor.csatTag2'),
-      t('visitor.csatTag3'),
-      t('visitor.csatTag4'),
-      t('visitor.csatTag5'),
+      t('visitor.csatNegTag1'),
+      t('visitor.csatNegTag2'),
+      t('visitor.csatNegTag3'),
+      t('visitor.csatNegTag4'),
+      t('visitor.csatNegTag5'),
     ],
     [t],
   )
+  const isLowScore = csatScore <= 3
+  const csatTagOptions = isLowScore ? csatNegativeOptions : csatPositiveOptions
+
+  const handleStarSelect = (star: number) => {
+    if ((csatScore <= 3) !== (star <= 3)) {
+      onChangeCsatTags([])
+    }
+    onChangeCsatScore(star)
+  }
 
   const downReasonOptions = useMemo(
     () => [
@@ -218,7 +237,7 @@ export function VisitorModals({
                     <button
                       key={star}
                       type="button"
-                      onClick={() => onChangeCsatScore(star)}
+                      onClick={() => handleStarSelect(star)}
                       className="cursor-pointer p-1 transition-transform duration-150 hover:scale-110"
                       aria-label={`${star}`}
                     >
@@ -233,7 +252,12 @@ export function VisitorModals({
                     </button>
                   ))}
                 </div>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {isLowScore && (
+                  <p className="mt-3 text-center text-[11.5px] font-medium text-[var(--error-foreground)]">
+                    {t('visitor.csatNegPrompt')}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
                   {csatTagOptions.map((tag) => {
                     const active = csatTags.includes(tag)
                     return (
@@ -248,7 +272,9 @@ export function VisitorModals({
                         className={cn(
                           'cursor-pointer rounded-lg border px-2.5 py-1 text-[12.5px] transition-colors',
                           active
-                            ? 'border-[var(--primary)]/30 bg-[var(--primary)]/10 font-medium text-[var(--primary)]'
+                            ? isLowScore
+                              ? 'border-[var(--error)]/30 bg-[var(--error-surface)] font-medium text-[var(--error-foreground)]'
+                              : 'border-[var(--primary)]/30 bg-[var(--primary)]/10 font-medium text-[var(--primary)]'
                             : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
                         )}
                       >
@@ -266,8 +292,9 @@ export function VisitorModals({
                 />
                 <button
                   type="button"
+                  disabled={csatSubmitting}
                   onClick={() => void onSubmitCsat()}
-                  className="mt-4 w-full cursor-pointer rounded-xl bg-[var(--primary)] py-2.5 text-[13px] font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105"
+                  className="mt-4 w-full cursor-pointer rounded-xl bg-[var(--primary)] py-2.5 text-[13px] font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105 disabled:opacity-60"
                 >
                   {t('visitor.rateSubmit')}
                 </button>
@@ -405,22 +432,32 @@ export function VisitorModals({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {downReasonOptions.map((reason) => (
-                <button
-                  key={reason}
-                  type="button"
-                  onClick={() => onChangeDownReason(reason)}
-                  className={cn(
-                    'cursor-pointer rounded-lg border px-2.5 py-1 text-[12.5px] transition-colors',
-                    downReason === reason
-                      ? 'border-[var(--error)]/30 bg-[var(--error-surface)] font-medium text-[var(--error-foreground)]'
-                      : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
-                  )}
-                >
-                  {reason}
-                </button>
-              ))}
+            <p className="mt-1.5 text-[11.5px] text-[var(--muted-foreground)]">
+              {t('visitor.downMultiHint')}
+            </p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {downReasonOptions.map((reason) => {
+                const selected = downTags.includes(reason)
+                return (
+                  <button
+                    key={reason}
+                    type="button"
+                    onClick={() =>
+                      onChangeDownTags((prev) =>
+                        prev.includes(reason) ? prev.filter((x) => x !== reason) : [...prev, reason],
+                      )
+                    }
+                    className={cn(
+                      'cursor-pointer rounded-lg border px-2.5 py-1 text-[12.5px] transition-colors',
+                      selected
+                        ? 'border-[var(--error)]/30 bg-[var(--error-surface)] font-medium text-[var(--error-foreground)]'
+                        : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
+                    )}
+                  >
+                    {reason}
+                  </button>
+                )
+              })}
             </div>
             <textarea
               value={downReason}

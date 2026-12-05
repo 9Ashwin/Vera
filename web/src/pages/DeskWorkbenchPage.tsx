@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
-import { Lock, Scissors } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { replyDeskWithAttachments, uploadDeskAttachment } from '@/lib/attachmentsApi'
 import { revokePendingLocalImages } from '@/lib/imageFiles'
 import { usePendingLocalImages } from '@/hooks/usePendingLocalImages'
 import { useI18n } from '@/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
+import {
+  type AssistWithSummary,
+  type StructuredSessionSummary,
+  buildSessionSummaryDraft,
+  formatSessionSummaryNote,
+  inferTicketCategoryFromIntent,
+} from '@/lib/sessionSummary'
 import type {
-  AssistSuggestion,
   ChatMessage,
   Conversation,
   CRMProfileResponse,
@@ -20,26 +25,17 @@ import type {
   VisitorInsightsBundle,
   VisitorMemory,
 } from '@/lib/types'
-import { FloatingToast, ModalDialog, UserAvatar, cn, formatTime } from '@vera/ui'
-import {
-  MessageMetaBar,
-  ScrollToBottomButton,
-  TimelineDayDivider,
-  WorkLogRow,
-  formatDayDividerLabel,
-  isDifferentDay,
-  type CitationMeta,
-  type ToolStepMeta,
-} from '@/components/ConversationTimeline'
+import { FloatingToast, ModalDialog, cn } from '@vera/ui'
+import { type CitationMeta } from '@/components/ConversationTimeline'
 import { MarkdownBody } from '@/components/MarkdownMessage'
-import { OrderCard } from '@/components/OrderCard'
-import { StructuredCard } from '@/components/StructuredCard'
-import { TimelineMinimap, buildTimelineTurns } from '@/components/TimelineMinimap'
+import { buildTimelineTurns } from '@/components/TimelineMinimap'
 import { CreateTicketModal } from '@/components/workbench/CreateTicketModal'
+import { ResolveSummaryModal } from '@/components/workbench/ResolveSummaryModal'
 import { WorkbenchComposer } from '@/components/workbench/WorkbenchComposer'
 import { WorkbenchDetailsDrawer } from '@/components/workbench/WorkbenchDetailsDrawer'
 import { WorkbenchHeader } from '@/components/workbench/WorkbenchHeader'
 import { WorkbenchQueueSidebar } from '@/components/workbench/WorkbenchQueueSidebar'
+import { WorkbenchTimeline } from '@/components/workbench/WorkbenchTimeline'
 
 interface DeskContext {
   token: string
@@ -76,7 +72,7 @@ export function DeskWorkbenchPage() {
     setActiveId((prev) => (prev === requestedConvId ? prev : requestedConvId))
     setMobilePane('detail')
   }, [requestedConvId])
-  const [assist, setAssist] = useState<AssistSuggestion | null>(null)
+  const [assist, setAssist] = useState<AssistWithSummary | null>(null)
   const [assistLoading, setAssistLoading] = useState(false)
   const [ticketModalOpen, setTicketModalOpen] = useState(false)
   const [ticketTitle, setTicketTitle] = useState('')
@@ -84,6 +80,13 @@ export function DeskWorkbenchPage() {
   const [ticketCategory, setTicketCategory] = useState('refund')
   const [ticketPriority, setTicketPriority] = useState('normal')
   const [ticketNotice, setTicketNotice] = useState<string | null>(null)
+  const [resolveModalOpen, setResolveModalOpen] = useState(false)
+  const [resolveSummary, setResolveSummary] = useState<StructuredSessionSummary>({
+    background: '',
+    customer_issue: '',
+    progress: '',
+    resolution: '',
+  })
   const [composer, setComposer] = useState('')
   const [visibility, setVisibility] = useState<'public' | 'internal'>('public')
   const {
@@ -219,18 +222,42 @@ export function DeskWorkbenchPage() {
     }
   }
 
+  const currentSummaryDraft = (assistOverride?: AssistWithSummary | null) =>
+    buildSessionSummaryDraft({
+      locale,
+      assist: assistOverride ?? assist,
+      crm,
+      insights,
+      handoffPkg,
+      toolTrace,
+      messages,
+    })
+
   const handleOpenTicketModal = () => {
-    const lastVisitorMsg = [...messages].reverse().find((m) => m.role === 'visitor')
-    setTicketTitle(
-      handoffPkg?.intent
-        ? handoffPkg.intent.slice(0, 60)
-        : `会话 #${activeId.slice(0, 8)} 售后跟进`,
-    )
-    setTicketDesc(
-      lastVisitorMsg?.content || handoffPkg?.suggested_next_step || '由人工坐席从会话一键转入工单跟进。',
-    )
+    setTicketTitle(handoffPkg?.intent ? handoffPkg.intent.slice(0, 60) : `会话 #${activeId.slice(0, 8)} 售后跟进`)
+    setTicketCategory(inferTicketCategoryFromIntent(insights?.insight?.intent))
+    setTicketDesc(formatSessionSummaryNote(currentSummaryDraft(), locale))
     setTicketNotice(null)
     setTicketModalOpen(true)
+  }
+
+  const handleOpenResolveModal = () => {
+    setResolveSummary(currentSummaryDraft())
+    setResolveModalOpen(true)
+  }
+
+  const handleAutoFillSummary = async (target: 'ticket' | 'resolve') => {
+    if (!token || !activeId || assistLoading) return
+    setAssistLoading(true)
+    try {
+      const res = (await deskApi.generateCopilotAssist(token, activeId)) as AssistWithSummary
+      setAssist(res)
+      const draft = currentSummaryDraft(res)
+      if (target === 'ticket') setTicketDesc(formatSessionSummaryNote(draft, locale))
+      else setResolveSummary(draft)
+    } finally {
+      setAssistLoading(false)
+    }
   }
 
   const handleCreateTicket = async () => {
@@ -303,11 +330,26 @@ export function DeskWorkbenchPage() {
 
   const handleAction = async (action: 'claim' | 'return' | 'resolve') => {
     if (!activeId || busy) return
+    if (action === 'resolve') {
+      handleOpenResolveModal()
+      return
+    }
     setBusy(true)
     try {
       if (action === 'claim') await deskApi.claim(token, activeId)
       if (action === 'return') await deskApi.returnToAI(token, activeId)
-      if (action === 'resolve') await deskApi.resolve(token, activeId, 'operator_resolved')
+      await Promise.all([refreshList(), refreshDetail(activeId)])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleConfirmResolve = async () => {
+    if (!activeId || busy) return
+    setBusy(true)
+    try {
+      await deskApi.resolve(token, activeId, formatSessionSummaryNote(resolveSummary, locale))
+      setResolveModalOpen(false)
       await Promise.all([refreshList(), refreshDetail(activeId)])
     } finally {
       setBusy(false)
@@ -367,255 +409,23 @@ export function DeskWorkbenchPage() {
               onNotice={setTicketNotice}
             />
 
-            <div className="relative min-h-0 flex-1 overflow-hidden">
-              {showMinimap && (
-                <TimelineMinimap
-                  turns={timelineTurns}
-                  activeTurnId={activeTurnId}
-                  onSelectTurn={handleJumpToTurn}
-                  noReplyLabel={t('minimap.noReply')}
-                />
-              )}
-
-              <div
-                ref={timelineRef}
-                onScroll={(e) => {
-                  const el = e.currentTarget
-                  const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-                  setShowScrollBottom(distFromBottom > 140)
-                  updateActiveTurnFromScroll()
-                }}
-                className="topbar-scroll-fade h-full overflow-y-auto"
-              >
-                <div
-                  className={cn(
-                    'mx-auto max-w-[46rem] space-y-6 pb-8 pt-6',
-                    showMinimap ? 'pl-11 pr-6' : 'px-5 sm:px-6',
-                  )}
-                >
-                  {messages.map((m, idx) => {
-                    const prevMsg = idx > 0 ? messages[idx - 1] : undefined
-                    const showDayDivider = isDifferentDay(prevMsg?.created_at, m.created_at)
-                    const meta = (m.metadata ?? {}) as Record<string, unknown>
-                    const isInternal = meta.visibility === 'internal'
-                    const latencyMs = typeof meta.latency_ms === 'number' ? meta.latency_ms : undefined
-                    const toolSteps = Array.isArray(meta.tool_steps)
-                      ? (meta.tool_steps as ToolStepMeta[])
-                      : undefined
-                    const reasoning = typeof meta.reasoning === 'string' ? meta.reasoning : undefined
-                    const citations = Array.isArray(meta.citations)
-                      ? (meta.citations as CitationMeta[])
-                      : undefined
-
-                    const dayDividerEl = showDayDivider ? (
-                      <TimelineDayDivider label={formatDayDividerLabel(m.created_at, locale)} />
-                    ) : null
-
-                    if (isInternal) {
-                      return (
-                        <div key={m.id} className="space-y-4">
-                          {dayDividerEl}
-                          <div className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning-surface)] px-4 py-3 text-xs text-[var(--foreground)]">
-                            <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-[var(--warning-foreground)]">
-                              <Lock className="h-3 w-3" />
-                              {t('wb.internalNote')} · {formatTime(m.created_at)}
-                            </div>
-                            <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
-                          </div>
-                        </div>
-                      )
-                    }
-
-                    if (m.role === 'system') {
-                      if (meta.event === 'context_cleared') {
-                        return (
-                          <div key={m.id} className="space-y-4">
-                            {dayDividerEl}
-                            <div className="flex items-center gap-3 py-1">
-                              <div className="h-px flex-1 border-t border-dashed border-[var(--border)]" />
-                              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)]">
-                                <Scissors className="h-3 w-3 opacity-70" />
-                                <span>{t('wb.contextClearedDivider')}</span>
-                                <span className="text-[10px] font-normal opacity-75 tabular-nums">
-                                  {formatTime(m.created_at)}
-                                </span>
-                              </span>
-                              <div className="h-px flex-1 border-t border-dashed border-[var(--border)]" />
-                            </div>
-                          </div>
-                        )
-                      }
-                      return (
-                        <div key={m.id} className="space-y-4">
-                          {dayDividerEl}
-                          <div className="flex justify-center py-0.5">
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--secondary)] px-3 py-1 text-[11px] text-[var(--muted-foreground)]">
-                              <span>{m.content}</span>
-                              <span className="text-[10px] opacity-75 tabular-nums">
-                                {formatTime(m.created_at)}
-                              </span>
-                            </span>
-                          </div>
-                        </div>
-                      )
-                    }
-
-                    const isVisitor = m.role === 'visitor'
-                    const isOperator = m.role === 'operator'
-
-                    if (isVisitor) {
-                      const turnId = `turn-${m.id}`
-                      const isHighlighted = highlightedTurnId === turnId
-                      return (
-                        <div
-                          key={m.id}
-                          data-turn-id={turnId}
-                          className={cn(
-                            'scroll-mt-5 space-y-4 rounded-2xl transition-colors duration-500',
-                            isHighlighted && 'bg-[var(--accent)] p-2 -mx-2 ring-1 ring-[var(--border)]',
-                          )}
-                        >
-                          {dayDividerEl}
-                          <div className="group/msg flex items-start gap-2.5">
-                            <UserAvatar name={activeVisitorName} size="sm" />
-                            <div className="max-w-[78%]">
-                              <div className="mb-1 text-[11px] text-[var(--muted-foreground)]">
-                                {activeVisitorName}
-                              </div>
-                              <div className="rounded-2xl rounded-tl-sm bg-[var(--message-surface)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--message-foreground)]">
-                                <div className="space-y-2">
-                                  {m.metadata?.card && <OrderCard order={m.metadata.card} compact />}
-                                  {Array.isArray(m.metadata?.attachments) && m.metadata.attachments.length > 0 && (
-                                    <div className="space-y-1.5">
-                                      <div className="flex flex-wrap gap-1.5">
-                                        {(m.metadata.attachments as UploadedAttachment[]).map((att) => (
-                                          <button
-                                            key={att.id}
-                                            type="button"
-                                            onClick={() => setLightboxUrl(att.url)}
-                                            className="cursor-pointer overflow-hidden rounded-xl ring-1 ring-[var(--border)]"
-                                          >
-                                            <img
-                                              src={att.url}
-                                              alt={att.filename}
-                                              className="h-24 w-24 object-cover transition-transform hover:scale-105"
-                                            />
-                                          </button>
-                                        ))}
-                                      </div>
-                                      {(m.metadata.attachments as UploadedAttachment[]).map(
-                                        (att) =>
-                                          att.analysis_text && (
-                                            <div
-                                              key={`${att.id}-note`}
-                                              className="rounded-lg bg-[var(--card)]/90 px-2.5 py-1.5 text-[11px] text-[var(--muted-foreground)]"
-                                            >
-                                              图片识别：{att.analysis_text}
-                                            </div>
-                                          ),
-                                      )}
-                                    </div>
-                                  )}
-                                  <div className="whitespace-pre-wrap">{m.content}</div>
-                                </div>
-                              </div>
-                              <MessageMetaBar text={m.content} createdAt={m.created_at} align="left" />
-                            </div>
-                          </div>
-                        </div>
-                      )
-                    }
-
-                    if (isOperator) {
-                      const opAtts = Array.isArray(m.metadata?.attachments)
-                        ? (m.metadata.attachments as UploadedAttachment[])
-                        : []
-                      return (
-                        <div key={m.id} className="space-y-4">
-                          {dayDividerEl}
-                          <div className="group/msg flex items-start justify-end gap-2.5">
-                            <div className="max-w-[78%] text-right">
-                              <div className="mb-1 text-[11px] text-[var(--muted-foreground)]">
-                                {profile?.name || '人工坐席'}
-                              </div>
-                              <div className="inline-block rounded-2xl rounded-tr-sm border border-[var(--primary)]/20 bg-[var(--primary)]/10 px-4 py-2.5 text-left text-[14px] leading-relaxed text-[var(--foreground)]">
-                                {opAtts.length > 0 && (
-                                  <div className={cn('flex flex-wrap gap-1.5', m.content.trim() !== '' && 'mb-2')}>
-                                    {opAtts.map((att) => (
-                                      <button
-                                        key={att.id}
-                                        type="button"
-                                        onClick={() => setLightboxUrl(att.url)}
-                                        className="cursor-pointer overflow-hidden rounded-xl ring-1 ring-[var(--border)]"
-                                      >
-                                        <img
-                                          src={att.url}
-                                          alt={att.filename}
-                                          className="h-24 w-24 object-cover transition-transform hover:scale-105"
-                                        />
-                                      </button>
-                                    ))}
-                                  </div>
-                                )}
-                                {m.content.trim() !== '' && <MarkdownBody content={m.content} />}
-                              </div>
-                              <MessageMetaBar text={m.content} createdAt={m.created_at} align="right" />
-                            </div>
-                            <UserAvatar
-                              src={profile?.avatar_url || 'preset:agent-luna'}
-                              name={profile?.name || '人工坐席'}
-                              size="sm"
-                            />
-                          </div>
-                        </div>
-                      )
-                    }
-
-                    // AI Assistant Reply — open-canvas prose + borderless WorkLog
-                    return (
-                      <div key={m.id} className="space-y-4">
-                        {dayDividerEl}
-                        <div className="group/msg flex flex-col items-start">
-                          <div className="w-full min-w-0">
-                            <WorkLogRow
-                              toolSteps={toolSteps}
-                              reasoning={reasoning}
-                              latencyMs={latencyMs}
-                            />
-                            <div className="text-[14px] leading-7 text-[var(--foreground)]">
-                              <MarkdownBody content={m.content} />
-                            </div>
-                            {Array.isArray(m.metadata?.cards) && m.metadata.cards.length > 0 && (
-                              <div className="mt-2.5 max-w-md space-y-2">
-                                {m.metadata.cards.map((card, cIdx) => (
-                                  <StructuredCard
-                                    key={`${card.type ?? 'order'}-${card.order_id}-${cIdx}`}
-                                    card={card}
-                                    compact
-                                  />
-                                ))}
-                              </div>
-                            )}
-                            <MessageMetaBar
-                              text={m.content}
-                              createdAt={m.created_at}
-                              latencyMs={latencyMs}
-                              citations={citations}
-                              align="left"
-                              onSelectCitation={(c) => setActiveCitation(c)}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-              <ScrollToBottomButton
-                visible={showScrollBottom}
-                onClick={() => scrollToBottom('smooth')}
-              />
-            </div>
+            <WorkbenchTimeline
+              timelineRef={timelineRef}
+              messages={messages}
+              activeVisitorName={activeVisitorName}
+              profile={profile}
+              showMinimap={showMinimap}
+              timelineTurns={timelineTurns}
+              activeTurnId={activeTurnId}
+              highlightedTurnId={highlightedTurnId}
+              showScrollBottom={showScrollBottom}
+              onJumpToTurn={handleJumpToTurn}
+              onUpdateActiveTurnFromScroll={updateActiveTurnFromScroll}
+              onShowScrollBottomChange={setShowScrollBottom}
+              onScrollToBottom={() => scrollToBottom('smooth')}
+              onOpenLightbox={setLightboxUrl}
+              onSelectCitation={setActiveCitation}
+            />
 
             <WorkbenchComposer
               token={token}
@@ -665,6 +475,9 @@ export function DeskWorkbenchPage() {
             setBusy(false)
           }
         }}
+        onSelectCitation={(c) => setActiveCitation(c)}
+        onPrefillTicketFromSummary={handleOpenTicketModal}
+        onOpenResolveWithSummary={handleOpenResolveModal}
         busy={busy}
         crm={crm}
         insights={insights}
@@ -687,6 +500,7 @@ export function DeskWorkbenchPage() {
         open={ticketModalOpen}
         onClose={() => setTicketModalOpen(false)}
         busy={busy}
+        assistLoading={assistLoading}
         title={ticketTitle}
         onChangeTitle={setTicketTitle}
         category={ticketCategory}
@@ -695,7 +509,19 @@ export function DeskWorkbenchPage() {
         onChangePriority={setTicketPriority}
         description={ticketDesc}
         onChangeDescription={setTicketDesc}
+        onAutoFillSummary={() => void handleAutoFillSummary('ticket')}
         onSubmit={() => void handleCreateTicket()}
+      />
+
+      <ResolveSummaryModal
+        open={resolveModalOpen}
+        busy={busy}
+        assistLoading={assistLoading}
+        summary={resolveSummary}
+        onChangeSummary={setResolveSummary}
+        onRefreshAI={() => void handleAutoFillSummary('resolve')}
+        onClose={() => setResolveModalOpen(false)}
+        onConfirm={() => void handleConfirmResolve()}
       />
 
       <FloatingToast message={ticketNotice} onClose={() => setTicketNotice(null)} />

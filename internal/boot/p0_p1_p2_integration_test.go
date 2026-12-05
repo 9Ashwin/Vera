@@ -36,7 +36,10 @@ func TestP0P1P2EndToEndIntegration(t *testing.T) {
 			}
 			_ = json.Unmarshal(b, &reqMap)
 
-			callIdx := llmCalls.Add(1)
+			var callIdx int32
+			if reqMap.Stream {
+				callIdx = llmCalls.Add(1)
+			}
 			reply := "自签收次日起7天内商品完好即可申请无理由退货，运费险最高赔付首重15元。"
 
 			// Optional tool-calling sequence for Safe Mock Replay verification.

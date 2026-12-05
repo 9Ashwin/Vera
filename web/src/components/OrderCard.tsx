@@ -7,11 +7,13 @@ export function OrderCard({
   order,
   compact = false,
   actionLabel,
+  lockedLabel,
   onSelect,
 }: {
   order: OrderCardData
   compact?: boolean
   actionLabel?: string
+  lockedLabel?: string
   onSelect?: (order: OrderCardData) => void
 }) {
   const { t } = useI18n()
@@ -107,11 +109,18 @@ export function OrderCard({
         </div>
       )}
 
-      {onSelect && (
+      {onSelect ? (
         <div className="mt-2 flex items-center justify-end gap-0.5 text-[12px] font-medium text-[var(--primary)]">
           <span>{actionLabel || t('order.sendCardHint')}</span>
           {actionLabel && <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
         </div>
+      ) : (
+        lockedLabel && (
+          <div className="mt-2 flex items-center justify-end gap-1 text-[11px] font-medium text-[var(--muted-foreground)]">
+            <CheckCircle2 className="h-3 w-3 shrink-0" />
+            <span>{lockedLabel}</span>
+          </div>
+        )
       )}
     </div>
   )

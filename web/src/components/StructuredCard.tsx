@@ -11,36 +11,66 @@ import { cn } from '@/components/ui'
 interface StructuredCardProps {
   card: RichCard
   compact?: boolean
+  locked?: boolean
+  selectedActionPrompt?: string
+  lockedLabel?: string
   onAction?: (action: { action_uri?: string; prompt: string }) => void
 }
 
-export function StructuredCard({ card, compact = false, onAction }: StructuredCardProps) {
+export function StructuredCard({
+  card,
+  compact = false,
+  locked = false,
+  selectedActionPrompt,
+  lockedLabel,
+  onAction,
+}: StructuredCardProps) {
   if (card.type === 'logistics_timeline') {
-    return <LogisticsCardView card={card as LogisticsTimelineCard} onAction={onAction} />
+    return (
+      <LogisticsCardView
+        card={card as LogisticsTimelineCard}
+        locked={locked}
+        selectedActionPrompt={selectedActionPrompt}
+        lockedLabel={lockedLabel}
+        onAction={onAction}
+      />
+    )
   }
   if (card.type === 'after_sales_options') {
-    return <AfterSalesOptionsView card={card as AfterSalesOptionsCard} onAction={onAction} />
+    return (
+      <AfterSalesOptionsView
+        card={card as AfterSalesOptionsCard}
+        locked={locked}
+        selectedActionPrompt={selectedActionPrompt}
+        lockedLabel={lockedLabel}
+        onAction={onAction}
+      />
+    )
   }
   const orderCard = card as OrderCardData
+  const canSelect = !locked && Boolean(orderCard.selectable && orderCard.select_prompt && onAction)
   return (
     <OrderCard
       order={orderCard}
       compact={compact}
       actionLabel={orderCard.select_label}
-      onSelect={
-        orderCard.selectable && orderCard.select_prompt && onAction
-          ? () => onAction({ prompt: orderCard.select_prompt! })
-          : undefined
-      }
+      lockedLabel={locked && orderCard.selectable && onAction ? lockedLabel : undefined}
+      onSelect={canSelect ? () => onAction!({ prompt: orderCard.select_prompt! }) : undefined}
     />
   )
 }
 
 function LogisticsCardView({
   card,
+  locked = false,
+  selectedActionPrompt,
+  lockedLabel,
   onAction,
 }: {
   card: LogisticsTimelineCard
+  locked?: boolean
+  selectedActionPrompt?: string
+  lockedLabel?: string
   onAction?: (action: { action_uri?: string; prompt: string }) => void
 }) {
   const checkpoints = Array.isArray(card.checkpoints) ? card.checkpoints : []
@@ -124,22 +154,39 @@ function LogisticsCardView({
         })}
 
         {onAction && actions.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 border-t border-[var(--border)] pt-2">
-            {actions.map((act) => (
-              <button
-                key={act.id}
-                type="button"
-                onClick={() => onAction({ action_uri: act.action_uri, prompt: act.prompt })}
-                className={cn(
-                  'cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
-                  act.variant === 'primary'
-                    ? 'bg-[var(--primary)] text-[var(--primary-foreground)] hover:brightness-105'
-                    : 'border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--accent)]',
-                )}
-              >
-                {act.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border)] pt-2">
+            {actions.map((act) => {
+              const isChosen = Boolean(
+                selectedActionPrompt &&
+                  (act.prompt === selectedActionPrompt || act.action_uri === selectedActionPrompt),
+              )
+              return (
+                <button
+                  key={act.id}
+                  type="button"
+                  disabled={locked}
+                  onClick={() => !locked && onAction({ action_uri: act.action_uri, prompt: act.prompt })}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    locked
+                      ? isChosen
+                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 cursor-default'
+                        : 'border border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-60 cursor-default'
+                      : act.variant === 'primary'
+                        ? 'cursor-pointer bg-[var(--primary)] text-[var(--primary-foreground)] hover:brightness-105'
+                        : 'cursor-pointer border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--accent)]',
+                  )}
+                >
+                  {isChosen && <CheckCircle2 className="h-3 w-3 shrink-0" />}
+                  {act.label}
+                </button>
+              )
+            })}
+            {locked && lockedLabel && (
+              <span className="ml-auto text-[10.5px] font-medium text-[var(--muted-foreground)]">
+                {lockedLabel}
+              </span>
+            )}
           </div>
         )}
       </div>
@@ -149,19 +196,33 @@ function LogisticsCardView({
 
 function AfterSalesOptionsView({
   card,
+  locked = false,
+  selectedActionPrompt,
+  lockedLabel,
   onAction,
 }: {
   card: AfterSalesOptionsCard
+  locked?: boolean
+  selectedActionPrompt?: string
+  lockedLabel?: string
   onAction?: (action: { action_uri?: string; prompt: string }) => void
 }) {
   const options = Array.isArray(card.options) ? card.options : []
+  const interactive = Boolean(onAction) && !locked
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-left">
       <div className="border-b border-[var(--border)] bg-[var(--secondary)] px-3 py-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
-          <ShieldCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
-          <span>{card.title}</span>
+        <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--foreground)]">
+          <span className="flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-[var(--primary)]" />
+            <span>{card.title}</span>
+          </span>
+          {locked && onAction && lockedLabel && (
+            <span className="rounded bg-[var(--card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
+              {lockedLabel}
+            </span>
+          )}
         </div>
         {card.subtitle && (
           <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">{card.subtitle}</p>
@@ -169,33 +230,51 @@ function AfterSalesOptionsView({
       </div>
 
       <div className="divide-y divide-[var(--border)]">
-        {options.map((opt) => (
-          <button
-            key={opt.id}
-            type="button"
-            disabled={!onAction}
-            onClick={() => onAction?.({ action_uri: opt.action_uri, prompt: opt.prompt })}
-            className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[var(--accent)] disabled:cursor-default disabled:hover:bg-transparent"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-3 w-3 shrink-0 text-[var(--muted-foreground)]" />
-                <span className="text-xs font-medium text-[var(--foreground)]">{opt.label}</span>
-                {opt.badge && (
-                  <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
-                    {opt.badge}
-                  </span>
+        {options.map((opt) => {
+          const isChosen = Boolean(
+            selectedActionPrompt &&
+              (opt.prompt === selectedActionPrompt || opt.action_uri === selectedActionPrompt),
+          )
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              disabled={!interactive}
+              onClick={() => interactive && onAction?.({ action_uri: opt.action_uri, prompt: opt.prompt })}
+              className={cn(
+                'flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors',
+                interactive
+                  ? 'cursor-pointer hover:bg-[var(--accent)]'
+                  : isChosen
+                    ? 'cursor-default bg-emerald-50/60'
+                    : 'cursor-default opacity-70',
+              )}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <CheckCircle2
+                    className={cn(
+                      'h-3 w-3 shrink-0',
+                      isChosen ? 'text-emerald-600' : 'text-[var(--muted-foreground)]',
+                    )}
+                  />
+                  <span className="text-xs font-medium text-[var(--foreground)]">{opt.label}</span>
+                  {opt.badge && (
+                    <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
+                      {opt.badge}
+                    </span>
+                  )}
+                </div>
+                {opt.description && (
+                  <p className="mt-0.5 pl-4 text-[11px] leading-snug text-[var(--muted-foreground)]">
+                    {opt.description}
+                  </p>
                 )}
               </div>
-              {opt.description && (
-                <p className="mt-0.5 pl-4 text-[11px] leading-snug text-[var(--muted-foreground)]">
-                  {opt.description}
-                </p>
-              )}
-            </div>
-            {onAction && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />}
-          </button>
-        ))}
+              {interactive && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)]" />}
+            </button>
+          )
+        })}
       </div>
     </div>
   )

@@ -217,43 +217,7 @@ type ProactivePromptsResponse struct {
 
 // BuildProactivePrompts generates contextual quick prompts for buyerExternalID.
 func (s *Service) BuildProactivePrompts(buyerExternalID string) ProactivePromptsResponse {
-	orders := s.ListOrdersByBuyer(buyerExternalID, "all")
-	prompts := make([]ProactivePrompt, 0, 5)
-	greeting := "您好！我是 Vera 智能客服助手，可以直接为您查订单、办售后或解答政策。"
-
-	for _, ord := range orders {
-		if len(prompts) >= 2 {
-			break
-		}
-		switch ord.Status {
-		case "in_transit":
-			greeting = fmt.Sprintf("您好！检测到您的订单 %s（%s）正在运输中，我可以帮您实时查询物流进度。", ord.OrderID, ord.ItemName)
-			prompts = append(prompts, ProactivePrompt{
-				Label:   fmt.Sprintf("查物流 · %s", ord.OrderID),
-				Prompt:  fmt.Sprintf("帮我查一下订单 %s 的最新物流进度", ord.OrderID),
-				OrderID: ord.OrderID,
-				Kind:    "order",
-			})
-		case "delivered":
-			prompts = append(prompts, ProactivePrompt{
-				Label:   fmt.Sprintf("申请退换 · %s", ord.OrderID),
-				Prompt:  fmt.Sprintf("我想了解订单 %s（%s）能否申请退货退款", ord.OrderID, ord.ItemName),
-				OrderID: ord.OrderID,
-				Kind:    "order",
-			})
-		}
-	}
-
-	prompts = append(prompts,
-		ProactivePrompt{Label: "运费险怎么赔付？", Prompt: "请问运费险和退货运费补贴规则是什么？", Kind: "policy"},
-		ProactivePrompt{Label: "如何补开发票？", Prompt: "订单签收后怎么申请补开电子发票？", Kind: "policy"},
-		ProactivePrompt{Label: "转人工客服", Prompt: "我需要转人工客服", Kind: "handoff"},
-	)
-
-	return ProactivePromptsResponse{
-		Greeting: greeting,
-		Prompts:  prompts,
-	}
+	return BuildProactivePromptsFromOrders(s.ListOrdersByBuyer(buyerExternalID, "all"))
 }
 
 // QueryShipping returns shipping and carrier status for an order owned by buyerExternalID.
