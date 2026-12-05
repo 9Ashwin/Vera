@@ -126,6 +126,8 @@ type KnowledgeMiningItem struct {
 	AskCount       int       `json:"ask_count"`
 	Status         string    `json:"status"`
 	AdoptedDocID   string    `json:"adopted_doc_id,omitempty"`
+	ReviewNote     string    `json:"review_note,omitempty"`
+	ReviewedBy     string    `json:"reviewed_by,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 

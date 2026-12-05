@@ -14,6 +14,7 @@ import {
   Settings2,
   ShieldCheck,
   Sliders,
+  Terminal,
   Users,
   Zap,
 } from 'lucide-react'
@@ -24,6 +25,7 @@ import { SecurityAuditPanel } from '@/components/SecurityAuditPanel'
 import { SettingsPolicyPanel } from '@/components/settings/SettingsPolicyPanel'
 import { SettingsChannelsPanel } from '@/components/settings/SettingsChannelsPanel'
 import { SettingsToolsPanel } from '@/components/settings/SettingsToolsPanel'
+import { SettingsDeveloperPanel } from '@/components/settings/SettingsDeveloperPanel'
 import { useI18n } from '@/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
 import {
@@ -55,6 +57,7 @@ type SettingsTab =
   | 'channels'
   | 'tools'
   | 'automations'
+  | 'developer'
 
 export function DeskSettingsPage() {
   const { token, operator, openOnboarding, openVisitorPreview, onTokenRotated } = useOutletContext<{
@@ -69,7 +72,7 @@ export function DeskSettingsPage() {
   const { prefs, updatePref } = useDeskPreferences()
   const isAdmin = operator?.role === 'owner' || operator?.role === 'admin'
 
-  const validTabs: SettingsTab[] = ['general', 'members', 'security', 'policy', 'agents', 'channels', 'tools', 'automations']
+  const validTabs: SettingsTab[] = ['general', 'members', 'security', 'policy', 'agents', 'channels', 'tools', 'automations', 'developer']
   const queryTab = searchParams.get('tab') as SettingsTab | null
   const [tab, setTabState] = useState<SettingsTab>(() =>
     queryTab && validTabs.includes(queryTab) ? queryTab : 'general',
@@ -248,13 +251,10 @@ export function DeskSettingsPage() {
             </div>
             <nav className="flex gap-1 md:block md:space-y-0.5">
               {[
-                { id: 'policy' as const, label: t('settings.tabPolicy'), icon: Sliders, kw: 'model llm prompt refund 模型 退款 提示词', adminOnly: false },
-                { id: 'agents' as const, label: t('settings.tabAgents'), icon: Bot, kw: 'agent profile persona tools handoff 智能体 人设 工具白名单', adminOnly: false },
-                { id: 'channels' as const, label: t('settings.tabChannels'), icon: Globe, kw: 'channel widget wecom feishu 渠道 挂件 飞书 企微', adminOnly: false },
-                { id: 'tools' as const, label: t('settings.tabTools'), icon: Plug, kw: 'api mcp tool hmac webhook 外部工具 调试', adminOnly: true },
-                { id: 'automations' as const, label: t('settings.tabAutomations'), icon: Zap, kw: 'automation care cron sla 巡检 定时', adminOnly: true },
+                { id: 'policy' as const, label: t('settings.tabPolicy'), icon: Sliders, kw: 'model llm prompt refund 模型 退款 提示词' },
+                { id: 'channels' as const, label: t('settings.tabChannels'), icon: Globe, kw: 'channel widget wecom feishu 渠道 挂件 飞书 企微' },
               ]
-                .filter((item) => (!item.adminOnly || isAdmin) && matchesSearch(item.label, item.kw))
+                .filter((item) => matchesSearch(item.label, item.kw))
                 .map((item) => {
                   const Icon = item.icon
                   return (
@@ -276,6 +276,42 @@ export function DeskSettingsPage() {
                 })}
             </nav>
           </div>
+
+          {isAdmin && (
+            <div className="flex shrink-0 items-center gap-1 md:block">
+              <div className="mb-1.5 hidden px-3 text-[11px] font-medium text-[var(--muted-foreground)] md:block">
+                {t('settings.groupDeveloper')}
+              </div>
+              <nav className="flex gap-1 md:block md:space-y-0.5">
+                {[
+                  { id: 'agents' as const, label: t('settings.tabAgents'), icon: Bot, kw: 'agent profile persona tools handoff 智能体 人设 工具白名单' },
+                  { id: 'tools' as const, label: t('settings.tabTools'), icon: Plug, kw: 'api mcp tool hmac webhook 外部工具 调试' },
+                  { id: 'automations' as const, label: t('settings.tabAutomations'), icon: Zap, kw: 'automation care cron sla 巡检 定时' },
+                  { id: 'developer' as const, label: t('settings.tabDeveloper'), icon: Terminal, kw: 'adk a2a agent card runtime outbox models protocol protocol dev 开发者 协议 运行态' },
+                ]
+                  .filter((item) => matchesSearch(item.label, item.kw))
+                  .map((item) => {
+                    const Icon = item.icon
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setTab(item.id)}
+                        className={cn(
+                          'flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-[background-color,color,box-shadow] md:w-full',
+                          tab === item.id
+                            ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
+                            : 'font-medium text-[var(--muted-foreground)] hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]',
+                        )}
+                      >
+                        <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]')} />
+                        {item.label}
+                      </button>
+                    )
+                  })}
+              </nav>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -310,7 +346,9 @@ export function DeskSettingsPage() {
                               ? t('settings.headingChannels')
                               : tab === 'tools'
                                 ? t('settings.headingTools')
-                                : t('settings.headingAutomations')}
+                                : tab === 'automations'
+                                  ? t('settings.headingAutomations')
+                                  : t('settings.headingDeveloper')}
                 </h2>
               </div>
               {isAdmin && (tab === 'policy' || tab === 'channels') && (
@@ -653,6 +691,9 @@ export function DeskSettingsPage() {
                   </SettingsGroup>
                 </section>
               )}
+
+              {/* TAB 5: Developer & ADK Protocol */}
+              {tab === 'developer' && isAdmin && <SettingsDeveloperPanel token={token} />}
             </div>
           </div>
         </div>

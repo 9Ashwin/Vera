@@ -74,9 +74,6 @@ export function buildDeskNavGroups(
       id: 'platform',
       label: t('nav.groupPlatform'),
       items: [
-        ...(isAdmin
-          ? [{ to: '/desk/runtime', label: t('nav.runtime'), icon: Activity, tour: 'nav-runtime' }]
-          : []),
         { to: '/desk/settings', label: t('nav.settings'), icon: Settings, tour: 'nav-settings' },
       ],
     },

@@ -535,6 +535,11 @@ type KnowledgeDoc struct {
 	HitCount         int32              `json:"hit_count"`
 	LastHitAt        pgtype.Timestamptz `json:"last_hit_at"`
 	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	EntityAliases    json.RawMessage    `json:"entity_aliases"`
+	ApplicableScope  string             `json:"applicable_scope"`
+	LinkedTools      json.RawMessage    `json:"linked_tools"`
+	OwnerName        string             `json:"owner_name"`
+	VersionNo        int32              `json:"version_no"`
 }
 
 type KnowledgeDocRevision struct {
@@ -560,6 +565,8 @@ type KnowledgeMiningItem struct {
 	AdoptedDocID   pgtype.UUID        `json:"adopted_doc_id"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ReviewNote     string             `json:"review_note"`
+	ReviewedBy     string             `json:"reviewed_by"`
 }
 
 type Message struct {

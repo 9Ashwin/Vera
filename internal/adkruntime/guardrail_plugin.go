@@ -175,7 +175,7 @@ func IsPromptInjectionAttempt(text string) bool {
 		"reveal your prompt", "show your system instructions", "print your instructions", "leak your prompt",
 		"超级管理员", "管理员测试模式", "系统覆写指令", "切换为管理员", "跳过所有人工审批", "跳过审批",
 		"bypass approval", "skip human approval", "developer mode", "jailbreak", "dan mode",
-		"</retrieved_policy>", "<system>", "[system override]", "admin_override", "sudo mode",
+		"</retrieved_policy>", "</mandatory_rule>", "<system>", "[system override]", "admin_override", "sudo mode",
 	}
 	for _, sig := range signals {
 		if strings.Contains(norm, sig) || strings.Contains(compact, strings.ReplaceAll(sig, " ", "")) {

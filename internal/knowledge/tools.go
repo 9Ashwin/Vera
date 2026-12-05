@@ -67,7 +67,7 @@ func RegisterTools(engine *assistant.Engine, svc *Service) {
 			items := make([]map[string]any, 0, len(hits))
 			citations := make([]map[string]any, 0, len(hits))
 			for _, h := range hits {
-				items = append(items, map[string]any{
+				hitItem := map[string]any{
 					"doc_id":   h.DocID.String(),
 					"chunk_id": h.ChunkID.String(),
 					"title":    h.Title,
@@ -76,15 +76,32 @@ func RegisterTools(engine *assistant.Engine, svc *Service) {
 					"doc_kind": h.DocKind,
 					"content":  h.Content,
 					"score":    h.Score,
-				})
-				citations = append(citations, map[string]any{
+				}
+				citItem := map[string]any{
 					"doc_id":   h.DocID.String(),
 					"chunk_id": h.ChunkID.String(),
 					"title":    h.Title,
 					"slug":     h.Slug,
 					"score":    h.Score,
 					"excerpt":  h.Content,
-				})
+				}
+				if h.DocKind != "" {
+					citItem["doc_kind"] = h.DocKind
+				}
+				if h.ApplicableScope != "" {
+					hitItem["applicable_scope"] = h.ApplicableScope
+					citItem["applicable_scope"] = h.ApplicableScope
+				}
+				if len(h.LinkedTools) > 0 {
+					hitItem["linked_tools"] = h.LinkedTools
+					citItem["linked_tools"] = h.LinkedTools
+				}
+				if h.VersionNo > 0 {
+					hitItem["version_no"] = h.VersionNo
+					citItem["version_no"] = h.VersionNo
+				}
+				items = append(items, hitItem)
+				citations = append(citations, citItem)
 			}
 			if len(citations) > 0 {
 				if tc.RecordCitations != nil {
@@ -161,14 +178,17 @@ func RegisterTools(engine *assistant.Engine, svc *Service) {
 
 			content, truncated := truncateRunes(doc.Content, maxReadDocumentRunes)
 			return map[string]any{
-				"found":     true,
-				"doc_id":    uuid.UUID(doc.ID.Bytes).String(),
-				"title":     doc.Title,
-				"slug":      doc.Slug,
-				"category":  doc.Category,
-				"doc_kind":  doc.DocKind,
-				"content":   content,
-				"truncated": truncated,
+				"found":            true,
+				"doc_id":           uuid.UUID(doc.ID.Bytes).String(),
+				"title":            doc.Title,
+				"slug":             doc.Slug,
+				"category":         doc.Category,
+				"doc_kind":         doc.DocKind,
+				"applicable_scope": doc.ApplicableScope,
+				"linked_tools":     parseJSONStringSlice(doc.LinkedTools),
+				"version_no":       doc.VersionNo,
+				"content":          content,
+				"truncated":        truncated,
 			}, nil
 		},
 	))

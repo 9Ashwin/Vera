@@ -211,6 +211,6 @@ func (s *Service) ImportFromURL(ctx context.Context, actor auth.Principal, in Im
 		Content:  content,
 		Category: category,
 		FileType: "web_url",
-		DocKind:  "policy",
+		DocKind:  DocKindDocument,
 	})
 }

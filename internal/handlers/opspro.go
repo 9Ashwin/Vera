@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/9Ashwin/vera/internal/apperror"
@@ -156,16 +158,12 @@ func (h *OpsProHandler) AdoptMiningItem(w http.ResponseWriter, r *http.Request) 
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid mining item id"))
 		return
 	}
-	var req struct {
-		Title    string `json:"title"`
-		Category string `json:"category"`
-		Content  string `json:"content"`
-	}
+	var req opspro.AdoptMiningInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
 		return
 	}
-	docID, err := h.svc.AdoptMiningItem(r.Context(), p, itemID, req.Title, req.Category, req.Content)
+	docID, err := h.svc.AdoptMiningItem(r.Context(), p, itemID, req)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
@@ -180,7 +178,14 @@ func (h *OpsProHandler) IgnoreMiningItem(w http.ResponseWriter, r *http.Request)
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid mining item id"))
 		return
 	}
-	if err := h.svc.IgnoreMiningItem(r.Context(), p.WorkspaceID, itemID); err != nil {
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	if err := h.svc.IgnoreMiningItem(r.Context(), p, itemID, req.Reason); err != nil {
 		apperror.WriteHTTP(w, err)
 		return
 	}

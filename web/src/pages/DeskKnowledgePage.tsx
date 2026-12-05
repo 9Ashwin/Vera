@@ -19,12 +19,15 @@ import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { ModalDialog } from '@vera/ui'
 import { WorkspaceSkillsPanel } from '@/components/WorkspaceSkillsPanel'
+import { KnowledgeGovernanceFields } from '@/components/knowledge/KnowledgeGovernanceFields'
+import { KnowledgeMiningPanel } from '@/components/knowledge/KnowledgeMiningPanel'
+import { KnowledgeSearchPanel } from '@/components/knowledge/KnowledgeSearchPanel'
+import { formatTagList, normalizeDocKind, parseTagList, type KnowledgeDocKind } from '@/lib/knowledgeGovernance'
 import type {
   KnowledgeChunk,
   KnowledgeDoc,
   KnowledgeMiningItem,
   KnowledgeRevision,
-  KnowledgeSearchHit,
   Principal,
   WorkspaceSkill,
 } from '@/lib/types'
@@ -33,7 +36,7 @@ import { cn, formatTime } from '@/components/ui'
 
 export function DeskKnowledgePage() {
   const { token, operator } = useOutletContext<{ token: string; operator: Principal | null }>()
-  const { locale, t } = useI18n()
+  const { t } = useI18n()
   const isAdmin = operator?.role === 'admin' || operator?.role === 'owner'
 
   const categoryOptions = [
@@ -48,8 +51,6 @@ export function DeskKnowledgePage() {
   const [tab, setTab] = useState<'docs' | 'mining' | 'search' | 'skills'>('docs')
   const [docs, setDocs] = useState<KnowledgeDoc[]>([])
   const [miningItems, setMiningItems] = useState<KnowledgeMiningItem[]>([])
-  const [adoptingId, setAdoptingId] = useState<string | null>(null)
-  const [adoptAnswer, setAdoptAnswer] = useState('')
   const [urlModalOpen, setUrlModalOpen] = useState(false)
   const [importUrl, setImportUrl] = useState('')
   const [importUrlTitle, setImportUrlTitle] = useState('')
@@ -57,6 +58,7 @@ export function DeskKnowledgePage() {
   const [importingUrl, setImportingUrl] = useState(false)
   const [workspaceSkills, setWorkspaceSkills] = useState<WorkspaceSkill[]>([])
   const [activeCategory, setActiveCategory] = useState('__all__')
+  const [activeDocKind, setActiveDocKind] = useState<'all' | KnowledgeDocKind>('all')
   const [docFilter, setDocFilter] = useState('')
   const [activeDocId, setActiveDocId] = useState<string>('')
   const [editorMode, setEditorMode] = useState<'view' | 'edit' | 'create'>('view')
@@ -67,9 +69,13 @@ export function DeskKnowledgePage() {
   const [editTitle, setEditTitle] = useState('')
   const [editSlug, setEditSlug] = useState('')
   const [editCategory, setEditCategory] = useState('')
-  const [editDocKind, setEditDocKind] = useState<'document' | 'faq'>('document')
+  const [editDocKind, setEditDocKind] = useState<KnowledgeDocKind>('document')
   const [editSimilarQuestions, setEditSimilarQuestions] = useState('')
   const [editExpiresAt, setEditExpiresAt] = useState('')
+  const [editEntityAliases, setEditEntityAliases] = useState('')
+  const [editApplicableScope, setEditApplicableScope] = useState('')
+  const [editLinkedTools, setEditLinkedTools] = useState('')
+  const [editOwnerName, setEditOwnerName] = useState('')
   const [editContent, setEditContent] = useState('')
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -81,11 +87,6 @@ export function DeskKnowledgePage() {
   const [editingChunkId, setEditingChunkId] = useState<string | null>(null)
   const [editingChunkText, setEditingChunkText] = useState('')
   const [revisions, setRevisions] = useState<KnowledgeRevision[]>([])
-
-  // Hybrid retrieval test state
-  const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<KnowledgeSearchHit[]>([])
-  const [searching, setSearching] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -143,6 +144,10 @@ export function DeskKnowledgePage() {
     setEditDocKind('document')
     setEditSimilarQuestions('')
     setEditExpiresAt('')
+    setEditEntityAliases('')
+    setEditApplicableScope('')
+    setEditLinkedTools('')
+    setEditOwnerName(operator?.name || '')
     setEditContent('')
     setErrorMsg(null)
   }
@@ -154,9 +159,13 @@ export function DeskKnowledgePage() {
     setEditTitle(doc.title)
     setEditSlug(doc.slug)
     setEditCategory(doc.category || t('knowledge.catGeneral'))
-    setEditDocKind(doc.doc_kind === 'faq' ? 'faq' : 'document')
+    setEditDocKind(normalizeDocKind(doc.doc_kind))
     setEditSimilarQuestions((doc.similar_questions || []).join('\n'))
     setEditExpiresAt(doc.expires_at ? doc.expires_at.slice(0, 10) : '')
+    setEditEntityAliases(formatTagList(doc.entity_aliases))
+    setEditApplicableScope(doc.applicable_scope ?? '')
+    setEditLinkedTools(formatTagList(doc.linked_tools))
+    setEditOwnerName(doc.owner_name ?? '')
     setEditContent(doc.content)
     setErrorMsg(null)
   }
@@ -203,6 +212,10 @@ export function DeskKnowledgePage() {
           doc_kind: editDocKind,
           similar_questions: editDocKind === 'faq' ? similar : [],
           expires_at: editExpiresAt.trim() || undefined,
+          entity_aliases: parseTagList(editEntityAliases),
+          applicable_scope: editApplicableScope.trim(),
+          linked_tools: parseTagList(editLinkedTools),
+          owner_name: editOwnerName.trim(),
         },
       )
       await refresh()
@@ -249,18 +262,6 @@ export function DeskKnowledgePage() {
     }
   }
 
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!query.trim()) return
-    setSearching(true)
-    try {
-      const res = await deskApi.searchKnowledge(token, query.trim())
-      setHits(res)
-    } finally {
-      setSearching(false)
-    }
-  }
-
   const fileTypeLabel = (ft?: string): string => {
     switch (ft) {
       case 'pdf':
@@ -278,40 +279,18 @@ export function DeskKnowledgePage() {
     }
   }
 
-  const matchTypeLabel = (mt?: KnowledgeSearchHit['match_type']): string => {
-    switch (mt) {
-      case 'hybrid':
-        return t('knowledge.matchHybrid')
-      case 'semantic':
-        return t('knowledge.matchSemantic')
-      default:
-        return t('knowledge.matchKeyword')
-    }
-  }
-
-  const sampleQueries =
-    locale === 'en'
-      ? [
-          'How does 7-day no-reason return shipping work?',
-          'My parcel arrived damaged with a missing accessory',
-          'How do I request a corporate VAT invoice?',
-          'Are opened earbuds eligible for returns?',
-        ]
-      : [
-          '退货运费险怎么赔付',
-          '包裹摔碎少配件了怎么理赔',
-          '公司报销怎么开增值税专票',
-          '蓝牙耳机拆封了可以退货吗',
-        ]
-
   const filteredDocs = docs.filter((d) => {
     if (activeCategory !== '__all__' && (d.category || t('knowledge.catGeneral')) !== activeCategory) return false
+    if (activeDocKind !== 'all' && normalizeDocKind(d.doc_kind) !== activeDocKind) return false
     const q = docFilter.trim().toLowerCase()
     if (!q) return true
     return (
       d.title.toLowerCase().includes(q) ||
       d.content.toLowerCase().includes(q) ||
-      (d.category || '').toLowerCase().includes(q)
+      (d.category || '').toLowerCase().includes(q) ||
+      (d.applicable_scope || '').toLowerCase().includes(q) ||
+      (d.owner_name || '').toLowerCase().includes(q) ||
+      (d.entity_aliases ?? []).some((a) => a.toLowerCase().includes(q))
     )
   })
 
@@ -445,6 +424,29 @@ export function DeskKnowledgePage() {
                   </option>
                 ))}
               </select>
+              <div className="flex flex-wrap gap-1">
+                {(['all', 'rule', 'document', 'faq'] as const).map((dk) => (
+                  <button
+                    key={dk}
+                    type="button"
+                    onClick={() => setActiveDocKind(dk)}
+                    className={cn(
+                      'cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors',
+                      activeDocKind === dk
+                        ? 'bg-[var(--foreground)] text-[var(--card)]'
+                        : 'bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
+                    )}
+                  >
+                    {dk === 'all'
+                      ? t('common.all')
+                      : dk === 'rule'
+                        ? t('knowledge.badgeRule')
+                        : dk === 'faq'
+                          ? 'FAQ'
+                          : t('knowledge.badgeDoc')}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
@@ -453,6 +455,7 @@ export function DeskKnowledgePage() {
               ) : (
                 filteredDocs.map((d) => {
                   const selected = editorMode !== 'create' && activeDocId === d.id
+                  const dk = normalizeDocKind(d.doc_kind)
                   return (
                     <button
                       key={d.id}
@@ -469,17 +472,29 @@ export function DeskKnowledgePage() {
                           : 'hover:bg-[var(--sidebar-row-hover)]',
                       )}
                     >
-                      <div
-                        className={cn(
-                          'line-clamp-1 text-[13px]',
-                          selected ? 'font-semibold text-[var(--foreground)]' : 'font-medium text-[var(--foreground)]',
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={cn(
+                            'line-clamp-1 text-[13px]',
+                            selected ? 'font-semibold text-[var(--foreground)]' : 'font-medium text-[var(--foreground)]',
+                          )}
+                        >
+                          {d.title}
+                        </span>
+                        {dk === 'rule' && (
+                          <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                            {t('knowledge.badgeRule')}
+                          </span>
                         )}
-                      >
-                        {d.title}
+                        {dk === 'faq' && (
+                          <span className="shrink-0 rounded bg-[var(--primary)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--primary)]">
+                            FAQ
+                          </span>
+                        )}
                       </div>
                       <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
                         <span>{d.category || t('knowledge.catGeneral')}</span>
-                        <span className="tabular-nums">{d.content.length} chars</span>
+                        <span className="tabular-nums">v{d.version_no ?? 1} · {d.content.length} chars</span>
                       </div>
                     </button>
                   )
@@ -579,9 +594,10 @@ export function DeskKnowledgePage() {
                     </label>
                     <select
                       value={editDocKind}
-                      onChange={(e) => setEditDocKind(e.target.value === 'faq' ? 'faq' : 'document')}
+                      onChange={(e) => setEditDocKind(normalizeDocKind(e.target.value))}
                       className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
                     >
+                      <option value="rule">{t('knowledge.kindRule')}</option>
                       <option value="document">{t('knowledge.kindDocument')}</option>
                       <option value="faq">{t('knowledge.kindFaq')}</option>
                     </select>
@@ -611,6 +627,18 @@ export function DeskKnowledgePage() {
                       />
                     </div>
                   )}
+                  <KnowledgeGovernanceFields
+                    entityAliases={editEntityAliases}
+                    onChangeEntityAliases={setEditEntityAliases}
+                    applicableScope={editApplicableScope}
+                    onChangeApplicableScope={setEditApplicableScope}
+                    ownerName={editOwnerName}
+                    onChangeOwnerName={setEditOwnerName}
+                    linkedTools={editLinkedTools}
+                    onChangeLinkedTools={setEditLinkedTools}
+                    versionNo={activeDoc?.version_no}
+                    isEditingExisting={editorMode === 'edit'}
+                  />
                 </div>
 
                 <div
@@ -646,10 +674,24 @@ export function DeskKnowledgePage() {
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
+                        {activeDoc.doc_kind === 'rule' && (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                            {t('knowledge.kindRule')}
+                          </span>
+                        )}
                         {activeDoc.doc_kind === 'faq' && (
-                          <span className="rounded bg-[var(--primary)] text-[var(--primary-foreground)] px-1.5 py-0.5 text-[10px] font-medium text-white">
+                          <span className="rounded bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-medium text-white">
                             FAQ
                           </span>
+                        )}
+                        <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--foreground)] tabular-nums">
+                          v{activeDoc.version_no ?? 1}
+                        </span>
+                        {activeDoc.owner_name && (
+                          <>
+                            <span>{t('knowledge.ownerBadge', { owner: activeDoc.owner_name })}</span>
+                            <span>·</span>
+                          </>
                         )}
                         <span>{activeDoc.category || t('knowledge.catGeneral')}</span>
                         <span>·</span>
@@ -669,6 +711,28 @@ export function DeskKnowledgePage() {
                         <span>·</span>
                         <span>{formatTime(activeDoc.updated_at)}</span>
                       </div>
+                      {(activeDoc.applicable_scope || (activeDoc.entity_aliases?.length ?? 0) > 0 || (activeDoc.linked_tools?.length ?? 0) > 0) && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
+                          {activeDoc.applicable_scope && (
+                            <span className="rounded-md border border-[var(--border)] bg-[var(--secondary)] px-2 py-0.5">
+                              {t('knowledge.scopeBadge', { scope: activeDoc.applicable_scope })}
+                            </span>
+                          )}
+                          {(activeDoc.entity_aliases ?? []).map((alias) => (
+                            <span key={alias} className="rounded-md bg-[var(--accent)] px-2 py-0.5">
+                              {alias}
+                            </span>
+                          ))}
+                          {(activeDoc.linked_tools ?? []).map((toolName) => (
+                            <span
+                              key={toolName}
+                              className="rounded-md border border-[var(--primary)]/25 bg-[var(--primary)]/8 px-1.5 py-0.5 font-mono text-[10px] text-[var(--primary)]"
+                            >
+                              {toolName}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {activeDoc.doc_kind === 'faq' && (activeDoc.similar_questions?.length ?? 0) > 0 && (
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {activeDoc.similar_questions?.map((sq) => (
@@ -847,230 +911,26 @@ export function DeskKnowledgePage() {
 
       {/* TAB 2: Knowledge Retrieval Test */}
       {tab === 'search' && (
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto max-w-4xl space-y-4">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-2xs">
-              <div className="mb-3">
-                <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('knowledge.searchTitle')}</h2>
-                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('knowledge.searchDesc')}</p>
-              </div>
-              <form onSubmit={(e) => void handleSearch(e)} className="flex gap-2">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-[var(--muted-foreground)]" />
-                  <input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={t('knowledge.searchInputPlaceholder')}
-                    className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] py-2 pl-10 pr-3 text-sm text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={searching}
-                  className="cursor-pointer rounded-xl bg-[#0F172A] px-5 py-2 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105 disabled:opacity-50"
-                >
-                  {searching ? t('knowledge.searching') : t('knowledge.searchBtn')}
-                </button>
-              </form>
-
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {sampleQueries.map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    onClick={async () => {
-                      setQuery(sample)
-                      setSearching(true)
-                      try {
-                        setHits(await deskApi.searchKnowledge(token, sample))
-                      } finally {
-                        setSearching(false)
-                      }
-                    }}
-                    className="cursor-pointer rounded-lg bg-[var(--accent)] px-3 py-1 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--primary)]/10 hover:underline"
-                  >
-                    {sample}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {hits.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] py-12 text-center text-[13px] text-[var(--muted-foreground)]">
-                {t('knowledge.searchEmpty')}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {hits.map((h, idx) => (
-                  <div key={h.chunk_id} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary)]/10 font-mono text-[11px] font-semibold text-[var(--primary)] tabular-nums">
-                          {idx + 1}
-                        </span>
-                        <span className="text-sm font-semibold text-[var(--foreground)]">{h.title}</span>
-                        <span className="rounded-md bg-[var(--accent)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)]">
-                          {matchTypeLabel(h.match_type)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="rounded-md bg-[var(--primary)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--primary)] tabular-nums">
-                          {t('wb.citationRelevance', { score: h.score.toFixed(2) })}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveDocId(h.doc_id)
-                            setEditorMode('view')
-                            setViewSubTab('article')
-                            setTab('docs')
-                          }}
-                          className="cursor-pointer text-xs font-medium text-[var(--primary)] hover:underline hover:underline"
-                        >
-                          {t('knowledge.subTabArticle')} →
-                        </button>
-                      </div>
-                    </div>
-                    <div className="mt-3 rounded-xl bg-[var(--secondary)] p-3.5 text-xs leading-relaxed text-[var(--foreground)]/85">
-                      <MarkdownBody content={h.content} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <KnowledgeSearchPanel
+          token={token}
+          onOpenDoc={(docId) => {
+            setActiveDocId(docId)
+            setEditorMode('view')
+            setViewSubTab('article')
+            setTab('docs')
+          }}
+        />
       )}
 
       {/* TAB 1.5: Knowledge Mining Loop */}
       {tab === 'mining' && (
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto max-w-4xl space-y-4">
-            <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
-              <div>
-                <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('knowledge.miningTitle')}</h2>
-                <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('knowledge.miningDesc')}</p>
-              </div>
-              <span className="text-xs text-[var(--muted-foreground)] tabular-nums">
-                {t('knowledge.miningPendingCount', {
-                  count: miningItems.filter((i) => i.status === 'pending').length,
-                })}
-              </span>
-            </div>
-
-            {miningItems.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[var(--border)] py-14 text-center text-xs text-[var(--muted-foreground)]">
-                {t('knowledge.miningEmpty')}
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)]">
-                {miningItems.map((item) => {
-                  const isEditing = adoptingId === item.id
-                  return (
-                    <div key={item.id} className="p-4">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={cn(
-                                'h-1.5 w-1.5 rounded-full',
-                                item.status === 'pending'
-                                  ? 'bg-amber-500'
-                                  : item.status === 'adopted'
-                                    ? 'bg-emerald-500'
-                                    : 'bg-zinc-300',
-                              )}
-                            />
-                            <span className="text-xs font-semibold text-[var(--foreground)]">{item.question}</span>
-                            <span className="rounded-md bg-[var(--accent)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">
-                              {item.source_kind === 'thumbs_down'
-                                ? t('knowledge.miningSourceDown')
-                                : item.source_kind === 'handoff_gap'
-                                  ? t('knowledge.miningSourceGap')
-                                  : t('knowledge.miningSourceDeflect')}
-                            </span>
-                          </div>
-                          {item.sample_reply && (
-                            <p className="mt-1 line-clamp-2 text-[11px] text-[var(--muted-foreground)]">
-                              {t('knowledge.miningContext', { reply: item.sample_reply })}
-                            </p>
-                          )}
-                        </div>
-                        {item.status === 'pending' ? (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAdoptingId(isEditing ? null : item.id)
-                                setAdoptAnswer(`# ${item.question}\n\n## Verified Policy Response\n`)
-                              }}
-                              className="rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] px-2.5 py-1 text-[11px] font-medium text-white hover:brightness-105"
-                            >
-                              {isEditing ? t('knowledge.miningCollapse') : t('knowledge.miningAdopt')}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await deskApi.ignoreMiningItem(token, item.id)
-                                await refresh()
-                              }}
-                              className="rounded-lg px-2 py-1 text-[11px] text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]/85"
-                            >
-                              {t('knowledge.miningIgnore')}
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-[var(--muted-foreground)]">
-                            {item.status === 'adopted'
-                              ? t('knowledge.miningAdopted')
-                              : t('knowledge.miningIgnored')}
-                          </span>
-                        )}
-                      </div>
-
-                      {isEditing && (
-                        <div className="mt-3 space-y-2 rounded-xl bg-[var(--secondary)] p-3">
-                          <textarea
-                            rows={4}
-                            value={adoptAnswer}
-                            onChange={(e) => setAdoptAnswer(e.target.value)}
-                            className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"
-                          />
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setAdoptingId(null)}
-                              className="rounded-lg px-2.5 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
-                            >
-                              {t('knowledge.cancel')}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!adoptAnswer.trim()}
-                              onClick={async () => {
-                                await deskApi.adoptMiningItem(token, item.id, {
-                                  title: `FAQ: ${item.question.slice(0, 28)}`,
-                                  category: t('knowledge.catGeneral'),
-                                  content: adoptAnswer.trim(),
-                                })
-                                setAdoptingId(null)
-                                setNotice(t('knowledge.miningAdoptedNotice'))
-                                await refresh()
-                              }}
-                              className="rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] px-3 py-1 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
-                            >
-                              {t('knowledge.miningPublish')}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+        <KnowledgeMiningPanel
+          token={token}
+          items={miningItems}
+          onRefresh={refresh}
+          onNotice={setNotice}
+          onError={setErrorMsg}
+        />
       )}
 
       {/* TAB 3: Editable Workspace SOP Playbooks */}

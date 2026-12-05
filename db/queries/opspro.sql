@@ -197,7 +197,7 @@ WHERE h.workspace_id = $1 AND length(trim(vq.q_text)) >= 4
 ON CONFLICT (workspace_id, question) DO NOTHING;
 
 -- name: ListKnowledgeMiningItems :many
-SELECT id, conversation_id, question, source_kind, sample_reply, ask_count, status, adopted_doc_id, updated_at
+SELECT id, conversation_id, question, source_kind, sample_reply, ask_count, status, adopted_doc_id, review_note, reviewed_by, updated_at
 FROM knowledge_mining_items
 WHERE workspace_id = $1
   AND ($2::text = '' OR status = $2)
@@ -211,12 +211,12 @@ WHERE id = $1 AND workspace_id = $2;
 
 -- name: MarkKnowledgeMiningAdopted :exec
 UPDATE knowledge_mining_items
-SET status = 'adopted', adopted_doc_id = $1, updated_at = now()
+SET status = 'adopted', adopted_doc_id = $1, review_note = $4, reviewed_by = $5, updated_at = now()
 WHERE id = $2 AND workspace_id = $3;
 
 -- name: MarkKnowledgeMiningIgnored :execrows
 UPDATE knowledge_mining_items
-SET status = 'ignored', updated_at = now()
+SET status = 'ignored', review_note = $3, reviewed_by = $4, updated_at = now()
 WHERE id = $1 AND workspace_id = $2;
 
 -- name: ListAPIToolGroups :many

@@ -450,7 +450,7 @@ func (q *Queries) ListAPIToolGroups(ctx context.Context, workspaceID pgtype.UUID
 }
 
 const listKnowledgeMiningItems = `-- name: ListKnowledgeMiningItems :many
-SELECT id, conversation_id, question, source_kind, sample_reply, ask_count, status, adopted_doc_id, updated_at
+SELECT id, conversation_id, question, source_kind, sample_reply, ask_count, status, adopted_doc_id, review_note, reviewed_by, updated_at
 FROM knowledge_mining_items
 WHERE workspace_id = $1
   AND ($2::text = '' OR status = $2)
@@ -472,6 +472,8 @@ type ListKnowledgeMiningItemsRow struct {
 	AskCount       int32              `json:"ask_count"`
 	Status         string             `json:"status"`
 	AdoptedDocID   pgtype.UUID        `json:"adopted_doc_id"`
+	ReviewNote     string             `json:"review_note"`
+	ReviewedBy     string             `json:"reviewed_by"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
@@ -493,6 +495,8 @@ func (q *Queries) ListKnowledgeMiningItems(ctx context.Context, arg ListKnowledg
 			&i.AskCount,
 			&i.Status,
 			&i.AdoptedDocID,
+			&i.ReviewNote,
+			&i.ReviewedBy,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -692,7 +696,7 @@ func (q *Queries) ListUninspectedResolvedConversations(ctx context.Context, work
 
 const markKnowledgeMiningAdopted = `-- name: MarkKnowledgeMiningAdopted :exec
 UPDATE knowledge_mining_items
-SET status = 'adopted', adopted_doc_id = $1, updated_at = now()
+SET status = 'adopted', adopted_doc_id = $1, review_note = $4, reviewed_by = $5, updated_at = now()
 WHERE id = $2 AND workspace_id = $3
 `
 
@@ -700,26 +704,41 @@ type MarkKnowledgeMiningAdoptedParams struct {
 	AdoptedDocID pgtype.UUID `json:"adopted_doc_id"`
 	ID           pgtype.UUID `json:"id"`
 	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	ReviewNote   string      `json:"review_note"`
+	ReviewedBy   string      `json:"reviewed_by"`
 }
 
 func (q *Queries) MarkKnowledgeMiningAdopted(ctx context.Context, arg MarkKnowledgeMiningAdoptedParams) error {
-	_, err := q.db.Exec(ctx, markKnowledgeMiningAdopted, arg.AdoptedDocID, arg.ID, arg.WorkspaceID)
+	_, err := q.db.Exec(ctx, markKnowledgeMiningAdopted,
+		arg.AdoptedDocID,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ReviewNote,
+		arg.ReviewedBy,
+	)
 	return err
 }
 
 const markKnowledgeMiningIgnored = `-- name: MarkKnowledgeMiningIgnored :execrows
 UPDATE knowledge_mining_items
-SET status = 'ignored', updated_at = now()
+SET status = 'ignored', review_note = $3, reviewed_by = $4, updated_at = now()
 WHERE id = $1 AND workspace_id = $2
 `
 
 type MarkKnowledgeMiningIgnoredParams struct {
 	ID          pgtype.UUID `json:"id"`
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ReviewNote  string      `json:"review_note"`
+	ReviewedBy  string      `json:"reviewed_by"`
 }
 
 func (q *Queries) MarkKnowledgeMiningIgnored(ctx context.Context, arg MarkKnowledgeMiningIgnoredParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markKnowledgeMiningIgnored, arg.ID, arg.WorkspaceID)
+	result, err := q.db.Exec(ctx, markKnowledgeMiningIgnored,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.ReviewNote,
+		arg.ReviewedBy,
+	)
 	if err != nil {
 		return 0, err
 	}

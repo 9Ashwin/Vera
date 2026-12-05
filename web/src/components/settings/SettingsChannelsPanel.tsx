@@ -372,24 +372,21 @@ export function SettingsChannelsPanel({
 
       {/* Multi-Channel Adapter Manager */}
       <section className="py-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-3">
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-[var(--foreground)]">
-              {t('settings.runtimeOutboxTitle')}
-            </div>
-            <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">{t('settings.runtimeOutboxDesc')}</p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('settings.channelsTitle')}</h2>
+            <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('settings.channelsDesc')}</p>
           </div>
-          <Link
-            to="/desk/runtime?tab=outbox"
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[12px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
-          >
-            {t('settings.openRuntime')}
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </Link>
+          {isAdmin && (
+            <Link
+              to="/desk/runtime?tab=outbox"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--foreground)] shadow-2xs transition-colors hover:bg-[var(--secondary)]"
+            >
+              {t('settings.openOutbox')}
+              <ArrowUpRight className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />
+            </Link>
+          )}
         </div>
-
-        <h2 className="text-sm font-semibold text-[var(--foreground)]">{t('settings.channelsTitle')}</h2>
-        <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">{t('settings.channelsDesc')}</p>
 
         {isAdmin && (
           <form onSubmit={(e) => void handleCreateChannel(e)} className="mt-4 flex flex-wrap gap-2">

@@ -42,7 +42,7 @@ func (q *Queries) DeleteKnowledgeDoc(ctx context.Context, arg DeleteKnowledgeDoc
 }
 
 const getKnowledgeDocByID = `-- name: GetKnowledgeDocByID :one
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at, entity_aliases, applicable_scope, linked_tools, owner_name, version_no
 FROM knowledge_docs
 WHERE id = $1 AND workspace_id = $2
 `
@@ -71,12 +71,17 @@ func (q *Queries) GetKnowledgeDocByID(ctx context.Context, arg GetKnowledgeDocBy
 		&i.HitCount,
 		&i.LastHitAt,
 		&i.ExpiresAt,
+		&i.EntityAliases,
+		&i.ApplicableScope,
+		&i.LinkedTools,
+		&i.OwnerName,
+		&i.VersionNo,
 	)
 	return i, err
 }
 
 const getKnowledgeDocBySlug = `-- name: GetKnowledgeDocBySlug :one
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at, entity_aliases, applicable_scope, linked_tools, owner_name, version_no
 FROM knowledge_docs
 WHERE workspace_id = $1 AND slug = $2
 `
@@ -105,6 +110,11 @@ func (q *Queries) GetKnowledgeDocBySlug(ctx context.Context, arg GetKnowledgeDoc
 		&i.HitCount,
 		&i.LastHitAt,
 		&i.ExpiresAt,
+		&i.EntityAliases,
+		&i.ApplicableScope,
+		&i.LinkedTools,
+		&i.OwnerName,
+		&i.VersionNo,
 	)
 	return i, err
 }
@@ -137,7 +147,7 @@ func (q *Queries) GetKnowledgeDocRevision(ctx context.Context, arg GetKnowledgeD
 }
 
 const getKnowledgeDocsByIDs = `-- name: GetKnowledgeDocsByIDs :many
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at, entity_aliases, applicable_scope, linked_tools, owner_name, version_no
 FROM knowledge_docs
 WHERE workspace_id = $1
   AND id = ANY($2::uuid[])
@@ -173,6 +183,11 @@ func (q *Queries) GetKnowledgeDocsByIDs(ctx context.Context, arg GetKnowledgeDoc
 			&i.HitCount,
 			&i.LastHitAt,
 			&i.ExpiresAt,
+			&i.EntityAliases,
+			&i.ApplicableScope,
+			&i.LinkedTools,
+			&i.OwnerName,
+			&i.VersionNo,
 		); err != nil {
 			return nil, err
 		}
@@ -400,7 +415,7 @@ func (q *Queries) ListChunksByDocID(ctx context.Context, arg ListChunksByDocIDPa
 }
 
 const listKnowledgeChunksForFallback = `-- name: ListKnowledgeChunksForFallback :many
-SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content
+SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, d.applicable_scope, d.linked_tools, d.version_no, c.content
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
 WHERE c.workspace_id = $1
@@ -408,14 +423,17 @@ WHERE c.workspace_id = $1
 `
 
 type ListKnowledgeChunksForFallbackRow struct {
-	ID         pgtype.UUID `json:"id"`
-	DocID      pgtype.UUID `json:"doc_id"`
-	ChunkIndex int32       `json:"chunk_index"`
-	Title      string      `json:"title"`
-	Slug       string      `json:"slug"`
-	Category   string      `json:"category"`
-	DocKind    string      `json:"doc_kind"`
-	Content    string      `json:"content"`
+	ID              pgtype.UUID     `json:"id"`
+	DocID           pgtype.UUID     `json:"doc_id"`
+	ChunkIndex      int32           `json:"chunk_index"`
+	Title           string          `json:"title"`
+	Slug            string          `json:"slug"`
+	Category        string          `json:"category"`
+	DocKind         string          `json:"doc_kind"`
+	ApplicableScope string          `json:"applicable_scope"`
+	LinkedTools     json.RawMessage `json:"linked_tools"`
+	VersionNo       int32           `json:"version_no"`
+	Content         string          `json:"content"`
 }
 
 func (q *Queries) ListKnowledgeChunksForFallback(ctx context.Context, workspaceID pgtype.UUID) ([]ListKnowledgeChunksForFallbackRow, error) {
@@ -435,6 +453,9 @@ func (q *Queries) ListKnowledgeChunksForFallback(ctx context.Context, workspaceI
 			&i.Slug,
 			&i.Category,
 			&i.DocKind,
+			&i.ApplicableScope,
+			&i.LinkedTools,
+			&i.VersionNo,
 			&i.Content,
 		); err != nil {
 			return nil, err
@@ -490,7 +511,7 @@ func (q *Queries) ListKnowledgeDocRevisions(ctx context.Context, arg ListKnowled
 }
 
 const listKnowledgeDocsByWorkspace = `-- name: ListKnowledgeDocsByWorkspace :many
-SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
+SELECT id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at, entity_aliases, applicable_scope, linked_tools, owner_name, version_no
 FROM knowledge_docs
 WHERE workspace_id = $1
 ORDER BY updated_at DESC
@@ -521,6 +542,11 @@ func (q *Queries) ListKnowledgeDocsByWorkspace(ctx context.Context, workspaceID 
 			&i.HitCount,
 			&i.LastHitAt,
 			&i.ExpiresAt,
+			&i.EntityAliases,
+			&i.ApplicableScope,
+			&i.LinkedTools,
+			&i.OwnerName,
+			&i.VersionNo,
 		); err != nil {
 			return nil, err
 		}
@@ -533,7 +559,7 @@ func (q *Queries) ListKnowledgeDocsByWorkspace(ctx context.Context, workspaceID 
 }
 
 const searchKnowledgeChunksVector = `-- name: SearchKnowledgeChunksVector :many
-SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
+SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, d.applicable_scope, d.linked_tools, d.version_no, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
 WHERE c.workspace_id = $1
@@ -550,15 +576,18 @@ type SearchKnowledgeChunksVectorParams struct {
 }
 
 type SearchKnowledgeChunksVectorRow struct {
-	ID         pgtype.UUID `json:"id"`
-	DocID      pgtype.UUID `json:"doc_id"`
-	ChunkIndex int32       `json:"chunk_index"`
-	Title      string      `json:"title"`
-	Slug       string      `json:"slug"`
-	Category   string      `json:"category"`
-	DocKind    string      `json:"doc_kind"`
-	Content    string      `json:"content"`
-	Sim        float64     `json:"sim"`
+	ID              pgtype.UUID     `json:"id"`
+	DocID           pgtype.UUID     `json:"doc_id"`
+	ChunkIndex      int32           `json:"chunk_index"`
+	Title           string          `json:"title"`
+	Slug            string          `json:"slug"`
+	Category        string          `json:"category"`
+	DocKind         string          `json:"doc_kind"`
+	ApplicableScope string          `json:"applicable_scope"`
+	LinkedTools     json.RawMessage `json:"linked_tools"`
+	VersionNo       int32           `json:"version_no"`
+	Content         string          `json:"content"`
+	Sim             float64         `json:"sim"`
 }
 
 func (q *Queries) SearchKnowledgeChunksVector(ctx context.Context, arg SearchKnowledgeChunksVectorParams) ([]SearchKnowledgeChunksVectorRow, error) {
@@ -578,6 +607,9 @@ func (q *Queries) SearchKnowledgeChunksVector(ctx context.Context, arg SearchKno
 			&i.Slug,
 			&i.Category,
 			&i.DocKind,
+			&i.ApplicableScope,
+			&i.LinkedTools,
+			&i.VersionNo,
 			&i.Content,
 			&i.Sim,
 		); err != nil {
@@ -592,7 +624,7 @@ func (q *Queries) SearchKnowledgeChunksVector(ctx context.Context, arg SearchKno
 }
 
 const searchKnowledgeChunksVectorScoped = `-- name: SearchKnowledgeChunksVectorScoped :many
-SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
+SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, d.applicable_scope, d.linked_tools, d.version_no, c.content, (1 - (c.embedding <=> $2))::float8 AS sim
 FROM knowledge_chunks c
 JOIN knowledge_docs d ON d.id = c.doc_id
 WHERE c.workspace_id = $1
@@ -611,15 +643,18 @@ type SearchKnowledgeChunksVectorScopedParams struct {
 }
 
 type SearchKnowledgeChunksVectorScopedRow struct {
-	ID         pgtype.UUID `json:"id"`
-	DocID      pgtype.UUID `json:"doc_id"`
-	ChunkIndex int32       `json:"chunk_index"`
-	Title      string      `json:"title"`
-	Slug       string      `json:"slug"`
-	Category   string      `json:"category"`
-	DocKind    string      `json:"doc_kind"`
-	Content    string      `json:"content"`
-	Sim        float64     `json:"sim"`
+	ID              pgtype.UUID     `json:"id"`
+	DocID           pgtype.UUID     `json:"doc_id"`
+	ChunkIndex      int32           `json:"chunk_index"`
+	Title           string          `json:"title"`
+	Slug            string          `json:"slug"`
+	Category        string          `json:"category"`
+	DocKind         string          `json:"doc_kind"`
+	ApplicableScope string          `json:"applicable_scope"`
+	LinkedTools     json.RawMessage `json:"linked_tools"`
+	VersionNo       int32           `json:"version_no"`
+	Content         string          `json:"content"`
+	Sim             float64         `json:"sim"`
 }
 
 func (q *Queries) SearchKnowledgeChunksVectorScoped(ctx context.Context, arg SearchKnowledgeChunksVectorScopedParams) ([]SearchKnowledgeChunksVectorScopedRow, error) {
@@ -644,6 +679,9 @@ func (q *Queries) SearchKnowledgeChunksVectorScoped(ctx context.Context, arg Sea
 			&i.Slug,
 			&i.Category,
 			&i.DocKind,
+			&i.ApplicableScope,
+			&i.LinkedTools,
+			&i.VersionNo,
 			&i.Content,
 			&i.Sim,
 		); err != nil {
@@ -704,9 +742,10 @@ func (q *Queries) UpdateKnowledgeChunkContent(ctx context.Context, arg UpdateKno
 const upsertKnowledgeDoc = `-- name: UpsertKnowledgeDoc :one
 INSERT INTO knowledge_docs (
     workspace_id, title, slug, content, source, category, file_type,
-    doc_kind, similar_questions, expires_at
+    doc_kind, similar_questions, expires_at,
+    entity_aliases, applicable_scope, linked_tools, owner_name
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 ON CONFLICT (workspace_id, slug) DO UPDATE
 SET title = EXCLUDED.title,
     content = EXCLUDED.content,
@@ -716,8 +755,13 @@ SET title = EXCLUDED.title,
     doc_kind = EXCLUDED.doc_kind,
     similar_questions = EXCLUDED.similar_questions,
     expires_at = EXCLUDED.expires_at,
+    entity_aliases = EXCLUDED.entity_aliases,
+    applicable_scope = EXCLUDED.applicable_scope,
+    linked_tools = EXCLUDED.linked_tools,
+    owner_name = EXCLUDED.owner_name,
+    version_no = knowledge_docs.version_no + 1,
     updated_at = NOW()
-RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at
+RETURNING id, workspace_id, title, slug, content, source, created_at, updated_at, category, file_type, doc_kind, similar_questions, hit_count, last_hit_at, expires_at, entity_aliases, applicable_scope, linked_tools, owner_name, version_no
 `
 
 type UpsertKnowledgeDocParams struct {
@@ -731,6 +775,10 @@ type UpsertKnowledgeDocParams struct {
 	DocKind          string             `json:"doc_kind"`
 	SimilarQuestions json.RawMessage    `json:"similar_questions"`
 	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	EntityAliases    json.RawMessage    `json:"entity_aliases"`
+	ApplicableScope  string             `json:"applicable_scope"`
+	LinkedTools      json.RawMessage    `json:"linked_tools"`
+	OwnerName        string             `json:"owner_name"`
 }
 
 func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDocParams) (KnowledgeDoc, error) {
@@ -745,6 +793,10 @@ func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDoc
 		arg.DocKind,
 		arg.SimilarQuestions,
 		arg.ExpiresAt,
+		arg.EntityAliases,
+		arg.ApplicableScope,
+		arg.LinkedTools,
+		arg.OwnerName,
 	)
 	var i KnowledgeDoc
 	err := row.Scan(
@@ -763,6 +815,11 @@ func (q *Queries) UpsertKnowledgeDoc(ctx context.Context, arg UpsertKnowledgeDoc
 		&i.HitCount,
 		&i.LastHitAt,
 		&i.ExpiresAt,
+		&i.EntityAliases,
+		&i.ApplicableScope,
+		&i.LinkedTools,
+		&i.OwnerName,
+		&i.VersionNo,
 	)
 	return i, err
 }

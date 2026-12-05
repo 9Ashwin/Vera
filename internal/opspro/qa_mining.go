@@ -1,6 +1,7 @@
 package opspro
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -472,14 +474,32 @@ func (s *Service) ListKnowledgeMining(ctx context.Context, workspaceID uuid.UUID
 			AskCount:       int(row.AskCount),
 			Status:         row.Status,
 			AdoptedDocID:   fromPGUUID(row.AdoptedDocID),
+			ReviewNote:     row.ReviewNote,
+			ReviewedBy:     row.ReviewedBy,
 			UpdatedAt:      row.UpdatedAt.Time,
 		})
 	}
 	return out, nil
 }
 
-// AdoptMiningItem publishes a mined visitor question as a verified knowledge base document and marks it adopted.
-func (s *Service) AdoptMiningItem(ctx context.Context, op auth.Principal, itemID uuid.UUID, title, category, content string) (uuid.UUID, error) {
+// AdoptMiningInput carries structured AIDE & CARE fields when promoting a mined gap item to KB.
+type AdoptMiningInput struct {
+	Title           string   `json:"title"`
+	Category        string   `json:"category"`
+	Content         string   `json:"content"`
+	DocKind         string   `json:"doc_kind"`
+	ReviewNote      string   `json:"review_note"`
+	EntityAliases   []string `json:"entity_aliases"`
+	ApplicableScope string   `json:"applicable_scope"`
+	LinkedTools     []string `json:"linked_tools"`
+}
+
+func principalReviewerLabel(op auth.Principal) string {
+	return cmp.Or(strings.TrimSpace(op.Name), strings.TrimSpace(op.Email), op.SubjectID.String())
+}
+
+// AdoptMiningItem publishes a mined visitor question as a verified knowledge base entry and records CARE review metadata.
+func (s *Service) AdoptMiningItem(ctx context.Context, op auth.Principal, itemID uuid.UUID, in AdoptMiningInput) (uuid.UUID, error) {
 	question, err := s.q.GetKnowledgeMiningQuestion(ctx, sqlc.GetKnowledgeMiningQuestionParams{
 		ID:          toPGUUID(itemID),
 		WorkspaceID: toPGUUID(op.WorkspaceID),
@@ -491,38 +511,76 @@ func (s *Service) AdoptMiningItem(ctx context.Context, op auth.Principal, itemID
 		return uuid.Nil, apperror.Internal("get mining item", err)
 	}
 
-	title = strings.TrimSpace(title)
+	title := strings.TrimSpace(in.Title)
 	if title == "" {
 		title = "常见问题解答：" + truncateRunes(question, 30)
 	}
-	category = strings.TrimSpace(category)
+	category := strings.TrimSpace(in.Category)
 	if category == "" {
 		category = "通用政策"
 	}
-	content = strings.TrimSpace(content)
+	content := strings.TrimSpace(in.Content)
 	if content == "" {
 		return uuid.Nil, apperror.BadRequest("empty_content", "knowledge answer content is required")
 	}
 
-	slug := "faq-" + itemID.String()[:8]
-	doc, err := s.knowledgeSvc.UpsertDocumentWithMeta(ctx, op, title, slug, content, category, "markdown")
+	docKind := strings.ToLower(strings.TrimSpace(in.DocKind))
+	switch docKind {
+	case knowledge.DocKindRule, knowledge.DocKindDocument, knowledge.DocKindFAQ:
+	default:
+		docKind = knowledge.DocKindFAQ
+	}
+
+	var similar []string
+	if docKind == knowledge.DocKindFAQ {
+		similar = []string{question}
+	}
+
+	reviewer := principalReviewerLabel(op)
+	prefix := "faq-"
+	switch docKind {
+	case knowledge.DocKindRule:
+		prefix = "rule-"
+	case knowledge.DocKindDocument:
+		prefix = "doc-"
+	}
+	slug := prefix + itemID.String()[:8]
+
+	doc, err := s.knowledgeSvc.UpsertDocumentFull(ctx, op, knowledge.UpsertDocumentInput{
+		Title:            title,
+		Slug:             slug,
+		Content:          content,
+		Category:         category,
+		FileType:         "markdown",
+		DocKind:          docKind,
+		SimilarQuestions: similar,
+		EntityAliases:    in.EntityAliases,
+		ApplicableScope:  in.ApplicableScope,
+		LinkedTools:      in.LinkedTools,
+		OwnerName:        reviewer,
+	})
 	if err != nil {
 		return uuid.Nil, err
 	}
 	docID := uuid.UUID(doc.ID.Bytes)
+	reviewNote := cmp.Or(strings.TrimSpace(in.ReviewNote), "Adopted from QA gap mining")
 	_ = s.q.MarkKnowledgeMiningAdopted(ctx, sqlc.MarkKnowledgeMiningAdoptedParams{
 		AdoptedDocID: toPGUUID(docID),
 		ID:           toPGUUID(itemID),
 		WorkspaceID:  toPGUUID(op.WorkspaceID),
+		ReviewNote:   reviewNote,
+		ReviewedBy:   reviewer,
 	})
 	return docID, nil
 }
 
-// IgnoreMiningItem marks a mined question as ignored.
-func (s *Service) IgnoreMiningItem(ctx context.Context, workspaceID, itemID uuid.UUID) error {
+// IgnoreMiningItem marks a mined question as ignored with optional CARE review reason.
+func (s *Service) IgnoreMiningItem(ctx context.Context, op auth.Principal, itemID uuid.UUID, reason string) error {
 	affected, err := s.q.MarkKnowledgeMiningIgnored(ctx, sqlc.MarkKnowledgeMiningIgnoredParams{
 		ID:          toPGUUID(itemID),
-		WorkspaceID: toPGUUID(workspaceID),
+		WorkspaceID: toPGUUID(op.WorkspaceID),
+		ReviewNote:  strings.TrimSpace(reason),
+		ReviewedBy:  principalReviewerLabel(op),
 	})
 	if err != nil {
 		return apperror.Internal("ignore mining item", err)

@@ -4,6 +4,7 @@ import type {
   SessionABDeltaReport,
   WOWServiceKPIReport,
 } from '@/lib/analyticsTypes'
+import type { KnowledgeGovernanceMeta, KnowledgeHitGovernance, KnowledgeMiningAudit } from '@/lib/knowledgeGovernance'
 
 export type ConversationStatus =
   | 'ai_handling'
@@ -339,13 +340,12 @@ export interface ToolExecutionRecord {
   created_at: string
 }
 
-export interface KnowledgeDoc {
+export interface KnowledgeDoc extends KnowledgeGovernanceMeta {
   id: string
   title: string
   slug: string
   category?: string
   file_type?: string
-  doc_kind?: 'document' | 'faq'
   similar_questions?: string[]
   hit_count?: number
   last_hit_at?: string | null
@@ -374,7 +374,7 @@ export interface KnowledgeRevision {
   created_at: string
 }
 
-export interface KnowledgeSearchHit {
+export interface KnowledgeSearchHit extends KnowledgeHitGovernance {
   chunk_id: string
   doc_id: string
   title: string
@@ -1016,7 +1016,7 @@ export interface QASummary {
   care_sampled_count?: number
 }
 
-export interface KnowledgeMiningItem {
+export interface KnowledgeMiningItem extends KnowledgeMiningAudit {
   id: string
   conversation_id?: string
   question: string

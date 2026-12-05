@@ -45,6 +45,10 @@ func (h *KnowledgeHandler) UpsertDoc(w http.ResponseWriter, r *http.Request) {
 		DocKind          string   `json:"doc_kind"`
 		SimilarQuestions []string `json:"similar_questions"`
 		ExpiresAt        string   `json:"expires_at"`
+		EntityAliases    []string `json:"entity_aliases"`
+		ApplicableScope  string   `json:"applicable_scope"`
+		LinkedTools      []string `json:"linked_tools"`
+		OwnerName        string   `json:"owner_name"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
@@ -71,6 +75,10 @@ func (h *KnowledgeHandler) UpsertDoc(w http.ResponseWriter, r *http.Request) {
 		DocKind:          req.DocKind,
 		SimilarQuestions: req.SimilarQuestions,
 		ExpiresAt:        expiresAt,
+		EntityAliases:    req.EntityAliases,
+		ApplicableScope:  req.ApplicableScope,
+		LinkedTools:      req.LinkedTools,
+		OwnerName:        req.OwnerName,
 	})
 	if err != nil {
 		apperror.WriteHTTP(w, err)

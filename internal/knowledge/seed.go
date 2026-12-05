@@ -9,17 +9,27 @@ import (
 )
 
 type seedPolicy struct {
-	slug     string
-	title    string
-	category string
-	content  string
+	slug            string
+	title           string
+	category        string
+	docKind         string
+	entityAliases   []string
+	applicableScope string
+	linkedTools     []string
+	ownerName       string
+	content         string
 }
 
 var defaultPolicies = []seedPolicy{
 	{
-		slug:     "7-day-return-policy",
-		title:    "七天无理由退换货政策",
-		category: "退换货政策",
+		slug:            "7-day-return-policy",
+		title:           "七天无理由退换货政策",
+		category:        "退换货政策",
+		docKind:         DocKindRule,
+		entityAliases:   []string{"七天无理由", "7天退货", "退款限额", "退货退款"},
+		applicableScope: "商城全部实物商品订单（定制与一次性密封礼盒除外）",
+		linkedTools:     []string{"query_order", "create_refund", "create_return"},
+		ownerName:       "售后服务组",
 		content: `## 适用范围
 自签收次日起 7 天内，商品完好、不影响二次销售（未拆封防伪标签、配件齐全），支持七天无理由退换货。
 
@@ -40,9 +50,14 @@ var defaultPolicies = []seedPolicy{
 退货申请审核通过后，系统会自动推送标准售后仓寄回地址，请勿使用到付件。`,
 	},
 	{
-		slug:     "damaged-item-claim-policy",
-		title:    "商品破损与少件理赔规则",
-		category: "理赔与补发",
+		slug:            "damaged-item-claim-policy",
+		title:           "商品破损与少件理赔规则",
+		category:        "理赔与补发",
+		docKind:         DocKindRule,
+		entityAliases:   []string{"破损", "少件", "漏发", "赔偿", "开箱视频"},
+		applicableScope: "签收后 48 小时内物流破损或少件争议",
+		linkedTools:     []string{"query_order", "query_shipping", "escalate_to_human"},
+		ownerName:       "风控与理赔组",
 		content: `## 破损与少件处理流程
 签收后 48 小时内如发现商品破损、漏发或少件，请保留外包装面单与商品破损照片。
 
@@ -122,9 +137,14 @@ var defaultPolicies = []seedPolicy{
 - 请提供订单号及降价页面完整截图（需包含商品规格与时间），差额在 50 元以内审核后 24 小时内到账，超过 50 元由人工坐席复核发放。`,
 	},
 	{
-		slug:     "account-channel-access-policy",
-		title:    "多端账号互通（App / 小程序）与未成年人保护规则",
-		category: "通用政策",
+		slug:            "account-channel-access-policy",
+		title:           "多端账号互通（App / 小程序）与未成年人保护规则",
+		category:        "通用政策",
+		docKind:         DocKindRule,
+		entityAliases:   []string{"未成年人", "误消费", "多端互通", "App与小程序"},
+		applicableScope: "全渠道账号互通及未成年人大额消费合规红线",
+		linkedTools:     []string{"escalate_to_human"},
+		ownerName:       "合规与风控组",
 		content: `## App 与小程序账号互通
 - 使用**同一绑定手机号**登录 App 与微信小程序，云仓寄存商品、订单记录、储值余额及优惠券实时互通同步。
 - 部分限时专享活动按渠道配置开放，如在某一端未看到对应专场，请核对当前登录端是否为活动指定端（App 端或小程序端）。
@@ -143,7 +163,18 @@ func (s *Service) SeedDefaultPolicies(ctx context.Context, workspaceID uuid.UUID
 		if existing[p.slug] {
 			continue
 		}
-		if _, err := s.upsertDocInternal(ctx, workspaceID, p.title, p.slug, p.content, "seed", p.category, "markdown", "system"); err != nil {
+		if _, err := s.upsertDocInternal(ctx, workspaceID, "seed", "system", UpsertDocumentInput{
+			Title:           p.title,
+			Slug:            p.slug,
+			Content:         p.content,
+			Category:        p.category,
+			FileType:        "markdown",
+			DocKind:         p.docKind,
+			EntityAliases:   p.entityAliases,
+			ApplicableScope: p.applicableScope,
+			LinkedTools:     p.linkedTools,
+			OwnerName:       p.ownerName,
+		}); err != nil {
 			return fmt.Errorf("seed policy %s: %w", p.slug, err)
 		}
 	}
@@ -155,12 +186,16 @@ func (s *Service) SeedDefaultPolicies(ctx context.Context, workspaceID uuid.UUID
 func (s *Service) SeedEnglishGlobalPolicies(ctx context.Context, workspaceID uuid.UUID) error {
 	existing := s.existingDocSlugs(ctx, workspaceID)
 	enPolicies := []struct {
-		title, slug, category, content string
+		title, slug, category, docKind, scope, content string
+		tools                                          []string
 	}{
 		{
 			title:    "7-Day Return & Refund Policy",
 			slug:     "en-return-refund-policy",
 			category: "Returns & Refunds",
+			docKind:  DocKindRule,
+			scope:    "Global Flagship physical storefront orders",
+			tools:    []string{"query_order", "create_refund", "create_return"},
 			content: `# 7-Day Return & Refund Policy
 
 1. **Eligibility**: Items may be returned within **7 calendar days** from the signed delivery timestamp if unused and in original packaging.
@@ -193,7 +228,17 @@ func (s *Service) SeedEnglishGlobalPolicies(ctx context.Context, workspaceID uui
 		if existing[p.slug] {
 			continue
 		}
-		if _, err := s.upsertDocInternal(ctx, workspaceID, p.title, p.slug, p.content, "seed", p.category, "markdown", "system"); err != nil {
+		if _, err := s.upsertDocInternal(ctx, workspaceID, "seed", "system", UpsertDocumentInput{
+			Title:           p.title,
+			Slug:            p.slug,
+			Content:         p.content,
+			Category:        p.category,
+			FileType:        "markdown",
+			DocKind:         p.docKind,
+			ApplicableScope: p.scope,
+			LinkedTools:     p.tools,
+			OwnerName:       "Global Support Ops",
+		}); err != nil {
 			return fmt.Errorf("seed english policy %s: %w", p.slug, err)
 		}
 	}

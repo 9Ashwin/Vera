@@ -1,3 +1,4 @@
+import type { AdoptMiningPayload, UpsertKnowledgeOptions } from '@/lib/knowledgeGovernance'
 import type {
   AGUIEvent,
   ApprovalRecord,
@@ -525,20 +526,12 @@ export const deskApi = {
     slug: string,
     content: string,
     category = '通用政策',
-    opts?: { doc_kind?: 'document' | 'faq'; similar_questions?: string[]; expires_at?: string },
+    opts?: UpsertKnowledgeOptions,
   ) =>
     requestJSON<KnowledgeDoc>('/api/v1/desk/knowledge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        title,
-        slug,
-        content,
-        category,
-        ...(opts?.doc_kind ? { doc_kind: opts.doc_kind } : {}),
-        ...(opts?.similar_questions ? { similar_questions: opts.similar_questions } : {}),
-        ...(opts?.expires_at ? { expires_at: opts.expires_at } : {}),
-      }),
+      body: JSON.stringify({ title, slug, content, category, ...opts }),
     }),
 
   importKnowledgeURL: (
@@ -1143,21 +1136,18 @@ export const deskApi = {
       { headers: { Authorization: `Bearer ${token}` } },
     ).then((r) => r.items ?? []),
 
-  adoptMiningItem: (
-    token: string,
-    itemId: string,
-    payload: { title: string; category: string; content: string },
-  ) =>
+  adoptMiningItem: (token: string, itemId: string, payload: AdoptMiningPayload) =>
     requestJSON<{ doc_id: string }>(`/api/v1/desk/knowledge/mining/${itemId}/adopt`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
     }),
 
-  ignoreMiningItem: (token: string, itemId: string) =>
+  ignoreMiningItem: (token: string, itemId: string, reason = '') =>
     requestJSON<{ status: string }>(`/api/v1/desk/knowledge/mining/${itemId}/ignore`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ reason }),
     }),
 
   listAPIToolGroups: (token: string) =>

@@ -296,8 +296,23 @@ func TestChunkMarkdownWithBreadcrumbsAndOverlap(t *testing.T) {
 
 func TestFormatRetrievedPoliciesAndFollowUpDisambiguation(t *testing.T) {
 	formatted := FormatRetrievedPolicies([]RetrievedPolicy{
-		{SourceName: "Return Policy", SourceLink: "/desk/knowledge/return", Text: "7-day return window"},
+		{
+			SourceName:      "Refund Redline",
+			SourceLink:      "/desk/knowledge/refund-redline",
+			DocKind:         DocKindRule,
+			ApplicableScope: "Orders > 500 RMB",
+			LinkedTools:     []string{"query_order", "create_refund"},
+			VersionNo:       2,
+			Text:            "Escalate high-value refunds to human approval.",
+		},
+		{SourceName: "Return Policy", SourceLink: "/desk/knowledge/return", DocKind: DocKindDocument, Text: "7-day return window"},
 	})
+	if !strings.Contains(formatted, "<mandatory_rule") || !strings.Contains(formatted, `version="v2"`) || !strings.Contains(formatted, `scope="Orders > 500 RMB"`) || !strings.Contains(formatted, `tools="query_order,create_refund"`) {
+		t.Fatalf("expected mandatory_rule tag with CARE/AIDE metadata, got:\n%s", formatted)
+	}
+	if strings.Index(formatted, "<mandatory_rule") > strings.Index(formatted, "<retrieved_policy") {
+		t.Fatalf("expected mandatory_rule emitted ahead of retrieved_policy, got:\n%s", formatted)
+	}
 	if !strings.Contains(formatted, "<retrieved_policy") || !strings.Contains(formatted, "</retrieved_policy>") {
 		t.Fatalf("expected XML structural framing around retrieved policies, got:\n%s", formatted)
 	}
@@ -356,12 +371,17 @@ func TestBuildIndexChunksFAQQuestionOnlyAndCategoryScope(t *testing.T) {
 		"这是很长的答案正文：若购买时含运费险则由保险公司赔付首重，其余场景按平台规则计算。",
 		"faq",
 		[]string{"退货运费谁出", "无理由退货包邮吗"},
+		[]string{"运费险", "邮费赔付"},
+		"国内商城实物订单",
 	)
 	if len(chunks) != 1 {
 		t.Fatalf("expected 1 question-only FAQ chunk, got %d", len(chunks))
 	}
 	if !strings.Contains(chunks[0], "Standard Question: 7天无理由退货由谁承担运费？") || !strings.Contains(chunks[0], "退货运费谁出") {
 		t.Fatalf("expected standard & similar questions in FAQ chunk, got %q", chunks[0])
+	}
+	if !strings.Contains(chunks[0], "Aliases: 运费险, 邮费赔付") || !strings.Contains(chunks[0], "Scope: 国内商城实物订单") {
+		t.Fatalf("expected AIDE aliases and scope in FAQ index chunk, got %q", chunks[0])
 	}
 	if strings.Contains(chunks[0], "这是很长的答案正文") {
 		t.Fatalf("FAQ index chunk must stay question-only without answer noise, got %q", chunks[0])
@@ -454,5 +474,29 @@ func (s *kbTestStubLLM) GenerateContent(_ context.Context, _ *model.LLMRequest, 
 			Content:      genai.NewContentFromText(s.answer, genai.RoleModel),
 			TurnComplete: true,
 		}, nil)
+	}
+}
+
+func TestAuthorityHierarchyAndRuleChunkIndexing(t *testing.T) {
+	ruleChunks := buildIndexChunks(
+		"高客单赔付红线",
+		"严禁未经审批承诺现金赔付。",
+		DocKindRule,
+		nil,
+		[]string{"赔付红线", "高额补偿"},
+		"全站实付超过 500 元订单",
+	)
+	if len(ruleChunks) != 1 || !strings.Contains(ruleChunks[0], "Aliases: 赔付红线, 高额补偿") || !strings.Contains(ruleChunks[0], "Scope: 全站实付超过 500 元订单") {
+		t.Fatalf("expected AIDE aliases & scope injected into rule chunk, got %+v", ruleChunks)
+	}
+
+	hits := []SearchHit{
+		{ChunkID: uuid.New(), DocID: uuid.New(), DocKind: DocKindDocument, Title: "常规退货流程", Content: "支持 7 天退货", Score: 9.8},
+		{ChunkID: uuid.New(), DocID: uuid.New(), DocKind: DocKindFAQ, Title: "运费谁承担", Content: "含运费险赔付首重", Score: 9.2},
+		{ChunkID: uuid.New(), DocID: uuid.New(), DocKind: DocKindRule, Title: "退款审批红线", Content: "超过 500 元必须人工审批", Score: 6.1},
+	}
+	ranked := applyAuthorityAndDiversity(hits, 2, defaultMMRLambda)
+	if len(ranked) != 2 || ranked[0].DocKind != DocKindRule || ranked[0].Title != "退款审批红线" {
+		t.Fatalf("expected mandatory rule promoted first despite lower raw score, got %+v", ranked)
 	}
 }

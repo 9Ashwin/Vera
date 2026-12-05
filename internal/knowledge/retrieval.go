@@ -80,7 +80,7 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 					telemetry.FinishChildObservation(rSpan, "fallback-to-rrf", nil)
 				}
 			}
-			diverse := SelectMMR(ranked, topK, defaultMMRLambda)
+			diverse := applyAuthorityAndDiversity(ranked, topK, defaultMMRLambda)
 			diverse = s.hydrateFAQAnswers(ctx, workspaceID, diverse)
 			diverse = s.expandShortDocumentChunks(ctx, workspaceID, diverse)
 			return diverse, nil
@@ -92,7 +92,7 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 	if err != nil {
 		return nil, err
 	}
-	fallbackHits = SelectMMR(fallbackHits, topK, defaultMMRLambda)
+	fallbackHits = applyAuthorityAndDiversity(fallbackHits, topK, defaultMMRLambda)
 	fallbackHits = s.hydrateFAQAnswers(ctx, workspaceID, fallbackHits)
 	fallbackHits = s.expandShortDocumentChunks(ctx, workspaceID, fallbackHits)
 	return fallbackHits, nil
@@ -139,7 +139,7 @@ func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query s
 	if len(categories) > 0 {
 		// sqlc:ignore ParadeDB ||| and pdb.score operators are not parsed by sqlc
 		rows, err = s.pool.Query(ctx, `
-			SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content, pdb.score(c.id)::float8
+			SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, d.applicable_scope, d.linked_tools, d.version_no, c.content, pdb.score(c.id)::float8
 			FROM knowledge_chunks c
 			JOIN knowledge_docs d ON d.id = c.doc_id
 			WHERE c.workspace_id = $1
@@ -152,7 +152,7 @@ func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query s
 	} else {
 		// sqlc:ignore ParadeDB ||| and pdb.score operators are not parsed by sqlc
 		rows, err = s.pool.Query(ctx, `
-			SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, c.content, pdb.score(c.id)::float8
+			SELECT c.id, c.doc_id, c.chunk_index, c.title, d.slug, d.category, d.doc_kind, d.applicable_scope, d.linked_tools, d.version_no, c.content, pdb.score(c.id)::float8
 			FROM knowledge_chunks c
 			JOIN knowledge_docs d ON d.id = c.doc_id
 			WHERE c.workspace_id = $1
@@ -170,12 +170,16 @@ func (s *Service) searchBM25(ctx context.Context, workspaceID uuid.UUID, query s
 	var hits []SearchHit
 	for rows.Next() {
 		var (
-			h        SearchHit
-			chunkIdx int32
+			h              SearchHit
+			chunkIdx       int32
+			linkedToolsRaw []byte
+			versionNo      int32
 		)
-		if scanErr := rows.Scan(&h.ChunkID, &h.DocID, &chunkIdx, &h.Title, &h.Slug, &h.Category, &h.DocKind, &h.Content, &h.Score); scanErr == nil {
+		if scanErr := rows.Scan(&h.ChunkID, &h.DocID, &chunkIdx, &h.Title, &h.Slug, &h.Category, &h.DocKind, &h.ApplicableScope, &linkedToolsRaw, &versionNo, &h.Content, &h.Score); scanErr == nil {
 			if h.Score >= 6.0 {
 				h.ChunkIndex = int(chunkIdx)
+				h.LinkedTools = parseJSONStringSlice(linkedToolsRaw)
+				h.VersionNo = int(versionNo)
 				h.MatchType = "keyword"
 				hits = append(hits, h)
 			}
@@ -209,16 +213,19 @@ func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query
 		for _, r := range rows {
 			if r.Sim >= 0.48 {
 				hits = append(hits, SearchHit{
-					ChunkID:    uuid.UUID(r.ID.Bytes),
-					DocID:      uuid.UUID(r.DocID.Bytes),
-					ChunkIndex: int(r.ChunkIndex),
-					Title:      r.Title,
-					Slug:       r.Slug,
-					Category:   r.Category,
-					DocKind:    r.DocKind,
-					Content:    r.Content,
-					Score:      r.Sim,
-					MatchType:  "semantic",
+					ChunkID:         uuid.UUID(r.ID.Bytes),
+					DocID:           uuid.UUID(r.DocID.Bytes),
+					ChunkIndex:      int(r.ChunkIndex),
+					Title:           r.Title,
+					Slug:            r.Slug,
+					Category:        r.Category,
+					DocKind:         r.DocKind,
+					ApplicableScope: r.ApplicableScope,
+					LinkedTools:     parseJSONStringSlice(r.LinkedTools),
+					VersionNo:       int(r.VersionNo),
+					Content:         r.Content,
+					Score:           r.Sim,
+					MatchType:       "semantic",
 				})
 			}
 		}
@@ -235,16 +242,19 @@ func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query
 	for _, r := range rows {
 		if r.Sim >= 0.48 {
 			hits = append(hits, SearchHit{
-				ChunkID:    uuid.UUID(r.ID.Bytes),
-				DocID:      uuid.UUID(r.DocID.Bytes),
-				ChunkIndex: int(r.ChunkIndex),
-				Title:      r.Title,
-				Slug:       r.Slug,
-				Category:   r.Category,
-				DocKind:    r.DocKind,
-				Content:    r.Content,
-				Score:      r.Sim,
-				MatchType:  "semantic",
+				ChunkID:         uuid.UUID(r.ID.Bytes),
+				DocID:           uuid.UUID(r.DocID.Bytes),
+				ChunkIndex:      int(r.ChunkIndex),
+				Title:           r.Title,
+				Slug:            r.Slug,
+				Category:        r.Category,
+				DocKind:         r.DocKind,
+				ApplicableScope: r.ApplicableScope,
+				LinkedTools:     parseJSONStringSlice(r.LinkedTools),
+				VersionNo:       int(r.VersionNo),
+				Content:         r.Content,
+				Score:           r.Sim,
+				MatchType:       "semantic",
 			})
 		}
 	}
@@ -282,7 +292,9 @@ func fuseRRF(bm25Hits, vecHits []SearchHit, topK int) []SearchHit {
 	for _, a := range byChunk {
 		h := a.hit
 		boost := 0.0
-		if h.DocKind == "faq" && (a.vecScore >= 0.72 || (a.hasBM25 && a.hasVec)) {
+		if h.DocKind == DocKindRule {
+			boost = 0.012
+		} else if h.DocKind == DocKindFAQ && (a.vecScore >= 0.72 || (a.hasBM25 && a.hasVec)) {
 			boost = 0.008
 		}
 		// Normalize RRF into a clear human-readable relevance score (roughly 0..10).
@@ -325,13 +337,17 @@ func (s *Service) searchBigramFallback(ctx context.Context, workspaceID uuid.UUI
 			continue
 		}
 		h := SearchHit{
-			ChunkID:    uuid.UUID(r.ID.Bytes),
-			DocID:      uuid.UUID(r.DocID.Bytes),
-			ChunkIndex: int(r.ChunkIndex),
-			Title:      r.Title,
-			Slug:       r.Slug,
-			Category:   r.Category,
-			Content:    r.Content,
+			ChunkID:         uuid.UUID(r.ID.Bytes),
+			DocID:           uuid.UUID(r.DocID.Bytes),
+			ChunkIndex:      int(r.ChunkIndex),
+			Title:           r.Title,
+			Slug:            r.Slug,
+			Category:        r.Category,
+			DocKind:         r.DocKind,
+			ApplicableScope: r.ApplicableScope,
+			LinkedTools:     parseJSONStringSlice(r.LinkedTools),
+			VersionNo:       int(r.VersionNo),
+			Content:         r.Content,
 		}
 		haystack := strings.ToLower(h.Title + "\n" + h.Content)
 		matches := 0
@@ -466,10 +482,22 @@ func normalizeCategoryFilter(categories []string) []string {
 	return out
 }
 
-// buildIndexChunks produces indexable chunks with heading breadcrumbs & sliding overlap
-// for documents, or question-only chunks for structured FAQs (full answers are hydrated on retrieval).
-func buildIndexChunks(title, content, docKind string, similarQuestions []string) []string {
-	if docKind == "faq" {
+// buildIndexChunks produces indexable chunks with AIDE alias/scope metadata and heading breadcrumbs
+// for rules/documents, or question-only chunks for structured FAQs (full answers are hydrated on retrieval).
+func buildIndexChunks(title, content, docKind string, similarQuestions, entityAliases []string, applicableScope string) []string {
+	aliases := cleanStringSlice(entityAliases)
+	scope := strings.TrimSpace(applicableScope)
+
+	var metaLines []string
+	if len(aliases) > 0 {
+		metaLines = append(metaLines, "Aliases: "+strings.Join(aliases, ", "))
+	}
+	if scope != "" {
+		metaLines = append(metaLines, "Scope: "+scope)
+	}
+	metaPrefix := strings.Join(metaLines, "\n")
+
+	if normalizeDocKind(docKind) == DocKindFAQ {
 		var sb strings.Builder
 		fmt.Fprintf(&sb, "Standard Question: %s\n", strings.TrimSpace(title))
 		if len(similarQuestions) > 0 {
@@ -480,9 +508,17 @@ func buildIndexChunks(title, content, docKind string, similarQuestions []string)
 				}
 			}
 		}
+		if metaPrefix != "" {
+			sb.WriteString(metaPrefix + "\n")
+		}
 		return chunkMarkdownWithBreadcrumbs(title, strings.TrimSpace(sb.String()))
 	}
-	return chunkMarkdownWithBreadcrumbs(title, content)
+
+	chunks := chunkMarkdownWithBreadcrumbs(title, content)
+	if metaPrefix != "" && len(chunks) > 0 {
+		chunks[0] = metaPrefix + "\n" + chunks[0]
+	}
+	return chunks
 }
 
 // chunkMarkdownWithBreadcrumbs splits Markdown into semantic chunks (~600 runes) while

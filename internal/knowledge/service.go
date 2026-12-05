@@ -19,16 +19,19 @@ import (
 
 // SearchHit represents a ranked policy chunk returned by Retriever.
 type SearchHit struct {
-	ChunkID    uuid.UUID `json:"chunk_id"`
-	DocID      uuid.UUID `json:"doc_id"`
-	ChunkIndex int       `json:"chunk_index,omitempty"`
-	Title      string    `json:"title"`
-	Slug       string    `json:"slug"`
-	Category   string    `json:"category,omitempty"`
-	DocKind    string    `json:"doc_kind,omitempty"` // document | faq
-	Content    string    `json:"content"`
-	Score      float64   `json:"score"`
-	MatchType  string    `json:"match_type,omitempty"` // hybrid | keyword | semantic | reranked
+	ChunkID         uuid.UUID `json:"chunk_id"`
+	DocID           uuid.UUID `json:"doc_id"`
+	ChunkIndex      int       `json:"chunk_index,omitempty"`
+	Title           string    `json:"title"`
+	Slug            string    `json:"slug"`
+	Category        string    `json:"category,omitempty"`
+	DocKind         string    `json:"doc_kind,omitempty"` // rule | document | faq
+	ApplicableScope string    `json:"applicable_scope,omitempty"`
+	LinkedTools     []string  `json:"linked_tools,omitempty"`
+	VersionNo       int       `json:"version_no,omitempty"`
+	Content         string    `json:"content"`
+	Score           float64   `json:"score"`
+	MatchType       string    `json:"match_type,omitempty"` // hybrid | keyword | semantic | reranked
 }
 
 // Retriever is the pluggable knowledge search interface (Hybrid BM25 + pgvector RRF + optional Cross-Encoder Rerank).
@@ -93,7 +96,14 @@ func (s *Service) ReindexWorkspace(ctx context.Context, actor auth.Principal) (R
 		}
 		var similarQuestions []string
 		_ = json.Unmarshal(doc.SimilarQuestions, &similarQuestions)
-		chunks := buildIndexChunks(doc.Title, doc.Content, doc.DocKind, similarQuestions)
+		chunks := buildIndexChunks(
+			doc.Title,
+			doc.Content,
+			doc.DocKind,
+			similarQuestions,
+			parseJSONStringSlice(doc.EntityAliases),
+			doc.ApplicableScope,
+		)
 		for i, chunk := range chunks {
 			vec := s.embedder.Embed(ctx, doc.Title+"\n"+chunk)
 			if _, err := s.queries.InsertKnowledgeChunk(ctx, sqlc.InsertKnowledgeChunkParams{
@@ -123,16 +133,20 @@ func (s *Service) ReindexWorkspace(ctx context.Context, actor auth.Principal) (R
 	return res, nil
 }
 
-// UpsertDocumentInput carries structured metadata for creating/updating either a Policy Document or a Structured FAQ.
+// UpsertDocumentInput carries structured metadata for creating/updating a Mandatory Rule, Policy Document, or Structured FAQ.
 type UpsertDocumentInput struct {
 	Title            string
 	Slug             string
 	Content          string
 	Category         string
 	FileType         string
-	DocKind          string     // document | faq
-	SimilarQuestions []string   // optional alternative phrasings for FAQ recall
+	DocKind          string     // rule | document | faq
+	SimilarQuestions []string   // optional alternative phrasings for FAQ/rule recall
 	ExpiresAt        *time.Time // optional expiration timestamp
+	EntityAliases    []string   // Meituan AIDE: aliases/synonyms for retrieval normalization
+	ApplicableScope  string     // Meituan AIDE: explicit applicability boundary
+	LinkedTools      []string   // Meituan AIDE: bound verification/action tools
+	OwnerName        string     // Meituan CARE: documented owner
 }
 
 // UpsertDocument creates or updates a knowledge document with default metadata.
@@ -142,93 +156,125 @@ func (s *Service) UpsertDocument(ctx context.Context, actor auth.Principal, titl
 
 // UpsertDocumentWithMeta creates or updates a knowledge document, stores a revision, re-chunks & embeds it, and audits.
 func (s *Service) UpsertDocumentWithMeta(ctx context.Context, actor auth.Principal, title, slug, content, category, fileType string) (sqlc.KnowledgeDoc, error) {
-	return s.UpsertDocumentFull(ctx, actor, UpsertDocumentInput{
+	in := UpsertDocumentInput{
 		Title:    title,
 		Slug:     slug,
 		Content:  content,
 		Category: category,
 		FileType: fileType,
-		DocKind:  "document",
-	})
+		DocKind:  DocKindDocument,
+	}
+	if s.queries != nil && strings.TrimSpace(slug) != "" {
+		if existing, err := s.queries.GetKnowledgeDocBySlug(ctx, sqlc.GetKnowledgeDocBySlugParams{
+			WorkspaceID: pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
+			Slug:        strings.TrimSpace(slug),
+		}); err == nil {
+			in.DocKind = existing.DocKind
+			in.SimilarQuestions = parseJSONStringSlice(existing.SimilarQuestions)
+			in.EntityAliases = parseJSONStringSlice(existing.EntityAliases)
+			in.ApplicableScope = existing.ApplicableScope
+			in.LinkedTools = parseJSONStringSlice(existing.LinkedTools)
+			in.OwnerName = existing.OwnerName
+			if existing.ExpiresAt.Valid {
+				t := existing.ExpiresAt.Time
+				in.ExpiresAt = &t
+			}
+		}
+	}
+	return s.UpsertDocumentFull(ctx, actor, in)
 }
 
-// UpsertDocumentFull creates or updates a Policy Document or Structured FAQ with optional expiry & similar questions.
+// UpsertDocumentFull creates or updates a Mandatory Rule, Policy Document, or Structured FAQ with governance metadata.
 func (s *Service) UpsertDocumentFull(ctx context.Context, actor auth.Principal, in UpsertDocumentInput) (sqlc.KnowledgeDoc, error) {
 	title := strings.TrimSpace(in.Title)
 	content := strings.TrimSpace(in.Content)
 	if title == "" || content == "" {
 		return sqlc.KnowledgeDoc{}, apperror.BadRequest("invalid_input", "title and content are required")
 	}
+	docKind := normalizeDocKind(in.DocKind)
 	slug := strings.TrimSpace(in.Slug)
 	if slug == "" {
 		prefix := "doc-"
-		if strings.EqualFold(strings.TrimSpace(in.DocKind), "faq") {
+		switch docKind {
+		case DocKindRule:
+			prefix = "rule-"
+		case DocKindFAQ:
 			prefix = "faq-"
 		}
 		slug = prefix + uuid.NewString()[:8]
 	}
-	category := cmp.Or(strings.TrimSpace(in.Category), "通用政策")
-	fileType := cmp.Or(strings.TrimSpace(in.FileType), "markdown")
-	docKind := "document"
-	if strings.EqualFold(strings.TrimSpace(in.DocKind), "faq") {
-		docKind = "faq"
-	}
-	cleanedSimilar := make([]string, 0, len(in.SimilarQuestions))
-	for _, sq := range in.SimilarQuestions {
-		if trimmed := strings.TrimSpace(sq); trimmed != "" {
-			cleanedSimilar = append(cleanedSimilar, trimmed)
-		}
-	}
+	in.Title = title
+	in.Slug = slug
+	in.Content = content
+	in.Category = cmp.Or(strings.TrimSpace(in.Category), "通用政策")
+	in.FileType = cmp.Or(strings.TrimSpace(in.FileType), "markdown")
+	in.DocKind = docKind
+	in.SimilarQuestions = cleanStringSlice(in.SimilarQuestions)
+	in.EntityAliases = cleanStringSlice(in.EntityAliases)
+	in.ApplicableScope = strings.TrimSpace(in.ApplicableScope)
+	in.LinkedTools = cleanStringSlice(in.LinkedTools)
+	in.OwnerName = strings.TrimSpace(in.OwnerName)
 
-	doc, err := s.upsertDocFullInternal(ctx, actor.WorkspaceID, title, slug, content, "manual", category, fileType, docKind, cleanedSimilar, in.ExpiresAt, actor.SubjectID.String())
+	doc, err := s.upsertDocFullInternal(ctx, actor.WorkspaceID, "manual", actor.SubjectID.String(), in)
 	if err != nil {
 		return sqlc.KnowledgeDoc{}, err
 	}
 	if s.authSvc != nil {
 		_ = s.authSvc.RecordAudit(ctx, actor.WorkspaceID, string(actor.Kind), actor.SubjectID.String(), "knowledge.upsert", "knowledge_doc", uuid.UUID(doc.ID.Bytes).String(), map[string]any{
-			"title":     doc.Title,
-			"slug":      doc.Slug,
-			"category":  doc.Category,
-			"file_type": doc.FileType,
-			"doc_kind":  doc.DocKind,
+			"title":      doc.Title,
+			"slug":       doc.Slug,
+			"category":   doc.Category,
+			"file_type":  doc.FileType,
+			"doc_kind":   doc.DocKind,
+			"version_no": doc.VersionNo,
+			"owner_name": doc.OwnerName,
 		})
 	}
 	return doc, nil
 }
 
-func (s *Service) upsertDocInternal(ctx context.Context, workspaceID uuid.UUID, title, slug, content, source, category, fileType, savedBy string) (sqlc.KnowledgeDoc, error) {
-	return s.upsertDocFullInternal(ctx, workspaceID, title, slug, content, source, category, fileType, "document", nil, nil, savedBy)
+func (s *Service) upsertDocInternal(ctx context.Context, workspaceID uuid.UUID, source, savedBy string, in UpsertDocumentInput) (sqlc.KnowledgeDoc, error) {
+	in.Title = strings.TrimSpace(in.Title)
+	in.Slug = strings.TrimSpace(in.Slug)
+	in.Content = strings.TrimSpace(in.Content)
+	in.Category = cmp.Or(strings.TrimSpace(in.Category), "通用政策")
+	in.FileType = cmp.Or(strings.TrimSpace(in.FileType), "markdown")
+	in.DocKind = normalizeDocKind(in.DocKind)
+	in.SimilarQuestions = cleanStringSlice(in.SimilarQuestions)
+	in.EntityAliases = cleanStringSlice(in.EntityAliases)
+	in.ApplicableScope = strings.TrimSpace(in.ApplicableScope)
+	in.LinkedTools = cleanStringSlice(in.LinkedTools)
+	in.OwnerName = strings.TrimSpace(in.OwnerName)
+	return s.upsertDocFullInternal(ctx, workspaceID, source, savedBy, in)
 }
 
 func (s *Service) upsertDocFullInternal(
 	ctx context.Context,
 	workspaceID uuid.UUID,
-	title, slug, content, source, category, fileType, docKind string,
-	similarQuestions []string,
-	expiresAt *time.Time,
-	savedBy string,
+	source, savedBy string,
+	in UpsertDocumentInput,
 ) (sqlc.KnowledgeDoc, error) {
 	wsUUID := pgtype.UUID{Bytes: workspaceID, Valid: true}
-	if similarQuestions == nil {
-		similarQuestions = []string{}
-	}
-	similarJSON, _ := json.Marshal(similarQuestions)
 	var expTS pgtype.Timestamptz
-	if expiresAt != nil && !expiresAt.IsZero() {
-		expTS = pgtype.Timestamptz{Time: expiresAt.UTC(), Valid: true}
+	if in.ExpiresAt != nil && !in.ExpiresAt.IsZero() {
+		expTS = pgtype.Timestamptz{Time: in.ExpiresAt.UTC(), Valid: true}
 	}
 
 	doc, err := s.queries.UpsertKnowledgeDoc(ctx, sqlc.UpsertKnowledgeDocParams{
 		WorkspaceID:      wsUUID,
-		Title:            title,
-		Slug:             slug,
-		Content:          content,
+		Title:            in.Title,
+		Slug:             in.Slug,
+		Content:          in.Content,
 		Source:           source,
-		Category:         cmp.Or(category, "通用政策"),
-		FileType:         cmp.Or(fileType, "markdown"),
-		DocKind:          cmp.Or(docKind, "document"),
-		SimilarQuestions: similarJSON,
+		Category:         cmp.Or(in.Category, "通用政策"),
+		FileType:         cmp.Or(in.FileType, "markdown"),
+		DocKind:          normalizeDocKind(in.DocKind),
+		SimilarQuestions: marshalJSONStringSlice(in.SimilarQuestions),
 		ExpiresAt:        expTS,
+		EntityAliases:    marshalJSONStringSlice(in.EntityAliases),
+		ApplicableScope:  in.ApplicableScope,
+		LinkedTools:      marshalJSONStringSlice(in.LinkedTools),
+		OwnerName:        in.OwnerName,
 	})
 	if err != nil {
 		return sqlc.KnowledgeDoc{}, apperror.Internal("upsert knowledge doc", err)
@@ -249,14 +295,14 @@ func (s *Service) upsertDocFullInternal(
 		return sqlc.KnowledgeDoc{}, apperror.Internal("clear old chunks", err)
 	}
 
-	chunks := buildIndexChunks(title, content, docKind, similarQuestions)
+	chunks := buildIndexChunks(doc.Title, doc.Content, doc.DocKind, in.SimilarQuestions, in.EntityAliases, in.ApplicableScope)
 	for i, chunk := range chunks {
-		vec := s.embedder.Embed(ctx, title+"\n"+chunk)
+		vec := s.embedder.Embed(ctx, doc.Title+"\n"+chunk)
 		if _, err := s.queries.InsertKnowledgeChunk(ctx, sqlc.InsertKnowledgeChunkParams{
 			WorkspaceID: wsUUID,
 			DocID:       doc.ID,
 			ChunkIndex:  int32(i),
-			Title:       title,
+			Title:       doc.Title,
 			Content:     chunk,
 			Embedding:   vec,
 		}); err != nil {
