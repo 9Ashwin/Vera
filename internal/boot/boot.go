@@ -200,9 +200,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}
 
 	attachSvc := attachments.NewService(queries, cfg.UploadDir, attachments.VisionConfig{
-		BaseURL: cfg.LLMBaseURL,
-		APIKey:  cfg.LLMAPIKey,
-		Model:   cfg.LLMVisionModel,
+		BaseURL: cfg.LLMBaseURL, APIKey: cfg.LLMAPIKey, Model: cfg.LLMVisionModel, DisableThinking: cfg.LLMDisableThinking,
 	})
 	memorySvc := memory.NewService(queries)
 	memorySvc.SetPool(pool)
@@ -599,16 +597,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		RunRegistry:   runRegistry,
 	})
 	chatHandler := handlers.NewChatHandler(handlers.ChatHandlerConfig{
-		ConvSvc:         convSvc,
-		HandoffSvc:      handoffSvc,
-		Broker:          broker,
-		SettingsSvc:     settingsSvc,
-		OpsProSvc:       opsProSvc,
-		AutomationSvc:   automationSvc,
-		AuthSvc:         authSvc,
-		Queries:         queries,
-		SandboxMaxTurns: cfg.SandboxMaxAITurns,
-		TurnOrch:        turnOrch,
+		ConvSvc: convSvc, HandoffSvc: handoffSvc, Broker: broker, SettingsSvc: settingsSvc,
+		OpsProSvc: opsProSvc, AutomationSvc: automationSvc, AuthSvc: authSvc, AttachSvc: attachSvc,
+		Queries: queries, SandboxMaxTurns: cfg.SandboxMaxAITurns, TurnOrch: turnOrch,
 	})
 	approvalHandler := handlers.NewApprovalHandler(approvalSvc, ledgerSvc, convSvc)
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)

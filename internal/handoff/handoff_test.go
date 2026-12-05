@@ -68,6 +68,29 @@ func TestSendOperatorReplyValidation(t *testing.T) {
 	if !ok || appErr.Code != "empty_message" {
 		t.Fatalf("expected apperror empty_message, got %v", err)
 	}
+
+	// Image-only operator reply passes validation and populates metadata attachments.
+	att := ReplyAttachment{
+		ID:        uuid.NewString(),
+		Filename:  "voucher.png",
+		MimeType:  "image/png",
+		SizeBytes: 512,
+		URL:       "/api/v1/attachments/test",
+	}
+	_, imgErr := svc.SendOperatorReplyWithAttachments(context.Background(), auth.Principal{
+		Kind:        auth.PrincipalOperator,
+		WorkspaceID: uuid.New(),
+		SubjectID:   uuid.New(),
+		Role:        auth.RoleOperator,
+	}, uuid.New(), "   ", "public", []ReplyAttachment{att})
+	if appErr2, ok2 := errors.AsType[*apperror.Error](imgErr); ok2 && appErr2.Code == "empty_message" {
+		t.Fatalf("expected image-only operator reply to pass empty_message validation, got %v", imgErr)
+	}
+	meta := buildOperatorReplyMetadata("public", "Alice", []ReplyAttachment{att})
+	gotAtts, _ := meta["attachments"].([]ReplyAttachment)
+	if len(gotAtts) != 1 || gotAtts[0].Filename != "voucher.png" {
+		t.Fatalf("expected metadata attachments preserved, got %+v", meta)
+	}
 }
 
 type scriptedHandoffLLM struct {

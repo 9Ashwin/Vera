@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
 import { Lock, Scissors } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { replyDeskWithAttachments, uploadDeskAttachment } from '@/lib/attachmentsApi'
+import { revokePendingLocalImages } from '@/lib/imageFiles'
+import { usePendingLocalImages } from '@/hooks/usePendingLocalImages'
 import { useI18n } from '@/i18n'
 import { useDeskPreferences } from '@/lib/prefs'
 import type {
@@ -83,6 +86,13 @@ export function DeskWorkbenchPage() {
   const [ticketNotice, setTicketNotice] = useState<string | null>(null)
   const [composer, setComposer] = useState('')
   const [visibility, setVisibility] = useState<'public' | 'internal'>('public')
+  const {
+    pendingImages,
+    setPendingImages,
+    addPendingImages,
+    removePendingImage,
+    clearPendingImages,
+  } = usePendingLocalImages()
   const [busy, setBusy] = useState(false)
   const [memories, setMemories] = useState<VisitorMemory[]>([])
   const [pendingMemories, setPendingMemories] = useState<VisitorMemory[]>([])
@@ -251,8 +261,9 @@ export function DeskWorkbenchPage() {
   useEffect(() => {
     setAssist(null)
     setTicketNotice(null)
+    clearPendingImages()
     if (activeId) void refreshDetail(activeId)
-  }, [activeId, refreshDetail])
+  }, [activeId, clearPendingImages, refreshDetail])
 
   // Subscribe to workspace real-time SSE stream.
   useEffect(() => {
@@ -266,12 +277,25 @@ export function DeskWorkbenchPage() {
   }, [token, activeId, refreshList, refreshDetail])
 
   const handleReply = async () => {
-    if (!activeId || !composer.trim() || busy) return
+    const trimmed = composer.trim()
+    const localImages = pendingImages
+    if (!activeId || (!trimmed && localImages.length === 0) || busy) return
     setBusy(true)
+    setTicketNotice(null)
     try {
-      await deskApi.reply(token, activeId, composer.trim(), visibility)
+      let uploadedAtts: UploadedAttachment[] | undefined
+      if (localImages.length > 0) {
+        uploadedAtts = await Promise.all(
+          localImages.map((img) => uploadDeskAttachment(token, img.file, activeId)),
+        )
+      }
+      await replyDeskWithAttachments(token, activeId, trimmed, visibility, uploadedAtts)
       setComposer('')
+      setPendingImages([])
+      revokePendingLocalImages(localImages)
       await refreshDetail(activeId)
+    } catch (e: unknown) {
+      setTicketNotice(e instanceof Error ? e.message : t('visitor.uploadFailedNotice'))
     } finally {
       setBusy(false)
     }
@@ -503,6 +527,9 @@ export function DeskWorkbenchPage() {
                     }
 
                     if (isOperator) {
+                      const opAtts = Array.isArray(m.metadata?.attachments)
+                        ? (m.metadata.attachments as UploadedAttachment[])
+                        : []
                       return (
                         <div key={m.id} className="space-y-4">
                           {dayDividerEl}
@@ -512,7 +539,25 @@ export function DeskWorkbenchPage() {
                                 {profile?.name || '人工坐席'}
                               </div>
                               <div className="inline-block rounded-2xl rounded-tr-sm border border-[var(--primary)]/20 bg-[var(--primary)]/10 px-4 py-2.5 text-left text-[14px] leading-relaxed text-[var(--foreground)]">
-                                <MarkdownBody content={m.content} />
+                                {opAtts.length > 0 && (
+                                  <div className={cn('flex flex-wrap gap-1.5', m.content.trim() !== '' && 'mb-2')}>
+                                    {opAtts.map((att) => (
+                                      <button
+                                        key={att.id}
+                                        type="button"
+                                        onClick={() => setLightboxUrl(att.url)}
+                                        className="cursor-pointer overflow-hidden rounded-xl ring-1 ring-[var(--border)]"
+                                      >
+                                        <img
+                                          src={att.url}
+                                          alt={att.filename}
+                                          className="h-24 w-24 object-cover transition-transform hover:scale-105"
+                                        />
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                                {m.content.trim() !== '' && <MarkdownBody content={m.content} />}
                               </div>
                               <MessageMetaBar text={m.content} createdAt={m.created_at} align="right" />
                             </div>
@@ -578,6 +623,11 @@ export function DeskWorkbenchPage() {
               onChangeComposer={setComposer}
               visibility={visibility}
               onChangeVisibility={setVisibility}
+              pendingImages={pendingImages}
+              onAddImages={addPendingImages}
+              onRemoveImage={removePendingImage}
+              onPreviewImage={setLightboxUrl}
+              onNotice={setTicketNotice}
               busy={busy}
               onReply={() => void handleReply()}
             />

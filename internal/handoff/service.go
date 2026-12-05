@@ -1,6 +1,7 @@
 package handoff
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -283,11 +284,29 @@ func (s *Service) Claim(ctx context.Context, op auth.Principal, convID uuid.UUID
 	return conv, nil
 }
 
+// ReplyAttachment represents an image attached to an Operator reply.
+type ReplyAttachment struct {
+	ID           string `json:"id"`
+	Filename     string `json:"filename"`
+	MimeType     string `json:"mime_type"`
+	SizeBytes    int64  `json:"size_bytes"`
+	URL          string `json:"url"`
+	AnalysisText string `json:"analysis_text,omitempty"`
+}
+
 // SendOperatorReply persists either a public Operator reply or a private internal note (never broadcast to Visitors).
 func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, convID uuid.UUID, content, visibility string) (sqlc.Message, error) {
+	return s.SendOperatorReplyWithAttachments(ctx, op, convID, content, visibility, nil)
+}
+
+// SendOperatorReplyWithAttachments persists a public Operator reply or internal note with optional image attachments.
+func (s *Service) SendOperatorReplyWithAttachments(ctx context.Context, op auth.Principal, convID uuid.UUID, content, visibility string, attachments []ReplyAttachment) (sqlc.Message, error) {
 	content = strings.TrimSpace(content)
-	if content == "" {
+	if content == "" && len(attachments) == 0 {
 		return sqlc.Message{}, apperror.BadRequest("empty_message", "reply content is required")
+	}
+	if s.convSvc == nil {
+		return sqlc.Message{}, apperror.Internal("conversation service unavailable", nil)
 	}
 	existing, err := s.convSvc.Get(ctx, op.WorkspaceID, convID)
 	if err != nil {
@@ -326,10 +345,8 @@ func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, conv
 	if visibility == "internal" {
 		role = "system"
 	}
-	msg, err := s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, role, op.SubjectID.String(), content, map[string]any{
-		"visibility":    visibility,
-		"operator_name": opName,
-	})
+	meta := buildOperatorReplyMetadata(visibility, opName, attachments)
+	msg, err := s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, role, op.SubjectID.String(), content, meta)
 	if err != nil {
 		return sqlc.Message{}, err
 	}
@@ -341,6 +358,9 @@ func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, conv
 		"operator_name": opName,
 		"content":       content,
 		"created_at":    msg.CreatedAt.Time,
+	}
+	if len(attachments) > 0 {
+		payload["attachments"] = attachments
 	}
 	if s.broker != nil {
 		_ = s.broker.PublishWorkspace(ctx, op.WorkspaceID, realtime.Event{
@@ -356,13 +376,25 @@ func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, conv
 		}
 	}
 	if visibility == "public" && s.onOperatorReply != nil {
+		pushContent := cmp.Or(content, "[图片]")
 		go func() {
 			pushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			s.onOperatorReply(pushCtx, op.WorkspaceID, convID, opName, content)
+			s.onOperatorReply(pushCtx, op.WorkspaceID, convID, opName, pushContent)
 		}()
 	}
 	return msg, nil
+}
+
+func buildOperatorReplyMetadata(visibility, opName string, attachments []ReplyAttachment) map[string]any {
+	meta := map[string]any{
+		"visibility":    visibility,
+		"operator_name": opName,
+	}
+	if len(attachments) > 0 {
+		meta["attachments"] = attachments
+	}
+	return meta
 }
 
 // ReturnToAI hands Conversation ownership back from Operator to the AI Assistant.

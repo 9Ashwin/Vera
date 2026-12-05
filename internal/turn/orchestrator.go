@@ -77,6 +77,7 @@ type Request struct {
 	QueueBurstOnLockContention  bool
 	DebounceMs                  int
 	OnVisitorPersisted          func(msg sqlc.Message, runID string)
+	PreparePrompt               func(ctx context.Context, emit func(assistant.AGUIEvent)) (string, error)
 }
 
 // Result summarizes the outcome of an orchestrated visitor turn.
@@ -388,6 +389,12 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 			customInstructions += "\n\n" + extra
 		} else {
 			customInstructions = extra
+		}
+	}
+
+	if req.PreparePrompt != nil {
+		if prepared, pErr := req.PreparePrompt(runCtx, emit); pErr == nil && strings.TrimSpace(prepared) != "" {
+			promptText = prepared
 		}
 	}
 

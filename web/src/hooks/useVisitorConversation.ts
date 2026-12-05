@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MessageKey, TranslationParams } from '@/i18n'
 import { visitorApi } from '@/lib/api'
 import { useTurnStream } from '@/hooks/useTurnStream'
+import { usePendingLocalImages } from '@/hooks/usePendingLocalImages'
 import type {
   ApprovalRecord,
   ChatMessage,
@@ -12,6 +13,10 @@ import type {
   UploadedAttachment,
   VisitorQueueStatus,
 } from '@/lib/types'
+import {
+  pendingToOptimisticAttachments,
+  revokePendingLocalImages,
+} from '@/lib/imageFiles'
 
 interface UseVisitorConversationOptions {
   embedMode: boolean
@@ -38,7 +43,13 @@ export function useVisitorConversation({
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
   const [proactive, setProactive] = useState<ProactivePromptsResponse | null>(null)
   const [input, setInput] = useState('')
-  const [pendingImages, setPendingImages] = useState<UploadedAttachment[]>([])
+  const {
+    pendingImages,
+    setPendingImages,
+    addPendingImages,
+    removePendingImage,
+    clearPendingImages,
+  } = usePendingLocalImages()
   const [notice, setNotice] = useState<string | null>(null)
   const [csatOpen, setCsatOpen] = useState(false)
   const [csatScore, setCsatScore] = useState(5)
@@ -123,7 +134,7 @@ export function useVisitorConversation({
       setLiveOperatorName('')
       setToken(tok)
       setVisitor(vis)
-      setPendingImages([])
+      clearPendingImages()
       setCsatSubmitted(false)
       const [convs, pro] = await Promise.all([
         visitorApi.listConversations(tok),
@@ -142,7 +153,7 @@ export function useVisitorConversation({
         await onSyncOrdersRef.current(tok)
       }
     },
-    [embedMode, loadConversation],
+    [clearPendingImages, embedMode, loadConversation],
   )
 
   useEffect(() => {
@@ -205,17 +216,17 @@ export function useVisitorConversation({
     setActiveConv(created)
     setMessages([])
     setApprovals([])
-    setPendingImages([])
+    clearPendingImages()
     setCsatSubmitted(false)
     return created
-  }, [embedMode, token])
+  }, [clearPendingImages, embedMode, token])
 
   const handleSend = useCallback(
     async (textOverride?: string, cardOverride?: OrderCard, convOverride?: Conversation) => {
       const targetConv = convOverride ?? activeConv
       const text = (textOverride ?? input).trim()
-      const atts = pendingImages
-      if ((!text && !cardOverride && atts.length === 0) || !token || !targetConv) return
+      const localImages = textOverride === undefined ? pendingImages : []
+      if ((!text && !cardOverride && localImages.length === 0) || !token || !targetConv) return
 
       const content =
         text ||
@@ -224,30 +235,60 @@ export function useVisitorConversation({
               orderId: cardOverride.order_id,
               itemName: cardOverride.item_name,
             })
-          : t('visitor.defaultAttachmentPrompt', { count: atts.length }))
+          : t('visitor.defaultAttachmentPrompt', { count: localImages.length }))
 
-      setInput('')
-      setPendingImages([])
+      if (textOverride === undefined) {
+        setInput('')
+        setPendingImages([])
+      }
       setNotice(null)
 
+      const tempId = `temp-${Date.now()}`
+      const optimisticAtts =
+        localImages.length > 0 ? pendingToOptimisticAttachments(localImages) : []
       const optimisticMsg: ChatMessage = {
-        id: `temp-${Date.now()}`,
+        id: tempId,
         conversation_id: targetConv.id,
         role: 'visitor',
         sender_id: visitor?.subject_id ?? '',
         content,
         metadata: {
           ...(cardOverride ? { card: cardOverride } : {}),
-          ...(atts.length > 0 ? { attachments: atts } : {}),
+          ...(optimisticAtts.length > 0 ? { attachments: optimisticAtts } : {}),
         },
         created_at: new Date().toISOString(),
       }
       setMessages((prev) => [...prev, optimisticMsg])
       scrollToBottom()
 
+      let uploadedAtts: UploadedAttachment[] | undefined
+      if (localImages.length > 0) {
+        try {
+          uploadedAtts = await Promise.all(
+            localImages.map((img) => visitorApi.uploadAttachment(token, img.file, targetConv.id)),
+          )
+        } catch (err: unknown) {
+          setMessages((prev) => prev.filter((m) => m.id !== tempId))
+          if (textOverride === undefined) {
+            setPendingImages((cur) => [...localImages, ...cur])
+            if (text) setInput((cur) => cur || text)
+          }
+          setNotice(err instanceof Error ? err.message : t('visitor.uploadFailedNotice'))
+          return
+        }
+      }
+
       await stream.startTurn({
         transport: (onEvent, signal) =>
-          visitorApi.streamMessage(token, targetConv.id, content, onEvent, cardOverride, atts, signal),
+          visitorApi.streamMessage(
+            token,
+            targetConv.id,
+            content,
+            onEvent,
+            cardOverride,
+            uploadedAtts,
+            signal,
+          ),
         onDelta: () => scrollToBottom(),
         onHandoffCreated: (payload) => {
           setActiveConv((prev) =>
@@ -264,6 +305,7 @@ export function useVisitorConversation({
         onError: (err) => setNotice(err instanceof Error ? err.message : t('visitor.sendFailedNotice')),
         onComplete: async () => {
           await loadConversation(token, targetConv.id)
+          revokePendingLocalImages(localImages)
           if (!embedMode) {
             await onSyncOrdersRef.current(token)
           }
@@ -278,6 +320,7 @@ export function useVisitorConversation({
       pendingImages,
       postToHost,
       scrollToBottom,
+      setPendingImages,
       stream,
       t,
       token,
@@ -417,7 +460,8 @@ export function useVisitorConversation({
     input,
     setInput,
     pendingImages,
-    setPendingImages,
+    addPendingImages,
+    removePendingImage,
     notice,
     setNotice,
     stream,

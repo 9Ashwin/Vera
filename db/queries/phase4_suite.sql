@@ -14,6 +14,11 @@ SELECT id, workspace_id, conversation_id, uploader_type, uploader_id,
 FROM attachments
 WHERE id = $1;
 
+-- name: UpdateAttachmentAnalysis :exec
+UPDATE attachments
+SET analysis_text = $2
+WHERE id = $1 AND workspace_id = $3;
+
 -- name: UpsertWorkspaceSettings :one
 INSERT INTO workspace_settings (
     workspace_id, brand_name, primary_color, welcome_message, quick_prompts,

@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/attachments"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/automation"
 	"github.com/9Ashwin/vera/internal/conversation"
@@ -33,6 +36,7 @@ type ChatHandlerConfig struct {
 	OpsProSvc       *opspro.Service
 	AutomationSvc   *automation.Service
 	AuthSvc         *auth.Service
+	AttachSvc       *attachments.Service
 	Queries         *sqlc.Queries
 	SandboxMaxTurns int
 	TurnOrch        *turn.Orchestrator
@@ -47,6 +51,7 @@ type ChatHandler struct {
 	opsProSvc       *opspro.Service
 	automationSvc   *automation.Service
 	authSvc         *auth.Service
+	attachSvc       *attachments.Service
 	sandboxMaxTurns int
 	queries         *sqlc.Queries
 	turnOrch        *turn.Orchestrator
@@ -62,6 +67,7 @@ func NewChatHandler(cfg ChatHandlerConfig) *ChatHandler {
 		opsProSvc:       cfg.OpsProSvc,
 		automationSvc:   cfg.AutomationSvc,
 		authSvc:         cfg.AuthSvc,
+		attachSvc:       cfg.AttachSvc,
 		sandboxMaxTurns: cfg.SandboxMaxTurns,
 		queries:         cfg.Queries,
 		turnOrch:        cfg.TurnOrch,
@@ -345,16 +351,77 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		metaArg = visitorMeta
 	}
 
-	// Enrich prompt with vision analysis from any uploaded image attachments.
-	promptText := req.Content
+	// Build prompt enrichment & turn-time vision inspection so image uploads stay non-blocking.
+	promptText := buildAttachmentPrompt(req.Content, req.Attachments)
+	var preparePrompt func(ctx context.Context, emit func(assistant.AGUIEvent)) (string, error)
 	if len(req.Attachments) > 0 {
-		var sb strings.Builder
-		sb.WriteString(req.Content)
-		sb.WriteString("\n\n【客户随消息上传的图片凭证解析】")
-		for i, att := range req.Attachments {
-			fmt.Fprintf(&sb, "\n%d. 文件：%s — %s", i+1, att.Filename, att.AnalysisText)
+		attsCopy := slices.Clone(req.Attachments)
+		convIDStr := convID.String()
+		wsID := p.WorkspaceID
+		baseContent := req.Content
+		preparePrompt = func(runCtx context.Context, emit func(assistant.AGUIEvent)) (string, error) {
+			if h.attachSvc == nil {
+				return buildAttachmentPrompt(baseContent, attsCopy), nil
+			}
+			pendingIdxs := make([]int, 0, len(attsCopy))
+			for i, att := range attsCopy {
+				if strings.TrimSpace(att.AnalysisText) == "" {
+					if _, uErr := uuid.Parse(att.ID); uErr == nil {
+						pendingIdxs = append(pendingIdxs, i)
+					}
+				}
+			}
+			if len(pendingIdxs) == 0 {
+				return buildAttachmentPrompt(baseContent, attsCopy), nil
+			}
+
+			var visionOverride *attachments.VisionConfig
+			if h.settingsSvc != nil {
+				if wsRaw, sErr := h.settingsSvc.GetRaw(runCtx, wsID); sErr == nil {
+					visionOverride = &attachments.VisionConfig{
+						BaseURL: wsRaw.LlmBaseUrl,
+						APIKey:  wsRaw.LlmApiKey,
+						Model:   strings.TrimSpace(wsRaw.VisionModel),
+					}
+					if visionOverride.Model == "" {
+						visionOverride.Model = strings.TrimSpace(wsRaw.PrimaryModel)
+					}
+				}
+			}
+
+			const visionCallID = "vision-inspect"
+			emit(assistant.AGUIEvent{
+				Type:         "TOOL_CALL_START",
+				ThreadID:     convIDStr,
+				ToolCallID:   visionCallID,
+				ToolCallName: "analyze_image",
+				Value:        map[string]any{"target": fmt.Sprintf("%d 张图片", len(pendingIdxs))},
+				Timestamp:    time.Now().UnixMilli(),
+			})
+
+			aCtx, cancel := context.WithTimeout(runCtx, 15*time.Second)
+			var wg sync.WaitGroup
+			for _, idx := range pendingIdxs {
+				wg.Go(func() {
+					attID, _ := uuid.Parse(attsCopy[idx].ID)
+					if analysis, aErr := h.attachSvc.AnalyzeAttachment(aCtx, wsID, attID, visionOverride); aErr == nil {
+						attsCopy[idx].AnalysisText = analysis
+					}
+				})
+			}
+			wg.Wait()
+			cancel()
+
+			emit(assistant.AGUIEvent{
+				Type:         "TOOL_CALL_END",
+				ThreadID:     convIDStr,
+				ToolCallID:   visionCallID,
+				ToolCallName: "analyze_image",
+				Value:        map[string]any{"summary": "已完成图片凭证核验"},
+				Timestamp:    time.Now().UnixMilli(),
+			})
+			return buildAttachmentPrompt(baseContent, attsCopy), nil
 		}
-		promptText = sb.String()
 	}
 
 	flusher, _ := w.(http.Flusher)
@@ -367,6 +434,7 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		SkillGroupSlug:             conv.SkillGroupSlug,
 		Content:                    req.Content,
 		PromptText:                 promptText,
+		PreparePrompt:              preparePrompt,
 		MessageMetadata:            metaArg,
 		VisitorEventPayloadExtras:  map[string]any{"attachments": req.Attachments},
 		TrackStreamRun:             true,
@@ -392,6 +460,23 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 		apperror.WriteHTTP(w, err)
 		return
 	}
+}
+
+func buildAttachmentPrompt(content string, atts []messageAttachmentInput) string {
+	if len(atts) == 0 {
+		return content
+	}
+	var sb strings.Builder
+	sb.WriteString(content)
+	sb.WriteString("\n\n【客户随消息上传的图片凭证解析】")
+	for i, att := range atts {
+		if analysis := strings.TrimSpace(att.AnalysisText); analysis != "" {
+			fmt.Fprintf(&sb, "\n%d. 文件：%s — %s", i+1, att.Filename, analysis)
+		} else {
+			fmt.Fprintf(&sb, "\n%d. 文件：%s — 已随消息上传", i+1, att.Filename)
+		}
+	}
+	return sb.String()
 }
 
 func (h *ChatHandler) ListDeskConversations(w http.ResponseWriter, r *http.Request) {

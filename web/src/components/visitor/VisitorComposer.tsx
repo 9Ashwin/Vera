@@ -1,18 +1,18 @@
-import { useRef, useState } from 'react'
-import { ArrowUp, Camera, Package, Square, X } from 'lucide-react'
-import { visitorApi } from '@/lib/api'
+import { ArrowUp, Camera, Package, Square } from 'lucide-react'
 import { useI18n } from '@/i18n'
-import type { UploadedAttachment } from '@/lib/types'
+import type { PendingLocalImage } from '@/lib/imageFiles'
+import { useComposerMediaActions } from '@/hooks/useComposerMediaActions'
+import { PendingImageStrip } from '@/components/composer/PendingImageStrip'
 import { cn } from '@/components/ui'
 
 interface VisitorComposerProps {
-  token: string
-  activeConvId?: string
   embedMode: boolean
   input: string
   onChangeInput: (val: string) => void
-  pendingImages: UploadedAttachment[]
-  onChangePendingImages: React.Dispatch<React.SetStateAction<UploadedAttachment[]>>
+  pendingImages: PendingLocalImage[]
+  onAddImages: (files: File[]) => void
+  onRemoveImage: (id: string) => void
+  onPreviewImage?: (url: string) => void
   sending: boolean
   onSend: () => Promise<void>
   onStopGenerating: () => Promise<void>
@@ -25,13 +25,13 @@ interface VisitorComposerProps {
 }
 
 export function VisitorComposer({
-  token,
-  activeConvId,
   embedMode,
   input,
   onChangeInput,
   pendingImages,
-  onChangePendingImages,
+  onAddImages,
+  onRemoveImage,
+  onPreviewImage,
   sending,
   onSend,
   onStopGenerating,
@@ -43,55 +43,34 @@ export function VisitorComposer({
   statusText,
 }: VisitorComposerProps) {
   const { t } = useI18n()
-  const [uploadingImg, setUploadingImg] = useState(false)
-  const imgInputRef = useRef<HTMLInputElement>(null)
-
-  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file || !token) return
-    setUploadingImg(true)
-    onNotice(null)
-    try {
-      const uploaded = await visitorApi.uploadAttachment(token, file, activeConvId)
-      onChangePendingImages((prev) => [...prev, uploaded])
-    } catch (err: unknown) {
-      onNotice(err instanceof Error ? err.message : t('visitor.uploadFailedNotice'))
-    } finally {
-      setUploadingImg(false)
-      e.target.value = ''
-    }
-  }
+  const {
+    fileInputRef,
+    dragActive,
+    openFilePicker,
+    handleFileInputChange,
+    handlePaste,
+    dragHandlers,
+  } = useComposerMediaActions({
+    currentCount: pendingImages.length,
+    onAddValidImages: onAddImages,
+    onNotice,
+  })
 
   return (
     <div className="shrink-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/95 to-transparent pb-3 pt-2">
       <div className={cn('mx-auto w-full', embedMode ? 'px-3' : 'max-w-[46rem] px-4 sm:px-6')}>
-        {pendingImages.length > 0 && (
-          <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
-            {pendingImages.map((img) => (
-              <div key={img.id} className="relative shrink-0">
-                <img
-                  src={img.url}
-                  alt={img.filename}
-                  className="h-14 w-14 rounded-xl border border-[var(--border)] object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => onChangePendingImages((prev) => prev.filter((x) => x.id !== img.id))}
-                  className="absolute -top-1.5 -right-1.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-[var(--foreground)] text-[var(--background)]"
-                  aria-label={t('common.delete')}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <PendingImageStrip
+          images={pendingImages}
+          onRemove={onRemoveImage}
+          onPreview={onPreviewImage}
+        />
 
         <input
-          ref={imgInputRef}
+          ref={fileInputRef}
           type="file"
+          multiple
           accept="image/png,image/jpeg,image/webp,image/gif"
-          onChange={(e) => void handleImagePick(e)}
+          onChange={handleFileInputChange}
           className="hidden"
         />
 
@@ -100,12 +79,23 @@ export function VisitorComposer({
             e.preventDefault()
             void onSend()
           }}
-          className="composer-glass rounded-2xl px-3.5 pb-2.5 pt-3 transition-[border-color,box-shadow] focus-within:border-[var(--ring)]/55 focus-within:ring-2 focus-within:ring-[var(--ring)]/18"
+          {...dragHandlers}
+          className={cn(
+            'composer-glass relative rounded-2xl px-3.5 pb-2.5 pt-3 transition-[border-color,box-shadow] focus-within:border-[var(--ring)]/55 focus-within:ring-2 focus-within:ring-[var(--ring)]/18',
+            dragActive && 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25',
+          )}
         >
+          {dragActive && (
+            <div className="pointer-events-none mb-2 flex items-center justify-center rounded-xl border border-dashed border-[var(--primary)]/50 bg-[var(--primary)]/8 px-3 py-1.5 text-[12px] font-medium text-[var(--primary)]">
+              {t('visitor.dropImageHint')}
+            </div>
+          )}
+
           <textarea
             rows={embedMode ? 1 : 2}
             value={input}
             onChange={(e) => onChangeInput(e.target.value)}
+            onPaste={handlePaste}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
@@ -119,12 +109,12 @@ export function VisitorComposer({
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
-                onClick={() => imgInputRef.current?.click()}
-                disabled={uploadingImg}
-                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] disabled:opacity-50"
+                onClick={openFilePicker}
+                title={t('visitor.sendPhotoTitle')}
+                className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
               >
                 <Camera className="h-3.5 w-3.5" />
-                <span>{uploadingImg ? t('visitor.analyzingPhoto') : t('visitor.sendPhoto')}</span>
+                <span>{t('visitor.sendPhoto')}</span>
               </button>
               <button
                 type="button"

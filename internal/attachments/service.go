@@ -23,9 +23,10 @@ const MaxUploadBytes = 10 << 20 // 10 MB
 
 // VisionConfig configures optional OpenAI-compatible multimodal vision analysis.
 type VisionConfig struct {
-	BaseURL string
-	APIKey  string
-	Model   string
+	BaseURL         string
+	APIKey          string
+	Model           string
+	DisableThinking bool
 }
 
 // Service manages multimodal image/evidence uploads and AI visual inspection.
@@ -59,14 +60,15 @@ type UploadedAttachment struct {
 	AnalysisText string `json:"analysis_text"`
 }
 
-// UploadImage validates, stores, optionally inspects via vision model, and persists an image attachment.
-func (s *Service) UploadImage(
+// StoreImage validates, writes to disk, and persists an image attachment row without
+// blocking on vision model inference. Use AnalyzeAttachment during the chat turn when AI
+// inspection is actually needed.
+func (s *Service) StoreImage(
 	ctx context.Context,
 	workspaceID uuid.UUID,
 	conversationID *uuid.UUID,
 	uploaderType, uploaderID, filename string,
 	raw []byte,
-	overrideVision *VisionConfig,
 ) (UploadedAttachment, error) {
 	if len(raw) == 0 {
 		return UploadedAttachment{}, apperror.BadRequest("empty_file", "上传文件为空")
@@ -91,20 +93,6 @@ func (s *Service) UploadImage(
 		return UploadedAttachment{}, apperror.Internal("write attachment", err)
 	}
 
-	vcfg := s.visionCfg
-	if overrideVision != nil {
-		if overrideVision.BaseURL != "" {
-			vcfg.BaseURL = overrideVision.BaseURL
-		}
-		if overrideVision.APIKey != "" {
-			vcfg.APIKey = overrideVision.APIKey
-		}
-		if overrideVision.Model != "" {
-			vcfg.Model = overrideVision.Model
-		}
-	}
-	analysis := s.analyzeImage(ctx, vcfg, filename, mimeType, raw)
-
 	var convPG pgtype.UUID
 	if conversationID != nil && *conversationID != uuid.Nil {
 		convPG = pgtype.UUID{Bytes: *conversationID, Valid: true}
@@ -119,7 +107,7 @@ func (s *Service) UploadImage(
 		MimeType:       mimeType,
 		SizeBytes:      int64(len(raw)),
 		StoragePath:    relPath,
-		AnalysisText:   analysis,
+		AnalysisText:   "",
 	})
 	if err != nil {
 		return UploadedAttachment{}, apperror.Internal("persist attachment", err)
@@ -133,6 +121,75 @@ func (s *Service) UploadImage(
 		URL:          "/api/v1/attachments/" + idStr,
 		AnalysisText: row.AnalysisText,
 	}, nil
+}
+
+// AnalyzeAttachment inspects an already-stored image attachment via the configured vision
+// model, caching the resulting summary in PostgreSQL. Enforces workspace ownership.
+func (s *Service) AnalyzeAttachment(
+	ctx context.Context,
+	workspaceID, attachmentID uuid.UUID,
+	overrideVision *VisionConfig,
+) (string, error) {
+	row, raw, err := s.GetFile(ctx, attachmentID)
+	if err != nil {
+		return "", err
+	}
+	if !row.WorkspaceID.Valid || uuid.UUID(row.WorkspaceID.Bytes) != workspaceID {
+		return "", apperror.NotFound("attachment_not_found", "附件不存在")
+	}
+	if existing := strings.TrimSpace(row.AnalysisText); existing != "" {
+		return existing, nil
+	}
+
+	vcfg := s.effectiveVisionConfig(overrideVision)
+	analysis := s.analyzeImage(ctx, vcfg, row.Filename, row.MimeType, raw)
+	if s.queries != nil && strings.TrimSpace(analysis) != "" {
+		_ = s.queries.UpdateAttachmentAnalysis(ctx, sqlc.UpdateAttachmentAnalysisParams{
+			ID:           row.ID,
+			AnalysisText: analysis,
+			WorkspaceID:  row.WorkspaceID,
+		})
+	}
+	return analysis, nil
+}
+
+// UploadImage stores and synchronously inspects an image attachment (used by IM channel ingestion).
+func (s *Service) UploadImage(
+	ctx context.Context,
+	workspaceID uuid.UUID,
+	conversationID *uuid.UUID,
+	uploaderType, uploaderID, filename string,
+	raw []byte,
+	overrideVision *VisionConfig,
+) (UploadedAttachment, error) {
+	stored, err := s.StoreImage(ctx, workspaceID, conversationID, uploaderType, uploaderID, filename, raw)
+	if err != nil {
+		return UploadedAttachment{}, err
+	}
+	attID, err := uuid.Parse(stored.ID)
+	if err != nil {
+		return stored, nil
+	}
+	if analysis, aErr := s.AnalyzeAttachment(ctx, workspaceID, attID, overrideVision); aErr == nil {
+		stored.AnalysisText = analysis
+	}
+	return stored, nil
+}
+
+func (s *Service) effectiveVisionConfig(overrideVision *VisionConfig) VisionConfig {
+	vcfg := s.visionCfg
+	if overrideVision != nil {
+		if overrideVision.BaseURL != "" {
+			vcfg.BaseURL = overrideVision.BaseURL
+		}
+		if overrideVision.APIKey != "" {
+			vcfg.APIKey = overrideVision.APIKey
+		}
+		if overrideVision.Model != "" {
+			vcfg.Model = overrideVision.Model
+		}
+	}
+	return vcfg
 }
 
 // GetFile returns metadata and bytes for serving an attachment image.
@@ -159,7 +216,7 @@ func (s *Service) analyzeImage(ctx context.Context, cfg VisionConfig, filename, 
 	return fmt.Sprintf("已接收图片凭证「%s」（%s，%.1f KB）。请结合客户描述核实商品破损/外包装面单/发票等细节，必要时转人工定损处理。", filename, mimeType, float64(len(raw))/1024.0)
 }
 
-func (s *Service) callVisionModel(ctx context.Context, cfg VisionConfig, mimeType string, raw []byte) (string, bool) {
+func buildVisionRequest(ctx context.Context, cfg VisionConfig, mimeType string, raw []byte) (*http.Request, error) {
 	dataURI := "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(raw)
 	payload := map[string]any{
 		"model": cfg.Model,
@@ -180,21 +237,47 @@ func (s *Service) callVisionModel(ctx context.Context, cfg VisionConfig, mimeTyp
 				},
 			},
 		},
-		"max_tokens":       1500,
-		"reasoning_effort": "low",
+		"max_tokens": 400,
+	}
+	if cfg.DisableThinking {
+		applyDisableThinkingPayload(payload, cfg.Model)
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", false
+		return nil, err
 	}
 	endpoint := strings.TrimRight(cfg.BaseURL, "/") + "/chat/completions"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return "", false
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if cfg.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
+	}
+	if strings.Contains(strings.ToLower(strings.TrimSpace(cfg.BaseURL)), "opencode.ai") {
+		req.Header.Set("User-Agent", "vera-go/2.0 (openai-go)")
+		req.Header.Set("x-opencode-session", "vera-"+uuid.NewString()[:8])
+	}
+	return req, nil
+}
+
+func applyDisableThinkingPayload(payload map[string]any, modelName string) {
+	lower := strings.ToLower(strings.TrimSpace(modelName))
+	switch {
+	case strings.Contains(lower, "deepseek"), strings.Contains(lower, "glm"), strings.Contains(lower, "mimo"):
+		payload["thinking"] = map[string]string{"type": "disabled"}
+	case strings.Contains(lower, "qwen"), strings.Contains(lower, "longcat"):
+		payload["enable_thinking"] = false
+	default:
+		payload["reasoning_effort"] = "none"
+	}
+}
+
+func (s *Service) callVisionModel(ctx context.Context, cfg VisionConfig, mimeType string, raw []byte) (string, bool) {
+	req, err := buildVisionRequest(ctx, cfg, mimeType, raw)
+	if err != nil {
+		return "", false
 	}
 	resp, err := s.httpClient.Do(req)
 	if err != nil {

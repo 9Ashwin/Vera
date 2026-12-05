@@ -240,6 +240,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/profile", deps.Phase4.GetOperatorProfile)
 					r.Patch("/profile", deps.Phase4.UpdateOperatorProfile)
 					r.Post("/profile/avatar", deps.Phase4.UploadDeskAvatar)
+					r.Post("/attachments", deps.Phase4.UploadDeskAttachment)
 				}
 				if deps.OpsPro != nil {
 					r.Get("/conversations/{id}/insights", deps.OpsPro.GetConversationInsights)

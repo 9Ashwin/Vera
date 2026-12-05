@@ -731,6 +731,23 @@ func (q *Queries) TouchChannelEvent(ctx context.Context, id pgtype.UUID) error {
 	return err
 }
 
+const updateAttachmentAnalysis = `-- name: UpdateAttachmentAnalysis :exec
+UPDATE attachments
+SET analysis_text = $2
+WHERE id = $1 AND workspace_id = $3
+`
+
+type UpdateAttachmentAnalysisParams struct {
+	ID           pgtype.UUID `json:"id"`
+	AnalysisText string      `json:"analysis_text"`
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) UpdateAttachmentAnalysis(ctx context.Context, arg UpdateAttachmentAnalysisParams) error {
+	_, err := q.db.Exec(ctx, updateAttachmentAnalysis, arg.ID, arg.AnalysisText, arg.WorkspaceID)
+	return err
+}
+
 const updateChannel = `-- name: UpdateChannel :one
 UPDATE channels
 SET name = $3, status = $4, config = $5, updated_at = NOW()

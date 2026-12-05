@@ -418,13 +418,13 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       />
 
       <VisitorComposer
-        token={conv.token}
-        activeConvId={conv.activeConv?.id}
         embedMode={isCompactStage}
         input={conv.input}
         onChangeInput={conv.setInput}
         pendingImages={conv.pendingImages}
-        onChangePendingImages={conv.setPendingImages}
+        onAddImages={conv.addPendingImages}
+        onRemoveImage={conv.removePendingImage}
+        onPreviewImage={conv.setLightboxUrl}
         sending={conv.stream.sending}
         onSend={() => conv.handleSend()}
         onStopGenerating={conv.handleStopGenerating}

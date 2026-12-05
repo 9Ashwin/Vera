@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ArrowUp, Lock, Zap } from 'lucide-react'
+import { ArrowUp, Camera, Lock, Zap } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import type { CannedResponseRecord } from '@/lib/types'
+import type { PendingLocalImage } from '@/lib/imageFiles'
+import { useComposerMediaActions } from '@/hooks/useComposerMediaActions'
+import { PendingImageStrip } from '@/components/composer/PendingImageStrip'
 import { Kbd, PopoverPanel, cn } from '@vera/ui'
 
 const CANNED_REPLIES_ZH = [
@@ -23,6 +26,11 @@ interface WorkbenchComposerProps {
   onChangeComposer: (val: string) => void
   visibility: 'public' | 'internal'
   onChangeVisibility: (v: 'public' | 'internal') => void
+  pendingImages: PendingLocalImage[]
+  onAddImages: (files: File[]) => void
+  onRemoveImage: (id: string) => void
+  onPreviewImage?: (url: string) => void
+  onNotice?: (msg: string | null) => void
   busy: boolean
   onReply: () => void
 }
@@ -33,6 +41,11 @@ export function WorkbenchComposer({
   onChangeComposer,
   visibility,
   onChangeVisibility,
+  pendingImages,
+  onAddImages,
+  onRemoveImage,
+  onPreviewImage,
+  onNotice,
   busy,
   onReply,
 }: WorkbenchComposerProps) {
@@ -41,6 +54,19 @@ export function WorkbenchComposer({
   const [cannedOpen, setCannedOpen] = useState(false)
   const [cannedItems, setCannedItems] = useState<CannedResponseRecord[]>([])
   const [cannedIdx, setCannedIdx] = useState(0)
+
+  const {
+    fileInputRef,
+    dragActive,
+    openFilePicker,
+    handleFileInputChange,
+    handlePaste,
+    dragHandlers,
+  } = useComposerMediaActions({
+    currentCount: pendingImages.length,
+    onAddValidImages: onAddImages,
+    onNotice,
+  })
 
   useEffect(() => {
     if (!token) return
@@ -72,17 +98,42 @@ export function WorkbenchComposer({
   return (
     <div className="shrink-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/95 to-transparent px-4 pb-4 pt-2 sm:px-6">
       <div className="mx-auto max-w-[46rem]">
+        <PendingImageStrip
+          images={pendingImages}
+          onRemove={onRemoveImage}
+          onPreview={onPreviewImage}
+          disabled={busy}
+        />
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          onChange={handleFileInputChange}
+          className="hidden"
+        />
+
         <div
+          {...dragHandlers}
           className={cn(
             'relative rounded-2xl transition-[border-color,box-shadow]',
             visibility === 'internal'
               ? 'border border-[var(--warning)]/40 bg-[var(--warning-surface)]'
               : 'composer-glass focus-within:border-[var(--ring)]/55 focus-within:ring-2 focus-within:ring-[var(--ring)]/18',
+            dragActive && 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25',
           )}
         >
+          {dragActive && (
+            <div className="pointer-events-none mx-3.5 mt-3 flex items-center justify-center rounded-xl border border-dashed border-[var(--primary)]/50 bg-[var(--primary)]/8 px-3 py-1.5 text-[12px] font-medium text-[var(--primary)]">
+              {t('wb.dropImageHint')}
+            </div>
+          )}
+
           <textarea
             rows={2}
             value={composer}
+            onPaste={handlePaste}
             onChange={(e) => {
               const val = e.target.value
               onChangeComposer(val)
@@ -164,7 +215,17 @@ export function WorkbenchComposer({
                 </button>
               </div>
 
-              <div className="relative ml-0.5">
+              <button
+                type="button"
+                onClick={openFilePicker}
+                title={t('wb.sendPhotoTitle')}
+                className="ml-0.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11.5px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                <span>{t('wb.sendPhoto')}</span>
+              </button>
+
+              <div className="relative">
                 <button
                   type="button"
                   onClick={() => setCannedOpen((v) => !v)}
@@ -221,7 +282,7 @@ export function WorkbenchComposer({
               </span>
               <button
                 type="button"
-                disabled={busy || !composer.trim()}
+                disabled={busy || (!composer.trim() && pendingImages.length === 0)}
                 onClick={onReply}
                 title={visibility === 'internal' ? t('wb.internalNote') : t('wb.publicReply')}
                 aria-label={visibility === 'internal' ? t('wb.internalNote') : t('wb.publicReply')}

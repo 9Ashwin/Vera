@@ -101,20 +101,9 @@ func NewPhase4Handler(
 
 func (h *Phase4Handler) UploadVisitorAttachment(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
-	if err := r.ParseMultipartForm(attachments.MaxUploadBytes + (1 << 20)); err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_multipart", "上传表单解析失败"))
-		return
-	}
-	file, header, err := r.FormFile("file")
+	filename, raw, err := readUploadedImage(r, attachments.MaxUploadBytes, "上传表单解析失败", "请选择图片文件")
 	if err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("missing_file", "请选择图片文件"))
-		return
-	}
-	defer file.Close()
-
-	raw, err := io.ReadAll(io.LimitReader(file, attachments.MaxUploadBytes+1))
-	if err != nil {
-		apperror.WriteHTTP(w, apperror.Internal("read image", err))
+		apperror.WriteHTTP(w, err)
 		return
 	}
 
@@ -125,21 +114,53 @@ func (h *Phase4Handler) UploadVisitorAttachment(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	var visionOverride *attachments.VisionConfig
-	if wsRaw, err := h.settingsSvc.GetRaw(r.Context(), p.WorkspaceID); err == nil {
-		visionOverride = &attachments.VisionConfig{
-			BaseURL: wsRaw.LlmBaseUrl,
-			APIKey:  wsRaw.LlmApiKey,
-			Model:   cmp.Or(wsRaw.VisionModel, wsRaw.PrimaryModel),
-		}
-	}
-
-	uploaded, err := h.attachSvc.UploadImage(r.Context(), p.WorkspaceID, convPtr, "visitor", p.SubjectID.String(), header.Filename, raw, visionOverride)
+	uploaded, err := h.attachSvc.StoreImage(r.Context(), p.WorkspaceID, convPtr, "visitor", p.SubjectID.String(), filename, raw)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, uploaded)
+}
+
+// UploadDeskAttachment stores an operator-uploaded image attachment without invoking vision inference.
+func (h *Phase4Handler) UploadDeskAttachment(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	filename, raw, err := readUploadedImage(r, attachments.MaxUploadBytes, "上传表单解析失败", "请选择图片文件")
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+
+	var convPtr *uuid.UUID
+	if cid := strings.TrimSpace(r.FormValue("conversation_id")); cid != "" {
+		if parsed, err := uuid.Parse(cid); err == nil {
+			convPtr = &parsed
+		}
+	}
+
+	uploaded, err := h.attachSvc.StoreImage(r.Context(), p.WorkspaceID, convPtr, "operator", p.SubjectID.String(), filename, raw)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, uploaded)
+}
+
+func readUploadedImage(r *http.Request, maxBytes int64, multipartMsg, missingMsg string) (string, []byte, error) {
+	if err := r.ParseMultipartForm(attachments.MaxUploadBytes + (1 << 20)); err != nil {
+		return "", nil, apperror.BadRequest("invalid_multipart", multipartMsg)
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		return "", nil, apperror.BadRequest("missing_file", missingMsg)
+	}
+	defer file.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		return "", nil, apperror.Internal("read image", err)
+	}
+	return header.Filename, raw, nil
 }
 
 func (h *Phase4Handler) ServeAttachment(w http.ResponseWriter, r *http.Request) {
@@ -658,22 +679,12 @@ func (h *Phase4Handler) UpdateOperatorProfile(w http.ResponseWriter, r *http.Req
 
 func (h *Phase4Handler) UploadDeskAvatar(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
-	if err := r.ParseMultipartForm(attachments.MaxUploadBytes + (1 << 20)); err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_multipart", "头像上传失败"))
-		return
-	}
-	file, header, err := r.FormFile("file")
+	filename, raw, err := readUploadedImage(r, 4<<20, "头像上传失败", "请选择头像图片")
 	if err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("missing_file", "请选择头像图片"))
+		apperror.WriteHTTP(w, err)
 		return
 	}
-	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, 4<<20))
-	if err != nil {
-		apperror.WriteHTTP(w, apperror.Internal("read avatar", err))
-		return
-	}
-	uploaded, err := h.attachSvc.UploadImage(r.Context(), p.WorkspaceID, nil, "operator", p.SubjectID.String(), header.Filename, raw, nil)
+	uploaded, err := h.attachSvc.StoreImage(r.Context(), p.WorkspaceID, nil, "operator", p.SubjectID.String(), filename, raw)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return

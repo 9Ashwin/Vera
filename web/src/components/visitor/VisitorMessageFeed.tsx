@@ -249,7 +249,7 @@ export function VisitorMessageFeed({
                     </div>
                   )}
 
-                  <MarkdownBody content={m.content} />
+                  {m.content.trim() !== '' && <MarkdownBody content={m.content} />}
 
                   {cards.length > 0 && (
                     <div className="mt-3 max-w-[34rem] space-y-2">

@@ -61,14 +61,15 @@ func (h *HandoffHandler) OperatorReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Content    string `json:"content"`
-		Visibility string `json:"visibility"` // "public" | "internal"
+		Content     string                    `json:"content"`
+		Visibility  string                    `json:"visibility"` // "public" | "internal"
+		Attachments []handoff.ReplyAttachment `json:"attachments,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
 		return
 	}
-	msg, err := h.svc.SendOperatorReply(r.Context(), p, convID, req.Content, req.Visibility)
+	msg, err := h.svc.SendOperatorReplyWithAttachments(r.Context(), p, convID, req.Content, req.Visibility, req.Attachments)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return

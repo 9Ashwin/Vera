@@ -9,6 +9,7 @@ const TOOL_LABELS: Record<string, LocalizedPair> = {
   list_buyer_orders: { zh: '买家订单查询', en: 'Buyer Orders' },
   query_product_catalog: { zh: '商品目录查询', en: 'Product Catalog' },
   present_after_sales_options: { zh: '售后方案展示', en: 'Resolution Options' },
+  analyze_image: { zh: '查看图片凭证', en: 'Inspect Photo' },
   create_refund: { zh: '退款办理', en: 'Refund Request' },
   create_return: { zh: '退货办理', en: 'Return Request' },
   escalate_to_human: { zh: '转接人工专员', en: 'Human Handoff' },
