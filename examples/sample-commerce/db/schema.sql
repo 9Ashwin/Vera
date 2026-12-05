@@ -53,9 +53,6 @@ CREATE TABLE IF NOT EXISTS commerce.shipment_events (
 CREATE INDEX IF NOT EXISTS idx_commerce_shipment_events_order
     ON commerce.shipment_events(order_id, occurred_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_commerce_shipment_events_order_parcel
-    ON commerce.shipment_events(order_id, parcel_id, occurred_at DESC);
-
 CREATE TABLE IF NOT EXISTS commerce.refunds (
     refund_id TEXT PRIMARY KEY,
     order_id TEXT NOT NULL REFERENCES commerce.orders(order_id) ON DELETE CASCADE,
@@ -120,9 +117,6 @@ CREATE TABLE IF NOT EXISTS commerce.invoices (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_commerce_invoices_active_order
-    ON commerce.invoices(order_id) WHERE status <> 'voided';
 
 CREATE TABLE IF NOT EXISTS commerce.invoice_profiles (
     profile_id TEXT PRIMARY KEY,

@@ -211,3 +211,189 @@ func TestCommerceV6_MultiParcelInvoicesAndAuditedCRMPII(t *testing.T) {
 		t.Fatalf("expected invoiceable tab, ORD-50001, and service_hours hint, got %d: %s", invTabRec.Code, invTabRec.Body.String())
 	}
 }
+
+func TestCommerceV6_LegacyPre006SchemaUpgrade(t *testing.T) {
+	app := bootPhase2App(t, boot.Options{})
+	if _, err := app.Pool.Exec(t.Context(), `DROP SCHEMA IF EXISTS commerce CASCADE`); err != nil {
+		t.Fatalf("drop commerce schema: %v", err)
+	}
+
+	pre006DDL := `
+CREATE SCHEMA commerce;
+
+CREATE TABLE commerce.orders (
+    order_id TEXT PRIMARY KEY,
+    buyer_external_id TEXT NOT NULL,
+    sku TEXT NOT NULL DEFAULT '',
+    item_name TEXT NOT NULL,
+    amount_cny DOUBLE PRECISION NOT NULL,
+    status TEXT NOT NULL DEFAULT 'delivered',
+    delivered_at TIMESTAMPTZ,
+    carrier TEXT NOT NULL DEFAULT '顺丰速运',
+    tracking_no TEXT NOT NULL DEFAULT '',
+    shipping_address TEXT NOT NULL DEFAULT '',
+    shipping_note TEXT NOT NULL DEFAULT '',
+    refund_id TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE commerce.shipment_events (
+    id BIGSERIAL PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES commerce.orders(order_id) ON DELETE CASCADE,
+    location TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX idx_commerce_shipment_events_order
+    ON commerce.shipment_events(order_id, occurred_at DESC);
+
+CREATE TABLE commerce.refunds (
+    refund_id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES commerce.orders(order_id) ON DELETE CASCADE,
+    buyer_external_id TEXT NOT NULL,
+    amount_cny DOUBLE PRECISION NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT UNIQUE,
+    status TEXT NOT NULL DEFAULT 'refunded',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE commerce.returns (
+    return_id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES commerce.orders(order_id) ON DELETE CASCADE,
+    buyer_external_id TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    return_address TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'return_requested',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE commerce.inventory (
+    sku TEXT PRIMARY KEY,
+    item_name TEXT NOT NULL,
+    price_cny DOUBLE PRECISION NOT NULL,
+    available INT NOT NULL DEFAULT 0,
+    warehouse TEXT NOT NULL DEFAULT '华东主仓',
+    subtitle TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'audio',
+    image_url TEXT NOT NULL DEFAULT '',
+    specs_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+    warranty_policy TEXT NOT NULL DEFAULT '7天无理由退货 · 1年官方质保',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE commerce.customers (
+    customer_id TEXT PRIMARY KEY,
+    handle TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    default_address TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE commerce.invoices (
+    invoice_id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL UNIQUE REFERENCES commerce.orders(order_id) ON DELETE CASCADE,
+    buyer_external_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    tax_id TEXT NOT NULL DEFAULT '',
+    invoice_type TEXT NOT NULL DEFAULT 'personal_electronic',
+    amount_cny DOUBLE PRECISION NOT NULL,
+    status TEXT NOT NULL DEFAULT 'issued',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`
+	if _, err := app.Pool.Exec(t.Context(), pre006DDL); err != nil {
+		t.Fatalf("create pre-006 schema: %v", err)
+	}
+
+	if _, err := app.Pool.Exec(t.Context(), `
+		INSERT INTO commerce.orders (
+			order_id, buyer_external_id, sku, item_name, amount_cny,
+			status, delivered_at, carrier, tracking_no, shipping_address, shipping_note
+		) VALUES (
+			'ORD-10086', 'buyer-alice', 'SKU-ANC-PRO', '无线降噪耳机 Pro', 199.00,
+			'delivered', now() - interval '72 hours', '顺丰速运', 'SF100860001',
+			'上海市浦东新区张江高科园区 88 号 3 栋 1204 室', '已由本人签收（3天前）'
+		);
+		INSERT INTO commerce.shipment_events (order_id, location, status, detail, occurred_at)
+		VALUES ('ORD-10086', '上海市浦东新区', 'delivered', '已由本人签收', now() - interval '72 hours');
+		INSERT INTO commerce.invoices (invoice_id, order_id, buyer_external_id, title, invoice_type, amount_cny, status)
+		VALUES ('INV-LEGACY-1', 'ORD-10086', 'buyer-alice', '个人', 'personal_electronic', 199.00, 'issued');
+	`); err != nil {
+		t.Fatalf("seed legacy pre-006 rows: %v", err)
+	}
+
+	secret := "test-legacy-upgrade-secret"
+	if _, err := samplecommerce.NewServer(t.Context(), app.Pool, secret); err != nil {
+		t.Fatalf("first upgrade InitSchemaAndSeed failed: %v", err)
+	}
+	comSrv, err := samplecommerce.NewServer(t.Context(), app.Pool, secret)
+	if err != nil {
+		t.Fatalf("second idempotent InitSchemaAndSeed failed: %v", err)
+	}
+	ts := httptest.NewServer(comSrv.Router())
+	defer ts.Close()
+
+	client := ecommerce.NewHTTPClient(ts.URL, secret)
+
+	// Verify existing ORD-10086 received 006 backfill (ItemSnapshot + PaymentBreakdown).
+	ord10086, err := client.QueryOrder(t.Context(), "buyer-alice", "ORD-10086")
+	if err != nil {
+		t.Fatalf("QueryOrder ORD-10086: %v", err)
+	}
+	if ord10086.ItemSnapshot == nil || ord10086.ItemSnapshot.SKU != "SKU-ANC-PRO" {
+		t.Fatalf("expected backfilled ItemSnapshot SKU-ANC-PRO on ORD-10086, got %+v", ord10086.ItemSnapshot)
+	}
+	if ord10086.PaymentBreakdown == nil || ord10086.PaymentBreakdown.CashPaidCNY != 199.00 {
+		t.Fatalf("expected backfilled PaymentBreakdown CashPaidCNY=199 on ORD-10086, got %+v", ord10086.PaymentBreakdown)
+	}
+
+	// Verify multi-parcel ORD-50001 and parcel-scoped shipment events were seeded cleanly.
+	ord50001, err := client.QueryOrder(t.Context(), "buyer-alice", "ORD-50001")
+	if err != nil {
+		t.Fatalf("QueryOrder ORD-50001: %v", err)
+	}
+	if len(ord50001.Parcels) != 2 {
+		t.Fatalf("expected 2 parcels on ORD-50001 after upgrade, got %+v", ord50001.Parcels)
+	}
+	ship50001, err := client.QueryShipping(t.Context(), "buyer-alice", "ORD-50001")
+	if err != nil {
+		t.Fatalf("QueryShipping ORD-50001: %v", err)
+	}
+	eventsRaw, _ := ship50001["events"].([]any)
+	var taggedEvents int
+	for _, item := range eventsRaw {
+		ev, _ := item.(map[string]any)
+		if pid, _ := ev["parcel_id"].(string); pid != "" {
+			taggedEvents++
+		}
+	}
+	if taggedEvents == 0 {
+		t.Fatalf("expected parcel_id-tagged shipment events for ORD-50001, got %+v", ship50001["events"])
+	}
+
+	// Verify legacy invoices_order_id_key constraint was dropped and partial unique index allows red-flush reissue.
+	reissued, err := client.RedFlushInvoice(t.Context(), "buyer-alice", ecommerce.RedFlushInvoiceInput{
+		OrderID:     "ORD-10086",
+		Title:       "上海旧库升级科技有限公司",
+		TaxID:       "91310115MA1K99999X",
+		InvoiceType: "corporate_electronic",
+		Email:       "billing@legacy-upgrade.example",
+	})
+	if err != nil {
+		t.Fatalf("RedFlushInvoice on legacy invoice failed: %v", err)
+	}
+	if reissued.Status != "issued" || reissued.RedStatus != "red_issued" || reissued.InvoiceID == "INV-LEGACY-1" {
+		t.Fatalf("unexpected reissued invoice after red-flush: %+v", reissued)
+	}
+
+	// Reset ORD-10086 invoice state so shared test DB stays clean for downstream tests.
+	_, _ = app.Pool.Exec(t.Context(), `DELETE FROM commerce.invoices WHERE order_id = 'ORD-10086'`)
+}

@@ -50,6 +50,17 @@ INSERT INTO commerce.orders (
 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 ON CONFLICT (order_id) DO NOTHING;
 
+-- name: BackfillOrderSeedMetadata :exec
+UPDATE commerce.orders
+SET subtotal_cny = CASE WHEN subtotal_cny = 0 AND cash_paid_cny = 0 AND balance_deducted_cny = 0 THEN $1 ELSE subtotal_cny END,
+    coupon_discount_cny = CASE WHEN subtotal_cny = 0 AND cash_paid_cny = 0 AND balance_deducted_cny = 0 THEN $2 ELSE coupon_discount_cny END,
+    balance_deducted_cny = CASE WHEN subtotal_cny = 0 AND cash_paid_cny = 0 AND balance_deducted_cny = 0 THEN $3 ELSE balance_deducted_cny END,
+    shipping_fee_cny = CASE WHEN subtotal_cny = 0 AND cash_paid_cny = 0 AND balance_deducted_cny = 0 THEN $4 ELSE shipping_fee_cny END,
+    cash_paid_cny = CASE WHEN subtotal_cny = 0 AND cash_paid_cny = 0 AND balance_deducted_cny = 0 THEN $5 ELSE cash_paid_cny END,
+    item_snapshot_json = CASE WHEN item_snapshot_json = '{}'::jsonb THEN $6 ELSE item_snapshot_json END,
+    fulfillment_state = CASE WHEN fulfillment_state = 'normal' AND $7::text <> 'normal' THEN $7 ELSE fulfillment_state END
+WHERE order_id = $8;
+
 -- name: CreateOrder :exec
 INSERT INTO commerce.orders (
     order_id, buyer_external_id, sku, item_name, amount_cny,
@@ -156,9 +167,7 @@ ORDER BY occurred_at DESC;
 INSERT INTO commerce.customers (
     customer_id, handle, display_name, password_hash, phone, default_address
 ) VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (customer_id) DO UPDATE
-SET phone = COALESCE(NULLIF(commerce.customers.phone, ''), EXCLUDED.phone),
-    default_address = COALESCE(NULLIF(commerce.customers.default_address, ''), EXCLUDED.default_address);
+ON CONFLICT DO NOTHING;
 
 -- name: CreateCustomer :one
 INSERT INTO commerce.customers (

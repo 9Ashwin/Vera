@@ -64,6 +64,7 @@ func (st *Store) InitSchemaAndSeed(ctx context.Context, schemaDDL string) error 
 		ALTER TABLE commerce.orders ADD COLUMN IF NOT EXISTS item_snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 		ALTER TABLE commerce.orders ADD COLUMN IF NOT EXISTS fulfillment_state TEXT NOT NULL DEFAULT 'normal';
 		ALTER TABLE commerce.shipment_events ADD COLUMN IF NOT EXISTS parcel_id TEXT NOT NULL DEFAULT '';
+		CREATE INDEX IF NOT EXISTS idx_commerce_shipment_events_order_parcel ON commerce.shipment_events(order_id, parcel_id, occurred_at DESC);
 		ALTER TABLE commerce.refunds ADD COLUMN IF NOT EXISTS refund_mode TEXT NOT NULL DEFAULT 'full';
 		ALTER TABLE commerce.refunds ADD COLUMN IF NOT EXISTS refund_breakdown_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 		ALTER TABLE commerce.invoices ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
@@ -296,6 +297,18 @@ func (st *Store) seedOrders(ctx context.Context) error {
 		})
 		if err != nil {
 			return fmt.Errorf("seed commerce order %s: %w", o.OrderID, err)
+		}
+		if err := st.Q.BackfillOrderSeedMetadata(ctx, commercesqlc.BackfillOrderSeedMetadataParams{
+			SubtotalCny:        pb.SubtotalCNY,
+			CouponDiscountCny:  pb.CouponDiscountCNY,
+			BalanceDeductedCny: pb.BalanceDeductedCny,
+			ShippingFeeCny:     pb.ShippingFeeCNY,
+			CashPaidCny:        pb.CashPaidCNY,
+			ItemSnapshotJson:   snapRaw,
+			Column7:            cmp.Or(o.FulfillmentState, "normal"),
+			OrderID:            o.OrderID,
+		}); err != nil {
+			return fmt.Errorf("backfill commerce order metadata %s: %w", o.OrderID, err)
 		}
 	}
 	for _, p := range parcelSeeds {
