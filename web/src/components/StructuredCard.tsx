@@ -1,4 +1,5 @@
-import { AlertTriangle, CheckCircle2, ChevronRight, ShieldCheck, Truck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronRight, FileText, Package, ShieldCheck, Truck } from 'lucide-react'
+import { useI18n } from '@/i18n'
 import { OrderCard } from '@/components/OrderCard'
 import type {
   AfterSalesOptionsCard,
@@ -6,6 +7,10 @@ import type {
   OrderCard as OrderCardData,
   RichCard,
 } from '@/lib/types'
+import type {
+  InvoiceCardPayload,
+  RichLogisticsTimelineCard,
+} from '@/lib/commerceTypes'
 import { cn } from '@/components/ui'
 
 interface StructuredCardProps {
@@ -25,6 +30,10 @@ export function StructuredCard({
   lockedLabel,
   onAction,
 }: StructuredCardProps) {
+  const cardType = (card as { type?: string }).type
+  if (cardType === 'invoice_card') {
+    return <InvoiceCardView card={card as unknown as InvoiceCardPayload} />
+  }
   if (card.type === 'logistics_timeline') {
     return (
       <LogisticsCardView
@@ -73,6 +82,8 @@ function LogisticsCardView({
   lockedLabel?: string
   onAction?: (action: { action_uri?: string; prompt: string }) => void
 }) {
+  const richCard = card as RichLogisticsTimelineCard
+  const parcels = Array.isArray(richCard.parcels) ? richCard.parcels : []
   const checkpoints = Array.isArray(card.checkpoints) ? card.checkpoints : []
   const actions = Array.isArray(card.actions) ? card.actions : []
 
@@ -112,6 +123,38 @@ function LogisticsCardView({
       </div>
 
       <div className="space-y-2.5 px-3 py-2.5">
+        {parcels.length > 1 && (
+          <div className="space-y-2 border-b border-[var(--border)] pb-2.5">
+            {parcels.map((parcel) => (
+              <div
+                key={parcel.parcel_id}
+                className={cn(
+                  'rounded-lg border p-2 text-[11px]',
+                  parcel.status === 'exception'
+                    ? 'border-[var(--warning)]/35 bg-[var(--warning-surface)]/45'
+                    : 'border-[var(--border)] bg-[var(--secondary)]/60',
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1 font-medium text-[var(--foreground)]">
+                    <Package className="h-3 w-3 shrink-0 text-[var(--primary)]" />
+                    {parcel.warehouse || parcel.parcel_id} · {parcel.carrier}
+                  </span>
+                  {parcel.tracking_no && (
+                    <span className="font-mono text-[10px] text-[var(--muted-foreground)]">
+                      {parcel.tracking_no}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-[var(--foreground)]/85">{parcel.items_summary}</div>
+                {parcel.shipping_note && (
+                  <div className="mt-0.5 text-[var(--muted-foreground)]">{parcel.shipping_note}</div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {checkpoints.map((cp, idx) => {
           const isLast = idx === checkpoints.length - 1
           return (
@@ -275,6 +318,67 @@ function AfterSalesOptionsView({
             </button>
           )
         })}
+      </div>
+    </div>
+  )
+}
+
+function InvoiceCardView({ card }: { card: InvoiceCardPayload }) {
+  const { locale } = useI18n()
+  const statusBadge =
+    card.status === 'issued'
+      ? locale === 'en' ? 'Issued' : '已开具'
+      : card.status === 'pending'
+        ? locale === 'en' ? 'VAT Review Pending' : '专票待财务审核'
+        : card.status === 'voided'
+          ? locale === 'en' ? 'Red-Flushed / Void' : '已红冲作废'
+          : locale === 'en' ? 'Not Issued' : '未开票'
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-left">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--secondary)] px-3 py-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--primary)]" />
+          <span className="truncate text-xs font-semibold text-[var(--foreground)]">
+            {locale === 'en' ? 'E-Invoice' : '电子发票'} · {card.order_id}
+          </span>
+        </div>
+        <span className="rounded bg-[var(--card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--foreground)]">
+          {statusBadge}
+        </span>
+      </div>
+      <div className="space-y-1.5 px-3 py-2.5 text-[11.5px] text-[var(--muted-foreground)]">
+        <div className="flex items-center justify-between gap-2 text-[var(--foreground)]">
+          <span className="truncate font-medium">
+            {card.title || (locale === 'en' ? 'Billing title pending' : '待填写发票抬头')}
+          </span>
+          {card.amount_cny !== undefined && (
+            <span className="font-mono font-semibold tabular-nums">
+              ¥{Number(card.amount_cny).toFixed(2)}
+            </span>
+          )}
+        </div>
+        {card.tax_id && (
+          <div className="font-mono text-[11px]">
+            {locale === 'en' ? 'Tax ID:' : '税号：'} {card.tax_id}
+          </div>
+        )}
+        {card.red_status === 'red_issued' && (
+          <div className="text-[11px] font-medium text-[var(--warning-foreground)]">
+            {locale === 'en' ? 'Credit-note red-flush completed & reissued' : '已完成原票红冲并重开新票'}
+          </div>
+        )}
+        {card.email && (
+          <div>
+            {locale === 'en' ? 'Delivery:' : '收票邮箱：'} {card.email}
+          </div>
+        )}
+        {!card.invoice_id && (card.saved_profiles?.length ?? 0) > 0 && (
+          <div className="rounded-lg bg-[var(--secondary)] px-2 py-1.5 text-[11px]">
+            {locale === 'en' ? 'Saved billing profile:' : '常用抬头：'} {card.saved_profiles![0].title}
+            {card.saved_profiles![0].tax_id ? ` (${card.saved_profiles![0].tax_id})` : ''}
+          </div>
+        )}
       </div>
     </div>
   )

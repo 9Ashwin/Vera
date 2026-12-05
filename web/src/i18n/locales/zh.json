@@ -102,7 +102,16 @@
     "statusRefunded": "已退款",
     "statusReturnRequested": "退货中",
     "pastReturnWindow": "已超7天无理由",
-    "sendCardHint": "点击发送订单卡片 →"
+    "sendCardHint": "点击发送订单卡片 →",
+    "fulfillmentUncertain": "履约确认超时",
+    "invoiceIssued": "已开票",
+    "invoicePending": "开票审核中",
+    "compositePayBadge": "实付 ¥{cash} · 余额 ¥{balance} · 券 -¥{coupon}",
+    "multiParcelSummary": "拆单 {total} 包裹（{delivered} 已签收 · {exception} 异常）",
+    "viewSnapshot": "查看下单快照",
+    "snapshotSpecs": "规格快照",
+    "snapshotWarranty": "质保条款",
+    "snapshotPrice": "下单单价"
   },
   "login": {
     "title": "Vera 坐席工作台",
@@ -587,7 +596,11 @@
     "intentShipping": "物流进度",
     "intentInvoice": "发票开具",
     "intentPurchase": "售前咨询",
-    "intentInquiry": "常规咨询"
+    "intentInquiry": "常规咨询",
+    "piiReveal": "查看明文",
+    "piiHide": "隐藏",
+    "piiRevealFailed": "解密查看失败",
+    "refundLedgerSummary": "退款分账：现金 ¥{cash} · 余额 ¥{balance} · {coupon}"
   },
   "agents": {
     "boundaryTitle": "零代码 / Shell 沙箱安全边界",
@@ -1131,6 +1144,9 @@
     "orderTabInTransit": "在途物流",
     "sendOrderCta": "发送此订单咨询",
     "noOrdersInCategory": "暂无该分类订单",
+    "humanServiceHours": "人工客服在线时段：{hours}（{status}）",
+    "humanServiceOnline": "当前在线",
+    "humanServiceOffline": "非服务时段 · 可留言",
     "rateTitle": "请为本次客服服务评分",
     "rateBtnTitle": "服务满意度评价",
     "rateThanks": "您已完成本次服务评价，感谢支持。",

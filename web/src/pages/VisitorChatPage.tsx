@@ -19,6 +19,7 @@ import { useEmbedBridge } from '@/hooks/useEmbedBridge'
 import { useStorefront } from '@/hooks/useStorefront'
 import { useVisitorConversation } from '@/hooks/useVisitorConversation'
 import { buildLifecycleStarterPrompts } from '@/lib/visitorPrompts'
+import type { ServiceHoursHint } from '@/lib/commerceTypes'
 import type { Conversation, DemoBuyer, OrderCard, PublicWidgetConfig } from '@/lib/types'
 import { StorefrontAuthModal } from '@/components/storefront/StorefrontAuthModal'
 import { StorefrontOrdersView } from '@/components/storefront/StorefrontOrdersView'
@@ -50,6 +51,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const [orderTab, setOrderTab] = useState('all')
   const [orderList, setOrderList] = useState<OrderCard[]>([])
   const [serverOrderTabs, setServerOrderTabs] = useState<Array<{ id: string; label: string }> | null>(null)
+  const [serviceHours, setServiceHours] = useState<ServiceHoursHint | null>(null)
 
   const sf = useStorefront()
 
@@ -216,13 +218,23 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     setOrderTab(tab)
     setOrderPickerOpen(true)
     try {
-      const res = await storefrontApi.listOrders(conv.token, tab)
+      const res = (await storefrontApi.listOrders(conv.token, tab)) as {
+        orders?: OrderCard[]
+        tabs?: Array<{ id: string; label: string }>
+        service_hours?: ServiceHoursHint
+      }
       setOrderList(res.orders ?? [])
       if (res.tabs?.length) setServerOrderTabs(res.tabs)
+      if (res.service_hours) setServiceHours(res.service_hours)
     } catch {
-      const res = await visitorApi.listOrders(conv.token, tab)
+      const res = (await visitorApi.listOrders(conv.token, tab)) as {
+        orders?: OrderCard[]
+        tabs?: Array<{ id: string; label: string }>
+        service_hours?: ServiceHoursHint
+      }
       setOrderList(res.orders ?? [])
       if (res.tabs?.length) setServerOrderTabs(res.tabs)
+      if (res.service_hours) setServiceHours(res.service_hours)
     }
   }
 
@@ -439,6 +451,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         orderTab={orderTab}
         serverOrderTabs={serverOrderTabs}
         orderList={orderList}
+        serviceHours={serviceHours}
         onSelectOrderTab={openOrderPicker}
         onSendOrder={(txt, card) => conv.handleSend(txt, card)}
         csatOpen={conv.csatOpen}

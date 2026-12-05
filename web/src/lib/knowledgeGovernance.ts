@@ -45,10 +45,13 @@ export interface AdoptMiningPayload {
 export const BUILTIN_LINKABLE_TOOLS = [
   'query_order',
   'query_shipping',
+  'query_invoice',
   'query_product_catalog',
   'list_buyer_orders',
   'create_refund',
   'create_return',
+  'request_invoice',
+  'red_flush_invoice',
   'escalate_to_human',
 ] as const
 

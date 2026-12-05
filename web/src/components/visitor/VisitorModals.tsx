@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
-import { Headphones, MessageSquarePlus, Star, X } from 'lucide-react'
+import { Clock, Headphones, MessageSquarePlus, Star, X } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { getDeskPortalUrl } from '@/lib/portal'
+import { localizeOrderTabLabel, type ServiceHoursHint } from '@/lib/commerceTypes'
 import type { Conversation, DemoBuyer, OrderCard } from '@/lib/types'
 import { OrderCard as OrderCardView } from '@/components/OrderCard'
 import { cn, formatTime } from '@/components/ui'
@@ -15,6 +16,7 @@ interface VisitorModalsProps {
   orderTab: string
   serverOrderTabs: Array<{ id: string; label: string }> | null
   orderList: OrderCard[]
+  serviceHours?: ServiceHoursHint | null
   onSelectOrderTab: (tab: string) => Promise<void>
   onSendOrder: (text: string, order: OrderCard) => Promise<void>
   csatOpen: boolean
@@ -57,6 +59,7 @@ export function VisitorModals({
   orderTab,
   serverOrderTabs,
   orderList,
+  serviceHours = null,
   onSelectOrderTab,
   onSendOrder,
   csatOpen,
@@ -160,23 +163,42 @@ export function VisitorModals({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--accent)] p-0.5">
+            <div className="mt-3 flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--accent)] p-0.5">
               {orderTabs.map((tabItem) => (
                 <button
                   key={tabItem.id}
                   type="button"
                   onClick={() => void onSelectOrderTab(tabItem.id)}
                   className={cn(
-                    'cursor-pointer rounded-md px-2 py-1 text-[12px] font-medium transition-colors',
+                    'shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2 py-1 text-[12px] font-medium transition-colors',
                     orderTab === tabItem.id
                       ? 'bg-[var(--card)] text-[var(--foreground)] shadow-2xs'
                       : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
                   )}
                 >
-                  {tabItem.label}
+                  {localizeOrderTabLabel(tabItem.id, tabItem.label, locale)}
                 </button>
               ))}
             </div>
+            {serviceHours && (
+              <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-[var(--secondary)] px-2.5 py-1.5 text-[11px] text-[var(--muted-foreground)]">
+                <Clock className="h-3 w-3 shrink-0" />
+                <span
+                  className={cn(
+                    'h-1.5 w-1.5 shrink-0 rounded-full',
+                    serviceHours.is_online ? 'bg-[var(--success)]' : 'bg-[var(--warning)]',
+                  )}
+                />
+                <span>
+                  {t('visitor.humanServiceHours', {
+                    hours: serviceHours.summary,
+                    status: serviceHours.is_online
+                      ? t('visitor.humanServiceOnline')
+                      : t('visitor.humanServiceOffline'),
+                  })}
+                </span>
+              </div>
+            )}
             <div className="mt-3 flex-1 space-y-3 overflow-y-auto pr-0.5">
               {orderList.map((o) => (
                 <div key={o.order_id} className="space-y-2">

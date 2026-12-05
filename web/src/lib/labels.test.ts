@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatABDirectionLabel,
+  formatAuditActionLabel,
   formatExecutionStatus,
   formatFailureBucketLabel,
   formatProbeModeLabel,
@@ -13,7 +14,10 @@ describe('localized UI label formatters', () => {
   it('translates backend tool identifiers cleanly in Chinese and English', () => {
     expect(formatToolLabel('create_refund', 'zh')).toBe('退款办理')
     expect(formatToolLabel('create_refund', 'en')).toBe('Refund Request')
+    expect(formatToolLabel('query_invoice', 'zh')).toBe('发票状态查询')
+    expect(formatToolLabel('red_flush_invoice', 'en')).toBe('Red-Flush Reissue')
     expect(formatToolLabel('escalate_to_human', 'zh')).toBe('转接人工专员')
+    expect(formatAuditActionLabel('crm.pii_revealed', 'zh')).toBe('坐席审计查看敏感信息')
     expect(formatToolList(['query_order', 'create_return'], 'zh')).toBe('订单核验、退货办理')
   })
 

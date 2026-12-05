@@ -9,6 +9,9 @@ const TOOL_LABELS: Record<string, LocalizedPair> = {
   list_buyer_orders: { zh: '买家订单查询', en: 'Buyer Orders' },
   query_product_catalog: { zh: '商品目录查询', en: 'Product Catalog' },
   present_after_sales_options: { zh: '售后方案展示', en: 'Resolution Options' },
+  query_invoice: { zh: '发票状态查询', en: 'Invoice Lookup' },
+  request_invoice: { zh: '申请开具发票', en: 'Issue Invoice' },
+  red_flush_invoice: { zh: '发票红冲重开', en: 'Red-Flush Reissue' },
   analyze_image: { zh: '查看图片凭证', en: 'Inspect Photo' },
   create_refund: { zh: '退款办理', en: 'Refund Request' },
   create_return: { zh: '退货办理', en: 'Return Request' },
@@ -87,6 +90,7 @@ const AUDIT_ACTION_LABELS: Record<string, LocalizedPair> = {
   'approval.confirmed': { zh: '客户确认执行', en: 'Buyer Confirmed' },
   'approval.retried': { zh: '重试审批动作执行', en: 'Approval Execution Retried' },
   'handoff.created': { zh: '转接人工工单', en: 'Human Handoff Created' },
+  'crm.pii_revealed': { zh: '坐席审计查看敏感信息', en: 'Operator CRM PII Reveal' },
 }
 
 function cleanSlugFallback(raw: string): string {

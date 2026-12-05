@@ -113,6 +113,24 @@ const TOOL_COPY: Record<string, ToolCopy> = {
     zhActive: '正在提交退货申请',
     enActive: 'Submitting return request',
   },
+  query_invoice: {
+    zh: '查询发票与抬头',
+    en: 'Checked invoice status',
+    zhActive: '正在查询电子发票信息',
+    enActive: 'Checking invoice status',
+  },
+  request_invoice: {
+    zh: '申请开具电子发票',
+    en: 'Requested electronic invoice',
+    zhActive: '正在生成电子发票申请',
+    enActive: 'Preparing invoice request',
+  },
+  red_flush_invoice: {
+    zh: '申请发票红冲重开',
+    en: 'Submitted invoice red-flush',
+    zhActive: '正在办理发票红冲重开',
+    enActive: 'Preparing invoice red-flush',
+  },
   escalate_to_human: {
     zh: '转接人工专员',
     en: 'Escalated to specialist',
@@ -213,6 +231,11 @@ export function buildWorkSummaryTitle(
       ? `Checked order & prepared return${target ? ` (${target})` : ''}`
       : `已核验订单并生成退货申请${target ? `（${target}）` : ''}`
   }
+  if (names.has('request_invoice') || names.has('red_flush_invoice')) {
+    return locale === 'en'
+      ? `Checked billing profile & prepared invoice${target ? ` (${target})` : ''}`
+      : `已核验抬头并生成发票办理单${target ? `（${target}）` : ''}`
+  }
   if (names.has('escalate_to_human')) {
     return locale === 'en' ? 'Synced context & escalated to agent' : '已同步核验上下文并转接人工'
   }
@@ -229,6 +252,7 @@ export function buildWorkSummaryTitle(
 function stepIcon(name: string) {
   if (name === 'query_order' || name === 'list_orders' || name === 'list_buyer_orders') return Package
   if (name === 'query_shipping') return Truck
+  if (name === 'query_invoice' || name === 'request_invoice' || name === 'red_flush_invoice') return Search
   if (name === 'escalate_to_human') return UserCheck
   if (name.includes('search') || name.includes('query')) return Search
   return Wrench

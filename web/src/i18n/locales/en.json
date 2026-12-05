@@ -102,7 +102,16 @@
     "statusRefunded": "Refunded",
     "statusReturnRequested": "Return Requested",
     "pastReturnWindow": "Past 7-day window",
-    "sendCardHint": "Send order card →"
+    "sendCardHint": "Send order card →",
+    "fulfillmentUncertain": "Fulfillment timeout",
+    "invoiceIssued": "Invoiced",
+    "invoicePending": "Invoice pending",
+    "compositePayBadge": "Cash ¥{cash} · Bal ¥{balance} · Coupon -¥{coupon}",
+    "multiParcelSummary": "{total} parcels ({delivered} delivered · {exception} alert)",
+    "viewSnapshot": "Checkout snapshot",
+    "snapshotSpecs": "Specs",
+    "snapshotWarranty": "Warranty",
+    "snapshotPrice": "Unit"
   },
   "login": {
     "title": "Vera Operator Desk",
@@ -587,7 +596,11 @@
     "intentShipping": "Shipping",
     "intentInvoice": "Invoice",
     "intentPurchase": "Pre-Sales",
-    "intentInquiry": "General"
+    "intentInquiry": "General",
+    "piiReveal": "Reveal",
+    "piiHide": "Hide",
+    "piiRevealFailed": "Failed to reveal sensitive field",
+    "refundLedgerSummary": "Refund ledger: Cash ¥{cash} · Balance ¥{balance} · {coupon}"
   },
   "agents": {
     "boundaryTitle": "Zero Code/Shell Sandbox Boundary",
@@ -1131,6 +1144,9 @@
     "orderTabInTransit": "In transit",
     "sendOrderCta": "Ask about this order",
     "noOrdersInCategory": "No orders in this category",
+    "humanServiceHours": "Live agent hours: {hours} ({status})",
+    "humanServiceOnline": "Online now",
+    "humanServiceOffline": "Off-hours · Leave message",
     "rateTitle": "Rate this support session",
     "rateBtnTitle": "Rate support",
     "rateThanks": "Thank you for your feedback.",
