@@ -60,7 +60,7 @@ export function App() {
       </Routes>
     ) : (
       <Routes>
-        <Route path="/" element={<Navigate to="/chat" replace />} />
+        <Route path="/" element={<VisitorChatPage />} />
         <Route path="/chat" element={<VisitorChatPage />} />
         <Route path="/embed/:channelId" element={<EmbedChannelPage />} />
         <Route path="/embed" element={<VisitorChatPage embedMode />} />
@@ -76,7 +76,7 @@ export function App() {
           <Route path="runtime" element={<DeskRuntimePage />} />
           <Route path="settings" element={<DeskSettingsPage />} />
         </Route>
-        <Route path="*" element={<Navigate to="/chat" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     )
 

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { getDeskPortalUrl, getVisitorEmbedUrl, getVisitorPortalUrl } from './portal'
 
@@ -44,5 +46,12 @@ describe('portal URL builders', () => {
       },
     }
     expect(getDeskPortalUrl('en', 'sandbox-99')).toBe('http://127.0.0.1:5174/desk?workspace=sandbox-99&lang=en')
+  })
+
+  it('keeps root path "/" directly rendered without Navigate redirect stripping query params', () => {
+    const appSource = readFileSync(path.resolve(import.meta.dirname, '../App.tsx'), 'utf8')
+    expect(appSource).not.toMatch(/<Route\s+path=["']\/["']\s+element=\{\s*<Navigate/)
+    expect(appSource).not.toContain('to="/chat"')
+    expect(getVisitorPortalUrl('zh', 'sandbox-a1b2c3')).toBe('/?workspace=sandbox-a1b2c3&lang=zh')
   })
 })
