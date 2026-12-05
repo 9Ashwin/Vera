@@ -163,7 +163,7 @@ export function VisitorModals({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-3 flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--accent)] p-0.5">
+            <div className="mt-3 flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--accent)] p-1">
               {orderTabs.map((tabItem) => (
                 <button
                   key={tabItem.id}

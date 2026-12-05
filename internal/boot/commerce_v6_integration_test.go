@@ -203,12 +203,18 @@ func TestCommerceV6_MultiParcelInvoicesAndAuditedCRMPII(t *testing.T) {
 		t.Fatalf("expected 2 crm.pii_revealed audit records for conv %s, got %d", conv.ID, revealAuditCount)
 	}
 
-	// 6. Visitor orders endpoint exposes 6 filter tabs including invoiceable + service_hours hint.
+	// 6. Visitor & Storefront orders endpoints expose 6 filter tabs including invoiceable + service_hours hint.
 	invTabRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/visitor/orders?tab=invoiceable", nil, map[string]string{
 		"X-Visitor-Token": visToken,
 	})
 	if invTabRec.Code != http.StatusOK || !strings.Contains(invTabRec.Body.String(), `"invoiceable"`) || !strings.Contains(invTabRec.Body.String(), `"service_hours"`) || !strings.Contains(invTabRec.Body.String(), "ORD-50001") {
 		t.Fatalf("expected invoiceable tab, ORD-50001, and service_hours hint, got %d: %s", invTabRec.Code, invTabRec.Body.String())
+	}
+	sfTabRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/storefront/orders?tab=invoiceable", nil, map[string]string{
+		"X-Visitor-Token": visToken,
+	})
+	if sfTabRec.Code != http.StatusOK || !strings.Contains(sfTabRec.Body.String(), `"invoiceable"`) || !strings.Contains(sfTabRec.Body.String(), `"service_hours"`) || !strings.Contains(sfTabRec.Body.String(), "ORD-50001") {
+		t.Fatalf("expected storefront invoiceable tab, ORD-50001, and service_hours hint, got %d: %s", sfTabRec.Code, sfTabRec.Body.String())
 	}
 }
 

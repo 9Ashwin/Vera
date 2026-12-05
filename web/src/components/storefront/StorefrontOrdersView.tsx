@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CheckCircle2, ChevronDown, MessageCircle, Package, Truck, UserPlus } from 'lucide-react'
 import { useI18n } from '@/i18n'
+import { localizeOrderTabLabel } from '@/lib/commerceTypes'
 import { storefrontApi } from '@/lib/storefrontApi'
 import type { StorefrontOrder, StorefrontShippingDetail } from '@/lib/storefrontTypes'
 import { cn, formatTime } from '@/components/ui'
@@ -34,7 +35,7 @@ export function StorefrontOrdersView({
   onConsultOrderAction,
   onOpenWeComKF,
 }: StorefrontOrdersViewProps) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [advancingId, setAdvancingId] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [shippingMap, setShippingMap] = useState<Record<string, StorefrontShippingDetail>>({})
@@ -47,8 +48,9 @@ export function StorefrontOrdersView({
       { id: 'in_transit', label: t('storefront.orderTabTransit') },
       { id: 'delivered', label: t('storefront.orderTabDelivered') },
       { id: 'after_sales', label: t('storefront.orderTabAfterSales') },
+      { id: 'invoiceable', label: localizeOrderTabLabel('invoiceable', '可开票', locale) },
     ],
-    [t],
+    [locale, t],
   )
 
   const statusMeta = (status: string) => {

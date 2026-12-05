@@ -621,6 +621,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	embedChannelSvc := embedchannel.NewService(queries, embedchannel.NewSessionStore(rdb), embedchannel.NewRateLimiter(rdb), embedchannel.NewWebhookDispatcher(nil), cfg.AppEnv)
 	embedChannelHandler := handlers.NewEmbedChannelHandler(embedChannelSvc, queries, convSvc, handoffSvc, turnOrch)
 	storefrontHandler := handlers.NewStorefrontHandler(authSvc, commerceProv, cfg.WeComKFURL)
+	storefrontHandler.SetSettingsService(settingsSvc)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:                     healthHandler,

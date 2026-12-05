@@ -2,8 +2,10 @@ package handoff
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"iter"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -238,5 +240,61 @@ func TestHandoffADKTermination(t *testing.T) {
 	}
 	if !sawSkip {
 		t.Fatal("expected SkipSummarization=true after successful escalate_to_human")
+	}
+}
+
+func TestEscalateToolInput_FlexibleUnmarshal(t *testing.T) {
+	t.Parallel()
+
+	// 1. Standard JSON array actions_taken + object verified_entities.
+	var std escalateToolInput
+	if err := json.Unmarshal([]byte(`{
+		"reason": "policy_exception",
+		"intent": "expedite",
+		"actions_taken": ["query_shipping", "query_order"],
+		"verified_entities": {"order_id": "ORD-50001", "tracking_no": "JD500010002"},
+		"suggested_next_step": "Check with JD"
+	}`), &std); err != nil {
+		t.Fatalf("standard unmarshal failed: %v", err)
+	}
+	if !slices.Equal(std.ActionsTaken, []string{"query_shipping", "query_order"}) || std.VerifiedEntities["order_id"] != "ORD-50001" {
+		t.Fatalf("unexpected standard parse: %+v", std)
+	}
+
+	// 2. Model-emitted single string actions_taken and string verified_entities must not fail tool parsing.
+	var coerced escalateToolInput
+	if err := json.Unmarshal([]byte(`{
+		"reason": "carrier_trace",
+		"intent": "track ORD-50001",
+		"actions_taken": "query_shipping(ORD-50001)",
+		"verified_entities": "JD500010002",
+		"suggested_next_step": "Follow up carrier"
+	}`), &coerced); err != nil {
+		t.Fatalf("coerced string unmarshal failed: %v", err)
+	}
+	if !slices.Equal(coerced.ActionsTaken, []string{"query_shipping(ORD-50001)"}) || coerced.VerifiedEntities["detail"] != "JD500010002" {
+		t.Fatalf("unexpected coerced parse: %+v", coerced)
+	}
+
+	// 3. Mixed []any actions_taken and explicit null fields.
+	var mixed escalateToolInput
+	if err := json.Unmarshal([]byte(`{
+		"reason": null,
+		"intent": "handoff",
+		"actions_taken": ["query_order", 123, null],
+		"verified_entities": null,
+		"suggested_next_step": null
+	}`), &mixed); err != nil {
+		t.Fatalf("mixed/null unmarshal failed: %v", err)
+	}
+	if !slices.Equal(mixed.ActionsTaken, []string{"query_order", "123"}) || mixed.Reason != "" || mixed.VerifiedEntities != nil {
+		t.Fatalf("unexpected mixed/null parse: %+v", mixed)
+	}
+
+	// 4. RegisterTool builds valid schema including verified_entities without panicking.
+	engine := assistant.NewEngine(nil, nil)
+	RegisterTool(engine, nil)
+	if _, err := assistant.ToADKTool(engine.BaseTools()[0]); err != nil {
+		t.Fatalf("ToADKTool failed: %v", err)
 	}
 }

@@ -192,10 +192,81 @@ func (s *Service) Escalate(ctx context.Context, in EscalateInput) (sqlc.HandoffP
 }
 
 type escalateToolInput struct {
-	Reason            string   `json:"reason" jsonschema:"Short machine-readable reason such as policy_exception, repeated_failure, or visitor_request"`
-	Intent            string   `json:"intent" jsonschema:"Concise summary of what the Visitor is trying to accomplish"`
-	ActionsTaken      []string `json:"actions_taken" jsonschema:"List of tools or checks already completed"`
-	SuggestedNextStep string   `json:"suggested_next_step" jsonschema:"Recommended action for the human Operator"`
+	Reason            string         `json:"reason" jsonschema:"Short machine-readable reason such as policy_exception, repeated_failure, or visitor_request"`
+	Intent            string         `json:"intent" jsonschema:"Concise summary of what the Visitor is trying to accomplish"`
+	ActionsTaken      []string       `json:"actions_taken" jsonschema:"List of tools or checks already completed"`
+	VerifiedEntities  map[string]any `json:"verified_entities,omitempty" jsonschema:"Optional key-value facts such as order_id or tracking_no"`
+	SuggestedNextStep string         `json:"suggested_next_step" jsonschema:"Recommended action for the human Operator"`
+}
+
+func (in *escalateToolInput) UnmarshalJSON(data []byte) error {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" || trimmed == "null" {
+		*in = escalateToolInput{}
+		return nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*in = escalateToolInput{}
+	if v, ok := raw["reason"]; ok {
+		var s string
+		if json.Unmarshal(v, &s) == nil {
+			in.Reason = s
+		}
+	}
+	if v, ok := raw["intent"]; ok {
+		var s string
+		if json.Unmarshal(v, &s) == nil {
+			in.Intent = s
+		}
+	}
+	if v, ok := raw["suggested_next_step"]; ok {
+		var s string
+		if json.Unmarshal(v, &s) == nil {
+			in.SuggestedNextStep = s
+		}
+	}
+	if v, ok := raw["actions_taken"]; ok {
+		var list []string
+		if json.Unmarshal(v, &list) == nil {
+			in.ActionsTaken = list
+		} else {
+			var single string
+			if json.Unmarshal(v, &single) == nil {
+				if s := strings.TrimSpace(single); s != "" {
+					in.ActionsTaken = []string{s}
+				}
+			} else {
+				var anyList []any
+				if json.Unmarshal(v, &anyList) == nil {
+					for _, item := range anyList {
+						if item == nil {
+							continue
+						}
+						if s := strings.TrimSpace(fmt.Sprint(item)); s != "" {
+							in.ActionsTaken = append(in.ActionsTaken, s)
+						}
+					}
+				}
+			}
+		}
+	}
+	if v, ok := raw["verified_entities"]; ok {
+		var obj map[string]any
+		if json.Unmarshal(v, &obj) == nil {
+			in.VerifiedEntities = obj
+		} else {
+			var single string
+			if json.Unmarshal(v, &single) == nil {
+				if s := strings.TrimSpace(single); s != "" {
+					in.VerifiedEntities = map[string]any{"detail": s}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // RegisterTool registers the escalate_to_human tool. Termination via SkipSummarization
@@ -209,12 +280,19 @@ func RegisterTool(engine *assistant.Engine, svc *Service) {
 			if !ok {
 				return nil, errors.New("missing turn context")
 			}
+			verified := make(map[string]any, len(in.VerifiedEntities)+1)
+			for k, v := range in.VerifiedEntities {
+				if strings.TrimSpace(k) != "" {
+					verified[k] = v
+				}
+			}
+			verified["buyer_external_id"] = tc.BuyerExternalID
 			pkg, err := svc.Escalate(ctx, EscalateInput{
 				WorkspaceID:       tc.WorkspaceID,
 				ConversationID:    tc.ConversationID,
 				Reason:            in.Reason,
 				Intent:            in.Intent,
-				VerifiedEntities:  map[string]any{"buyer_external_id": tc.BuyerExternalID},
+				VerifiedEntities:  verified,
 				ActionsTaken:      in.ActionsTaken,
 				SuggestedNextStep: in.SuggestedNextStep,
 			})

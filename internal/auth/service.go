@@ -44,8 +44,8 @@ type DemoBuyer struct {
 
 // SeededDemoBuyers are pre-created in the default workspace for end-to-end testing and demos.
 var SeededDemoBuyers = []DemoBuyer{
-	{ExternalID: "buyer-alice", DisplayName: "林晓雨 (VIP买家)", Description: "名下有 3 笔订单：ORD-10086 (¥199 可自确认退款)、ORD-10087 (¥1299 需坐席审批)、ORD-30001 (¥289 已签收 12 天超 7 天无理由期)"},
-	{ExternalID: "buyer-bob", DisplayName: "陈志明 (普通买家)", Description: "名下有 1 笔在途订单：ORD-20001 (¥359 机械键盘在途滞留待查)"},
+	{ExternalID: "buyer-alice", DisplayName: "林晓雨 (VIP买家)", Description: "名下有 4 笔订单：ORD-50001 (¥498 拆单 2 包裹 + 券/余额复合支付)、ORD-10086 (¥199 可自确认退款/开票)、ORD-10087 (¥1299 需坐席审批)、ORD-30001 (¥289 已签收 12 天超 7 天无理由期)"},
+	{ExternalID: "buyer-bob", DisplayName: "陈志明 (普通买家)", Description: "名下有 2 笔订单：ORD-20001 (¥359 机械键盘在途滞留待查)、ORD-50002 (¥399 已付款但仓库履约回执超时待核验)"},
 	{ExternalID: "buyer-chen", DisplayName: "周敏 (新客)", Description: "名下有 1 笔订单：ORD-40001 (¥399 限定香薰礼盒已签收 1 天)"},
 }
 

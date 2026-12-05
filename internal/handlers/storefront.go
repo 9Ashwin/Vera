@@ -14,6 +14,7 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/ecommerce"
+	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -23,9 +24,10 @@ var storefrontGuestIDRegexp = regexp.MustCompile(`^guest-[a-zA-Z0-9_-]{4,40}$`)
 // public catalog, guest/customer auth, simulated checkout, order listing,
 // live shipping tracking, and one-click order lifecycle transitions.
 type StorefrontHandler struct {
-	authSvc    *auth.Service
-	ecomSvc    ecommerce.Provider
-	wecomKFURL string
+	authSvc     *auth.Service
+	ecomSvc     ecommerce.Provider
+	settingsSvc *settings.Service
+	wecomKFURL  string
 }
 
 // NewStorefrontHandler constructs a StorefrontHandler backed by auth.Service and ecommerce.Provider.
@@ -35,6 +37,11 @@ func NewStorefrontHandler(authSvc *auth.Service, ecomSvc ecommerce.Provider, wec
 		ecomSvc:    ecomSvc,
 		wecomKFURL: strings.TrimSpace(wecomKFURL),
 	}
+}
+
+// SetSettingsService attaches workspace settings lookup so storefront order listings surface human service hours.
+func (h *StorefrontHandler) SetSettingsService(s *settings.Service) {
+	h.settingsSvc = s
 }
 
 func isGuestExternalID(ext string) bool {
@@ -231,15 +238,10 @@ func (h *StorefrontHandler) ListOrders(w http.ResponseWriter, r *http.Request) {
 		orders = []ecommerce.Order{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"orders": orders,
-		"tab":    cmp.Or(tab, "all"),
-		"tabs": []map[string]string{
-			{"id": "all", "label": "全部订单"},
-			{"id": "pending_shipment", "label": "待发货"},
-			{"id": "in_transit", "label": "运输中"},
-			{"id": "delivered", "label": "已签收"},
-			{"id": "after_sales", "label": "售后中"},
-		},
+		"orders":        orders,
+		"tab":           cmp.Or(tab, "all"),
+		"tabs":          visitorOrderTabs(),
+		"service_hours": buildServiceHoursHint(r.Context(), h.settingsSvc, p.WorkspaceID),
 	})
 }
 
