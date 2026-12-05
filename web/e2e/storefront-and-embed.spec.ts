@@ -44,14 +44,23 @@ test.describe('Storefront, /embed Chat, Tool Approval Cards & SSE Resume', () =>
 
     const composer = page.getByPlaceholder(/输入问题、订单号/)
     await expect(composer).toBeVisible()
-    await composer.fill('请帮我给订单 ORD-10086 申请退货退款')
+    // Turn 1: ambiguous refund intent emits clickable candidate OrderCards + short 1-sentence disambiguation.
+    await composer.fill('你好，我前几天买的东西不想要了，帮我退了吧。')
     await composer.press('Enter')
 
-    // Wait for mock LLM tool call response + OrderCard + interactive buyer Confirmation Card.
+    await expect(page.getByText('请问您要退下方哪一笔订单？直接点选对应卡片或回复订单号即可。')).toBeVisible({
+      timeout: 20_000,
+    })
+    await expect(page.getByText('已超7天无理由')).toBeVisible()
+    await expect(page.getByRole('button', { name: /ORD-10086.*选择此订单/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /ORD-10087.*选择此订单/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /ORD-30001.*选择此订单/ })).toBeVisible()
+    await expect(page.getByText(/参考来源|Sources/)).toHaveCount(0)
+
+    // Click ORD-10086 OrderCard directly -> triggers create_refund + interactive buyer Confirmation Card.
+    await page.getByRole('button', { name: /ORD-10086.*选择此订单/ }).click()
     const confirmBtn = page.getByRole('button', { name: '确认申请' })
     await expect(confirmBtn).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByText('ORD-10086').first()).toBeVisible()
-    // Consumer-side IM bubbles must stay clean without backend RAG reference citation chips.
     await expect(page.getByText(/参考来源|Sources/)).toHaveCount(0)
 
     await confirmBtn.click()

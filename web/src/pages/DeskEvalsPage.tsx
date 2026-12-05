@@ -240,10 +240,12 @@ export function DeskEvalsPage() {
             <span
               className={cn(
                 'h-1.5 w-1.5 rounded-full',
-                otlpTarget && otlpTarget !== 'disabled' ? 'bg-emerald-500' : 'bg-[#94A3B8]',
+                otlpTarget && otlpTarget !== 'disabled' && otlpTarget !== 'local_only'
+                  ? 'bg-emerald-500'
+                  : 'bg-[#94A3B8]',
               )}
             />
-            {otlpTarget && otlpTarget !== 'disabled'
+            {otlpTarget && otlpTarget !== 'disabled' && otlpTarget !== 'local_only'
               ? t('evals.telemetryConnected')
               : t('evals.telemetryLocal')}
           </span>

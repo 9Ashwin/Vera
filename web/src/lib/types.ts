@@ -183,10 +183,14 @@ export interface OrderCard {
   amount_cny: number
   status: string
   delivered_at?: string
+  within_7day_return_window?: boolean
   carrier?: string
   tracking_no?: string
   shipping_note?: string
   refund_id?: string
+  selectable?: boolean
+  select_label?: string
+  select_prompt?: string
 }
 
 export interface CardAction {

@@ -101,6 +101,7 @@
     "statusDelivered": "Delivered",
     "statusRefunded": "Refunded",
     "statusReturnRequested": "Return Requested",
+    "pastReturnWindow": "Past 7-day window",
     "sendCardHint": "Send order card →"
   },
   "login": {

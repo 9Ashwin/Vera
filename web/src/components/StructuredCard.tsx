@@ -21,7 +21,19 @@ export function StructuredCard({ card, compact = false, onAction }: StructuredCa
   if (card.type === 'after_sales_options') {
     return <AfterSalesOptionsView card={card as AfterSalesOptionsCard} onAction={onAction} />
   }
-  return <OrderCard order={card as OrderCardData} compact={compact} />
+  const orderCard = card as OrderCardData
+  return (
+    <OrderCard
+      order={orderCard}
+      compact={compact}
+      actionLabel={orderCard.select_label}
+      onSelect={
+        orderCard.selectable && orderCard.select_prompt && onAction
+          ? () => onAction({ prompt: orderCard.select_prompt! })
+          : undefined
+      }
+    />
+  )
 }
 
 function LogisticsCardView({

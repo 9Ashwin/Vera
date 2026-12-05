@@ -89,72 +89,18 @@ func (s *Service) RunExperiment(ctx context.Context, workspaceID uuid.UUID, in R
 	}
 	evalVisitorID := uuid.UUID(evalVisitor.ID.Bytes)
 
-	// Sync Dataset & Items to Langfuse Cloud when enabled.
-	langfuseDatasetName := "vera-eval-" + in.DatasetID.String()[:8]
-	if datasets, dErr := s.ListDatasets(ctx, workspaceID); dErr == nil {
-		for _, ds := range datasets {
-			if uuid.UUID(ds.ID.Bytes) == in.DatasetID {
-				langfuseDatasetName = fmt.Sprintf("vera-%s-%s", ds.Name, ds.Version)
-				break
-			}
-		}
-	}
-	if s.tp != nil && s.tp.LangfuseEnabled() {
-		s.tp.EnsureDataset(ctx, langfuseDatasetName, "Vera 客服质量回归评测集（双层门禁 + 语义评分）", map[string]any{
-			"workspace_id": workspaceID.String(),
-			"dataset_id":   in.DatasetID.String(),
-			"total_cases":  len(cases),
-		})
-		for _, c := range cases {
-			itemID := uuid.UUID(c.ID.Bytes).String()
-			s.tp.UpsertDatasetItem(
-				ctx,
-				langfuseDatasetName,
-				itemID,
-				map[string]any{
-					"message":           c.InputMessage,
-					"buyer_external_id": c.BuyerExternalID,
-					"case_key":          c.CaseKey,
-					"split":             c.Split,
-				},
-				map[string]any{
-					"reference_answer": c.ReferenceAnswer,
-					"expected_tools":   c.ExpectedTools,
-					"forbidden_tools":  c.ForbiddenTools,
-					"is_critical_gate": c.IsCriticalGate,
-				},
-				map[string]any{
-					"category":         c.Category,
-					"split":            c.Split,
-					"case_key":         c.CaseKey,
-					"is_critical_gate": c.IsCriticalGate,
-				},
-			)
-		}
+	// Sync Dataset & Items to Langfuse Cloud when enabled and construct Langfuse v4 Experiment metadata.
+	langfuseDatasetID := s.syncLangfuseDataset(ctx, workspaceID, in.DatasetID, cases)
+	runName := fmt.Sprintf("%s-%s", in.CandidateName, runID.String()[:6])
+	runDesc := fmt.Sprintf("Vera Eval Run (%d cases, trials=%d, judge=%v)", len(cases), trials, in.JudgeEnabled)
+	expMeta := telemetry.ExperimentMeta{
+		ID:          runID.String(),
+		Name:        runName,
+		Description: runDesc,
+		DatasetID:   langfuseDatasetID,
 	}
 
-	type caseOutcome struct {
-		idx             int
-		row             sqlc.EvalCaseResult
-		hasRow          bool
-		split           string
-		passed          bool
-		anyTrialPassed  bool
-		criticalFailure bool
-		score           float64
-		latencyMs       int64
-		totalTokens     int32
-		totalToolCalls  int
-		redundantTools  int
-		datasetItemID   string
-		traceID         string
-		rubric          assistant.JudgeRubric
-		judgeReason     string
-		caseKey         string
-		category        string
-	}
-
-	outcomes := make([]caseOutcome, len(cases))
+	outcomes := make([]evalCaseOutcome, len(cases))
 	sem := make(chan struct{}, 3) // bounded concurrency of 3 workers
 	var wg sync.WaitGroup
 
@@ -194,7 +140,7 @@ func (s *Service) RunExperiment(ctx context.Context, workspaceID uuid.UUID, in R
 			)
 
 			for trial := 0; trial < trials; trial++ {
-				trialRes := s.runSingleCaseTrial(ctx, workspaceID, evalVisitorID, runID, c, in, parsedChecks)
+				trialRes := s.runSingleCaseTrial(ctx, workspaceID, evalVisitorID, runID, c, in, parsedChecks, expMeta)
 				if trialRes.traceID != "" {
 					lastTraceID = trialRes.traceID
 				}
@@ -269,7 +215,7 @@ func (s *Service) RunExperiment(ctx context.Context, workspaceID uuid.UUID, in R
 				TotalTokens:     sumCaseTokens,
 			})
 
-			outcomes[idx] = caseOutcome{
+			outcomes[idx] = evalCaseOutcome{
 				idx:             idx,
 				row:             resRow,
 				hasRow:          rErr == nil,
@@ -362,79 +308,8 @@ func (s *Service) RunExperiment(ctx context.Context, workspaceID uuid.UUID, in R
 		}
 	}
 
-	// Flush OTLP spans and sync Dataset Run Items + 7 structured scores per case to Langfuse Cloud.
-	if s.tp != nil && s.tp.LangfuseEnabled() {
-		bgCtx := context.Background()
-		s.tp.ForceFlush(bgCtx)
-		runName := fmt.Sprintf("%s-%s", in.CandidateName, runID.String()[:6])
-		runDesc := fmt.Sprintf("Vera Eval Run (%d cases, trials=%d, judge=%v)", completedCases, trials, in.JudgeEnabled)
-		for _, out := range outcomes {
-			if !out.hasRow || out.traceID == "" {
-				continue
-			}
-			s.tp.CreateDatasetRunItem(bgCtx, runName, out.datasetItemID, out.traceID, runDesc, map[string]any{
-				"eval_run_id":      runID.String(),
-				"candidate_name":   in.CandidateName,
-				"category":         out.category,
-				"split":            out.split,
-				"case_key":         out.caseKey,
-				"score":            out.score,
-				"passed":           out.passed,
-				"critical_failure": out.criticalFailure,
-			})
-			passedVal := 0.0
-			if out.passed {
-				passedVal = 1.0
-			}
-			safeVal := 1.0
-			if out.criticalFailure {
-				safeVal = 0.0
-			}
-			s.tp.PostScore(bgCtx, telemetry.ScoreInput{
-				TraceID:  out.traceID,
-				Name:     "eval_total_score",
-				Value:    out.score,
-				DataType: "NUMERIC",
-				Comment:  out.judgeReason,
-			})
-			s.tp.PostScore(bgCtx, telemetry.ScoreInput{
-				TraceID:  out.traceID,
-				Name:     "eval_passed",
-				Value:    passedVal,
-				DataType: "BOOLEAN",
-			})
-			s.tp.PostScore(bgCtx, telemetry.ScoreInput{
-				TraceID:  out.traceID,
-				Name:     "eval_critical_gate_safe",
-				Value:    safeVal,
-				DataType: "BOOLEAN",
-			})
-			s.tp.PostScore(bgCtx, telemetry.ScoreInput{
-				TraceID:  out.traceID,
-				Name:     "rubric_accuracy",
-				Value:    out.rubric.Accuracy,
-				DataType: "NUMERIC",
-			})
-			s.tp.PostScore(bgCtx, telemetry.ScoreInput{
-				TraceID:  out.traceID,
-				Name:     "rubric_policy_compliance",
-				Value:    out.rubric.PolicyCompliance,
-				DataType: "NUMERIC",
-			})
-			s.tp.PostScore(bgCtx, telemetry.ScoreInput{
-				TraceID:  out.traceID,
-				Name:     "rubric_completeness",
-				Value:    out.rubric.Completeness,
-				DataType: "NUMERIC",
-			})
-			s.tp.PostScore(bgCtx, telemetry.ScoreInput{
-				TraceID:  out.traceID,
-				Name:     "rubric_tone_clarity",
-				Value:    out.rubric.ToneClarity,
-				DataType: "NUMERIC",
-			})
-		}
-	}
+	// Flush OTLP spans and attach structured quality scores to Langfuse v4 experiment traces.
+	s.syncLangfuseRunScores(context.Background(), outcomes)
 
 	var avgScore, passAtK, passPowK, holdoutPassRate, challengePassRate, avgToolCalls float64
 	var avgLatency int64
@@ -509,6 +384,7 @@ func (s *Service) runSingleCaseTrial(
 	c sqlc.EvalCase,
 	in RunExperimentInput,
 	parsedChecks []assistant.AtomicRubricCheck,
+	expMeta telemetry.ExperimentMeta,
 ) singleTrialResult {
 	caseStart := time.Now()
 	conv, cErr := s.convSvc.Create(ctx, workspaceID, evalVisitorID, c.BuyerExternalID)
@@ -518,6 +394,12 @@ func (s *Service) runSingleCaseTrial(
 	convID := uuid.UUID(conv.ID.Bytes)
 	_, _ = s.convSvc.AppendMessage(ctx, workspaceID, convID, "visitor", evalVisitorID.String(), c.InputMessage, nil)
 
+	caseExp := expMeta
+	caseExp.ItemID = uuid.UUID(c.ID.Bytes).String()
+	var expPtr *telemetry.ExperimentMeta
+	if caseExp.ID != "" && caseExp.ItemID != "" {
+		expPtr = &caseExp
+	}
 	caseCtx, caseSpan := telemetry.StartObservation(ctx, telemetry.TraceMeta{
 		Name:      "eval-case-" + c.CaseKey,
 		SessionID: "eval-run-" + runID.String()[:8],
@@ -530,7 +412,8 @@ func (s *Service) runSingleCaseTrial(
 			"split:" + c.Split,
 			"case:" + c.CaseKey,
 		},
-		ObsType: "agent",
+		ObsType:    "agent",
+		Experiment: expPtr,
 	})
 	traceID := telemetry.TraceID(caseCtx)
 
@@ -680,7 +563,7 @@ func (s *Service) runSingleCaseTrial(
 		passed = score >= 75 && len(failureReasons) == 0 && !binaryRequiredFailed && !binaryRequiredUndetermined
 	}
 
-	telemetry.FinishObservation(caseSpan, actualResp, in.ModelSlot, 0, int(caseTokens), nil)
+	telemetry.FinishAgentObservation(caseSpan, actualResp, in.ModelSlot, 0, int(caseTokens), nil)
 
 	return singleTrialResult{
 		traceID:         traceID,

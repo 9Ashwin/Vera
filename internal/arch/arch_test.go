@@ -494,7 +494,6 @@ func TestFileLineBudgets(t *testing.T) {
 		"internal/channel/feishu.go":              1112,
 		"internal/channel/im_manager.go":          964,
 		"internal/evalstudio/rsi.go":              938,
-		"internal/evalstudio/runner.go":           800,
 		"internal/memory/service.go":              897,
 	}
 

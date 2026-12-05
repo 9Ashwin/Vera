@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/telemetry"
 )
 
 var (
@@ -17,6 +18,15 @@ var (
 		"订单", "退货", "退款", "退了", "物流", "快递", "发货", "发票", "破损", "坏了",
 		"不想要", "换货", "保价", "差价", "买错", "签收", "order", "refund", "return",
 		"shipping", "track", "invoice", "damaged", "exchange", "warranty",
+	}
+
+	refundIntentKeywords = []string{
+		"退货", "退款", "退了", "不想要", "买错", "换货", "破损", "坏了",
+		"refund", "return", "exchange", "damaged",
+	}
+
+	invoiceIntentKeywords = []string{
+		"发票", "专票", "普票", "开票", "抬头", "税号", "invoice", "receipt", "vat",
 	}
 )
 
@@ -38,6 +48,7 @@ func NewOrderPrefetchContextProvider(svc Provider) assistant.ContextProvider {
 			return "", nil
 		}
 
+		ctx, obsSpan := telemetry.StartChildObservation(ctx, "order-prefetch", "retriever", userMessage, "")
 		now := time.Now()
 		explicitIDs := extractDistinctOrderIDs(userMessage, 3)
 		if len(explicitIDs) > 0 {
@@ -53,28 +64,106 @@ func NewOrderPrefetchContextProvider(svc Provider) assistant.ContextProvider {
 				lines = append(lines, formatPrefetchedOrderLine(ord, now))
 			}
 			if len(lines) == 0 {
+				telemetry.FinishChildObservation(obsSpan, "explicit=miss", nil)
 				return "", nil
 			}
+			telemetry.FinishChildObservation(obsSpan, fmt.Sprintf("explicit_orders=%d", len(lines)), nil)
 			return "[Verified Prefetched Order Context — already verified for this buyer, do not call query_order again for these orders]\n" +
 				strings.Join(lines, "\n"), nil
 		}
 
 		if !hasOrderIntent(userMessage) {
+			telemetry.FinishChildObservation(obsSpan, "no_order_intent", nil)
 			return "", nil
 		}
 
 		orders := svc.ListOrdersByBuyer(buyerID, "all")
 		if len(orders) == 0 {
+			telemetry.FinishChildObservation(obsSpan, "buyer_orders=0", nil)
 			return "", nil
 		}
-		limit := min(len(orders), 5)
+
+		prioritized := prioritizeOrdersForDisambiguation(orders)
+		english := isLikelyEnglishQuery(userMessage)
+		selectLabel := "选择此订单"
+		if english {
+			selectLabel = "Select order"
+		}
+		cardLimit := min(len(prioritized), 3)
+		if tc.RecordCard != nil {
+			for _, ord := range prioritized[:cardLimit] {
+				card := OrderCardPayload(ord)
+				card["selectable"] = true
+				card["select_label"] = selectLabel
+				card["select_prompt"] = buildOrderSelectPrompt(ord, userMessage, english)
+				tc.RecordCard(card)
+			}
+		}
+
+		limit := min(len(prioritized), 5)
 		lines := make([]string, 0, limit)
-		for _, ord := range orders[:limit] {
+		for _, ord := range prioritized[:limit] {
 			lines = append(lines, formatPrefetchedOrderLine(ord, now))
 		}
-		return "[Verified Prefetched Buyer Orders — already verified, do not call list_buyer_orders again unless a filtered tab is needed]\n" +
+		telemetry.FinishChildObservation(obsSpan, fmt.Sprintf("candidate_orders=%d cards=%d", len(lines), cardLimit), nil)
+
+		if len(prioritized) > 1 {
+			return "[Verified Prefetched Buyer Orders — clickable OrderCards for the top candidate orders are ALREADY attached below your reply in the customer's chat UI. Do NOT list order IDs, product names, prices, or dates in prose unless the customer explicitly asks to compare/list them. Reply with ONE crisp clarifying sentence (<=35 Chinese chars or <=18 English words) inviting the customer to tap a card below or reply with the order ID.]\n" +
+				strings.Join(lines, "\n"), nil
+		}
+		return "[Verified Prefetched Buyer Orders — the OrderCard for this buyer's order is ALREADY attached below your reply. Keep prose to 1-2 short sentences citing the order_id and concrete next step.]\n" +
 			strings.Join(lines, "\n"), nil
 	}
+}
+
+func prioritizeOrdersForDisambiguation(orders []Order) []Order {
+	active := make([]Order, 0, len(orders))
+	refunded := make([]Order, 0, len(orders))
+	for _, ord := range orders {
+		if strings.EqualFold(strings.TrimSpace(ord.Status), "refunded") {
+			refunded = append(refunded, ord)
+			continue
+		}
+		active = append(active, ord)
+	}
+	return append(active, refunded...)
+}
+
+func isLikelyEnglishQuery(text string) bool {
+	var latin, cjk int
+	for _, r := range text {
+		switch {
+		case r >= 0x4E00 && r <= 0x9FFF:
+			cjk++
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'):
+			latin++
+		}
+	}
+	return latin > 0 && cjk == 0
+}
+
+func buildOrderSelectPrompt(ord Order, userMessage string, english bool) string {
+	lower := strings.ToLower(userMessage)
+	for _, kw := range refundIntentKeywords {
+		if strings.Contains(lower, kw) {
+			if english {
+				return fmt.Sprintf("Please help me process a return/refund for order %s (%s)", ord.OrderID, ord.ItemName)
+			}
+			return fmt.Sprintf("请帮我给订单 %s（%s）办理退货退款", ord.OrderID, ord.ItemName)
+		}
+	}
+	for _, kw := range invoiceIntentKeywords {
+		if strings.Contains(lower, kw) {
+			if english {
+				return fmt.Sprintf("Please help me with an invoice for order %s (%s)", ord.OrderID, ord.ItemName)
+			}
+			return fmt.Sprintf("请帮我给订单 %s（%s）办理开票", ord.OrderID, ord.ItemName)
+		}
+	}
+	if english {
+		return fmt.Sprintf("Please check order %s (%s) for me", ord.OrderID, ord.ItemName)
+	}
+	return fmt.Sprintf("请帮我查看订单 %s（%s）的详情", ord.OrderID, ord.ItemName)
 }
 
 func extractDistinctOrderIDs(text string, limit int) []string {

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
+	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/google/uuid"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/skilltoolset/skill"
@@ -171,6 +172,7 @@ func (e *Engine) buildTurnSkillSource(input RunInput) skill.Source {
 }
 
 func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (preparedExecutionInputs, error) {
+	prepCtx, prepSpan := telemetry.StartChildObservation(ctx, "pre-llm-prepare", "span", "", "")
 	allCtxProvs := make([]ContextProvider, 0, len(e.ctxProvs)+len(input.ContextProviders))
 	allCtxProvs = append(allCtxProvs, e.ctxProvs...)
 	allCtxProvs = append(allCtxProvs, input.ContextProviders...)
@@ -190,22 +192,22 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 	wg.Add(4)
 	go func() {
 		defer wg.Done()
-		historyContents, histErr = e.loadConversationHistoryWithCompaction(ctx, input)
+		historyContents, histErr = e.loadConversationHistoryWithCompaction(prepCtx, input)
 	}()
 	go func() {
 		defer wg.Done()
-		contextBlocks, ctxProvErr = collectContextBlocksParallel(ctx, allCtxProvs, input.UserMessage)
+		contextBlocks, ctxProvErr = collectContextBlocksParallel(prepCtx, allCtxProvs, input.UserMessage)
 	}()
 	go func() {
 		defer wg.Done()
-		inlineSOP = buildInlineMatchedSOPBlock(ctx, skillSrc, input.UserMessage)
+		inlineSOP = buildInlineMatchedSOPBlock(prepCtx, skillSrc, input.UserMessage)
 	}()
 	go func() {
 		defer wg.Done()
 		if e.wsAPIToolsProvider != nil && input.WorkspaceID != uuid.Nil {
-			loadedTools, wErr := e.wsAPIToolsProvider(ctx, input.WorkspaceID)
+			loadedTools, wErr := e.wsAPIToolsProvider(prepCtx, input.WorkspaceID)
 			if wErr != nil {
-				slog.WarnContext(ctx, "load workspace api tools failed",
+				slog.WarnContext(prepCtx, "load workspace api tools failed",
 					"workspace_id", input.WorkspaceID.String(), "error", wErr)
 				return
 			}
@@ -215,9 +217,11 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 	wg.Wait()
 
 	if histErr != nil {
+		telemetry.FinishChildObservation(prepSpan, "", histErr)
 		return preparedExecutionInputs{}, histErr
 	}
 	if ctxProvErr != nil {
+		telemetry.FinishChildObservation(prepSpan, "", ctxProvErr)
 		return preparedExecutionInputs{}, ctxProvErr
 	}
 
@@ -231,6 +235,9 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 	if extraKB != "" {
 		contextBlocks = append(contextBlocks, "[Candidate Official Knowledge Base Context]\n"+extraKB)
 	}
+
+	telemetry.FinishChildObservation(prepSpan, fmt.Sprintf("history=%d ctx_blocks=%d inline_sop=%v ws_tools=%d",
+		len(historyContents), len(contextBlocks), inlineSOP != "", len(wsAPITools)), nil)
 
 	return preparedExecutionInputs{
 		historyContents: historyContents,

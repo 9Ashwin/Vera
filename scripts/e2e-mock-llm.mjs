@@ -153,6 +153,15 @@ function decideCompletion(messages) {
     }
   }
 
+  if (/(退货|退款|退了|不想要|refund|return)/i.test(latestUserText) && !extractOrderID(latestUserText)) {
+    return {
+      kind: 'text',
+      text: isZh
+        ? '请问您要退下方哪一笔订单？直接点选对应卡片或回复订单号即可。'
+        : 'Which order below would you like to return? Just tap a card or reply with the order ID.',
+    }
+  }
+
   if (/(查.*订单|订单状态|签收|物流|order\s+status|track|发货)/i.test(latestUserText) && extractOrderID(latestUserText)) {
     return {
       kind: 'tool_call',

@@ -299,21 +299,30 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		if activeLLM != nil {
 			modelName = activeLLM.Name()
 		}
-		traceName := "visitor-chat-turn"
-		tags := []string{"feature:chat", "slot:" + string(slot)}
-		if input.IsEval {
-			traceName = "eval-case-run"
-			tags = []string{"feature:eval", "slot:" + string(slot)}
+		isChildObs := input.IsEval && trace.SpanFromContext(ctx).SpanContext().IsValid()
+		var (
+			spanCtx  context.Context
+			rootSpan trace.Span
+		)
+		if isChildObs {
+			spanCtx, rootSpan = telemetry.StartChildObservation(ctx, "eval-agent-turn", "agent", input.UserMessage, modelName)
+		} else {
+			traceName := "visitor-chat-turn"
+			tags := []string{"feature:chat", "slot:" + string(slot)}
+			if input.IsEval {
+				traceName = "eval-case-run"
+				tags = []string{"feature:eval", "slot:" + string(slot)}
+			}
+			spanCtx, rootSpan = telemetry.StartObservation(ctx, telemetry.TraceMeta{
+				Name:      traceName,
+				SessionID: threadID,
+				UserID:    input.BuyerExternalID,
+				Input:     input.UserMessage,
+				Tags:      tags,
+				ObsType:   "agent",
+				ModelName: modelName,
+			})
 		}
-		spanCtx, rootSpan := telemetry.StartObservation(ctx, telemetry.TraceMeta{
-			Name:      traceName,
-			SessionID: threadID,
-			UserID:    input.BuyerExternalID,
-			Input:     input.UserMessage,
-			Tags:      tags,
-			ObsType:   "agent",
-			ModelName: modelName,
-		})
 		traceID := telemetry.TraceID(spanCtx)
 
 		// Acquire PostgreSQL runtime fence before starting generation so preempted, tombstoned,
@@ -331,7 +340,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			)
 			if fErr != nil {
 				if errors.Is(fErr, runtimefence.ErrConversationDeleted) {
-					telemetry.FinishObservation(rootSpan, "", modelName, 0, 0, nil)
+					telemetry.FinishAgentSpan(rootSpan, isChildObs, "", modelName, 0, 0, nil)
 					_ = yield(AGUIEvent{
 						Type:      "RUN_FINISHED",
 						ThreadID:  threadID,
@@ -356,7 +365,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			RunID:     runID,
 			Timestamp: time.Now().UnixMilli(),
 		}, nil) {
-			telemetry.FinishObservation(rootSpan, "", modelName, 0, 0, nil)
+			telemetry.FinishAgentSpan(rootSpan, isChildObs, "", modelName, 0, 0, nil)
 			return
 		}
 
@@ -381,7 +390,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 					_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: deflection, Timestamp: time.Now().UnixMilli()}, nil)
 					_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)
 				}
-				telemetry.FinishObservation(rootSpan, deflection, "quota-guard", 0, 0, nil)
+				telemetry.FinishAgentSpan(rootSpan, isChildObs, deflection, "quota-guard", 0, 0, nil)
 				_ = yield(AGUIEvent{
 					Type:      "RUN_FINISHED",
 					ThreadID:  threadID,
@@ -398,7 +407,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			fastLLM = e.router.FastModel()
 		}
 		if adkruntime.DetectPromptInjection(spanCtx, fastLLM, input.UserMessage) {
-			e.emitGuardrailDeflection(ctx, spanCtx, rootSpan, input, slot, fenceTok, hasFence, threadID, runID, msgID, traceID, start, yield)
+			e.emitGuardrailDeflection(ctx, spanCtx, rootSpan, isChildObs, input, slot, fenceTok, hasFence, threadID, runID, msgID, traceID, start, yield)
 			return
 		}
 
@@ -426,7 +435,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: safeReply, Timestamp: time.Now().UnixMilli()}, nil)
 						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)
 					}
-					telemetry.FinishObservation(rootSpan, safeReply, "input-guardrail", 0, 0, nil)
+					telemetry.FinishAgentSpan(rootSpan, isChildObs, safeReply, "input-guardrail", 0, 0, nil)
 					_ = yield(AGUIEvent{
 						Type:      "RUN_FINISHED",
 						ThreadID:  threadID,
@@ -508,7 +517,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 					if e.observer != nil {
 						e.observer(spanCtx, input, outcome)
 					}
-					telemetry.FinishObservation(rootSpan, guardedHit.Text, "semantic_cache", 0, 0, nil)
+					telemetry.FinishAgentSpan(rootSpan, isChildObs, guardedHit.Text, "semantic_cache", 0, 0, nil)
 					_ = yield(AGUIEvent{
 						Type:     "RUN_FINISHED",
 						ThreadID: threadID,
@@ -682,14 +691,14 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		if runErr != nil {
-			if e.tryDeterministicFallback(ctx, spanCtx, rootSpan, input, outcome, fenceTok, hasFence, threadID, runID, msgID, runErr, yield) {
+			if e.tryDeterministicFallback(ctx, spanCtx, rootSpan, isChildObs, input, outcome, fenceTok, hasFence, threadID, runID, msgID, runErr, yield) {
 				return
 			}
 			outcome.Status = "failed"
 			if e.observer != nil {
 				e.observer(spanCtx, input, outcome)
 			}
-			telemetry.FinishObservation(rootSpan, text, modelName, usageIn, usageOut, runErr)
+			telemetry.FinishAgentSpan(rootSpan, isChildObs, text, modelName, usageIn, usageOut, runErr)
 			_ = yield(AGUIEvent{
 				Type:      "RUN_ERROR",
 				ThreadID:  threadID,
@@ -894,7 +903,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		if outcome.TTFTMs > 0 {
 			rootSpan.SetAttributes(attribute.Int64("vera.ttft_ms", outcome.TTFTMs))
 		}
-		telemetry.FinishObservation(rootSpan, text, modelName, usageIn, usageOut, nil)
+		telemetry.FinishAgentSpan(rootSpan, isChildObs, text, modelName, usageIn, usageOut, nil)
 
 		_ = yield(AGUIEvent{
 			Type:     "RUN_FINISHED",
@@ -965,6 +974,7 @@ func (e *Engine) persistAssistantMessage(
 func (e *Engine) emitGuardrailDeflection(
 	ctx, spanCtx context.Context,
 	rootSpan trace.Span,
+	isChildObs bool,
 	input RunInput,
 	slot ModelSlot,
 	fenceTok runtimefence.Token,
@@ -996,7 +1006,7 @@ func (e *Engine) emitGuardrailDeflection(
 	if e.observer != nil {
 		e.observer(spanCtx, input, outcome)
 	}
-	telemetry.FinishObservation(rootSpan, safeDeflection, "input-guardrail", 0, 0, nil)
+	telemetry.FinishAgentSpan(rootSpan, isChildObs, safeDeflection, "input-guardrail", 0, 0, nil)
 	_ = yield(AGUIEvent{
 		Type:      "RUN_FINISHED",
 		ThreadID:  threadID,
@@ -1009,6 +1019,7 @@ func (e *Engine) emitGuardrailDeflection(
 func (e *Engine) tryDeterministicFallback(
 	ctx, spanCtx context.Context,
 	rootSpan trace.Span,
+	isChildObs bool,
 	input RunInput,
 	outcome RunOutcome,
 	fenceTok runtimefence.Token,
@@ -1081,7 +1092,7 @@ func (e *Engine) tryDeterministicFallback(
 	if e.observer != nil {
 		e.observer(spanCtx, input, outcome)
 	}
-	telemetry.FinishObservation(rootSpan, fbText, "deterministic_fallback", 0, 0, nil)
+	telemetry.FinishAgentSpan(rootSpan, isChildObs, fbText, "deterministic_fallback", 0, 0, nil)
 	_ = yield(AGUIEvent{
 		Type:     "RUN_FINISHED",
 		ThreadID: threadID,

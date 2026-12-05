@@ -1,4 +1,4 @@
-import { Package, Truck, CheckCircle2, RotateCcw } from 'lucide-react'
+import { Package, Truck, CheckCircle2, RotateCcw, ChevronRight } from 'lucide-react'
 import type { OrderCard as OrderCardData } from '@/lib/types'
 import { useI18n } from '@/i18n'
 import { cn } from './ui'
@@ -6,10 +6,12 @@ import { cn } from './ui'
 export function OrderCard({
   order,
   compact = false,
+  actionLabel,
   onSelect,
 }: {
   order: OrderCardData
   compact?: boolean
+  actionLabel?: string
   onSelect?: (order: OrderCardData) => void
 }) {
   const { t } = useI18n()
@@ -41,32 +43,49 @@ export function OrderCard({
     text: 'text-[var(--muted-foreground)]',
   }
 
+  const pastReturnWindow = order.status === 'delivered' && order.within_7day_return_window === false
+
   return (
     <div
+      role={onSelect ? 'button' : undefined}
+      tabIndex={onSelect ? 0 : undefined}
       className={cn(
         'rounded-xl border border-[var(--border)] bg-[var(--card)] text-left transition-colors',
         compact ? 'p-3' : 'p-3.5',
-        onSelect && 'cursor-pointer hover:border-[var(--primary)]/50 hover:bg-[var(--accent)]',
+        onSelect && 'cursor-pointer hover:border-[var(--primary)]/50 hover:bg-[var(--accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]',
       )}
       onClick={() => onSelect?.(order)}
+      onKeyDown={(e) => {
+        if (onSelect && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault()
+          onSelect(order)
+        }
+      }}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)]">
           <Package className="h-3.5 w-3.5 text-[var(--primary)]" />
           <span className="font-mono text-[var(--foreground)]">{order.order_id}</span>
         </div>
-        <span className={cn('inline-flex items-center gap-1.5 text-[11px] font-medium', st.text)}>
-          {order.status === 'in_transit' ? (
-            <Truck className="h-3 w-3" />
-          ) : order.status === 'delivered' ? (
-            <CheckCircle2 className="h-3 w-3" />
-          ) : order.status === 'refunded' ? (
-            <RotateCcw className="h-3 w-3" />
-          ) : (
-            <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
+        <div className="flex items-center gap-1.5">
+          {pastReturnWindow && (
+            <span className="rounded bg-[var(--warning-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--warning-foreground)]">
+              {t('order.pastReturnWindow')}
+            </span>
           )}
-          {st.label}
-        </span>
+          <span className={cn('inline-flex items-center gap-1.5 text-[11px] font-medium', st.text)}>
+            {order.status === 'in_transit' ? (
+              <Truck className="h-3 w-3" />
+            ) : order.status === 'delivered' ? (
+              <CheckCircle2 className="h-3 w-3" />
+            ) : order.status === 'refunded' ? (
+              <RotateCcw className="h-3 w-3" />
+            ) : (
+              <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
+            )}
+            {st.label}
+          </span>
+        </div>
       </div>
 
       <div className="mt-1.5 flex items-baseline justify-between gap-3">
@@ -89,8 +108,9 @@ export function OrderCard({
       )}
 
       {onSelect && (
-        <div className="mt-2 flex justify-end">
-          <span className="text-[12px] font-medium text-[var(--primary)]">{t('order.sendCardHint')}</span>
+        <div className="mt-2 flex items-center justify-end gap-0.5 text-[12px] font-medium text-[var(--primary)]">
+          <span>{actionLabel || t('order.sendCardHint')}</span>
+          {actionLabel && <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
         </div>
       )}
     </div>

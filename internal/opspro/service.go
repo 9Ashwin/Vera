@@ -19,6 +19,7 @@ import (
 	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/runtimefence"
+	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -179,8 +180,14 @@ type Service struct {
 	fenceSvc       *runtimefence.Service
 	imDispatcher   func(ctx context.Context, evt IMDispatchEvent)
 	blindAuditor   func(ctx context.Context, in BlindAuditInput) (BlindAuditVerdict, bool)
+	tp             *telemetry.Provider
 	outboundPolicy netguard.Policy
 	httpClient     *http.Client
+}
+
+// SetTelemetry attaches the telemetry provider for pushing Auto-QA evaluation scores to Langfuse.
+func (s *Service) SetTelemetry(tp *telemetry.Provider) {
+	s.tp = tp
 }
 
 // SetBlindAuditor attaches an optional CARE provenance-blind auditor (e.g., tool-fact grounding checks).

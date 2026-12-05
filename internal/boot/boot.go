@@ -497,7 +497,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	outboxSvc := channel.NewOutboxService(queries, channelReg, nil)
 	imDispatcher := opspro.NewIMDispatcher(queries, channelReg, authSvc, cfg.DeskAppURL)
 	opsProSvc.SetIMDispatcher(imDispatcher.Dispatch)
-
+	opsProSvc.SetTelemetry(tp)
 	evalStudioSvc := evalstudio.NewService(queries, convSvc, engine, tp)
 	evalStudioSvc.SetKnowledgeUpserter(evalstudio.KnowledgeUpserterFunc(func(uCtx context.Context, wsID uuid.UUID, title, slug, content, category string) (uuid.UUID, error) {
 		doc, uErr := knowledgeSvc.UpsertDocumentFull(uCtx, auth.Principal{

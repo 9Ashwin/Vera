@@ -122,6 +122,9 @@ func BuildOTLPConfig(opt Options) (endpoint string, headers map[string]string, t
 		target := "otlp_http"
 		if strings.Contains(strings.ToLower(opt.OTLPEndpoint), "langfuse") {
 			target = "langfuse_otlp"
+			if _, ok := headers["x-langfuse-ingestion-version"]; !ok {
+				headers["x-langfuse-ingestion-version"] = "4"
+			}
 		}
 		return opt.OTLPEndpoint, headers, target
 	}
@@ -130,6 +133,9 @@ func BuildOTLPConfig(opt Options) (endpoint string, headers map[string]string, t
 		endpoint = base + "/api/public/otel/v1/traces"
 		auth := base64.StdEncoding.EncodeToString([]byte(opt.LangfusePublicKey + ":" + opt.LangfuseSecretKey))
 		headers["Authorization"] = "Basic " + auth
+		if _, ok := headers["x-langfuse-ingestion-version"]; !ok {
+			headers["x-langfuse-ingestion-version"] = "4"
+		}
 		return endpoint, headers, "langfuse_otlp"
 	}
 	return "", headers, "local_only"
@@ -258,6 +264,9 @@ type langfuseSpanFilterProcessor struct {
 func (p *langfuseSpanFilterProcessor) OnStart(parent context.Context, s sdktrace.ReadWriteSpan) {
 	if s == nil || isNoisyDriverSpan(s.InstrumentationScope().Name) {
 		return
+	}
+	if exp, ok := experimentContextFrom(parent); ok {
+		s.SetAttributes(experimentAttributes(exp)...)
 	}
 	p.next.OnStart(parent, s)
 }

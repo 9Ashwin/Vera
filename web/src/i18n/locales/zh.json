@@ -101,6 +101,7 @@
     "statusDelivered": "已签收",
     "statusRefunded": "已退款",
     "statusReturnRequested": "退货中",
+    "pastReturnWindow": "已超7天无理由",
     "sendCardHint": "点击发送订单卡片 →"
   },
   "login": {

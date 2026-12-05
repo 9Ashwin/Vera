@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -196,6 +197,10 @@ func TestBuildOTLPConfigAndLangfuseClient(t *testing.T) {
 		t.Fatal("expected Basic Authorization header for Langfuse OTLP")
 	}
 
+	if got := hdrs["x-langfuse-ingestion-version"]; got != "4" {
+		t.Fatalf("x-langfuse-ingestion-version = %q, want %q", got, "4")
+	}
+
 	var mu sync.Mutex
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -204,6 +209,11 @@ func TestBuildOTLPConfigAndLangfuseClient(t *testing.T) {
 		mu.Unlock()
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path == "/api/public/v2/datasets" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"ds-lf-123","name":"golden-v2"}`))
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
@@ -220,7 +230,10 @@ func TestBuildOTLPConfigAndLangfuseClient(t *testing.T) {
 		Value:    0.95,
 		DataType: "NUMERIC",
 	})
-	client.EnsureDataset(ctx, "golden-v2", "regression suite", map[string]any{"env": "test"})
+	dsID := client.EnsureDataset(ctx, "golden-v2", "regression suite", map[string]any{"env": "test"})
+	if dsID != "ds-lf-123" {
+		t.Fatalf("EnsureDataset id = %q, want ds-lf-123", dsID)
+	}
 	client.UpsertDatasetItem(ctx, "golden-v2", "item-1", "hello", "hi", nil)
 	client.CreateDatasetRunItem(ctx, "run-1", "item-1", "0123456789abcdef0123456789abcdef", "nightly", nil)
 
@@ -236,5 +249,72 @@ func TestBuildOTLPConfigAndLangfuseClient(t *testing.T) {
 	}
 	if !slices.Equal(gotPaths, wantPaths) {
 		t.Fatalf("Langfuse REST paths = %v, want %v", gotPaths, wantPaths)
+	}
+}
+
+func TestExperimentMetadataPropagatesAcrossFilteredSpans(t *testing.T) {
+	ctx := t.Context()
+	recorder := tracetest.NewSpanRecorder()
+	filtered := telemetry.NewLangfuseSpanFilter(recorder)
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(filtered))
+	prev := otel.GetTracerProvider()
+	otel.SetTracerProvider(tp)
+	defer func() {
+		otel.SetTracerProvider(prev)
+		_ = tp.Shutdown(ctx)
+	}()
+
+	expCtx, rootSpan := telemetry.StartObservation(ctx, telemetry.TraceMeta{
+		Name:    "eval-case-c1",
+		ObsType: "agent",
+		Input:   "test input",
+		Experiment: &telemetry.ExperimentMeta{
+			ID:        "run-abc",
+			Name:      "cand-run-abc",
+			DatasetID: "ds-lf-123",
+			ItemID:    "item-1",
+		},
+	})
+	expectedRootSpanID := rootSpan.SpanContext().SpanID().String()
+
+	// Noisy driver span still dropped even inside experiment context.
+	_, noisySpan := otel.Tracer("github.com/exaring/otelpgx").Start(expCtx, "pool.acquire")
+	noisySpan.End()
+
+	// Semantic child span inherits langfuse.experiment.* attributes.
+	_, childSpan := telemetry.StartChildObservation(expCtx, "pre-llm-prepare", "span", "", "")
+	telemetry.FinishChildObservation(childSpan, "ok", nil)
+	telemetry.FinishAgentObservation(rootSpan, "done", "deepseek-v4.1-flash", 100, 20, nil)
+
+	if err := tp.ForceFlush(ctx); err != nil {
+		t.Fatalf("ForceFlush failed: %v", err)
+	}
+
+	ended := recorder.Ended()
+	if len(ended) != 2 {
+		t.Fatalf("expected 2 non-noisy spans, got %d", len(ended))
+	}
+	for _, s := range ended {
+		attrMap := make(map[string]string)
+		hasGenAITokens := false
+		for _, kv := range s.Attributes() {
+			k := string(kv.Key)
+			if strings.HasPrefix(k, "langfuse.experiment.") {
+				attrMap[k] = kv.Value.AsString()
+			}
+			if k == "gen_ai.usage.input_tokens" || k == "gen_ai.usage.output_tokens" {
+				hasGenAITokens = true
+			}
+		}
+		if hasGenAITokens {
+			t.Fatalf("span %s unexpectedly set gen_ai.usage.*; should use vera.usage.* on agent root", s.Name())
+		}
+		if attrMap["langfuse.experiment.id"] != "run-abc" ||
+			attrMap["langfuse.experiment.name"] != "cand-run-abc" ||
+			attrMap["langfuse.experiment.dataset.id"] != "ds-lf-123" ||
+			attrMap["langfuse.experiment.item.id"] != "item-1" ||
+			attrMap["langfuse.experiment.item.root_observation_id"] != expectedRootSpanID {
+			t.Fatalf("span %s missing expected experiment attrs: %+v (want root=%s)", s.Name(), attrMap, expectedRootSpanID)
+		}
 	}
 }

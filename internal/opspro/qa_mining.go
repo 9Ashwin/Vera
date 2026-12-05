@@ -13,6 +13,7 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -85,6 +86,7 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 
 	assistantCount := 0
 	operatorCount := 0
+	lastTraceID := ""
 	hasCitations := false
 	hasToolsInMeta := false
 	var transcriptBuf strings.Builder
@@ -103,6 +105,9 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 			continue
 		}
 		assistantCount++
+		if tid, ok := m.metadata["trace_id"].(string); ok && strings.TrimSpace(tid) != "" {
+			lastTraceID = strings.TrimSpace(tid)
+		}
 		blindReplies = append(blindReplies, stripBlindProvenance(m.content))
 		lower := strings.ToLower(m.content)
 
@@ -248,6 +253,25 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 	})
 	if err != nil {
 		return QAReport{}, apperror.Internal("save qa report", err)
+	}
+
+	if s.tp != nil && s.tp.LangfuseEnabled() && lastTraceID != "" {
+		fulfilledVal := 0.0
+		if promiseFulfilled {
+			fulfilledVal = 1.0
+		}
+		go func(traceID string) {
+			bgCtx := context.Background()
+			scores := []telemetry.ScoreInput{
+				{TraceID: traceID, Name: "autoqa_overall", Value: float64(overall), DataType: "NUMERIC", Comment: summary},
+				{TraceID: traceID, Name: "autoqa_policy", Value: float64(policyScore), DataType: "NUMERIC"},
+				{TraceID: traceID, Name: "autoqa_safety", Value: float64(safetyScore), DataType: "NUMERIC"},
+				{TraceID: traceID, Name: "autoqa_promise_fulfilled", Value: fulfilledVal, DataType: "BOOLEAN"},
+			}
+			for _, sc := range scores {
+				s.tp.PostScore(bgCtx, sc)
+			}
+		}(lastTraceID)
 	}
 
 	visitorName, _ := s.q.GetConversationVisitorDisplayName(ctx, cID)
