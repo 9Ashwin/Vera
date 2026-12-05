@@ -255,6 +255,7 @@ func (h *EvalStudioHandler) ReplayConversation(w http.ResponseWriter, r *http.Re
 		CandidatePrompt      string `json:"candidate_prompt"`
 		CandidateProfileSlug string `json:"candidate_profile_slug"`
 		MaxTurns             int    `json:"max_turns"`
+		FaultInjection       string `json:"fault_injection"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
@@ -270,6 +271,7 @@ func (h *EvalStudioHandler) ReplayConversation(w http.ResponseWriter, r *http.Re
 		CandidatePrompt:      req.CandidatePrompt,
 		CandidateProfileSlug: req.CandidateProfileSlug,
 		MaxTurns:             req.MaxTurns,
+		FaultInjection:       req.FaultInjection,
 	})
 	if err != nil {
 		apperror.WriteHTTP(w, err)

@@ -75,6 +75,7 @@ type Config struct {
 	CommerceAPIURL     string
 	CommerceHMACSecret string
 	WeComKFURL         string
+	DisableIMChannels  bool
 }
 
 // Load reads configuration from the environment, loading a local .env file first if present.
@@ -184,6 +185,7 @@ func Load() (Config, error) {
 		CommerceAPIURL:             strings.TrimSpace(os.Getenv("COMMERCE_API_URL")),
 		CommerceHMACSecret:         strings.TrimSpace(os.Getenv("COMMERCE_HMAC_SECRET")),
 		WeComKFURL:                 strings.TrimSpace(os.Getenv("WECOM_KF_URL")),
+		DisableIMChannels:          envBool("DISABLE_IM_CHANNELS", false),
 	}
 	return cfg, nil
 }

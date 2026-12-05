@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Loader2, Play } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { formatToolLabel } from '@/lib/labels'
 import type { EvalReplayResponse } from '@/lib/types'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { cn } from '@/components/ui'
@@ -13,7 +14,7 @@ interface EvalReplayPanelProps {
 }
 
 export function EvalReplayPanel({ token, initialConversationId, onNotice }: EvalReplayPanelProps) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [replayConvId, setReplayConvId] = useState(initialConversationId)
   const [replayPrompt, setReplayPrompt] = useState('')
   const [replayProfileSlug, setReplayProfileSlug] = useState('')
@@ -163,7 +164,7 @@ export function EvalReplayPanel({ token, initialConversationId, onNotice }: Eval
                       key={`${tool.tool_name}-${i}`}
                       className="rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-800"
                     >
-                      {t('evals.replaySimulatedTag', { name: tool.tool_name })}
+                      {t('evals.replaySimulatedTag', { name: formatToolLabel(tool.tool_name, locale) })}
                     </span>
                   ))}
                   <span

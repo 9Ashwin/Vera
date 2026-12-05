@@ -57,9 +57,21 @@ type Order struct {
 	RefundID        string    `json:"refund_id,omitempty"`
 }
 
+// ReturnWindowDays defines the self-service 7-day no-reason return eligibility period after delivery.
+const ReturnWindowDays = 7
+
+// WithinReturnWindow reports whether a delivered order is still inside the 7-day no-reason window.
+// When DeliveredAt is unset, callers fall back to upstream return policy validation.
+func (o Order) WithinReturnWindow(now time.Time) bool {
+	if o.DeliveredAt.IsZero() {
+		return true
+	}
+	return now.Sub(o.DeliveredAt) <= ReturnWindowDays*24*time.Hour
+}
+
 // OrderCardPayload formats an Order into a structured Rich Card payload for chat timelines.
 func OrderCardPayload(ord Order) map[string]any {
-	return map[string]any{
+	payload := map[string]any{
 		"type":             "order",
 		"order_id":         ord.OrderID,
 		"sku":              ord.SKU,
@@ -72,6 +84,13 @@ func OrderCardPayload(ord Order) map[string]any {
 		"shipping_note":    ord.ShippingNote,
 		"refund_id":        ord.RefundID,
 	}
+	if !ord.DeliveredAt.IsZero() {
+		payload["delivered_at"] = ord.DeliveredAt.Format(time.RFC3339)
+		if ord.Status == "delivered" {
+			payload["within_7day_return_window"] = ord.WithinReturnWindow(time.Now())
+		}
+	}
+	return payload
 }
 
 // RefundResult is returned when a refund commits upstream.
@@ -103,54 +122,16 @@ type Service struct {
 
 func NewService() *Service {
 	now := time.Now()
-	s := &Service{
-		orders:       make(map[string]*Order),
+	orders := CanonicalDemoOrders(now)
+	orderMap := make(map[string]*Order, len(orders))
+	for i := range orders {
+		ord := orders[i]
+		orderMap[ord.OrderID] = &ord
+	}
+	return &Service{
+		orders:       orderMap,
 		refundCounts: make(map[string]int),
 	}
-	s.orders["ORD-10086"] = &Order{
-		OrderID:         "ORD-10086",
-		BuyerExternalID: "buyer-alice",
-		ItemName:        "无线降噪耳机 Pro",
-		AmountCNY:       199.00,
-		Status:          "delivered",
-		DeliveredAt:     now.Add(-72 * time.Hour),
-		Carrier:         "顺丰速运",
-		TrackingNo:      "SF100860001",
-		ShippingNote:    "已由本人签收（3天前）",
-	}
-	s.orders["ORD-10087"] = &Order{
-		OrderID:         "ORD-10087",
-		BuyerExternalID: "buyer-alice",
-		ItemName:        "旗舰智能手表 Ultra",
-		AmountCNY:       1299.00,
-		Status:          "delivered",
-		DeliveredAt:     now.Add(-48 * time.Hour),
-		Carrier:         "顺丰速运",
-		TrackingNo:      "SF100870002",
-		ShippingNote:    "已由前台代签（2天前）",
-	}
-	s.orders["ORD-20001"] = &Order{
-		OrderID:         "ORD-20001",
-		BuyerExternalID: "buyer-bob",
-		ItemName:        "客制化机械键盘 75%",
-		AmountCNY:       299.00,
-		Status:          "in_transit",
-		Carrier:         "顺丰速运",
-		TrackingNo:      "SF200010003",
-		ShippingNote:    "杭州分拣中心滞留48小时，预计延迟派送",
-	}
-	s.orders["ORD-30001"] = &Order{
-		OrderID:         "ORD-30001",
-		BuyerExternalID: "buyer-chen",
-		ItemName:        "Type-C 扩展坞 8合1",
-		AmountCNY:       89.00,
-		Status:          "delivered",
-		DeliveredAt:     now.Add(-15 * 24 * time.Hour),
-		Carrier:         "中通快递",
-		TrackingNo:      "ZT300010004",
-		ShippingNote:    "已签收（15天前）",
-	}
-	return s
 }
 
 // SetFailureMode injects a failure mode for subsequent write calls (testing seam).

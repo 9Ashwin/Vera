@@ -197,7 +197,7 @@ func buildTerminalFollowup(en bool, status string, approvalVal, handoffVal map[s
 		amount, _ := approvalVal["amount_cny"].(float64)
 		actionEN, actionZH := "refund", "退款"
 		if toolName == "create_return" {
-			actionEN, actionZH = "return (RMA)", "退货（RMA）"
+			actionEN, actionZH = "return", "退货"
 		}
 		if en {
 			var b strings.Builder

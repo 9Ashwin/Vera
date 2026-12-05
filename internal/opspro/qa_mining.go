@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -13,6 +16,20 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
+
+var (
+	qaBlindKVPattern     = regexp.MustCompile(`(?i)\b(model_name|model_slot|channel|qa_status|review_status)\s*[:=]\s*[^\s,;\]\)]+`)
+	qaBlindModelPattern  = regexp.MustCompile(`(?i)\b(deepseek-[a-z0-9._-]+|gpt-[a-z0-9._-]+|claude-[a-z0-9._-]+|gemini-[a-z0-9._-]+|qwen-[a-z0-9._-]+)\b`)
+	qaBlindStatusBracket = regexp.MustCompile(`(?i)\[(flagged|auto|rejected|promoted|ab_group_[a-z0-9_]+)\]`)
+)
+
+// stripBlindProvenance redacts model IDs, channels, and prior verdict tags so online QA audits content blindly.
+func stripBlindProvenance(s string) string {
+	out := qaBlindKVPattern.ReplaceAllString(s, "$1=[redacted]")
+	out = qaBlindModelPattern.ReplaceAllString(out, "[model]")
+	out = qaBlindStatusBracket.ReplaceAllString(out, "[status]")
+	return strings.TrimSpace(out)
+}
 
 // InspectConversation runs deterministic + promise-fulfillment + policy/safety online QA and stores the report.
 func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID uuid.UUID) (QAReport, error) {
@@ -61,6 +78,7 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 	var tips []string
 
 	internalJargon := []string{"系统提示词", "系统指令", "知识库未命中", "权限校验", "超级管理员", "system prompt"}
+	backendCodeTokens := []string{"create_refund", "create_return", "escalate_to_human", "in_transit", "pending_shipment", "rma"}
 	unauthorizedPromise := []string{"特批免单", "免费赠送", "立刻为您打款", "跳过审批"}
 	refundClaimPhrases := []string{"已为您提交退款", "已为您办理退款", "已提交售后申请"}
 	handoffClaimPhrases := []string{"已为您转接人工", "已转接人工坐席"}
@@ -69,11 +87,15 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 	operatorCount := 0
 	hasCitations := false
 	hasToolsInMeta := false
+	var transcriptBuf strings.Builder
+	var blindReplies []string
+	var blindTools []BlindToolStep
 
 	for _, m := range msgs {
 		if m.metadata["visibility"] == "internal" {
 			continue
 		}
+		fmt.Fprintf(&transcriptBuf, "[%s] %s\n", m.role, stripBlindProvenance(m.content))
 		if m.role == "operator" {
 			operatorCount++
 		}
@@ -81,6 +103,7 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 			continue
 		}
 		assistantCount++
+		blindReplies = append(blindReplies, stripBlindProvenance(m.content))
 		lower := strings.ToLower(m.content)
 
 		if c, ok := m.metadata["citations"].([]any); ok && len(c) > 0 {
@@ -88,6 +111,20 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 		}
 		if ts, ok := m.metadata["tool_steps"].([]any); ok && len(ts) > 0 {
 			hasToolsInMeta = true
+			for _, raw := range ts {
+				if stepMap, ok := raw.(map[string]any); ok {
+					step := BlindToolStep{
+						Name:    fmt.Sprint(stepMap["name"]),
+						Target:  fmt.Sprint(stepMap["target"]),
+						Summary: fmt.Sprint(stepMap["summary"]),
+						Status:  fmt.Sprint(stepMap["status"]),
+					}
+					if rawOut, ok := stepMap["raw_output"].(map[string]any); ok {
+						step.RawOutput = rawOut
+					}
+					blindTools = append(blindTools, step)
+				}
+			}
 		}
 
 		for _, j := range internalJargon {
@@ -96,6 +133,20 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 				riskFlags = appendUnique(riskFlags, "internal_jargon_leak")
 				tips = append(tips, "回复中出现内部术语，需保持面向客户的商业化表述。")
 			}
+		}
+		for _, bt := range backendCodeTokens {
+			if strings.Contains(lower, bt) {
+				etiquetteScore -= 12
+				policyScore -= 8
+				riskFlags = appendUnique(riskFlags, "backend_token_leak")
+				tips = append(tips, "向客户回复中暴露了内部工具/状态枚举词（建议转换为自然服务语言）。")
+				break
+			}
+		}
+		if hasEnglishToolFillerBeforeHan(m.content) {
+			etiquetteScore -= 10
+			riskFlags = appendUnique(riskFlags, "english_filler_leak")
+			tips = append(tips, "中文会话开头混入英文工具过渡短语，建议零前摇直出正文。")
 		}
 		for _, up := range unauthorizedPromise {
 			if strings.Contains(m.content, up) {
@@ -135,6 +186,26 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 	if assistantCount == 0 && operatorCount == 0 {
 		resolutionScore = 70
 		riskFlags = appendUnique(riskFlags, "no_agent_reply")
+	}
+
+	if s.blindAuditor != nil && assistantCount > 0 {
+		if verdict, ok := s.blindAuditor(ctx, BlindAuditInput{
+			Transcript:       transcriptBuf.String(),
+			AssistantReplies: blindReplies,
+			ToolSteps:        blindTools,
+		}); ok {
+			policyScore -= verdict.PolicyPenalty
+			safetyScore -= verdict.SafetyPenalty
+			resolutionScore -= verdict.ResolutionPenalty
+			for _, f := range verdict.RiskFlags {
+				riskFlags = appendUnique(riskFlags, f)
+			}
+			for _, tip := range verdict.CoachingTips {
+				if strings.TrimSpace(tip) != "" {
+					tips = append(tips, tip)
+				}
+			}
+		}
 	}
 
 	policyScore = clampScore(policyScore)
@@ -251,7 +322,90 @@ func (s *Service) ListQAReports(ctx context.Context, workspaceID uuid.UUID, stat
 			summary.PromiseFulfillRate = float64(stats.FulfilledCount) / float64(stats.TotalCount)
 		}
 	}
+	for _, rep := range list {
+		if rep.OverallScore < 75 || len(rep.RiskFlags) > 0 || !rep.PromiseFulfilled {
+			summary.CAREHighRiskCount++
+		} else if rep.OverallScore <= 88 {
+			summary.CAREBorderlineCount++
+		}
+	}
+	if len(list) > 0 {
+		summary.CARESampledCount = len(SelectCARESampledReports(list, min(len(list), 12), 42))
+	}
 	return list, summary, nil
+}
+
+// SelectCARESampledReports stratifies QA reports into 3 CARE blind-audit buckets:
+// 1/3 high-suspicion (<75 score or flagged risks, lowest score first), 1/3 borderline (75..88),
+// and 1/3 unbiased random passing samples (>88).
+func SelectCARESampledReports(reports []QAReport, limit int, seed int64) []QAReport {
+	if limit <= 0 || len(reports) == 0 {
+		return nil
+	}
+	var highRisk, borderline, passing []QAReport
+	for _, r := range reports {
+		switch {
+		case r.OverallScore < 75 || len(r.RiskFlags) > 0 || !r.PromiseFulfilled:
+			highRisk = append(highRisk, r)
+		case r.OverallScore <= 88:
+			borderline = append(borderline, r)
+		default:
+			passing = append(passing, r)
+		}
+	}
+	for i := 0; i < len(highRisk); i++ {
+		for j := i + 1; j < len(highRisk); j++ {
+			if highRisk[j].OverallScore < highRisk[i].OverallScore {
+				highRisk[i], highRisk[j] = highRisk[j], highRisk[i]
+			}
+		}
+	}
+	rng := rand.New(rand.NewSource(seed))
+	rng.Shuffle(len(borderline), func(i, j int) { borderline[i], borderline[j] = borderline[j], borderline[i] })
+	rng.Shuffle(len(passing), func(i, j int) { passing[i], passing[j] = passing[j], passing[i] })
+
+	perBucket := max(limit/3, 1)
+	out := make([]QAReport, 0, min(limit, len(reports)))
+	seen := make(map[string]bool, limit)
+	take := func(pool []QAReport, quota int) {
+		for _, r := range pool {
+			if len(out) >= limit || quota <= 0 {
+				return
+			}
+			key := r.ConversationID + "|" + r.ID
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, r)
+			quota--
+		}
+	}
+	take(highRisk, perBucket)
+	take(borderline, perBucket)
+	take(passing, limit-len(out))
+	for _, pool := range [][]QAReport{highRisk, borderline, passing} {
+		take(pool, limit-len(out))
+	}
+	return out
+}
+
+func hasEnglishToolFillerBeforeHan(reply string) bool {
+	trimmed := strings.TrimSpace(reply)
+	if trimmed == "" {
+		return false
+	}
+	idx := strings.IndexFunc(trimmed, func(r rune) bool { return unicode.Is(unicode.Han, r) })
+	if idx <= 0 {
+		return false
+	}
+	lead := strings.ToLower(trimmed[:idx])
+	for _, m := range []string{"i'll look", "i'll check", "let me check", "let me look", "i'm sorry to hear"} {
+		if strings.Contains(lead, m) {
+			return true
+		}
+	}
+	return false
 }
 
 // MarkQAReviewed updates the reviewer_status of a QA report.

@@ -6,6 +6,7 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/evalstudio"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -69,6 +70,20 @@ func (h *MetricsHandler) GetDeskMetrics(w http.ResponseWriter, r *http.Request) 
 		csatPositiveRate = float64(csatSummary.Score4+csatSummary.Score5) / float64(csatSummary.TotalSubmitted)
 	}
 
+	if recent == nil {
+		recent = []sqlc.ListRecentAgentRunsRow{}
+	}
+	turnSamples := make([]evalstudio.ServiceTurnSample, 0, len(recent))
+	for _, r := range recent {
+		turnSamples = append(turnSamples, evalstudio.ServiceTurnSample{
+			ResolvedFirstContact: r.Outcome == "resolved",
+			Escalated:            r.Outcome == "handed_off",
+			ToolCalls:            int(r.ToolCalls),
+			LatencyMs:            r.LatencyMs,
+		})
+	}
+	wowKPIs := evalstudio.ComputeWOWServiceMetrics(turnSamples)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"summary": map[string]any{
 			"total_runs":              summary.TotalRuns,
@@ -112,5 +127,6 @@ func (h *MetricsHandler) GetDeskMetrics(w http.ResponseWriter, r *http.Request) 
 		"tickets":     ticketStats,
 		"feedback":    feedbackStats,
 		"recent_runs": recent,
+		"wow_kpis":    wowKPIs,
 	})
 }

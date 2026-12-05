@@ -13,7 +13,7 @@ SET subtitle = COALESCE(NULLIF(subtitle, ''), $1),
     category = CASE WHEN category = '' OR (category = 'audio' AND $3::text <> 'audio') THEN $3 ELSE category END,
     image_url = COALESCE(NULLIF(image_url, ''), $4),
     specs_json = CASE WHEN specs_json = '[]'::jsonb THEN $5 ELSE specs_json END,
-    warranty_policy = COALESCE(NULLIF(warranty_policy, ''), $6)
+    warranty_policy = CASE WHEN warranty_policy = '' OR warranty_policy = '7天无理由退货 · 1年官方质保' THEN $6 ELSE warranty_policy END
 WHERE sku = $7;
 
 -- name: ListInventory :many
@@ -172,3 +172,8 @@ ON CONFLICT (order_id) DO UPDATE SET title = EXCLUDED.title, tax_id = EXCLUDED.t
 SELECT invoice_id, order_id, buyer_external_id, title, tax_id, invoice_type, amount_cny, status, created_at
 FROM commerce.invoices
 WHERE order_id = $1;
+
+-- name: UpgradeStagnantOrderEventNote :exec
+UPDATE commerce.shipment_events
+SET detail = $1
+WHERE order_id = $2 AND detail LIKE '%预计明日派送%';

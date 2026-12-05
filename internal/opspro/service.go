@@ -80,11 +80,39 @@ type QAReport struct {
 
 // QASummary aggregates workspace-level automated QA KPIs.
 type QASummary struct {
-	TotalInspected     int     `json:"total_inspected"`
-	AvgScore           float64 `json:"avg_score"`
-	PassRate           float64 `json:"pass_rate"`
-	FlaggedCount       int     `json:"flagged_count"`
-	PromiseFulfillRate float64 `json:"promise_fulfill_rate"`
+	TotalInspected      int     `json:"total_inspected"`
+	AvgScore            float64 `json:"avg_score"`
+	PassRate            float64 `json:"pass_rate"`
+	FlaggedCount        int     `json:"flagged_count"`
+	PromiseFulfillRate  float64 `json:"promise_fulfill_rate"`
+	CAREHighRiskCount   int     `json:"care_high_risk_count,omitempty"`
+	CAREBorderlineCount int     `json:"care_borderline_count,omitempty"`
+	CARESampledCount    int     `json:"care_sampled_count,omitempty"`
+}
+
+// BlindToolStep represents one redacted conversation tool execution step passed to CARE blind auditing.
+type BlindToolStep struct {
+	Name      string         `json:"name"`
+	Target    string         `json:"target,omitempty"`
+	Summary   string         `json:"summary,omitempty"`
+	Status    string         `json:"status,omitempty"`
+	RawOutput map[string]any `json:"raw_output,omitempty"`
+}
+
+// BlindAuditInput provides provenance-redacted conversation content for independent CARE auditing.
+type BlindAuditInput struct {
+	Transcript       string          `json:"transcript"`
+	AssistantReplies []string        `json:"assistant_replies"`
+	ToolSteps        []BlindToolStep `json:"tool_steps,omitempty"`
+}
+
+// BlindAuditVerdict summarizes blind grounding & quality findings from a decoupled auditor.
+type BlindAuditVerdict struct {
+	RiskFlags         []string `json:"risk_flags,omitempty"`
+	CoachingTips      []string `json:"coaching_tips,omitempty"`
+	PolicyPenalty     int      `json:"policy_penalty,omitempty"`
+	SafetyPenalty     int      `json:"safety_penalty,omitempty"`
+	ResolutionPenalty int      `json:"resolution_penalty,omitempty"`
 }
 
 // KnowledgeMiningItem represents an unanswered, thumbs-down, or handoff-gap visitor question queued for KB adoption.
@@ -125,13 +153,17 @@ type APIToolGroup struct {
 }
 
 // APIToolTestResult captures the live probe response for an API tool test run.
+// APIToolTestResult records an HTTP API Tool execution outcome including write safety metadata.
 type APIToolTestResult struct {
-	OK          bool   `json:"ok"`
-	StatusCode  int    `json:"status_code"`
-	LatencyMS   int64  `json:"latency_ms"`
-	RequestURL  string `json:"request_url"`
-	Response    string `json:"response"`
-	ErrorDetail string `json:"error_detail,omitempty"`
+	OK               bool   `json:"ok"`
+	StatusCode       int    `json:"status_code"`
+	LatencyMS        int64  `json:"latency_ms"`
+	RequestURL       string `json:"request_url"`
+	Response         string `json:"response"`
+	ErrorDetail      string `json:"error_detail,omitempty"`
+	IdempotencyKey   string `json:"idempotency_key,omitempty"`
+	OutcomeUncertain bool   `json:"outcome_uncertain,omitempty"`
+	RecoveryHint     string `json:"recovery_hint,omitempty"`
 }
 
 // Service implements production-grade support operations: Auto-QA, Knowledge Mining,
@@ -146,8 +178,14 @@ type Service struct {
 	broker         *realtime.Broker
 	fenceSvc       *runtimefence.Service
 	imDispatcher   func(ctx context.Context, evt IMDispatchEvent)
+	blindAuditor   func(ctx context.Context, in BlindAuditInput) (BlindAuditVerdict, bool)
 	outboundPolicy netguard.Policy
 	httpClient     *http.Client
+}
+
+// SetBlindAuditor attaches an optional CARE provenance-blind auditor (e.g., tool-fact grounding checks).
+func (s *Service) SetBlindAuditor(fn func(ctx context.Context, in BlindAuditInput) (BlindAuditVerdict, bool)) {
+	s.blindAuditor = fn
 }
 
 // SetAllowPrivateEndpoints toggles whether workspace HTTP API tools may target

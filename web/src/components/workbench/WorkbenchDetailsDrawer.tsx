@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { useI18n } from '@/i18n'
+import { formatExecutionStatus, formatToolLabel } from '@/lib/labels'
 import type {
   AssistSuggestion,
   CRMProfileResponse,
@@ -515,7 +516,7 @@ export function WorkbenchDetailsDrawer({
                         <div key={trace.id} className="py-2 text-xs">
                           <div className="flex items-center justify-between">
                             <span className="font-mono text-[11px] font-medium text-[var(--foreground)]">
-                              {trace.tool_name}
+                              {formatToolLabel(trace.tool_name, locale)}
                             </span>
                             <span
                               className={cn(
@@ -525,7 +526,7 @@ export function WorkbenchDetailsDrawer({
                                 trace.status === 'failed' && 'text-[var(--muted-foreground)]',
                               )}
                             >
-                              {trace.status}
+                              {formatExecutionStatus(trace.status, locale)}
                             </span>
                           </div>
                           {trace.error_message && (

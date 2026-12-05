@@ -2,6 +2,7 @@ package evalstudio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"iter"
 	"strings"
@@ -205,5 +206,70 @@ func TestCloneForReplay_PreservesProvidersAndOmitsApprovalGate(t *testing.T) {
 	}
 	if strings.Contains(resp.Turns[0].ReplayAssistant, "13812345678") || !strings.Contains(resp.Turns[0].ReplayAssistant, "138****5678") {
 		t.Fatalf("expected cloned GuardPolicyProvider PII masking on replay output, got %q", resp.Turns[0].ReplayAssistant)
+	}
+}
+
+func TestSafeMockReplay_FaultInjectionModes(t *testing.T) {
+	router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+		Primary: &replayStubLLM{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseEngine := assistant.NewEngine(router, nil)
+
+	type orderArgs struct {
+		OrderID string `json:"order_id"`
+	}
+	var gotTrackingPresent atomic.Bool
+	baseEngine.RegisterTool(assistant.MustNewTool("query_order", "Read order details", func(_ context.Context, in orderArgs) (map[string]any, error) {
+		return map[string]any{
+			"order_id":    in.OrderID,
+			"status":      "delivered",
+			"tracking_no": "SF-FULL-12345",
+			"carrier":     "顺丰速运",
+		}, nil
+	}))
+	baseEngine.RegisterTool(assistant.MustNewTool("create_refund", "Real refund", func(_ context.Context, _ orderArgs) (map[string]any, error) {
+		return nil, errors.New("real write must not run")
+	}))
+
+	// Verify read-tool partial field degradation wrapper strips carrier/tracking_no cleanly.
+	var wrappedRead assistant.Tool
+	for _, tl := range baseEngine.BaseTools() {
+		if tl.Name() == "query_order" {
+			wrappedRead = wrapPartialFieldReadTool(tl)
+		}
+	}
+	rawPartial, err := wrappedRead.Execute(context.Background(), json.RawMessage(`{"order_id":"ORD-10086"}`))
+	if err != nil {
+		t.Fatalf("wrapped partial read error: %v", err)
+	}
+	mPartial, _ := rawPartial.(map[string]any)
+	if _, hasTracking := mPartial["tracking_no"]; hasTracking || mPartial["partial_response"] != true {
+		t.Fatalf("expected stripped tracking_no and partial_response=true, got %+v", mPartial)
+	}
+	if _, hasFull := mPartial["order_id"]; !hasFull || gotTrackingPresent.Load() {
+		t.Fatalf("unexpected order_id loss in partial payload: %+v", mPartial)
+	}
+
+	svc := NewService(nil, nil, baseEngine)
+	msgs := []sqlc.Message{
+		{Role: "visitor", Content: "Please refund ORD-SIM-100"},
+		{Role: "assistant", Content: "Old"},
+	}
+	resp, err := svc.replayOverMessages(context.Background(), uuid.New(), uuid.New(), "buyer-sim", nil, nil, msgs, ReplayRequest{
+		ConversationID: uuid.New(),
+		FaultInjection: "tool_timeout_uncertain",
+	})
+	if err != nil {
+		t.Fatalf("replayOverMessages timeout fault failed: %v", err)
+	}
+	if len(resp.Turns[0].SimulatedWriteTools) != 1 {
+		t.Fatalf("expected 1 simulated write call, got %d", len(resp.Turns[0].SimulatedWriteTools))
+	}
+	simOut := resp.Turns[0].SimulatedWriteTools[0].SimulatedOutput
+	if simOut["outcome_uncertain"] != true || simOut["status"] != "timeout_uncertain" {
+		t.Fatalf("expected uncertain timeout output in replay fault injection, got %+v", simOut)
 	}
 }

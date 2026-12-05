@@ -79,7 +79,7 @@ func MustNewTool[T any, R any](name, description string, fn func(context.Context
 type ContextProvider func(ctx context.Context, userQuery string) (string, error)
 
 func isReadOnlyTool(name string) bool {
-	return name == "query_product_catalog" || name == "query_order" || name == "query_shipping" || name == "search_visitor_memory" ||
+	return name == "list_buyer_orders" || name == "query_product_catalog" || name == "query_order" || name == "query_shipping" || name == "search_visitor_memory" ||
 		name == "search_knowledge" || name == "read_document" ||
 		name == "load_skill" || name == "list_skills" || name == "load_skill_resource"
 }

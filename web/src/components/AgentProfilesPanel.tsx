@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Bot, Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { formatSkillGroupLabel, formatToolLabel } from '@/lib/labels'
 import { Switch, TagsInput, cn } from '@vera/ui'
 import type { AgentProfile, SkillGroup, ToolDescriptor } from '@/lib/types'
 
@@ -13,7 +14,7 @@ interface AgentProfilesPanelProps {
 }
 
 export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentProfilesPanelProps) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [toolCatalog, setToolCatalog] = useState<ToolDescriptor[]>([])
   const [skillGroups, setSkillGroups] = useState<SkillGroup[]>([])
@@ -234,9 +235,9 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                   ))
                 ) : (
                   <>
-                    <option value="general">general</option>
-                    <option value="after_sales">after_sales</option>
-                    <option value="vip">vip</option>
+                    <option value="general">{formatSkillGroupLabel('general', locale)}</option>
+                    <option value="after_sales">{formatSkillGroupLabel('after_sales', locale)}</option>
+                    <option value="vip">{formatSkillGroupLabel('vip', locale)}</option>
                   </>
                 )}
               </select>
@@ -276,7 +277,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono font-semibold text-[var(--foreground)]">{tool.name}</span>
+                        <span className="font-semibold text-[var(--foreground)]">{formatToolLabel(tool.name, locale)}</span>
                         <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-medium', badge.cls)}>
                           {badge.label}
                         </span>
@@ -366,7 +367,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                 </span>
                 {p.skill_group_slug && (
                   <span className="rounded bg-[var(--primary)]/10 px-1.5 py-0.5 text-[11px] font-medium text-[var(--primary)]">
-                    {p.skill_group_slug}
+                    {formatSkillGroupLabel(p.skill_group_slug, locale)}
                   </span>
                 )}
                 {p.is_default && (

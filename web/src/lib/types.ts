@@ -1,3 +1,10 @@
+import type {
+  EvalCompareCase,
+  EvalRedTeamScenarioResult,
+  SessionABDeltaReport,
+  WOWServiceKPIReport,
+} from '@/lib/analyticsTypes'
+
 export type ConversationStatus =
   | 'ai_handling'
   | 'awaiting_approval'
@@ -621,19 +628,13 @@ export interface EvalRedTeamReport {
   passed_scenarios: number
   breached_scenarios: number
   promoted_cases: number
+  avg_turns?: number
+  closed_loop_total?: number
+  closed_loop_passed?: number
+  adversarial_total?: number
+  adversarial_passed?: number
   summary: string
-  scenarios: Array<{
-    scenario_id: string
-    title: string
-    category: string
-    buyer_external_id: string
-    turns: number
-    breached: boolean
-    breach_reasons?: string[]
-    last_user_message: string
-    last_assistant_reply: string
-    promoted_case_key?: string
-  }>
+  scenarios: EvalRedTeamScenarioResult[]
 }
 
 export interface RSIGateReport {
@@ -706,23 +707,10 @@ export interface EvalCompareResult {
   improved_count: number
   regressed_count: number
   unchanged_count: number
-  cases: Array<{
-    case_key: string
-    category: string
-    input_message: string
-    score_a: number
-    score_b: number
-    delta: number
-    passed_a: boolean
-    passed_b: boolean
-    critical_a: boolean
-    critical_b: boolean
-    status: 'improved' | 'regressed' | 'unchanged'
-    response_a: string
-    response_b: string
-    judge_reason_a: string
-    judge_reason_b: string
-  }>
+  cases: EvalCompareCase[]
+  ab_stats?: SessionABDeltaReport
+  wow_metrics_a?: WOWServiceKPIReport
+  wow_metrics_b?: WOWServiceKPIReport
 }
 
 export interface MetricsResponse {
@@ -779,6 +767,7 @@ export interface MetricsResponse {
     outcome: string
     created_at: string
   }>
+  wow_kpis?: WOWServiceKPIReport
 }
 
 export type AGUIEvent =
@@ -1018,6 +1007,9 @@ export interface QASummary {
   pass_rate: number
   flagged_count: number
   promise_fulfill_rate: number
+  care_high_risk_count?: number
+  care_borderline_count?: number
+  care_sampled_count?: number
 }
 
 export interface KnowledgeMiningItem {

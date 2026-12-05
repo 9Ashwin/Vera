@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRightLeft } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { formatABDirectionLabel, formatCompareStatusLabel } from '@/lib/labels'
 import type { EvalCompareResult, EvalRun } from '@/lib/types'
 import { cn } from '@/components/ui'
 
@@ -11,7 +12,7 @@ interface EvalComparePanelProps {
 }
 
 export function EvalComparePanel({ token, runs }: EvalComparePanelProps) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [runAId, setRunAId] = useState('')
   const [runBId, setRunBId] = useState('')
   const [compareResult, setCompareResult] = useState<EvalCompareResult | null>(null)
@@ -106,6 +107,50 @@ export function EvalComparePanel({ token, runs }: EvalComparePanelProps) {
             </div>
           </div>
 
+          {compareResult.ab_stats && (
+            <div className="grid grid-cols-1 gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareABTitle')}</div>
+                <div className="mt-1 font-semibold text-[var(--foreground)]">
+                  {formatABDirectionLabel(compareResult.ab_stats.direction, locale)} (Z={compareResult.ab_stats.z_score.toFixed(2)})
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                  {t('evals.compareABCI', {
+                    low: (compareResult.ab_stats.ci95_low * 100).toFixed(1),
+                    high: (compareResult.ab_stats.ci95_high * 100).toFixed(1),
+                  })}
+                </div>
+              </div>
+              {compareResult.wow_metrics_b && (
+                <>
+                  <div>
+                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareWOWLength')}</div>
+                    <div className="mt-1 font-semibold text-[var(--foreground)] tabular-nums">
+                      {(compareResult.wow_metrics_a?.avg_response_chars ?? 0).toFixed(0)} → {compareResult.wow_metrics_b.avg_response_chars.toFixed(0)} {t('evals.charsUnit')}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                      {t('evals.compareWOWTools', {
+                        toolsA: (compareResult.wow_metrics_a?.avg_tool_calls ?? 0).toFixed(2),
+                        toolsB: compareResult.wow_metrics_b.avg_tool_calls.toFixed(2),
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-[var(--muted-foreground)]">{t('evals.compareWOWLatency')}</div>
+                    <div className="mt-1 font-semibold text-[var(--foreground)] tabular-nums">
+                      {(compareResult.wow_metrics_a?.avg_latency_ms ?? 0).toFixed(0)} → {compareResult.wow_metrics_b.avg_latency_ms.toFixed(0)} ms
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                      {t('evals.compareWOWFCR', {
+                        fcr: (compareResult.wow_metrics_b.first_contact_resolution_rate * 100).toFixed(1),
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)]">
@@ -146,7 +191,7 @@ export function EvalComparePanel({ token, runs }: EvalComparePanelProps) {
                               : 'bg-[var(--accent)] text-[var(--muted-foreground)]',
                         )}
                       >
-                        {c.status}
+                        {formatCompareStatusLabel(c.status, locale)}
                       </span>
                     </td>
                   </tr>

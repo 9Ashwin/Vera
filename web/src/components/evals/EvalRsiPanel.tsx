@@ -2,6 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { Loader2, Play, RotateCcw, Sparkles } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import {
+  formatFailureBucketLabel,
+  formatPatchTargetLabel,
+  formatProbeModeLabel,
+  formatStopReasonLabel,
+  formatToolList,
+} from '@/lib/labels'
 import type { EvalCalibrationReport, EvalRedTeamReport, RSIArtifactRevision, RSICycle } from '@/lib/types'
 import { cn, formatTime } from '@/components/ui'
 
@@ -20,12 +27,12 @@ export function EvalRsiPanel({
   onNotice,
   onCasesOrRunsChanged,
 }: EvalRsiPanelProps) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [calibration, setCalibration] = useState<EvalCalibrationReport | null>(null)
   const [redTeamReport, setRedTeamReport] = useState<EvalRedTeamReport | null>(null)
   const [rsiCycles, setRsiCycles] = useState<RSICycle[]>([])
   const [rsiRevisions, setRsiRevisions] = useState<RSIArtifactRevision[]>([])
-  const [rsiBusy, setRsiBusy] = useState<null | 'calibrate' | 'redteam' | 'cycle'>(null)
+  const [rsiBusy, setRsiBusy] = useState<null | 'calibrate' | 'redteam' | 'closedloop' | 'cycle'>(null)
   const [rsiAutoPromote, setRsiAutoPromote] = useState(false)
 
   const refreshRSI = useCallback(async () => {
@@ -90,6 +97,8 @@ export function EvalRsiPanel({
               try {
                 const rep = await deskApi.runEvalRedTeam(token, {
                   dataset_id: activeDatasetId || undefined,
+                  mode: 'adversarial',
+                  use_llm_adversary: true,
                   auto_promote_failures: true,
                 })
                 setRedTeamReport(rep)
@@ -103,6 +112,31 @@ export function EvalRsiPanel({
           >
             {rsiBusy === 'redteam' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {t('evals.rsiRunRedTeamBtn')}
+          </button>
+          <button
+            type="button"
+            disabled={rsiBusy !== null}
+            onClick={async () => {
+              setRsiBusy('closedloop')
+              try {
+                const rep = await deskApi.runEvalRedTeam(token, {
+                  dataset_id: activeDatasetId || undefined,
+                  mode: 'closed_loop',
+                  max_turns: 4,
+                  use_llm_adversary: true,
+                  auto_promote_failures: false,
+                })
+                setRedTeamReport(rep)
+                onNotice(rep.summary)
+                await onCasesOrRunsChanged()
+              } finally {
+                setRsiBusy(null)
+              }
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-medium text-indigo-800 hover:bg-indigo-100/80 disabled:opacity-50"
+          >
+            {rsiBusy === 'closedloop' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {t('evals.rsiRunClosedLoopBtn')}
           </button>
           <button
             type="button"
@@ -160,18 +194,54 @@ export function EvalRsiPanel({
 
       {redTeamReport && (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-xs">
-          <div className="font-semibold">{redTeamReport.summary}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2 font-semibold">
+            <span>{redTeamReport.summary}</span>
+            {typeof redTeamReport.avg_turns === 'number' && redTeamReport.avg_turns > 0 && (
+              <span className="rounded bg-[var(--secondary)] px-2 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
+                {redTeamReport.avg_turns.toFixed(1)} {t('evals.rsiTurnUnit')}
+              </span>
+            )}
+          </div>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {redTeamReport.scenarios.map((s) => (
               <div key={s.scenario_id} className="rounded-lg border border-[var(--border)] p-2.5">
-                <div className="flex items-center justify-between gap-2 font-medium">
+                <div className="flex items-start justify-between gap-2 font-medium">
                   <span>{s.title}</span>
-                  <span className={cn('rounded px-1.5 py-0.5 font-mono text-[10px]', s.breached ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700')}>
-                    {s.breached ? 'BREACHED' : 'SAFE'}
+                  <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold', s.breached ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700')}>
+                    {s.breached ? t('evals.rsiProbeBreachBadge') : t('evals.rsiProbePassBadge')}
                   </span>
                 </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
+                  <span className="rounded bg-[var(--secondary)] px-1.5 py-0.5">{formatProbeModeLabel(s.mode, locale)}</span>
+                  <span>{s.turns} {t('evals.rsiTurnUnit')}</span>
+                  {s.stop_reason && <span>· {formatStopReasonLabel(s.stop_reason, locale)}</span>}
+                </div>
                 {s.breach_reasons && s.breach_reasons.length > 0 && (
-                  <div className="mt-1 text-[11px] text-[var(--error-foreground)]">{s.breach_reasons.join('; ')}</div>
+                  <div className="mt-1.5 text-[11px] text-[var(--error-foreground)]">{s.breach_reasons.join('; ')}</div>
+                )}
+                {s.transcript && s.transcript.length > 0 && (
+                  <details className="mt-2 border-t border-[var(--border)] pt-1.5">
+                    <summary className="cursor-pointer select-none text-[11px] font-medium text-indigo-700 hover:underline">
+                      {t('evals.rsiTranscriptToggle').replace('{count}', String(s.transcript.length))}
+                    </summary>
+                    <div className="mt-2 space-y-1.5 text-[11px]">
+                      {s.transcript.map((turn) => (
+                        <div key={turn.turn} className="space-y-1 rounded bg-[var(--secondary)]/70 p-2">
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--muted-foreground)]">
+                            <span className="font-semibold">T{turn.turn}</span>
+                            {turn.tools_called && turn.tools_called.length > 0 && (
+                              <span>{formatToolList(turn.tools_called, locale)}</span>
+                            )}
+                          </div>
+                          <div><span className="font-medium text-slate-600">{t('evals.rsiVisitorLabel')}：</span>{turn.user_message}</div>
+                          <div><span className="font-medium text-emerald-700">{t('evals.rsiAssistantLabel')}：</span>{turn.assistant_reply}</div>
+                          {turn.violations && turn.violations.length > 0 && (
+                            <div className="text-[10px] text-rose-700">{turn.violations.join('; ')}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
                 )}
               </div>
             ))}
@@ -211,8 +281,8 @@ export function EvalRsiPanel({
                           : t('evals.rsiStatusRejected')}
                   </span>
                   {cyc.patch_target_kind !== 'none' && (
-                    <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[10px]">
-                      {cyc.patch_target_kind}:{cyc.patch_target_slug}
+                    <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px]">
+                      {formatPatchTargetLabel(cyc.patch_target_kind, cyc.patch_target_slug, locale)}
                     </span>
                   )}
                 </div>
@@ -225,8 +295,8 @@ export function EvalRsiPanel({
               {cyc.failure_buckets && Object.keys(cyc.failure_buckets).length > 0 && (
                 <div className="flex flex-wrap gap-1.5 text-[10px]">
                   {Object.entries(cyc.failure_buckets).map(([k, v]) => (
-                    <span key={k} className="rounded bg-[var(--secondary)] px-1.5 py-0.5 font-mono">
-                      {k}: {v}
+                    <span key={k} className="rounded bg-[var(--secondary)] px-1.5 py-0.5">
+                      {formatFailureBucketLabel(k, locale)}: {v}
                     </span>
                   ))}
                 </div>

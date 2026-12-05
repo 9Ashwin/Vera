@@ -248,13 +248,13 @@ export function DeskSettingsPage() {
             </div>
             <nav className="flex gap-1 md:block md:space-y-0.5">
               {[
-                { id: 'policy' as const, label: t('settings.tabPolicy'), icon: Sliders, kw: 'model llm prompt refund 模型 退款 提示词' },
-                { id: 'agents' as const, label: t('settings.tabAgents'), icon: Bot, kw: 'agent profile persona tools handoff 智能体 人设 工具白名单' },
-                { id: 'channels' as const, label: t('settings.tabChannels'), icon: Globe, kw: 'channel widget wecom feishu 渠道 挂件 飞书 企微' },
-                { id: 'tools' as const, label: t('settings.tabTools'), icon: Plug, kw: 'api mcp tool hmac webhook 外部工具 调试' },
-                { id: 'automations' as const, label: t('settings.tabAutomations'), icon: Zap, kw: 'automation cron sla 巡检 定时' },
+                { id: 'policy' as const, label: t('settings.tabPolicy'), icon: Sliders, kw: 'model llm prompt refund 模型 退款 提示词', adminOnly: false },
+                { id: 'agents' as const, label: t('settings.tabAgents'), icon: Bot, kw: 'agent profile persona tools handoff 智能体 人设 工具白名单', adminOnly: false },
+                { id: 'channels' as const, label: t('settings.tabChannels'), icon: Globe, kw: 'channel widget wecom feishu 渠道 挂件 飞书 企微', adminOnly: false },
+                { id: 'tools' as const, label: t('settings.tabTools'), icon: Plug, kw: 'api mcp tool hmac webhook 外部工具 调试', adminOnly: true },
+                { id: 'automations' as const, label: t('settings.tabAutomations'), icon: Zap, kw: 'automation care cron sla 巡检 定时', adminOnly: true },
               ]
-                .filter((item) => matchesSearch(item.label, item.kw))
+                .filter((item) => (!item.adminOnly || isAdmin) && matchesSearch(item.label, item.kw))
                 .map((item) => {
                   const Icon = item.icon
                   return (
@@ -605,7 +605,7 @@ export function DeskSettingsPage() {
               )}
 
               {/* TAB 4: Scheduled Automations */}
-              {tab === 'automations' && (
+              {tab === 'automations' && isAdmin && (
                 <section className="py-6">
                   <div className="mb-4">
                     <h3 className="text-sm font-medium text-[var(--foreground)]">{t('settings.autoTitle')}</h3>

@@ -493,7 +493,7 @@ func TestBuildTerminalFollowup(t *testing.T) {
 		"tool_name":  "create_return",
 		"amount_cny": 199.0,
 	}, nil, nil)
-	for _, want := range []string{"ORD-10086", "return (RMA)", "¥500", "Confirm"} {
+	for _, want := range []string{"ORD-10086", "return", "¥500", "Confirm"} {
 		if !strings.Contains(enConfirm, want) {
 			t.Errorf("en confirm followup missing %q: %s", want, enConfirm)
 		}

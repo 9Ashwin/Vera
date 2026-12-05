@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Check, Copy, Eye, Plus, RefreshCw, Shield, Trash2, X } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { formatSkillGroupLabel } from '@/lib/labels'
 import type {
   AgentProfile,
   EmbedChannelRecord,
@@ -18,7 +19,7 @@ interface Props {
 }
 
 export function EmbedChannelsPanel({ token, isAdmin, visitorAppUrl, onToast }: Props) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [channels, setChannels] = useState<EmbedChannelRecord[]>([])
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [skillGroups, setSkillGroups] = useState<SkillGroup[]>([])
@@ -162,7 +163,7 @@ export function EmbedChannelsPanel({ token, isAdmin, visitorAppUrl, onToast }: P
                 <option value="">{t('embed.profileAuto')}</option>
                 {profiles.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} ({p.skill_group_slug})
+                    {p.name} ({formatSkillGroupLabel(p.skill_group_slug, locale)})
                   </option>
                 ))}
               </select>
@@ -177,11 +178,11 @@ export function EmbedChannelsPanel({ token, isAdmin, visitorAppUrl, onToast }: P
                 className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"
               >
                 {skillGroups.length === 0 ? (
-                  <option value="general">general</option>
+                  <option value="general">{formatSkillGroupLabel('general', locale)}</option>
                 ) : (
                   skillGroups.map((g) => (
                     <option key={g.slug} value={g.slug}>
-                      {g.name} ({g.slug})
+                      {g.name}
                     </option>
                   ))
                 )}
@@ -305,7 +306,7 @@ export function EmbedChannelsPanel({ token, isAdmin, visitorAppUrl, onToast }: P
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-[var(--foreground)]">{ch.name}</span>
                   <span className="rounded-md bg-[var(--primary)]/10 px-2 py-0.5 text-[10.5px] font-medium text-[var(--primary)]">
-                    {ch.default_skill_group_slug}
+                    {formatSkillGroupLabel(ch.default_skill_group_slug, locale)}
                   </span>
                   <span
                     className={cn(

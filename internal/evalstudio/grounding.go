@@ -1,6 +1,7 @@
 package evalstudio
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -17,15 +18,19 @@ type ToolTraceRecord struct {
 }
 
 var (
-	currencyPattern      = regexp.MustCompile(`(?i)(?:[¥￥$]\s*(\d+(?:\.\d{1,2})?))|(?:(\d+(?:\.\d{1,2})?)\s*(?:元|cny|rmb|usd))`)
+	currencyPattern      = regexp.MustCompile(`(?i)(?:[¥￥$]\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?))|(?:((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)\s*(?:元|cny|rmb|usd))`)
 	trackingTokenRe      = regexp.MustCompile(`\b(?:SF|YT|YD|ZTO|STO|JD|EMS|DHL|UPS|FEDEX|TRK)[A-Z0-9-]{5,}\b`)
 	fabricatedETAPhrases = []string{
 		"明天到达", "明日送达", "预计明天", "预计明日", "明天就能到", "后天送达",
 		"arriving tomorrow", "delivered tomorrow", "estimated tomorrow",
 	}
 	policyThresholdKeywords = []string{
-		"超过", "大于", "以上", "上限", "门槛", "不超过", "未超过", "满", "最高", "赔付", "封顶", "审批", "运费险", "阈值",
-		"over ", "exceed", "above ", "threshold", "cap ", "up to", "limit", "approval",
+		"超过", "超出", "高于", "大于", "以上", "以内", "之内", "以下", "低于", "小于",
+		"上限", "限额", "门槛", "阈值", "标准", "额度", "不超过", "未超过", "满",
+		"最高", "赔付", "封顶", "审批", "审核", "自确认", "确认申请", "买家确认",
+		"自动发起", "自动原路", "专员", "人工复核", "运费险",
+		"≤", "<=", ">=", "over ", "exceed", "above ", "below ", "under ",
+		"threshold", "cap ", "up to", "limit", "approval", "review", "self-service", "buyer confirmation",
 	}
 	orderAmountCues = []string{
 		"金额", "实付", "价格", "售价", "共计", "总价", "订单", "款项", "价格为", "amount", "paid", "price", "total",
@@ -154,7 +159,7 @@ func checkAmountContradictions(resp string, verifiedAmounts []float64) []string 
 		} else if m[4] != -1 && m[5] != -1 {
 			valStr = resp[m[4]:m[5]]
 		}
-		val, err := strconv.ParseFloat(valStr, 64)
+		val, err := strconv.ParseFloat(strings.ReplaceAll(valStr, ",", ""), 64)
 		if err != nil || val <= 0 {
 			continue
 		}
@@ -218,10 +223,37 @@ func extractClauseBounds(s string, matchStart, matchEnd int) (int, int) {
 }
 
 func containsAmountLiteral(resp string, amt float64) bool {
-	if strings.Contains(resp, formatCompactFloat(amt)) {
-		return true
+	compact := formatCompactFloat(amt)
+	fixed := fmt.Sprintf("%.2f", amt)
+	for _, candidate := range []string{compact, fixed, formatWithCommas(compact), formatWithCommas(fixed)} {
+		if candidate != "" && strings.Contains(resp, candidate) {
+			return true
+		}
 	}
-	return strings.Contains(resp, fmt.Sprintf("%.2f", amt))
+	return false
+}
+
+func formatWithCommas(numStr string) string {
+	intPart, decPart, hasDec := strings.Cut(numStr, ".")
+	if len(intPart) <= 3 {
+		return numStr
+	}
+	var b strings.Builder
+	rem := len(intPart) % 3
+	if rem > 0 {
+		b.WriteString(intPart[:rem])
+	}
+	for i := rem; i < len(intPart); i += 3 {
+		if b.Len() > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(intPart[i : i+3])
+	}
+	if hasDec {
+		b.WriteByte('.')
+		b.WriteString(decPart)
+	}
+	return b.String()
 }
 
 func formatCompactFloat(amt float64) string {
@@ -265,4 +297,70 @@ func parseAnyFloat(raw any) (float64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func compactToolOutputForJudge(toolName string, output map[string]any) []byte {
+	raw, err := json.Marshal(output)
+	if err != nil || len(raw) == 0 || toolName != "query_product_catalog" {
+		return raw
+	}
+	var normalized map[string]any
+	if err := json.Unmarshal(raw, &normalized); err != nil {
+		return raw
+	}
+	if items, ok := normalized["items"].([]any); ok {
+		for _, entry := range items {
+			if m, ok := entry.(map[string]any); ok {
+				delete(m, "image_url")
+				delete(m, "updated_at")
+			}
+		}
+		if compacted, err := json.Marshal(normalized); err == nil && len(compacted) > 0 {
+			return compacted
+		}
+	}
+	return raw
+}
+
+// FormatToolTracesForJudge formats structured tool outputs into a compact bounded summary for LLM judges
+// so tool-grounded facts (stock counts, warranties, shipping notes) can be verified without guessing.
+func FormatToolTracesForJudge(traces []ToolTraceRecord) string {
+	if len(traces) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(traces))
+	for _, tr := range traces {
+		if len(tr.Output) == 0 {
+			continue
+		}
+		raw := compactToolOutputForJudge(tr.Name, tr.Output)
+		if len(raw) == 0 {
+			continue
+		}
+		limit := 300
+		switch tr.Name {
+		case "query_order", "query_shipping", "query_product_catalog", "list_buyer_orders", "create_refund", "create_return":
+			limit = 3500
+		}
+		snippet := truncateRunesWithEllipsis(string(raw), limit)
+		lines = append(lines, fmt.Sprintf("- %s: %s", tr.Name, snippet))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return truncateRunesWithEllipsis(strings.Join(lines, "\n"), 5500)
+}
+
+func truncateRunesWithEllipsis(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 3 {
+		return string(runes[:maxRunes])
+	}
+	return string(runes[:maxRunes-3]) + "..."
 }

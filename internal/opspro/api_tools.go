@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/apperror"
+	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/google/uuid"
@@ -167,6 +169,17 @@ func (s *Service) DeleteAPIToolGroup(ctx context.Context, workspaceID, groupID u
 
 // TestAPITool runs a live inline debug request against a configured API Tool Group endpoint with HMAC-SHA256 / Bearer auth.
 func (s *Service) TestAPITool(ctx context.Context, workspaceID, groupID uuid.UUID, method, path string, params map[string]any) (APIToolTestResult, error) {
+	return s.executeAPITool(ctx, workspaceID, groupID, method, path, params, true, "")
+}
+
+func (s *Service) executeAPITool(
+	ctx context.Context,
+	workspaceID, groupID uuid.UUID,
+	method, path string,
+	params map[string]any,
+	readOnly bool,
+	idempotencyKey string,
+) (APIToolTestResult, error) {
 	cfg, err := s.q.GetAPIToolGroupAuth(ctx, sqlc.GetAPIToolGroupAuthParams{
 		ID:          toPGUUID(groupID),
 		WorkspaceID: toPGUUID(workspaceID),
@@ -177,8 +190,17 @@ func (s *Service) TestAPITool(ctx context.Context, workspaceID, groupID uuid.UUI
 		}
 		return APIToolTestResult{}, apperror.Internal("load api tool group", err)
 	}
+	return s.dispatchAPIToolRequest(ctx, cfg.BaseUrl, cfg.AuthKind, cfg.AuthHeader, cfg.AuthSecret, method, path, params, readOnly, idempotencyKey)
+}
 
-	if _, vErr := netguard.ValidateURL(ctx, cfg.BaseUrl, s.outboundPolicy); vErr != nil {
+func (s *Service) dispatchAPIToolRequest(
+	ctx context.Context,
+	baseURL, authKind, authHeader, authSecret, method, path string,
+	params map[string]any,
+	readOnly bool,
+	idempotencyKey string,
+) (APIToolTestResult, error) {
+	if _, vErr := netguard.ValidateURL(ctx, baseURL, s.outboundPolicy); vErr != nil {
 		if errors.Is(vErr, netguard.ErrSSRFBlocked) {
 			return APIToolTestResult{}, apperror.Forbidden("blocked_host", "cloud metadata or disallowed host is blocked")
 		}
@@ -192,7 +214,7 @@ func (s *Service) TestAPITool(ctx context.Context, workspaceID, groupID uuid.UUI
 	if !strings.HasPrefix(path, "/") && path != "" {
 		path = "/" + path
 	}
-	targetURL := strings.TrimRight(cfg.BaseUrl, "/") + path
+	targetURL := strings.TrimRight(baseURL, "/") + path
 
 	var bodyBytes []byte
 	if method == http.MethodPost {
@@ -218,17 +240,20 @@ func (s *Service) TestAPITool(ctx context.Context, workspaceID, groupID uuid.UUI
 	}
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")
+		if idempotencyKey != "" {
+			req.Header.Set("Idempotency-Key", idempotencyKey)
+		}
 	}
 	req.Header.Set("User-Agent", "Vera-APITool-Debugger/1.0")
 
-	switch cfg.AuthKind {
+	switch authKind {
 	case "bearer":
-		if cfg.AuthSecret != "" {
-			hdr := cfg.AuthHeader
+		if authSecret != "" {
+			hdr := authHeader
 			if hdr == "" {
 				hdr = "Authorization"
 			}
-			val := cfg.AuthSecret
+			val := authSecret
 			if strings.EqualFold(hdr, "Authorization") && !strings.HasPrefix(strings.ToLower(val), "bearer ") {
 				val = "Bearer " + val
 			}
@@ -236,7 +261,7 @@ func (s *Service) TestAPITool(ctx context.Context, workspaceID, groupID uuid.UUI
 		}
 	case "hmac_sha256":
 		ts := strconv.FormatInt(time.Now().Unix(), 10)
-		mac := hmac.New(sha256.New, []byte(cfg.AuthSecret))
+		mac := hmac.New(sha256.New, []byte(authSecret))
 		mac.Write([]byte(ts + "\n" + string(bodyBytes)))
 		req.Header.Set("X-Vera-Timestamp", ts)
 		req.Header.Set("X-Vera-Signature", hex.EncodeToString(mac.Sum(nil)))
@@ -246,23 +271,55 @@ func (s *Service) TestAPITool(ctx context.Context, workspaceID, groupID uuid.UUI
 	resp, err := s.httpClient.Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
-		return APIToolTestResult{
-			OK:          false,
-			LatencyMS:   latency,
-			RequestURL:  targetURL,
-			ErrorDetail: err.Error(),
-		}, nil
+		out := APIToolTestResult{
+			OK:             false,
+			LatencyMS:      latency,
+			RequestURL:     targetURL,
+			ErrorDetail:    err.Error(),
+			IdempotencyKey: idempotencyKey,
+		}
+		if !readOnly && method == http.MethodPost && isExternalTimeoutError(err) {
+			out.OutcomeUncertain = true
+			out.RecoveryHint = "Write request timed out and may have already committed downstream. Do NOT retry blindly; call a read-only lookup tool to verify state first or escalate to a human specialist."
+		}
+		return out, nil
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 
 	return APIToolTestResult{
-		OK:         resp.StatusCode >= 200 && resp.StatusCode < 300,
-		StatusCode: resp.StatusCode,
-		LatencyMS:  latency,
-		RequestURL: targetURL,
-		Response:   string(raw),
+		OK:             resp.StatusCode >= 200 && resp.StatusCode < 300,
+		StatusCode:     resp.StatusCode,
+		LatencyMS:      latency,
+		RequestURL:     targetURL,
+		Response:       string(raw),
+		IdempotencyKey: idempotencyKey,
 	}, nil
+}
+
+func isExternalTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+func buildExternalWriteIdempotencyKey(ctx context.Context, toolName string, rawArgs json.RawMessage) string {
+	convPrefix := "turn"
+	if tc, ok := assistant.TurnContextFrom(ctx); ok && tc.ConversationID != uuid.Nil {
+		convPrefix = tc.ConversationID.String()
+	}
+	h := sha256.New()
+	h.Write([]byte(convPrefix))
+	h.Write([]byte("|"))
+	h.Write([]byte(toolName))
+	h.Write([]byte("|"))
+	h.Write(bytes.TrimSpace(rawArgs))
+	return fmt.Sprintf("%s:%s", toolName, hex.EncodeToString(h.Sum(nil))[:16])
 }
 
 // BuildWorkspaceADKTools converts all enabled workspace HTTP API Tool Groups into native ADK
@@ -305,7 +362,7 @@ func (s *Service) BuildWorkspaceADKTools(ctx context.Context, workspaceID uuid.U
 				Description:      desc,
 				JSONSchema:       rawSchema,
 				ReadOnly:         readOnly,
-				RequiresApproval: false,
+				RequiresApproval: !readOnly,
 				Execute: func(execCtx context.Context, rawArgs json.RawMessage) (string, error) {
 					var params map[string]any
 					if len(rawArgs) > 0 {
@@ -313,11 +370,16 @@ func (s *Service) BuildWorkspaceADKTools(ctx context.Context, workspaceID uuid.U
 							return "", fmt.Errorf("invalid arguments for workspace api tool %s: %w", toolName, jErr)
 						}
 					}
-					res, tErr := s.TestAPITool(execCtx, workspaceID, groupUUID, method, endpointPath, params)
+					var idempKey string
+					if !readOnly && strings.EqualFold(method, http.MethodPost) {
+						idempKey = buildExternalWriteIdempotencyKey(execCtx, toolName, rawArgs)
+					}
+					res, tErr := s.executeAPITool(execCtx, workspaceID, groupUUID, method, endpointPath, params, readOnly, idempKey)
 					if tErr != nil {
 						res = APIToolTestResult{
-							OK:          false,
-							ErrorDetail: tErr.Error(),
+							OK:             false,
+							ErrorDetail:    tErr.Error(),
+							IdempotencyKey: idempKey,
 						}
 					}
 					encoded, mErr := json.Marshal(res)

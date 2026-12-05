@@ -58,19 +58,6 @@ type execResult struct {
 	sensitiveHits    []string
 }
 
-func shouldBufferOutbound(policy TurnGuardPolicy) bool {
-	if policy.PIIMaskingEnabled {
-		return true
-	}
-	for _, r := range policy.SensitiveWords {
-		action := strings.ToLower(strings.TrimSpace(r.Action))
-		if action == "" || action == "block" || action == "mask" {
-			return true
-		}
-	}
-	return false
-}
-
 func (e *Engine) executeWithModel(
 	ctx context.Context,
 	input RunInput,
@@ -207,7 +194,7 @@ func (e *Engine) executeWithModel(
 		MaxToolOutputChars:      maxToolOutputRunes,
 		Redact:                  redact.Redact,
 		EnableToolSpotlighting:  true,
-		ReadOnlyTools:           map[string]bool{"query_product_catalog": true},
+		ReadOnlyTools:           map[string]bool{"list_buyer_orders": true, "query_product_catalog": true},
 		MaxNumericParamCaps:     caps,
 		OnIndirectInjectionDetected: func(cbCtx agent.Context, toolName, snippet string) {
 			maskedSnippet := MaskCustomerPII(snippet)
@@ -255,7 +242,7 @@ func (e *Engine) executeWithModel(
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 
-	bufferOutbound := shouldBufferOutbound(policy)
+	bufferOutbound := shouldBufferOutbound(policy) || input.IsEval
 	var (
 		sb                      strings.Builder
 		rsb                     strings.Builder
@@ -425,6 +412,9 @@ func (e *Engine) executeWithModel(
 		}
 
 		if hasFuncCalls {
+			if bufferOutbound && sb.Len() > 0 {
+				sb.Reset()
+			}
 			for _, p := range ev.Content.Parts {
 				if p == nil || p.FunctionCall == nil {
 					continue
@@ -557,7 +547,9 @@ func (e *Engine) executeWithModel(
 	}
 
 	if strings.TrimSpace(res.text) != "" {
-		guarded := ApplyOutboundGuardChain(res.text, policy, verifiedRefundCompleted, adkruntime.IsLikelyEnglish(input.UserMessage))
+		isEn := adkruntime.IsLikelyEnglish(input.UserMessage)
+		res.text = stripLeadingEnglishToolFiller(res.text, isEn, toolCalls > 0)
+		guarded := ApplyOutboundGuardChain(res.text, policy, verifiedRefundCompleted, isEn)
 		res.text = guarded.Text
 		res.prematureRefund = res.prematureRefund || guarded.PrematureRefundClaim
 		res.blocked = guarded.Blocked

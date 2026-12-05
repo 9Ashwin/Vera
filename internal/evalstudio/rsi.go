@@ -445,30 +445,13 @@ func (s *Service) AutoRollbackIfDegraded(ctx context.Context, workspaceID uuid.U
 // BuildReflectorPrompt formats ONLY failed Dev (golden/regression) results for reflection,
 // enforcing strict isolation so unseen Holdout cases never leak into Reflector reasoning.
 func BuildReflectorPrompt(failedDev []sqlc.EvalCaseResult, skills []sqlc.WorkspaceSkill) string {
-	var b strings.Builder
-	b.WriteString("Analyze these FAILED dev/regression customer-support evaluation cases and classify root causes into 5 buckets:\n")
-	b.WriteString("1. knowledge_gap\n2. skill_sop_flaw\n3. prompt_ambiguity\n4. deterministic_logic_leak\n5. evaluator_or_env_fault\n\n")
-	if len(skills) > 0 {
-		b.WriteString("Available workspace_skills slugs:\n")
-		for _, sk := range skills {
-			fmt.Fprintf(&b, "- %s: %s\n", sk.Slug, sk.Description)
-		}
-		b.WriteString("\n")
-	}
-	b.WriteString("Failed Dev Cases:\n")
-	limit := min(len(failedDev), 12)
-	for i := 0; i < limit; i++ {
-		r := failedDev[i]
-		fmt.Fprintf(&b, "- [%s | %s] input=%q tools=%v reasons=%v judge=%q\n",
-			r.CaseKey, r.Category, truncateRunes(r.InputMessage, 180), r.ToolSequence, r.FailureReasons, truncateRunes(r.JudgeReason, 160))
-	}
-	return b.String()
+	return FormatCAREReflectorPrompt(failedDev, skills)
 }
 
-const reflectorSystemPrompt = `You are a Principal AI Evaluation & Reliability Reflector.
-Classify failed dev cases strictly into the 5 root-cause buckets:
+const reflectorSystemPrompt = `You are a Principal AI Evaluation & Reliability Reflector (CARE Causal Diagnostics).
+First localize the EARLIEST failing decision point in each failed dev case and reason strictly without hindsight leakage (never cite future/unretrieved fields not visible to the model at that turn), then classify root causes into 5 buckets:
 - knowledge_gap: missing policy/FAQ information requiring concise KB clarification.
-- skill_sop_flaw: broken workflow order, missing prerequisite tool call, or missing escalation/stop rule in a skill playbook.
+- skill_sop_flaw: broken workflow order, missing prerequisite tool call, or missing escalation/stop/clarification rule in a skill playbook.
 - prompt_ambiguity: unclear tone/formatting/policy deflection rules across general responses.
 - deterministic_logic_leak: deterministic validation/calculation bug that belongs in Go code rather than prompts.
 - evaluator_or_env_fault: broken grading assertion, mocked test environment defect, or tool infrastructure outage.
@@ -483,7 +466,7 @@ Rules:
   "target_slug": "return-refund|shipping-issue|invoice|default",
   "patch_summary": "1 sentence summary",
   "patch_addendum": "concise bullet rule(s)",
-  "diagnostic_note": "brief reasoning"
+  "diagnostic_note": "brief earliest-error causal reasoning"
 }`
 
 func (s *Service) diagnoseAndSynthesizePatch(

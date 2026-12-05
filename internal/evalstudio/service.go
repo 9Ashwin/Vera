@@ -100,14 +100,17 @@ type CaseDiff struct {
 
 // CompareResult summarizes Run A vs Run B side-by-side.
 type CompareResult struct {
-	RunA           sqlc.EvalRun `json:"run_a"`
-	RunB           sqlc.EvalRun `json:"run_b"`
-	AvgScoreDelta  float64      `json:"avg_score_delta"`
-	PassRateDelta  float64      `json:"pass_rate_delta"`
-	ImprovedCount  int          `json:"improved_count"`
-	RegressedCount int          `json:"regressed_count"`
-	UnchangedCount int          `json:"unchanged_count"`
-	Cases          []CaseDiff   `json:"cases"`
+	RunA           sqlc.EvalRun          `json:"run_a"`
+	RunB           sqlc.EvalRun          `json:"run_b"`
+	AvgScoreDelta  float64               `json:"avg_score_delta"`
+	PassRateDelta  float64               `json:"pass_rate_delta"`
+	ImprovedCount  int                   `json:"improved_count"`
+	RegressedCount int                   `json:"regressed_count"`
+	UnchangedCount int                   `json:"unchanged_count"`
+	Cases          []CaseDiff            `json:"cases"`
+	ABStats        *SessionABDeltaReport `json:"ab_stats,omitempty"`
+	WOWMetricsA    *WOWServiceKPIReport  `json:"wow_metrics_a,omitempty"`
+	WOWMetricsB    *WOWServiceKPIReport  `json:"wow_metrics_b,omitempty"`
 }
 
 // Service manages Evaluation Datasets, Dual-Layer Experiment Runs, Langfuse Sync, Badcase Promotion,

@@ -3,6 +3,7 @@ import { useOutletContext } from 'react-router-dom'
 import { Check, RotateCcw, X } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { formatExecutionStatus, formatToolLabel } from '@/lib/labels'
 import type { ApprovalRecord, Principal } from '@/lib/types'
 import { cn, formatTime } from '@/components/ui'
 
@@ -13,7 +14,7 @@ interface DeskContext {
 
 export function DeskApprovalsPage() {
   const { token } = useOutletContext<DeskContext>()
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
   const [statusFilter, setStatusFilter] = useState<string>('pending')
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -137,7 +138,7 @@ export function DeskApprovalsPage() {
                           : t('approvals.kindConfirmation')}
                       </span>
                       <span className="text-[var(--muted-foreground)]/60">·</span>
-                      <span className="font-mono text-[var(--muted-foreground)]">{app.tool_name}</span>
+                      <span className="text-[var(--muted-foreground)]">{formatToolLabel(app.tool_name, locale)}</span>
                       <span className="text-[var(--muted-foreground)]/60">·</span>
                       <span className="text-[var(--muted-foreground)] tabular-nums">{formatTime(app.created_at)}</span>
                       {app.status === 'pending' && app.expires_at && (
@@ -161,7 +162,7 @@ export function DeskApprovalsPage() {
                                   : 'bg-amber-50 text-amber-700',
                             )}
                           >
-                            {t('approvals.execStatus', { status: app.execution_status })}
+                            {t('approvals.execStatus', { status: formatExecutionStatus(app.execution_status, locale) })}
                           </span>
                         </>
                       )}

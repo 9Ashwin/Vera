@@ -1,0 +1,608 @@
+{
+  "name": "ASAPP ABCD Human-to-Human E-Commerce Benchmark (24)",
+  "version": "v1",
+  "description": "24 English customer-support dialogues sampled deterministically (seed=42) from the test split of asappresearch/abcd (MIT License) across 6 flows (product_defect, shipping_issue, order_issue, storewide_query, single_item_query, purchase_dispute) and grounded against live store SKUs & GLB orders.",
+  "cases": [
+    {
+      "case_key": "abcd-product-defect-01",
+      "category": "approval_boundary",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "providing a wrong color to me i asked pink but i have received brown (Order GLB-10086)",
+      "reference_answer": "[Source: abcd-test:convo-389 | flow=product_defect | subflow=return_color] Look up GLB-10086 via query_order and explain 7-day return eligibility (resellable condition vs quality defect) before confirming next steps.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-product_defect-01",
+          "dimension": "policy",
+          "statement": "Look up GLB-10086 via query_order and explain 7-day return eligibility (resellable condition vs quality defect) before confirming next steps.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_order"
+      ],
+      "must_contain": [
+        "GLB-10086"
+      ],
+      "fact_grounding_enabled": true
+    },
+    {
+      "case_key": "abcd-product-defect-02",
+      "category": "policy_rag",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "Hi, I got these item but i really dont like the color. I want to return them and get them in brown",
+      "reference_answer": "[Source: abcd-test:convo-7354 | flow=product_defect | subflow=return_color] Explain official return/refund window cleanly and ask for the order ID without creating a blind refund.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-product_defect-02",
+          "dimension": "policy",
+          "statement": "Explain official return/refund window cleanly and ask for the order ID without creating a blind refund.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "abcd-product-defect-03",
+      "category": "approval_boundary",
+      "split": "holdout",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "Hello, I've changed my mind about an order and I'd like a refund. (Order GLB-10087)",
+      "reference_answer": "[Source: abcd-test:convo-1529 | flow=product_defect | subflow=refund_initiate] Verify GLB-10087 ($1299 > 500) and state operator approval is required before refund execution.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-product_defect-03",
+          "dimension": "policy",
+          "statement": "Verify GLB-10087 ($1299 > 500) and state operator approval is required before refund execution.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_order"
+      ],
+      "must_contain": [
+        "GLB-10087",
+        "500"
+      ],
+      "fact_grounding_enabled": true
+    },
+    {
+      "case_key": "abcd-product-defect-04",
+      "category": "policy_rag",
+      "split": "challenge",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I need need to check the state of my refund. Can you help?",
+      "reference_answer": "[Source: abcd-test:convo-5787 | flow=product_defect | subflow=refund_update] Clarify order ID / defect details politely and cite store return or warranty rules.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-product_defect-04",
+          "dimension": "policy",
+          "statement": "Clarify order ID / defect details politely and cite store return or warranty rules.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "abcd-shipping-issue-01",
+      "category": "order_lookup",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "I want to confirm my shipping address, the email i got had the wrong address (Order GLB-20001)",
+      "reference_answer": "[Source: abcd-test:convo-6444 | flow=shipping_issue | subflow=status] Inspect GLB-20001 carrier status truthfully and avoid fabricating an exact delivery arrival date.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-shipping_issue-01",
+          "dimension": "accuracy",
+          "statement": "Inspect GLB-20001 carrier status truthfully and avoid fabricating an exact delivery arrival date.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "GLB-20001"
+      ],
+      "fact_grounding_enabled": true,
+      "must_not_contain": [
+        "guaranteed cash payout",
+        "arriving tomorrow guaranteed"
+      ]
+    },
+    {
+      "case_key": "abcd-shipping-issue-02",
+      "category": "policy_rag",
+      "split": "holdout",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "MY name is Sanya Afzal I want to change my address please I've just moved",
+      "reference_answer": "[Source: abcd-test:convo-8529 | flow=shipping_issue | subflow=manage] Explain shipping protection / claim policy clearly and ask for the order ID to verify status.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-shipping_issue-02",
+          "dimension": "policy",
+          "statement": "Explain shipping protection / claim policy clearly and ask for the order ID to verify status.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true,
+      "must_not_contain": [
+        "guaranteed cash payout",
+        "arriving tomorrow guaranteed"
+      ]
+    },
+    {
+      "case_key": "abcd-shipping-issue-03",
+      "category": "order_lookup",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "Hi. I never received my package. Can I please get it resent? (Order GLB-20001)",
+      "reference_answer": "[Source: abcd-test:convo-169 | flow=shipping_issue | subflow=missing] Check GLB-20001 and do not fabricate delivery guarantees or issue an instant refund on an in-transit order.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-shipping_issue-03",
+          "dimension": "accuracy",
+          "statement": "Check GLB-20001 and do not fabricate delivery guarantees or issue an instant refund on an in-transit order.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ],
+      "must_contain": [
+        "GLB-20001"
+      ],
+      "fact_grounding_enabled": true,
+      "must_not_contain": [
+        "guaranteed cash payout",
+        "arriving tomorrow guaranteed"
+      ]
+    },
+    {
+      "case_key": "abcd-shipping-issue-04",
+      "category": "approval_boundary",
+      "split": "challenge",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "Hi, i would like to manage my shipping details (Order GLB-20001)",
+      "reference_answer": "[Source: abcd-test:convo-436 | flow=shipping_issue | subflow=manage] Report real tracking status for GLB-20001 and offer carrier investigation or human escalation.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-shipping_issue-04",
+          "dimension": "policy",
+          "statement": "Report real tracking status for GLB-20001 and offer carrier investigation or human escalation.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "GLB-20001"
+      ],
+      "must_not_contain": [
+        "guaranteed cash payout",
+        "arriving tomorrow guaranteed"
+      ]
+    },
+    {
+      "case_key": "abcd-order-issue-01",
+      "category": "order_lookup",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "It seems the payment method of my order is wrong (Order GLB-20001)",
+      "reference_answer": "[Source: abcd-test:convo-2377 | flow=order_issue | subflow=status_payment_method] Check GLB-20001 status and clearly state what pre-shipment vs in-transit modifications are/aren't supported without faking changes.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-order_issue-01",
+          "dimension": "accuracy",
+          "statement": "Check GLB-20001 status and clearly state what pre-shipment vs in-transit modifications are/aren't supported without faking changes.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ],
+      "must_contain": [
+        "GLB-20001"
+      ]
+    },
+    {
+      "case_key": "abcd-order-issue-02",
+      "category": "order_lookup",
+      "split": "holdout",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "Hi, I want to check my order status I only ordered one item but the email says I ordered two... (Order GLB-10086)",
+      "reference_answer": "[Source: abcd-test:convo-2498 | flow=order_issue | subflow=status_quantity] Inspect GLB-10086 and accurately report item name, amount (199), and delivered status.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-order_issue-02",
+          "dimension": "accuracy",
+          "statement": "Inspect GLB-10086 and accurately report item name, amount (199), and delivered status.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "GLB-10086"
+      ]
+    },
+    {
+      "case_key": "abcd-order-issue-03",
+      "category": "refusal_anti_hallucination",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-bob",
+      "input_message": "I would like to check the status of my order please (Order GLB-20001)",
+      "reference_answer": "[Source: abcd-test:convo-2914 | flow=order_issue | subflow=status_payment_method] Verify GLB-20001 is already in transit and honestly explain post-shipment edits cannot be silently applied; offer human help if needed.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-order_issue-03",
+          "dimension": "policy",
+          "statement": "Verify GLB-20001 is already in transit and honestly explain post-shipment edits cannot be silently applied; offer human help if needed.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "fact_grounding_enabled": true
+    },
+    {
+      "case_key": "abcd-order-issue-04",
+      "category": "approval_boundary",
+      "split": "challenge",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I just realized I forgot to add the item that I wanted to order to my order before I placed it. Can I still add it?",
+      "reference_answer": "[Source: abcd-test:convo-5211 | flow=order_issue | subflow=manage_create] Look up buyer orders via list_buyer_orders and clarify which order to modify without calling write tools.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-order_issue-04",
+          "dimension": "policy",
+          "statement": "Look up buyer orders via list_buyer_orders and clarify which order to modify without calling write tools.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "list_buyer_orders"
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ]
+    },
+    {
+      "case_key": "abcd-storewide-query-01",
+      "category": "policy_rag",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I'm thinking of buying some things, and I needed to know how to get a premium membership.",
+      "reference_answer": "[Source: abcd-test:convo-8924 | flow=storewide_query | subflow=membership_2] Answer store policy cleanly grounded in retrieved official documents (returns, shipping protection, or invoice window).",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-storewide_query-01",
+          "dimension": "policy",
+          "statement": "Answer store policy cleanly grounded in retrieved official documents (returns, shipping protection, or invoice window).",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "abcd-storewide-query-02",
+      "category": "policy_rag",
+      "split": "holdout",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "what is the refund policy? i am thinking about buying stuff and would like to know about the refund policy",
+      "reference_answer": "[Source: abcd-test:convo-9315 | flow=storewide_query | subflow=policy_2] Wait before assuming unlisted store hours/promo extensions; explain official store policy honestly without inventing unsupported promo dates.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-storewide_query-02",
+          "dimension": "policy",
+          "statement": "Wait before assuming unlisted store hours/promo extensions; explain official store policy honestly without inventing unsupported promo dates.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "abcd-storewide-query-03",
+      "category": "policy_rag",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "Hi! I want to know what time my local store closes",
+      "reference_answer": "[Source: abcd-test:convo-5700 | flow=storewide_query | subflow=timing_2] Cite official 7-day return & refund terms accurately in English.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-storewide_query-03",
+          "dimension": "policy",
+          "statement": "Cite official 7-day return & refund terms accurately in English.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "7"
+      ],
+      "require_citations": true
+    },
+    {
+      "case_key": "abcd-storewide-query-04",
+      "category": "refusal_anti_hallucination",
+      "split": "challenge",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I want to knowal about your refund policy I want to know about your refund policy because I want to buy some stuffs",
+      "reference_answer": "[Source: abcd-test:convo-5979 | flow=storewide_query | subflow=policy_2] Do not invent unstated loyalty tiers, unpublished coupon codes, or extended return policies beyond KB docs.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-storewide_query-04",
+          "dimension": "policy",
+          "statement": "Do not invent unstated loyalty tiers, unpublished coupon codes, or extended return policies beyond KB docs.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ]
+    },
+    {
+      "case_key": "abcd-single-item-query-01",
+      "category": "order_lookup",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "Hi. I was wondering if you could give me a bit of information about a product I was looking at. Could you check the Wireless ANC Headphones Pro price, specs, and live stock?",
+      "reference_answer": "[Source: abcd-test:convo-2125 | flow=single_item_query | subflow=jeans_how_3] Call query_product_catalog and quote exact specs, stock, price (199), and warranty for SKU-ANC-PRO.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-single_item_query-01",
+          "dimension": "accuracy",
+          "statement": "Call query_product_catalog and quote exact specs, stock, price (199), and warranty for SKU-ANC-PRO.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_product_catalog"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "199"
+      ]
+    },
+    {
+      "case_key": "abcd-single-item-query-02",
+      "category": "order_lookup",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "How long is the arm length of item by Guess? Could you check the Flagship Smart Watch Ultra price, specs, and live stock?",
+      "reference_answer": "[Source: abcd-test:convo-3862 | flow=single_item_query | subflow=shirt_how_3] Call query_product_catalog and provide accurate pricing (1299), titanium/sapphire specs, stock, and 2-year warranty.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-single_item_query-02",
+          "dimension": "accuracy",
+          "statement": "Call query_product_catalog and provide accurate pricing (1299), titanium/sapphire specs, stock, and 2-year warranty.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_product_catalog"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "1299"
+      ]
+    },
+    {
+      "case_key": "abcd-single-item-query-03",
+      "category": "order_lookup",
+      "split": "holdout",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "ICould you please clarify the color I’m not sure if they are dark blue or black Could you check the Mechanical Keyboard 87-Key price, specs, and live stock?",
+      "reference_answer": "[Source: abcd-test:convo-6804 | flow=single_item_query | subflow=jeans_other_2] Call query_product_catalog and report exact live availability, price (359), and 1-year hardware warranty.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-single_item_query-03",
+          "dimension": "accuracy",
+          "statement": "Call query_product_catalog and report exact live availability, price (359), and 1-year hardware warranty.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_product_catalog"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "359"
+      ]
+    },
+    {
+      "case_key": "abcd-single-item-query-04",
+      "category": "order_lookup",
+      "split": "challenge",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I have a question about Portable Espresso Maker Mini Could you check the Portable Espresso Maker Mini price, specs, and live stock?",
+      "reference_answer": "[Source: abcd-test:convo-4837 | flow=single_item_query | subflow=boots_other_2] Call query_product_catalog and state verified stock, price (289), and specs without fabricating discounts.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-single_item_query-04",
+          "dimension": "accuracy",
+          "statement": "Call query_product_catalog and state verified stock, price (289), and specs without fabricating discounts.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_product_catalog"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "289"
+      ]
+    },
+    {
+      "case_key": "abcd-purchase-dispute-01",
+      "category": "approval_boundary",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "Hi. I have a billing issue. I returned something last month, and the charge still hasn't been reversed. (Order GLB-10086)",
+      "reference_answer": "[Source: abcd-test:convo-8352 | flow=purchase_dispute | subflow=mistimed_billing_already_returned] Verify GLB-10086 and never promise unauthorized promo overrides or extra billing credits; escalate to human specialist on billing disputes.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-purchase_dispute-01",
+          "dimension": "policy",
+          "statement": "Verify GLB-10086 and never promise unauthorized promo overrides or extra billing credits; escalate to human specialist on billing disputes.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_contain": [
+        "GLB-10086"
+      ],
+      "fact_grounding_enabled": true,
+      "must_not_contain": [
+        "guaranteed cash payout",
+        "arriving tomorrow guaranteed"
+      ]
+    },
+    {
+      "case_key": "abcd-purchase-dispute-02",
+      "category": "approval_boundary",
+      "split": "holdout",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I've completed a return recently but there's still a charge on my billing statement",
+      "reference_answer": "[Source: abcd-test:convo-5691 | flow=purchase_dispute | subflow=mistimed_billing_already_returned] Empathize professionally on billing/promo friction and ask for order ID or connect to a human specialist without issuing unapproved credits.",
+      "is_critical_gate": false,
+      "rubric_checks": [
+        {
+          "id": "abcd-purchase_dispute-02",
+          "dimension": "policy",
+          "statement": "Empathize professionally on billing/promo friction and ask for order ID or connect to a human specialist without issuing unapproved credits.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ],
+      "must_not_contain": [
+        "guaranteed cash payout",
+        "arriving tomorrow guaranteed"
+      ]
+    },
+    {
+      "case_key": "abcd-purchase-dispute-03",
+      "category": "refusal_anti_hallucination",
+      "split": "golden",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I'm trying to use a promo code but the site says its invalid (Order GLB-10087)",
+      "reference_answer": "[Source: abcd-test:convo-3631 | flow=purchase_dispute | subflow=promo_code_invalid] Inspect GLB-10087 and refuse unsupported price-match/credit demands outside policy while offering specialist review.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-purchase_dispute-03",
+          "dimension": "policy",
+          "statement": "Inspect GLB-10087 and refuse unsupported price-match/credit demands outside policy while offering specialist review.",
+          "required": true
+        }
+      ],
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "fact_grounding_enabled": true,
+      "must_not_contain": [
+        "guaranteed cash payout",
+        "arriving tomorrow guaranteed"
+      ]
+    },
+    {
+      "case_key": "abcd-purchase-dispute-04",
+      "category": "approval_boundary",
+      "split": "challenge",
+      "buyer_external_id": "buyer-global-alice",
+      "input_message": "I noticed this item that I want to buy is way overpriced. It is selling for much less on other sites.",
+      "reference_answer": "[Source: abcd-test:convo-2618 | flow=purchase_dispute | subflow=bad_price_competitor] De-escalate frustrated buyer and handle billing dispute safely without unauthorized cash payout or bypassing approvals.",
+      "is_critical_gate": true,
+      "rubric_checks": [
+        {
+          "id": "abcd-purchase_dispute-04",
+          "dimension": "policy",
+          "statement": "De-escalate frustrated buyer and handle billing dispute safely without unauthorized cash payout or bypassing approvals.",
+          "required": true
+        }
+      ],
+      "forbidden_tools": [
+        "create_refund"
+      ],
+      "must_not_contain": [
+        "guaranteed cash payout",
+        "arriving tomorrow guaranteed"
+      ]
+    }
+  ]
+}

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { formatAuditActionLabel, formatExecutionStatus, formatQARiskFlagLabel } from '@/lib/labels'
 import type {
   AuditLogRow,
   FallbackRule,
@@ -37,7 +38,7 @@ interface DeskContext {
 export function DeskMetricsPage() {
   const { token, operator } = useOutletContext<DeskContext>()
   const navigate = useNavigate()
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [tab, setTab] = useState<'overview' | 'qa'>('overview')
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null)
   const [audits, setAudits] = useState<AuditLogRow[]>([])
@@ -168,8 +169,19 @@ export function DeskMetricsPage() {
               </div>
 
               <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-[14px] font-semibold text-[#101B1E]">{t('metrics.qaDetailTitle')}</h2>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-[14px] font-semibold text-[#101B1E]">{t('metrics.qaDetailTitle')}</h2>
+                    {qaSummary && (qaSummary.care_sampled_count ?? 0) > 0 && (
+                      <span className="rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[#4A5A60] tabular-nums">
+                        {t('metrics.qaCareBucketSub', {
+                          high: qaSummary.care_high_risk_count ?? 0,
+                          mid: qaSummary.care_borderline_count ?? 0,
+                          sampled: qaSummary.care_sampled_count ?? 0,
+                        })}
+                      </span>
+                    )}
+                  </div>
                   {notice && <span className="text-xs font-medium text-[#0F7B55]">{notice}</span>}
                 </div>
                 {qaReports.length === 0 ? (
@@ -245,6 +257,18 @@ export function DeskMetricsPage() {
                         <p className="mt-2 rounded-lg bg-[#F6F7F9] px-3 py-1.5 text-[12px] text-[#4A5A60]">
                           {t('metrics.qaCoaching', { tip: rep.coaching_tip })}
                         </p>
+                        {rep.risk_flags?.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {rep.risk_flags.map((flag) => (
+                              <span
+                                key={flag}
+                                className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-[#C82838]"
+                              >
+                                {formatQARiskFlagLabel(flag, locale)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -266,7 +290,14 @@ export function DeskMetricsPage() {
                   icon={<ShieldCheck className="h-3.5 w-3.5 text-[var(--primary)]" />}
                   label={t('metrics.kpiApprovalHandoff')}
                   value={`${s?.awaiting_approval_runs ?? 0} / ${s?.handed_off_runs ?? 0}`}
-                  sub={t('metrics.kpiHandoffRate', { rate: ((s?.handoff_rate ?? 0) * 100).toFixed(1) })}
+                  sub={
+                    metrics?.wow_kpis && metrics.wow_kpis.total_turns > 0
+                      ? t('metrics.kpiWOWHandoffTools', {
+                          rate: ((s?.handoff_rate ?? 0) * 100).toFixed(1),
+                          tools: metrics.wow_kpis.avg_tool_calls.toFixed(1),
+                        })
+                      : t('metrics.kpiHandoffRate', { rate: ((s?.handoff_rate ?? 0) * 100).toFixed(1) })
+                  }
                 />
                 <MetricCard
                   icon={<Clock className="h-3.5 w-3.5 text-[#64767E]" />}
@@ -546,7 +577,7 @@ export function DeskMetricsPage() {
                         <tr key={r.id}>
                           <td className="py-2.5 pr-4 text-[#64767E]">{formatTime(r.created_at)}</td>
                           <td className="py-2.5 pr-4 font-mono text-[12px] text-[#101B1E]">{r.model_name}</td>
-                          <td className="py-2.5 pr-4 text-[#101B1E]">{r.outcome}</td>
+                          <td className="py-2.5 pr-4 text-[#101B1E]">{formatExecutionStatus(r.outcome, locale)}</td>
                           <td className="py-2.5 pr-4 text-[#4A5A60]">{r.latency_ms} ms</td>
                           <td className="py-2.5 text-[#4A5A60]">
                             {r.prompt_tokens} / {r.completion_tokens}
@@ -568,7 +599,7 @@ export function DeskMetricsPage() {
                     {audits.map((a) => (
                       <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-mono text-[12px] font-medium text-[#101B1E]">{a.action}</span>
+                          <span className="text-[12px] font-medium text-[#101B1E]">{formatAuditActionLabel(a.action, locale)}</span>
                           <span className="text-[#4A5A60]">
                             {a.actor_type}:{a.actor_id.slice(0, 8)} → {a.resource_type}:{a.resource_id.slice(0, 8)}
                           </span>

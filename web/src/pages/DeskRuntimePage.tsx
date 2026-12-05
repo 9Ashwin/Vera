@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
-import { RefreshCw, RotateCcw, Search, Send, Terminal } from 'lucide-react'
+import { RefreshCw, Search, ShieldAlert } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { RuntimeAdkTab } from '@/components/runtime/RuntimeAdkTab'
+import { RuntimeOutboxTab, type OutboxFilter } from '@/components/runtime/RuntimeOutboxTab'
 import type {
   A2AAgentCard,
   ADKAppInfoResponse,
@@ -14,7 +16,6 @@ import type {
 } from '@/lib/types'
 import {
   Button,
-  CopyButton,
   EmptyState,
   FloatingToast,
   PageHeader,
@@ -28,7 +29,6 @@ import {
   TableHeaderCell,
   TableRow,
   UnderlineTabs,
-  formatTime,
   type StatusTone,
 } from '@vera/ui'
 import { cn } from '@/components/ui'
@@ -39,7 +39,6 @@ interface DeskContext {
 }
 
 type RuntimeTab = 'models' | 'outbox' | 'adk'
-type OutboxFilter = '' | 'pending' | 'processing' | 'sent' | 'dead'
 
 const PROVIDER_DISPLAY: Record<string, string> = {
   openai: 'OpenAI',
@@ -75,10 +74,11 @@ function parseRuntimeTab(raw: string | null): RuntimeTab {
 }
 
 export function DeskRuntimePage() {
-  const { token } = useOutletContext<DeskContext>()
+  const { token, operator } = useOutletContext<DeskContext>()
   const { t } = useI18n()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = parseRuntimeTab(searchParams.get('tab'))
+  const isAdmin = !operator || operator.role === 'owner' || operator.role === 'admin'
 
   const [refreshing, setRefreshing] = useState(false)
   const [toast, setToast] = useState<{ message: string; tone: 'default' | 'error' } | null>(null)
@@ -164,6 +164,7 @@ export function DeskRuntimePage() {
   }, [token, t])
 
   const refreshActiveTab = useCallback(async () => {
+    if (!isAdmin) return
     setRefreshing(true)
     try {
       if (activeTab === 'models') {
@@ -176,7 +177,7 @@ export function DeskRuntimePage() {
     } finally {
       setRefreshing(false)
     }
-  }, [activeTab, loadModels, loadOutbox, loadAdk])
+  }, [isAdmin, activeTab, loadModels, loadOutbox, loadAdk])
 
   useEffect(() => {
     void refreshActiveTab()
@@ -283,21 +284,6 @@ export function DeskRuntimePage() {
     }
   }
 
-  const renderOutboxStatus = (status: string): { tone: StatusTone; label: string } => {
-    switch (status) {
-      case 'sent':
-        return { tone: 'success', label: t('runtime.outbox.statSent') }
-      case 'pending':
-        return { tone: 'warning', label: t('runtime.outbox.statPending') }
-      case 'processing':
-        return { tone: 'info', label: t('runtime.outbox.statProcessing') }
-      case 'dead':
-        return { tone: 'danger', label: t('runtime.outbox.statDead') }
-      default:
-        return { tone: 'neutral', label: status }
-    }
-  }
-
   const declaredTools = useMemo(() => {
     if (!adkAppInfo?.agents) return []
     const rows: Array<{
@@ -344,6 +330,28 @@ export function DeskRuntimePage() {
   }, [agentCard])
 
   const cliCommand = 'vera adk web api webui'
+
+  if (!isAdmin) {
+    return (
+      <div className="flex h-full min-h-0 flex-col items-center justify-center bg-[var(--background)] px-6">
+        <div className="max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 text-center">
+          <EmptyState
+            icon={<ShieldAlert className="h-8 w-8 text-[var(--muted-foreground)]" />}
+            title={t('runtime.adminOnlyTitle')}
+            message={t('runtime.adminOnlyDesc')}
+            action={
+              <Link
+                to="/desk"
+                className="inline-flex h-9 items-center justify-center rounded-lg bg-[var(--primary)] px-4 text-[13px] font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105"
+              >
+                {t('runtime.backToWorkbench')}
+              </Link>
+            }
+          />
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)]">
@@ -596,385 +604,29 @@ export function DeskRuntimePage() {
 
           {/* TAB 2: Channel Outbox & Delivery */}
           {activeTab === 'outbox' && (
-            <>
-              {outboxError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-[var(--error-foreground)]"
-                >
-                  {outboxError}
-                </div>
-              )}
-
-              <section className="space-y-4">
-                <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                  {t('runtime.outbox.heading')}
-                </h2>
-
-                {/* Hairline Status Summary Strip */}
-                <div className="grid grid-cols-2 divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-                  {[
-                    {
-                      key: 'pending',
-                      label: t('runtime.outbox.statPending'),
-                      count: outboxCounts.pending ?? 0,
-                      dot: 'bg-amber-500',
-                    },
-                    {
-                      key: 'processing',
-                      label: t('runtime.outbox.statProcessing'),
-                      count: outboxCounts.processing ?? 0,
-                      dot: 'bg-[var(--primary)]',
-                    },
-                    {
-                      key: 'sent',
-                      label: t('runtime.outbox.statSent'),
-                      count: outboxCounts.sent ?? 0,
-                      dot: 'bg-emerald-500',
-                    },
-                    {
-                      key: 'dead',
-                      label: t('runtime.outbox.statDead'),
-                      count: outboxCounts.dead ?? 0,
-                      dot: 'bg-rose-500',
-                    },
-                  ].map((stat) => (
-                    <div key={stat.key} className="px-5 py-4">
-                      <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--muted-foreground)]">
-                        <span className={cn('h-1.5 w-1.5 rounded-full', stat.dot)} />
-                        <span>{stat.label}</span>
-                      </div>
-                      <div className="mt-1.5 text-[24px] font-semibold tracking-[-0.02em] text-[var(--foreground)] tabular-nums">
-                        {stat.count}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="overflow-x-auto pb-0.5">
-                  <SegmentedControl<OutboxFilter>
-                    value={outboxStatusFilter}
-                    onChange={setOutboxStatusFilter}
-                    items={[
-                      { id: '', label: t('common.all') },
-                      { id: 'pending', label: t('runtime.outbox.statPending') },
-                      { id: 'processing', label: t('runtime.outbox.statProcessing') },
-                      { id: 'sent', label: t('runtime.outbox.statSent') },
-                      { id: 'dead', label: t('runtime.outbox.statDead') },
-                    ]}
-                  />
-                </div>
-
-                {outboxItems.length === 0 ? (
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)]">
-                    <EmptyState
-                      icon={<Send className="h-7 w-7 text-[var(--muted-foreground)]" />}
-                      title={t('runtime.outbox.emptyTitle')}
-                      message={t('runtime.outbox.emptyDesc')}
-                      action={
-                        <Link
-                          to="/desk/settings?tab=channels"
-                          className="inline-flex h-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 text-[13px] font-medium text-[var(--foreground)] shadow-2xs transition-colors duration-150 hover:bg-[var(--secondary)]"
-                        >
-                          {t('runtime.outbox.configureChannels')}
-                        </Link>
-                      }
-                    />
-                  </div>
-                ) : (
-                  <Table>
-                    <TableHead>
-                      <tr>
-                        <TableHeaderCell>{t('runtime.outbox.colChannel')}</TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.outbox.colRecipient')}</TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.outbox.colStatus')}</TableHeaderCell>
-                        <TableHeaderCell className="text-right">
-                          {t('runtime.outbox.colAttempts')}
-                        </TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.outbox.colTimestamp')}</TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.outbox.colLastError')}</TableHeaderCell>
-                        <TableHeaderCell className="text-right">
-                          {t('runtime.outbox.colAction')}
-                        </TableHeaderCell>
-                      </tr>
-                    </TableHead>
-                    <TableBody>
-                      {outboxItems.map((row) => {
-                        const statusMeta = renderOutboxStatus(row.status)
-                        const ts = row.sent_at || row.next_attempt_at || row.created_at
-                        return (
-                          <TableRow key={row.id}>
-                            <TableCell className="font-medium text-[var(--foreground)]">
-                              {row.channel_type}
-                            </TableCell>
-                            <TableCell>
-                              <div className="max-w-[180px] truncate text-[var(--foreground)]">
-                                {row.external_user_id}
-                              </div>
-                              <div
-                                className="max-w-[180px] truncate text-[12px] text-[var(--muted-foreground)]"
-                                title={row.idempotency_key}
-                              >
-                                {row.idempotency_key}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <StatusDot tone={statusMeta.tone} label={statusMeta.label} />
-                            </TableCell>
-                            <TableCell className="text-right text-[var(--muted-foreground)] tabular-nums">
-                              {row.attempts} / {row.max_attempts}
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap text-[var(--muted-foreground)] tabular-nums">
-                              {ts ? formatTime(ts) : '-'}
-                            </TableCell>
-                            <TableCell>
-                              <div
-                                className={cn(
-                                  'max-w-[260px] truncate',
-                                  row.last_error ? 'text-[var(--error-foreground)]' : 'text-[var(--muted-foreground)]',
-                                )}
-                                title={row.last_error || undefined}
-                              >
-                                {row.last_error || '-'}
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              {row.status === 'dead' ? (
-                                <Button
-                                  type="button"
-                                  size="xs"
-                                  variant="secondary"
-                                  loading={retryingId === row.id}
-                                  onClick={() => void handleRetryOutbox(row)}
-                                >
-                                  <RotateCcw className="h-3.5 w-3.5" />
-                                  {retryingId === row.id
-                                    ? t('common.retrying')
-                                    : t('common.retry')}
-                                </Button>
-                              ) : (
-                                <span className="text-[var(--muted-foreground)]">-</span>
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                )}
-              </section>
-            </>
+            <RuntimeOutboxTab
+              items={outboxItems}
+              counts={outboxCounts}
+              statusFilter={outboxStatusFilter}
+              onChangeStatusFilter={setOutboxStatusFilter}
+              error={outboxError}
+              retryingId={retryingId}
+              onRetry={(row) => void handleRetryOutbox(row)}
+            />
           )}
 
           {/* TAB 3: ADK Runtime & A2A Discovery */}
           {activeTab === 'adk' && (
-            <>
-              {adkError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-[var(--error-foreground)]"
-                >
-                  {adkError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-                {/* ADK Registry Sheet */}
-                <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                    {t('runtime.adk.registryHeading')}
-                  </h2>
-
-                  <dl className="mt-4 divide-y divide-[var(--border)] text-[13px]">
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldRegisteredApps')}</dt>
-                      <dd className="font-medium text-[var(--foreground)]">
-                        {adkApps.length > 0 ? adkApps.join(', ') : '-'}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldAppName')}</dt>
-                      <dd className="font-medium text-[var(--foreground)]">{adkAppInfo?.name || '-'}</dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldRootAgent')}</dt>
-                      <dd className="font-medium text-[var(--primary)]">
-                        {adkAppInfo?.rootAgentName || '-'}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldLanguage')}</dt>
-                      <dd className="font-medium text-[var(--foreground)]">
-                        {adkAppInfo?.language || '-'}
-                      </dd>
-                    </div>
-                    <div className="py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldDescription')}</dt>
-                      <dd className="mt-1 leading-relaxed text-[var(--foreground)]">
-                        {adkAppInfo?.description || '-'}
-                      </dd>
-                    </div>
-                  </dl>
-                </section>
-
-                {/* A2A Discovery Card Sheet */}
-                <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                      {t('runtime.adk.a2aHeading')}
-                    </h2>
-                    <CopyButton
-                      value={cardUrl}
-                      copyLabel={t('runtime.adk.copyCardUrl')}
-                      copiedLabel={t('common.copied')}
-                      variant="secondary"
-                      size="xs"
-                    />
-                  </div>
-
-                  <dl className="mt-4 divide-y divide-[var(--border)] text-[13px]">
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldCardName')}</dt>
-                      <dd className="font-medium text-[var(--foreground)]">{agentCard?.name || '-'}</dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldVersion')}</dt>
-                      <dd className="font-medium text-[var(--foreground)] tabular-nums">
-                        {agentCard?.version || '-'}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldStreaming')}</dt>
-                      <dd className="font-medium text-[var(--foreground)]">
-                        {agentCard?.capabilities?.streaming ? t('common.yes') : t('common.no')}
-                      </dd>
-                    </div>
-                    <div className="py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldInterfaces')}</dt>
-                      <dd className="mt-2 space-y-2">
-                        {a2aEndpoints.length === 0 ? (
-                          <span className="text-[var(--muted-foreground)]">-</span>
-                        ) : (
-                          a2aEndpoints.map((ep) => (
-                            <div
-                              key={`${ep.url}:${ep.version ?? ''}`}
-                              className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-3 py-2"
-                            >
-                              <div className="min-w-0">
-                                <div className="truncate font-mono text-[12px] text-[var(--foreground)]">
-                                  {ep.url}
-                                </div>
-                                <div className="text-[12px] text-[var(--muted-foreground)]">
-                                  {ep.binding}
-                                  {ep.version ? ` · v${ep.version}` : ''}
-                                </div>
-                              </div>
-                              <CopyButton
-                                value={ep.url}
-                                copyLabel={t('common.copy')}
-                                copiedLabel={t('common.copied')}
-                                variant="ghost"
-                                size="xs"
-                              />
-                            </div>
-                          ))
-                        )}
-                      </dd>
-                    </div>
-                    <div className="py-2.5">
-                      <dt className="text-[var(--muted-foreground)]">{t('runtime.adk.fieldSkills')}</dt>
-                      <dd className="mt-2">
-                        {(agentCard?.skills?.length ?? 0) === 0 ? (
-                          <span className="text-[var(--muted-foreground)]">{t('runtime.adk.noSkills')}</span>
-                        ) : (
-                          <div className="divide-y divide-[var(--border)]">
-                            {(agentCard?.skills ?? []).map((sk) => (
-                              <div key={sk.id || sk.name} className="py-2 first:pt-0 last:pb-0">
-                                <div className="font-medium text-[var(--foreground)]">{sk.name}</div>
-                                {sk.description && (
-                                  <div className="mt-0.5 text-[13px] text-[var(--muted-foreground)]">
-                                    {sk.description}
-                                  </div>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </dd>
-                    </div>
-                  </dl>
-                </section>
-              </div>
-
-              {/* Declared ADK Tools Table */}
-              <section className="space-y-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                    {t('runtime.adk.toolsHeading')}
-                  </h2>
-                  <span className="text-[13px] text-[var(--muted-foreground)] tabular-nums">
-                    {t('runtime.adk.toolsCount', { count: declaredTools.length })}
-                  </span>
-                </div>
-
-                {declaredTools.length === 0 ? (
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)]">
-                    <EmptyState message={t('runtime.adk.noTools')} />
-                  </div>
-                ) : (
-                  <Table>
-                    <TableHead>
-                      <tr>
-                        <TableHeaderCell>{t('runtime.adk.colAgent')}</TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.adk.colToolName')}</TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.adk.colToolDesc')}</TableHeaderCell>
-                        <TableHeaderCell className="text-right">
-                          {t('runtime.adk.colParams')}
-                        </TableHeaderCell>
-                      </tr>
-                    </TableHead>
-                    <TableBody>
-                      {declaredTools.map((row) => (
-                        <TableRow key={`${row.agentName}:${row.toolName}`}>
-                          <TableCell className="text-[var(--muted-foreground)]">{row.agentName}</TableCell>
-                          <TableCell className="font-mono text-[12.5px] font-medium text-[var(--primary)]">
-                            {row.toolName}
-                          </TableCell>
-                          <TableCell className="max-w-[520px] leading-relaxed text-[var(--muted-foreground)]">
-                            {row.description}
-                          </TableCell>
-                          <TableCell className="text-right text-[var(--foreground)] tabular-nums">
-                            {row.paramCount}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </section>
-
-              {/* Local ADK CLI Reference Strip */}
-              <section className="flex flex-col justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 sm:flex-row sm:items-center">
-                <div className="min-w-0">
-                  <h2 className="text-[15px] font-semibold text-[var(--foreground)]">
-                    {t('runtime.adk.cliHeading')}
-                  </h2>
-                  <p className="mt-1 text-[13px] text-[var(--muted-foreground)]">{t('runtime.adk.cliDesc')}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-3.5 py-2 text-[var(--foreground)]">
-                  <Terminal className="h-4 w-4 text-[var(--primary)]" />
-                  <code className="font-mono text-[13px]">{cliCommand}</code>
-                  <CopyButton
-                    value={cliCommand}
-                    copyLabel={t('common.copy')}
-                    copiedLabel={t('common.copied')}
-                    variant="ghost"
-                    size="xs"
-                    className="ml-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-                  />
-                </div>
-              </section>
-            </>
+            <RuntimeAdkTab
+              adkError={adkError}
+              adkApps={adkApps}
+              adkAppInfo={adkAppInfo}
+              agentCard={agentCard}
+              cardUrl={cardUrl}
+              a2aEndpoints={a2aEndpoints}
+              declaredTools={declaredTools}
+              cliCommand={cliCommand}
+            />
           )}
         </div>
       </div>

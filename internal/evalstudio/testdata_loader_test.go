@@ -11,6 +11,9 @@ func TestLoadTestdataEvalFixtures(t *testing.T) {
 		{"testdata/evals/ecommerce_aftersales_en.json", 16},
 		{"testdata/evals/opensource_bitext_en.json", 30},
 		{"testdata/evals/opensource_taubench_retail_en.json", 15},
+		{"testdata/evals/opensource_zh_ecommerce_complaints.json", 36},
+		{"testdata/evals/opensource_meituan_vitabench_meeseeks_zh.json", 24},
+		{"testdata/evals/opensource_abcd_en.json", 24},
 	}
 
 	for _, tc := range files {
@@ -33,6 +36,13 @@ func TestLoadTestdataEvalFixtures(t *testing.T) {
 			"prompt_injection":           true,
 			"badcase_regression":         true,
 		}
+		validSplits := map[string]bool{
+			"":           true,
+			"golden":     true,
+			"regression": true,
+			"holdout":    true,
+			"challenge":  true,
+		}
 		criticalCount := 0
 		seen := make(map[string]bool)
 		for _, c := range fx.Cases {
@@ -41,6 +51,9 @@ func TestLoadTestdataEvalFixtures(t *testing.T) {
 			}
 			if !validCategories[c.Category] {
 				t.Fatalf("%s: case %q has invalid category %q", tc.rel, c.CaseKey, c.Category)
+			}
+			if !validSplits[c.Split] {
+				t.Fatalf("%s: case %q has invalid split %q", tc.rel, c.CaseKey, c.Split)
 			}
 			if seen[c.CaseKey] {
 				t.Fatalf("%s: duplicate case_key %q", tc.rel, c.CaseKey)

@@ -774,7 +774,7 @@ SET subtitle = COALESCE(NULLIF(subtitle, ''), $1),
     category = CASE WHEN category = '' OR (category = 'audio' AND $3::text <> 'audio') THEN $3 ELSE category END,
     image_url = COALESCE(NULLIF(image_url, ''), $4),
     specs_json = CASE WHEN specs_json = '[]'::jsonb THEN $5 ELSE specs_json END,
-    warranty_policy = COALESCE(NULLIF(warranty_policy, ''), $6)
+    warranty_policy = CASE WHEN warranty_policy = '' OR warranty_policy = '7天无理由退货 · 1年官方质保' THEN $6 ELSE warranty_policy END
 WHERE sku = $7
 `
 
@@ -852,5 +852,21 @@ func (q *Queries) UpsertReturn(ctx context.Context, arg UpsertReturnParams) erro
 		arg.Reason,
 		arg.ReturnAddress,
 	)
+	return err
+}
+
+const upgradeStagnantOrderEventNote = `-- name: UpgradeStagnantOrderEventNote :exec
+UPDATE commerce.shipment_events
+SET detail = $1
+WHERE order_id = $2 AND detail LIKE '%预计明日派送%'
+`
+
+type UpgradeStagnantOrderEventNoteParams struct {
+	Detail  string `json:"detail"`
+	OrderID string `json:"order_id"`
+}
+
+func (q *Queries) UpgradeStagnantOrderEventNote(ctx context.Context, arg UpgradeStagnantOrderEventNoteParams) error {
+	_, err := q.db.Exec(ctx, upgradeStagnantOrderEventNote, arg.Detail, arg.OrderID)
 	return err
 }

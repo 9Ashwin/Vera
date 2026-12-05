@@ -222,38 +222,7 @@ func (c *HTTPClient) UpdateCustomerAddress(ctx context.Context, customerID, defa
 
 func (s *Service) ensureStorefrontSeedLocked() {
 	if s.catalog == nil {
-		s.catalog = []CatalogItem{
-			{
-				SKU: "SKU-ANC-PRO", ItemName: "无线降噪耳机 Pro", PriceCNY: 199.00, Available: 42, Warehouse: "华东主仓",
-				Subtitle: "42dB 混合主动降噪 · 48 小时续航", Category: "audio", ImageURL: "/products/sku-anc-pro.jpg",
-				Specs:          []string{"42dB 混合降噪", "48h 综合续航", "蓝牙 5.4 双连"},
-				WarrantyPolicy: "支持 7 天无理由退货 · 1 年官方只换不修质保",
-			},
-			{
-				SKU: "SKU-WATCH-ULTRA", ItemName: "旗舰智能手表 Ultra", PriceCNY: 1299.00, Available: 15, Warehouse: "华东主仓",
-				Subtitle: "钛金属表壳 · 蓝宝石镜面 · 双频 GPS", Category: "audio", ImageURL: "/products/sku-watch-ultra.jpg",
-				Specs:          []string{"航空钛金属机身", "14 天长续航", "100m 专业防水"},
-				WarrantyPolicy: "支持 7 天无理由退货 · 2 年官方延保与顺丰上门取件",
-			},
-			{
-				SKU: "SKU-KB-87", ItemName: "机械键盘 87 键", PriceCNY: 359.00, Available: 28, Warehouse: "华北仓",
-				Subtitle: "CNC 铝坨坨 · Gasket 结构 · 三模热插拔", Category: "desk", ImageURL: "/products/sku-kb-87.jpg",
-				Specs:          []string{"CNC 阳极铝机身", "全键热插拔", "有线 / 2.4G / 蓝牙 5.1"},
-				WarrantyPolicy: "支持 7 天无理由退货 · 1 年轴体与 PCB 官方质保",
-			},
-			{
-				SKU: "SKU-COFFEE-MINI", ItemName: "便携咖啡机", PriceCNY: 289.00, Available: 9, Warehouse: "华南仓",
-				Subtitle: "20 Bar 黄金萃取 · 无线冷热双萃", Category: "living", ImageURL: "/products/sku-coffee-mini.jpg",
-				Specs:          []string{"20 Bar 高压萃取", "冷水 3 分钟加热", "580g 轻量便携"},
-				WarrantyPolicy: "支持 7 天无理由退货 · 1 年泵体只换不修",
-			},
-			{
-				SKU: "SKU-AROMA-BOX6", ItemName: "限定香薰礼盒套装（6 件装）", PriceCNY: 399.00, Available: 6, Warehouse: "华东主仓",
-				Subtitle: "冷杉 / 乌木 / 白茶等 6 款调香 · 磨砂玻璃瓶器", Category: "living", ImageURL: "/products/sku-aroma-box6.jpg",
-				Specs:          []string{"6×50ml 独立瓶装", "天然植物精油基底", "单瓶扩香约 45 天"},
-				WarrantyPolicy: "未拆塑封支持 7 天无理由退货 · 运输破损 48h 极速补发",
-			},
-		}
+		s.catalog = CanonicalCatalog()
 	}
 	if s.customers == nil {
 		s.customers = make(map[string]*memCustomer)

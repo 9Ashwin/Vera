@@ -460,11 +460,15 @@ func approvalCardHeader(ev ApprovalNotifyEvent) (template, title string) {
 func approvalToolLabel(toolName string) string {
 	switch strings.TrimSpace(toolName) {
 	case "create_refund":
-		return "退款申请 (`create_refund`)"
+		return "退款申请"
 	case "create_return":
-		return "退货 RMA 申请 (`create_return`)"
+		return "退货申请"
 	default:
-		return fmt.Sprintf("`%s`", strings.TrimSpace(toolName))
+		clean := strings.ReplaceAll(strings.TrimSpace(toolName), "_", " ")
+		if clean == "" {
+			return "业务审批"
+		}
+		return clean
 	}
 }
 

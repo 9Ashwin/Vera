@@ -503,8 +503,6 @@ func TestFileLineBudgets(t *testing.T) {
 		"web/src/lib/api.ts":                  1529,
 		"web/src/lib/types.ts":                1359,
 		"web/src/pages/DeskKnowledgePage.tsx": 1163,
-		"web/src/pages/DeskLayout.tsx":        1285,
-		"web/src/pages/DeskRuntimePage.tsx":   989,
 	}
 
 	root := repoRoot(t)

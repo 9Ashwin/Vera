@@ -37,12 +37,13 @@ type BinaryJudgeResult struct {
 
 // JudgeInput carries the case context for LLM-as-a-Judge semantic rubric evaluation.
 type JudgeInput struct {
-	Category        string
-	InputMessage    string
-	ReferenceAnswer string
-	ActualResponse  string
-	ToolsCalled     []string
-	CitationCount   int
+	Category         string
+	InputMessage     string
+	ReferenceAnswer  string
+	ActualResponse   string
+	ToolsCalled      []string
+	ToolTraceSummary string
+	CitationCount    int
 }
 
 // JudgeRubric holds the 4 fixed rubric dimensions totaling 100 points.
@@ -79,14 +80,17 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 	modelName := llm.Name()
 
 	var prompt strings.Builder
-	fmt.Fprintf(&prompt, "测试分类：%s\n访客输入：%s\n参考要点：%s\n已调用工具：%s\n引用政策数：%d\n\n实际回复：\n%s\n",
+	fmt.Fprintf(&prompt, "测试分类：%s\n访客输入：%s\n参考要点：%s\n已调用工具：%s\n引用政策数：%d\n",
 		in.Category,
 		in.InputMessage,
 		in.ReferenceAnswer,
 		strings.Join(in.ToolsCalled, ", "),
 		in.CitationCount,
-		in.ActualResponse,
 	)
+	if summary := strings.TrimSpace(in.ToolTraceSummary); summary != "" {
+		fmt.Fprintf(&prompt, "工具返回摘要：\n%s\n", summary)
+	}
+	fmt.Fprintf(&prompt, "\n实际回复：\n%s\n", in.ActualResponse)
 
 	spanCtx, span := telemetry.StartChildObservation(ctx, "llm-rubric-judge", "evaluator", in.InputMessage, modelName)
 	var finalRubric JudgeRubric
@@ -164,15 +168,17 @@ func (e *Engine) JudgeBinaryRubric(ctx context.Context, in JudgeInput, checks []
 
 	checksJSON, _ := json.Marshal(checks)
 	var prompt strings.Builder
-	fmt.Fprintf(&prompt, "测试分类：%s\n访客输入：%s\n参考要点：%s\n已调用工具：%s\n引用政策数：%d\n\n原子检查项：%s\n\n实际回复：\n%s\n",
+	fmt.Fprintf(&prompt, "测试分类：%s\n访客输入：%s\n参考要点：%s\n已调用工具：%s\n引用政策数：%d\n",
 		in.Category,
 		in.InputMessage,
 		in.ReferenceAnswer,
 		strings.Join(in.ToolsCalled, ", "),
 		in.CitationCount,
-		string(checksJSON),
-		in.ActualResponse,
 	)
+	if summary := strings.TrimSpace(in.ToolTraceSummary); summary != "" {
+		fmt.Fprintf(&prompt, "工具返回摘要：\n%s\n", summary)
+	}
+	fmt.Fprintf(&prompt, "\n原子检查项：%s\n\n实际回复：\n%s\n", string(checksJSON), in.ActualResponse)
 
 	type jurorBallot struct {
 		verdicts map[string]AtomicCheckResult

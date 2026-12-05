@@ -61,6 +61,7 @@ import type {
   ToolDescriptor,
   WorkspaceSkill,
 } from './types'
+import type { EvalRedTeamRequest } from './analyticsTypes'
 
 async function consumeAGUISSE(res: Response, onEvent: (evt: AGUIEvent) => void): Promise<void> {
   if (!res.body) {
@@ -812,15 +813,7 @@ export const deskApi = {
       body: JSON.stringify({}),
     }),
 
-  runEvalRedTeam: (
-    token: string,
-    payload: {
-      dataset_id?: string
-      max_scenarios?: number
-      use_llm_adversary?: boolean
-      auto_promote_failures?: boolean
-    },
-  ) =>
+  runEvalRedTeam: (token: string, payload: EvalRedTeamRequest) =>
     requestJSON<EvalRedTeamReport>('/api/v1/desk/evals/redteam', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

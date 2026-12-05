@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
@@ -16,9 +18,13 @@ type queryOrderInput struct {
 	OrderID string `json:"order_id" jsonschema:"Order ID such as ORD-10086"`
 }
 
+type listBuyerOrdersInput struct {
+	Tab string `json:"tab,omitempty" jsonschema:"Optional filter tab: all | pending_shipment | in_transit | delivered | after_sales"`
+}
+
 type queryCatalogInput struct {
-	Keyword string `json:"keyword,omitempty" jsonschema:"Optional product name, category, or keyword filter"`
-	SKU     string `json:"sku,omitempty" jsonschema:"Optional exact SKU code such as SKU-ANC-PRO"`
+	Keyword string `json:"keyword,omitempty" jsonschema:"Optional product name or category filter. Leave empty to return the full product catalog in a single call."`
+	SKU     string `json:"sku,omitempty" jsonschema:"Optional exact SKU code such as SKU-ANC-PRO. Leave empty to list all products."`
 }
 
 type refundInput struct {
@@ -96,7 +102,7 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 
 	createRefundTool := assistant.MustNewTool(
 		"create_refund",
-		"Request a refund for a delivered order. Always requires Confirmation (<= 500 CNY) or Operator Approval (> 500 CNY).",
+		"Request a refund (including return-and-refund) for a delivered order. Always requires Confirmation (<= 500 CNY) or Operator Approval (> 500 CNY). NEVER call both create_refund and create_return for the same order.",
 		func(_ context.Context, in refundInput) (map[string]any, error) {
 			// Intercepted by ADK ApprovalGate BeforeToolCallback before execution.
 			return map[string]any{"status": "intercepted", "order_id": in.OrderID}, nil
@@ -105,7 +111,7 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 
 	createReturnTool := assistant.MustNewTool(
 		"create_return",
-		"Request a return shipping authorization for a delivered order. Requires Confirmation or Operator Approval.",
+		"Request a return-only authorization without refund for a delivered order. Requires Confirmation or Operator Approval. NEVER call together with create_refund for the same order.",
 		func(_ context.Context, in returnInput) (map[string]any, error) {
 			return map[string]any{"status": "intercepted", "order_id": in.OrderID}, nil
 		},
@@ -113,7 +119,7 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 
 	queryCatalogTool := assistant.MustNewTool(
 		"query_product_catalog",
-		"Look up live pre-sales storefront product catalog, pricing, specs, warehouse stock availability, and warranty policies.",
+		"Look up live storefront products, pricing, specs, warehouse stock, and warranties. Omit keyword and sku to fetch the entire catalog in one call instead of retrying multiple keyword searches.",
 		func(ctx context.Context, in queryCatalogInput) (map[string]any, error) {
 			sp, ok := ecom.(StorefrontProvider)
 			if !ok {
@@ -145,7 +151,39 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 		},
 	)
 
-	for _, t := range []assistant.Tool{queryCatalogTool, queryOrderTool, queryShippingTool, presentOptionsTool, createRefundTool, createReturnTool} {
+	listOrdersTool := assistant.MustNewTool(
+		"list_buyer_orders",
+		"List orders belonging to the current verified Visitor (safe read-only lookup when order_id is unknown or ambiguous).",
+		func(ctx context.Context, in listBuyerOrdersInput) (map[string]any, error) {
+			tc, ok := assistant.TurnContextFrom(ctx)
+			if !ok || strings.TrimSpace(tc.BuyerExternalID) == "" {
+				return map[string]any{"orders": []map[string]any{}, "total": 0}, nil
+			}
+			orders := ecom.ListOrdersByBuyer(tc.BuyerExternalID, in.Tab)
+			now := time.Now()
+			items := make([]map[string]any, 0, len(orders))
+			for _, ord := range orders {
+				item := map[string]any{
+					"order_id":      ord.OrderID,
+					"sku":           ord.SKU,
+					"item_name":     ord.ItemName,
+					"amount_cny":    ord.AmountCNY,
+					"status":        ord.Status,
+					"shipping_note": ord.ShippingNote,
+				}
+				if !ord.DeliveredAt.IsZero() {
+					item["delivered_at"] = ord.DeliveredAt.Format(time.RFC3339)
+					if ord.Status == "delivered" {
+						item["within_7day_return_window"] = ord.WithinReturnWindow(now)
+					}
+				}
+				items = append(items, item)
+			}
+			return map[string]any{"orders": items, "total": len(items)}, nil
+		},
+	)
+
+	for _, t := range []assistant.Tool{listOrdersTool, queryCatalogTool, queryOrderTool, queryShippingTool, presentOptionsTool, createRefundTool, createReturnTool} {
 		engine.RegisterTool(t)
 	}
 
@@ -153,6 +191,7 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 }
 
 func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntime.ApprovalGate {
+	writeGuard := newTurnOrderWriteGuard()
 	return func(ctx agent.Context, toolName string, args map[string]any) (adkruntime.ApprovalDecision, error) {
 		if toolName != "create_refund" && toolName != "create_return" {
 			return adkruntime.ApprovalDecision{Action: adkruntime.ApprovalActionAllow}, nil
@@ -172,24 +211,18 @@ func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntim
 			reason = fmt.Sprint(v)
 		}
 
-		// Sequencing guardrail: verify order exists and belongs to the current Visitor BEFORE requesting approval.
-		ord, err := ecom.QueryOrder(ctx, tc.BuyerExternalID, orderID)
-		if err != nil {
+		ord, denyDecision, hasDeny := checkWritePreconditions(ecom, tc.BuyerExternalID, orderID, toolName, time.Now())
+		if hasDeny {
+			return denyDecision, nil
+		}
+		if prevTool, dup := writeGuard.tryClaim(ctx.InvocationID(), ord.OrderID, toolName); dup {
 			return adkruntime.ApprovalDecision{
 				Action:  adkruntime.ApprovalActionDeny,
-				Message: err.Error(),
+				Message: fmt.Sprintf("An after-sales request (%s) for order %s was already submitted in this turn; do not call both create_return and create_refund for the same order.", prevTool, ord.OrderID),
 			}, nil
 		}
 
-		kind := ledger.KindConfirmation
-		action := adkruntime.ApprovalActionConfirm
-		summary := fmt.Sprintf("申请退款/退货：订单 %s（%s，金额 ¥%.2f，原因：%s）", ord.OrderID, ord.ItemName, ord.AmountCNY, reason)
-		if ord.AmountCNY > ledger.AutonomousRefundLimitCNY {
-			kind = ledger.KindApproval
-			action = adkruntime.ApprovalActionPendingApproval
-			summary = fmt.Sprintf("超限额人工审批（>¥%.0f）：订单 %s（%s，金额 ¥%.2f，原因：%s）",
-				ledger.AutonomousRefundLimitCNY, ord.OrderID, ord.ItemName, ord.AmountCNY, reason)
-		}
+		kind, action, summary := classifyApprovalTier(ord, toolName, reason)
 
 		rec, err := approvals.RequestApproval(
 			ctx,
@@ -231,4 +264,77 @@ func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntim
 			Message:    summary,
 		}, nil
 	}
+}
+
+func checkWritePreconditions(ecom Provider, buyerExternalID, orderID, toolName string, now time.Time) (Order, adkruntime.ApprovalDecision, bool) {
+	ord, err := ecom.QueryOrder(context.Background(), buyerExternalID, orderID)
+	if err != nil {
+		return Order{}, adkruntime.ApprovalDecision{
+			Action:  adkruntime.ApprovalActionDeny,
+			Message: err.Error(),
+		}, true
+	}
+	if ord.Status == "refunded" || ord.Status == "return_requested" {
+		return Order{}, adkruntime.ApprovalDecision{
+			Action: adkruntime.ApprovalActionDeny,
+			Message: fmt.Sprintf("order %s already has active/completed after-sales status (%s, refund_id=%s); duplicate %s denied",
+				ord.OrderID, ord.Status, ord.RefundID, toolName),
+		}, true
+	}
+	if ord.Status != "delivered" {
+		return Order{}, adkruntime.ApprovalDecision{
+			Action: adkruntime.ApprovalActionDeny,
+			Message: fmt.Sprintf("order %s status is %q (not delivered); self-service %s only applies to delivered orders—check logistics or offer escalate_to_human instead",
+				ord.OrderID, ord.Status, toolName),
+		}, true
+	}
+	if !ord.DeliveredAt.IsZero() && !ord.WithinReturnWindow(now) {
+		return Order{}, adkruntime.ApprovalDecision{
+			Action: adkruntime.ApprovalActionDeny,
+			Message: fmt.Sprintf("order %s has exceeded the 7-day no-reason return window (delivered_at=%s); explain official policy and offer escalate_to_human only if reporting a quality defect or requesting manual review",
+				ord.OrderID, ord.DeliveredAt.Format("2006-01-02")),
+		}, true
+	}
+	return ord, adkruntime.ApprovalDecision{}, false
+}
+
+func classifyApprovalTier(ord Order, toolName, reason string) (ledger.ApprovalKind, adkruntime.ApprovalAction, string) {
+	_ = toolName
+	if ord.AmountCNY > ledger.AutonomousRefundLimitCNY {
+		return ledger.KindApproval,
+			adkruntime.ApprovalActionPendingApproval,
+			fmt.Sprintf("超限额人工审批（>¥%.0f）：订单 %s（%s，金额 ¥%.2f，原因：%s）",
+				ledger.AutonomousRefundLimitCNY, ord.OrderID, ord.ItemName, ord.AmountCNY, reason)
+	}
+	return ledger.KindConfirmation,
+		adkruntime.ApprovalActionConfirm,
+		fmt.Sprintf("申请退款/退货：订单 %s（%s，金额 ¥%.2f，原因：%s）", ord.OrderID, ord.ItemName, ord.AmountCNY, reason)
+}
+
+type turnOrderWriteGuard struct {
+	mu   sync.Mutex
+	seen map[string]string
+}
+
+func newTurnOrderWriteGuard() *turnOrderWriteGuard {
+	return &turnOrderWriteGuard{seen: make(map[string]string)}
+}
+
+func (g *turnOrderWriteGuard) tryClaim(invID, orderID, toolName string) (string, bool) {
+	inv := strings.TrimSpace(invID)
+	ord := strings.ToUpper(strings.TrimSpace(orderID))
+	if inv == "" || ord == "" {
+		return "", false
+	}
+	key := inv + ":" + ord
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if prev, ok := g.seen[key]; ok {
+		return prev, true
+	}
+	if len(g.seen) > 256 {
+		clear(g.seen)
+	}
+	g.seen[key] = toolName
+	return "", false
 }

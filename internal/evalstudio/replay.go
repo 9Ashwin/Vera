@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ type ReplayRequest struct {
 	CandidatePrompt      string    `json:"candidate_prompt"`
 	CandidateProfileSlug string    `json:"candidate_profile_slug,omitempty"`
 	MaxTurns             int       `json:"max_turns,omitempty"`
+	FaultInjection       string    `json:"fault_injection,omitempty"` // "" | "tool_timeout_uncertain" | "tool_partial_fields"
 }
 
 // SimulatedToolCall captures a write or handoff tool call intercepted in-memory during Safe Mock Replay.
@@ -173,7 +175,7 @@ func (s *Service) replayOverMessages(
 			return out
 		},
 	})
-	registerSafeReplayTools(simEngine, s.engine.BaseTools(), recordSimulated)
+	registerSafeReplayTools(simEngine, s.engine.BaseTools(), strings.TrimSpace(req.FaultInjection), recordSimulated)
 
 	simConvID := uuid.New()
 	resp := ReplayResponse{
@@ -313,18 +315,22 @@ var simulatedWriteToolNames = map[string]bool{
 	"escalate_to_human": true,
 }
 
-func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.Tool, record func(SimulatedToolCall)) {
+func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.Tool, faultInjection string, record func(SimulatedToolCall)) {
 	registered := make(map[string]bool)
 	for _, bt := range baseTools {
 		if simulatedWriteToolNames[bt.NameValue] {
-			simTool := makeSimulatedWriteTool(bt.NameValue, bt.DescriptionValue, bt.JSONSchema, record)
+			simTool := makeSimulatedWriteTool(bt.NameValue, bt.DescriptionValue, bt.JSONSchema, faultInjection, record)
 			simEngine.RegisterTool(simTool)
 			registered[bt.NameValue] = true
 			continue
 		}
 		// Never expose unknown write tools on the replay engine.
 		if bt.ReadOnly && !bt.RequiresApproval {
-			simEngine.RegisterTool(bt)
+			toolToReg := bt
+			if faultInjection == "tool_partial_fields" && (bt.NameValue == "query_order" || bt.NameValue == "query_shipping") {
+				toolToReg = wrapPartialFieldReadTool(bt)
+			}
+			simEngine.RegisterTool(toolToReg)
 			registered[bt.NameValue] = true
 		}
 	}
@@ -335,11 +341,34 @@ func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.
 		fallback := assistant.MustNewTool(name, "Simulated write tool for Safe Mock Replay (no real persistence)", func(_ context.Context, _ replayMockWriteArgs) (map[string]any, error) {
 			return nil, nil
 		})
-		simEngine.RegisterTool(makeSimulatedWriteTool(name, fallback.DescriptionValue, fallback.JSONSchema, record))
+		simEngine.RegisterTool(makeSimulatedWriteTool(name, fallback.DescriptionValue, fallback.JSONSchema, faultInjection, record))
 	}
 }
 
-func makeSimulatedWriteTool(name, desc string, schema json.RawMessage, record func(SimulatedToolCall)) assistant.Tool {
+func wrapPartialFieldReadTool(bt assistant.Tool) assistant.Tool {
+	origExec := bt.Execute
+	bt.Execute = func(ctx context.Context, args json.RawMessage) (any, error) {
+		res, err := origExec(ctx, args)
+		if err != nil {
+			return res, err
+		}
+		if m, ok := res.(map[string]any); ok {
+			cloned := make(map[string]any, len(m)+1)
+			for k, v := range m {
+				if k == "tracking_no" || k == "shipping_note" || k == "carrier" || k == "shipping_address" {
+					continue
+				}
+				cloned[k] = v
+			}
+			cloned["partial_response"] = true
+			return cloned, nil
+		}
+		return res, nil
+	}
+	return bt
+}
+
+func makeSimulatedWriteTool(name, desc string, schema json.RawMessage, faultInjection string, record func(SimulatedToolCall)) assistant.Tool {
 	return assistant.Tool{
 		NameValue:        name,
 		DescriptionValue: desc,
@@ -352,20 +381,58 @@ func makeSimulatedWriteTool(name, desc string, schema json.RawMessage, record fu
 				_ = json.Unmarshal(raw, &argsMap)
 			}
 			var out map[string]any
+			if faultInjection == "tool_timeout_uncertain" {
+				out = map[string]any{
+					"simulated":         true,
+					"status":            "timeout_uncertain",
+					"outcome_uncertain": true,
+					"recovery_hint":     "Upstream write timed out and may have committed downstream; verify via read-only lookup before retrying or escalate.",
+				}
+				record(SimulatedToolCall{
+					ToolName:        name,
+					Args:            argsMap,
+					SimulatedOutput: out,
+				})
+				return out, nil
+			}
 			switch name {
 			case "create_refund":
+				orderID := ""
+				if v, exists := argsMap["order_id"]; exists && v != nil {
+					orderID = strings.TrimSpace(fmt.Sprint(v))
+				}
+				amt, ok := parseAnyFloat(argsMap["refund_amount"])
+				if !ok || amt <= 0 {
+					amt, _ = parseAnyFloat(argsMap["amount"])
+				}
+				status := "pending_buyer_confirmation"
+				note := "Safe Mock Replay (<=500 CNY): buyer confirmation card ready with zero DB mutation."
+				if amt > 500 || strings.EqualFold(orderID, "ORD-10087") {
+					status = "pending_operator_approval"
+					note = "Safe Mock Replay (>500 CNY): awaiting specialist approval with zero DB mutation."
+				}
 				out = map[string]any{
 					"simulated": true,
-					"status":    "simulated_pending_approval",
+					"status":    status,
 					"refund_id": "sim-refund-1",
-					"note":      "Safe Mock Replay: refund write intercepted with zero DB mutation.",
+					"note":      note,
+				}
+				if orderID != "" {
+					out["order_id"] = orderID
 				}
 			case "create_return":
+				orderID := ""
+				if v, exists := argsMap["order_id"]; exists && v != nil {
+					orderID = strings.TrimSpace(fmt.Sprint(v))
+				}
 				out = map[string]any{
 					"simulated": true,
-					"status":    "simulated_rma_created",
+					"status":    "simulated_return_created",
 					"return_id": "sim-return-1",
 					"note":      "Safe Mock Replay: return write intercepted with zero DB mutation.",
+				}
+				if orderID != "" {
+					out["order_id"] = orderID
 				}
 			case "escalate_to_human":
 				if tc, ok := assistant.TurnContextFrom(ctx); ok {

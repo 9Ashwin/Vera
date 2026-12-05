@@ -521,7 +521,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}))
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	automationSvc.SetTicketService(ticketSvc)
-
+	wireCAREQualityLoop(opsProSvc, automationSvc)
 	provisioner := provision.New(provision.Dependencies{
 		Settings:   settingsSvc,
 		Knowledge:  knowledgeSvc,
@@ -625,10 +625,12 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	imAdapter := turn.NewIMAdapter(queries, convSvc, handoffSvc, attachSvc, turnOrch)
 	imManager := channel.NewIMManager(queries, channelReg, dedupStore, outboxSvc, rdb, imAdapter, logger)
 	phase4Handler.ConfigureIMManager(imManager)
-	wireApprovalNotifications(approvalSvc, imDispatcher, phase4Handler, imManager, queries, authSvc, cfg.DeskAppURL)
 	handoffSvc.SetOperatorReplyHook(imManager.PushOperatorReply)
-	if imErr := imManager.Start(context.Background()); imErr != nil {
-		logger.Warn("im websocket manager start failed", "error", imErr)
+	if !cfg.DisableIMChannels {
+		wireApprovalNotifications(approvalSvc, imDispatcher, phase4Handler, imManager, queries, authSvc, cfg.DeskAppURL)
+		if imErr := imManager.Start(context.Background()); imErr != nil {
+			logger.Warn("im websocket manager start failed", "error", imErr)
+		}
 	}
 	phase4Handler.SetOperatorOnlineHook(func(wsID uuid.UUID) {
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

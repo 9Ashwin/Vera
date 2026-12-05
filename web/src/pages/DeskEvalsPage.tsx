@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n, type MessageKey } from '@/i18n'
+import { formatEvalSplitLabel, formatToolList } from '@/lib/labels'
 import type {
   EvalCase,
   EvalCaseResult,
@@ -48,7 +49,7 @@ const DECISION_STYLE: Record<string, string> = {
 
 export function DeskEvalsPage() {
   const { token } = useOutletContext<DeskContext>()
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const [searchParams] = useSearchParams()
   const queryReplayId = searchParams.get('replay') || ''
   const [tab, setTab] = useState<'datasets' | 'runs' | 'compare' | 'replay' | 'rsi'>(
@@ -309,7 +310,7 @@ export function DeskEvalsPage() {
                                     : 'bg-emerald-50 text-emerald-700',
                             )}
                           >
-                            {c.split}
+                            {formatEvalSplitLabel(c.split, locale)}
                           </span>
                         )}
                         {c.fact_grounding_enabled && (
@@ -341,12 +342,12 @@ export function DeskEvalsPage() {
                       <div className="flex flex-wrap gap-2 text-[10px] text-[var(--muted-foreground)]">
                         {c.expected_tools?.length > 0 && (
                           <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono">
-                            {t('evals.expectedTools', { tools: c.expected_tools.join(', ') })}
+                            {t('evals.expectedTools', { tools: formatToolList(c.expected_tools, locale) })}
                           </span>
                         )}
                         {c.forbidden_tools?.length > 0 && (
                           <span className="rounded bg-rose-50 px-1.5 py-0.5 font-mono text-[var(--error-foreground)]">
-                            {t('evals.forbiddenTools', { tools: c.forbidden_tools.join(', ') })}
+                            {t('evals.forbiddenTools', { tools: formatToolList(c.forbidden_tools, locale) })}
                           </span>
                         )}
                         {c.must_contain?.length > 0 && (

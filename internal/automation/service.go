@@ -12,6 +12,7 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/ecommerce"
 	"github.com/9Ashwin/vera/internal/evalstudio"
+	"github.com/9Ashwin/vera/internal/opspro"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/ticket"
 	"github.com/google/uuid"
@@ -25,6 +26,7 @@ type Service struct {
 	queries   *sqlc.Queries
 	ecomSvc   ecommerce.Provider
 	evalSvc   *evalstudio.Service
+	opsProSvc *opspro.Service
 	ticketSvc *ticket.Service
 	broker    *realtime.Broker
 	onTick    func(context.Context)
@@ -40,6 +42,11 @@ func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, ecomSvc ecommerce.Pro
 		broker:   broker,
 		stopChan: make(chan struct{}),
 	}
+}
+
+// SetOpsProService wires the operations QA service so CARE blind-audit patrol runs inside scheduled checks.
+func (s *Service) SetOpsProService(svc *opspro.Service) {
+	s.opsProSvc = svc
 }
 
 // SetTicketService wires ticket creation support for declarative event automation rules.
@@ -84,11 +91,23 @@ func (s *Service) SeedDefaultRules(ctx context.Context, workspaceID uuid.UUID) e
 			},
 			{
 				WorkspaceID:     wsPG,
-				Name:            "在途物流异常主动巡检",
+				Name:            "在途物流异常主动巡检（已由 CARE 质检替代，按需开启）",
 				TriggerKind:     "shipping_anomaly_notify",
 				ScheduleLabel:   "每 30 分钟",
 				IntervalMinutes: 30,
 				Config:          json.RawMessage(`{"stagnant_hours":48}`),
+				Enabled:         false,
+				EventTrigger:    "",
+				Conditions:      json.RawMessage(`[]`),
+				Actions:         json.RawMessage(`[]`),
+			},
+			{
+				WorkspaceID:     wsPG,
+				Name:            "CARE 三桶盲审质量巡检",
+				TriggerKind:     "care_blind_audit",
+				ScheduleLabel:   "每 30 分钟",
+				IntervalMinutes: 30,
+				Config:          json.RawMessage(`{"sample_limit":12}`),
 				Enabled:         true,
 				EventTrigger:    "",
 				Conditions:      json.RawMessage(`[]`),
@@ -111,6 +130,28 @@ func (s *Service) SeedDefaultRules(ctx context.Context, workspaceID uuid.UUID) e
 			if _, err := s.queries.UpsertAutomationRule(ctx, d); err != nil {
 				return fmt.Errorf("seed automation rule %s: %w", d.TriggerKind, err)
 			}
+		}
+	} else {
+		hasCARE := false
+		for _, r := range existing {
+			if r.TriggerKind == "care_blind_audit" {
+				hasCARE = true
+				break
+			}
+		}
+		if !hasCARE {
+			_, _ = s.queries.UpsertAutomationRule(ctx, sqlc.UpsertAutomationRuleParams{
+				WorkspaceID:     wsPG,
+				Name:            "CARE 三桶盲审质量巡检",
+				TriggerKind:     "care_blind_audit",
+				ScheduleLabel:   "每 30 分钟",
+				IntervalMinutes: 30,
+				Config:          json.RawMessage(`{"sample_limit":12}`),
+				Enabled:         true,
+				EventTrigger:    "",
+				Conditions:      json.RawMessage(`[]`),
+				Actions:         json.RawMessage(`[]`),
+			})
 		}
 	}
 	return s.SeedDefaultEventRules(ctx, workspaceID)
@@ -209,6 +250,8 @@ func (s *Service) RunRuleNow(ctx context.Context, workspaceID, ruleID uuid.UUID)
 		summary, err = s.execShippingAnomalyScan(ctx, workspaceID)
 	case "eval_daily_regression":
 		summary, err = s.execDailyEvalCheck(ctx, workspaceID)
+	case "care_blind_audit":
+		summary, err = s.execCAREBlindAudit(ctx, workspaceID)
 	case "rsi_evolution_cycle":
 		summary, err = s.execRSIEvolutionCycle(ctx, workspaceID)
 	default:
@@ -355,5 +398,47 @@ func (s *Service) execRSIEvolutionCycle(ctx context.Context, workspaceID uuid.UU
 	return fmt.Sprintf(
 		"自动 RSI 演进完成：状态=%s，挖掘线上异常=%d，目标=%s/%s，结论=%s",
 		detail.Cycle.Status, detail.OnlineMinedCases, detail.Cycle.PatchTargetKind, detail.Cycle.PatchTargetSlug, detail.GateReport.Reason,
+	), nil
+}
+
+func (s *Service) execCAREBlindAudit(ctx context.Context, workspaceID uuid.UUID) (string, error) {
+	if s.opsProSvc == nil {
+		return "运营质检服务未启用，跳过 CARE 盲审巡检", nil
+	}
+	reports, summary, err := s.opsProSvc.ListQAReports(ctx, workspaceID, "")
+	if err != nil {
+		return "", err
+	}
+	if len(reports) == 0 {
+		return "暂无已完结会话可纳入 CARE 三桶盲审抽检", nil
+	}
+	seed := time.Now().Unix() / (30 * 60)
+	sampled := opspro.SelectCARESampledReports(reports, 12, seed)
+
+	var highRisk, flagged, criticalRisks int
+	for _, r := range sampled {
+		if r.OverallScore < 75 || len(r.RiskFlags) > 0 || !r.PromiseFulfilled {
+			highRisk++
+		}
+		if r.ReviewerStatus == "flagged" || len(r.RiskFlags) > 0 {
+			flagged++
+		}
+		for _, f := range r.RiskFlags {
+			if f == "unauthorized_commitment" || f == "tool_fact_contradiction" {
+				criticalRisks++
+			}
+		}
+	}
+	samplePassRate := float64(len(sampled)-flagged) / float64(max(len(sampled), 1))
+	rollbackNote := ""
+	if s.evalSvc != nil && len(sampled) >= 3 && (samplePassRate < 0.70 || criticalRisks > 0) {
+		if rolledBack, rbSummary, rbErr := s.evalSvc.AutoRollbackIfDegraded(ctx, workspaceID, samplePassRate, criticalRisks); rbErr == nil && rolledBack {
+			rollbackNote = "；触发安全回滚：" + rbSummary
+		}
+	}
+	return fmt.Sprintf(
+		"CARE 三桶盲审巡检 %d 轮（总池 %d，高风险 %d / 边界 %d）：抽检异常 %d，平均质检分 %.1f%s",
+		len(sampled), summary.TotalInspected, summary.CAREHighRiskCount, summary.CAREBorderlineCount,
+		flagged, summary.AvgScore, rollbackNote,
 	), nil
 }

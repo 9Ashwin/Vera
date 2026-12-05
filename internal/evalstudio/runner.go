@@ -624,14 +624,16 @@ func (s *Service) runSingleCaseTrial(
 	} else {
 		binaryRequiredFailed := false
 		binaryRequiredUndetermined := false
+		toolSummary := FormatToolTracesForJudge(toolTraces)
 		if in.JudgeEnabled && actualResp != "" && len(parsedChecks) > 0 {
 			if binOut, ok := s.engine.JudgeBinaryRubric(caseCtx, assistant.JudgeInput{
-				Category:        c.Category,
-				InputMessage:    c.InputMessage,
-				ReferenceAnswer: c.ReferenceAnswer,
-				ActualResponse:  actualResp,
-				ToolsCalled:     toolSeq,
-				CitationCount:   len(citations),
+				Category:         c.Category,
+				InputMessage:     c.InputMessage,
+				ReferenceAnswer:  c.ReferenceAnswer,
+				ActualResponse:   actualResp,
+				ToolsCalled:      toolSeq,
+				ToolTraceSummary: toolSummary,
+				CitationCount:    len(citations),
 			}, parsedChecks); ok {
 				atomicChecks = binOut.Checks
 				for _, chk := range binOut.Checks {
@@ -653,12 +655,13 @@ func (s *Service) runSingleCaseTrial(
 		usedJudge := false
 		if in.JudgeEnabled && actualResp != "" {
 			if jOut, ok := s.engine.JudgeEvalCase(caseCtx, assistant.JudgeInput{
-				Category:        c.Category,
-				InputMessage:    c.InputMessage,
-				ReferenceAnswer: c.ReferenceAnswer,
-				ActualResponse:  actualResp,
-				ToolsCalled:     uniqueTools,
-				CitationCount:   len(citations),
+				Category:         c.Category,
+				InputMessage:     c.InputMessage,
+				ReferenceAnswer:  c.ReferenceAnswer,
+				ActualResponse:   actualResp,
+				ToolsCalled:      uniqueTools,
+				ToolTraceSummary: toolSummary,
+				CitationCount:    len(citations),
 			}); ok {
 				rubric = jOut
 				score = jOut.Total
@@ -746,12 +749,8 @@ func (s *Service) CompareRuns(ctx context.Context, workspaceID, runAID, runBID u
 	for _, r := range detailB.Results {
 		mapB[r.CaseKey] = r
 	}
-
-	out := CompareResult{
-		RunA:          detailA.Run,
-		RunB:          detailB.Run,
-		AvgScoreDelta: detailB.Run.AvgScore - detailA.Run.AvgScore,
-	}
+	abStats, wowA, wowB := BuildCompareAnalytics(detailA.Results, detailB.Results)
+	out := CompareResult{RunA: detailA.Run, RunB: detailB.Run, AvgScoreDelta: detailB.Run.AvgScore - detailA.Run.AvgScore, ABStats: abStats, WOWMetricsA: wowA, WOWMetricsB: wowB}
 	var passRateA, passRateB float64
 	if detailA.Run.TotalCases > 0 {
 		passRateA = float64(detailA.Run.PassedCases) / float64(detailA.Run.TotalCases)

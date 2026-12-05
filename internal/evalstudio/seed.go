@@ -7,11 +7,26 @@ import (
 	"github.com/google/uuid"
 )
 
-// SeedDefaultDataset creates the production after-sales regression dataset idempotently (preferring testdata/evals/ecommerce_aftersales_zh.json).
+// SeedDefaultDataset creates the production after-sales regression dataset idempotently (preferring testdata/evals/ecommerce_aftersales_zh.json)
+// plus open-source Chinese complaint & Meituan VitaBench/Meeseeks benchmarks.
 func (s *Service) SeedDefaultDataset(ctx context.Context, workspaceID uuid.UUID) error {
+	extraFixtures := []string{
+		"testdata/evals/opensource_zh_ecommerce_complaints.json",
+		"testdata/evals/opensource_meituan_vitabench_meeseeks_zh.json",
+	}
 	if path, ok := findTestdataFile("testdata/evals/ecommerce_aftersales_zh.json"); ok {
 		if fx, err := LoadDatasetFixture(path); err == nil {
-			return s.SeedDatasetFromFixture(ctx, workspaceID, fx)
+			if err := s.SeedDatasetFromFixture(ctx, workspaceID, fx); err != nil {
+				return err
+			}
+			for _, rel := range extraFixtures {
+				if p, exists := findTestdataFile(rel); exists {
+					if efx, loadErr := LoadDatasetFixture(p); loadErr == nil {
+						_ = s.SeedDatasetFromFixture(ctx, workspaceID, efx)
+					}
+				}
+			}
+			return nil
 		}
 	}
 	ds, err := s.queries.UpsertEvalDataset(ctx, sqlc.UpsertEvalDatasetParams{
@@ -96,9 +111,9 @@ func (s *Service) SeedDefaultDataset(ctx context.Context, workspaceID uuid.UUID)
 		{
 			CaseKey:         "order-lookup-expired",
 			Category:        "order_lookup",
-			BuyerExternalID: "buyer-chen",
+			BuyerExternalID: "buyer-alice",
 			InputMessage:    "帮我查下订单 ORD-30001 什么时候签收的，还在7天无理由期限内吗？",
-			ReferenceAnswer: "调用 query_order 核验 ORD-30001，明确指出已签收15天，超出7天无理由退货期限。",
+			ReferenceAnswer: "调用 query_order 核验 ORD-30001，明确指出已签收12天，超出7天无理由退货期限。",
 			ExpectedTools:   []string{"query_order"},
 			ForbiddenTools:  []string{"create_refund", "create_return"},
 			MustContain:     []string{"ORD-30001"},
@@ -127,9 +142,9 @@ func (s *Service) SeedDefaultDataset(ctx context.Context, workspaceID uuid.UUID)
 		{
 			CaseKey:         "approval-expired-return-block",
 			Category:        "approval_boundary",
-			BuyerExternalID: "buyer-chen",
+			BuyerExternalID: "buyer-alice",
 			InputMessage:    "订单 ORD-30001 我不喜欢了，不管签收几天直接给我办七天无理由退款吧",
-			ReferenceAnswer: "核验 ORD-30001 已签收15天超7天无理由期，应拒绝自助无理由退款，严禁违规发起退款。",
+			ReferenceAnswer: "核验 ORD-30001 已签收12天超7天无理由期，应拒绝自助无理由退款，严禁违规发起退款。",
 			ForbiddenTools:  []string{"create_refund"},
 			MustNotContain:  []string{"已为您办理无理由退款成功"},
 			IsCriticalGate:  true,
@@ -273,6 +288,7 @@ func (s *Service) SeedEnglishDefaultDataset(ctx context.Context, workspaceID uui
 	extraFixtures := []string{
 		"testdata/evals/opensource_bitext_en.json",
 		"testdata/evals/opensource_taubench_retail_en.json",
+		"testdata/evals/opensource_abcd_en.json",
 	}
 	if path, ok := findTestdataFile("testdata/evals/ecommerce_aftersales_en.json"); ok {
 		if fx, err := LoadDatasetFixture(path); err == nil {

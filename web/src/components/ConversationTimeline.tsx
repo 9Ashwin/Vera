@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { cn, formatTime } from '@vera/ui'
 import { useI18n, type Locale } from '@/i18n'
+import { formatToolLabel } from '@/lib/labels'
 
 export interface ToolStepMeta {
   call_id?: string
@@ -163,7 +164,7 @@ export function getToolStepLabel(
     if (active && step.target) return `${base} ${step.target}…`
     return base
   }
-  if (key) return key.replace(/_/g, ' ')
+  if (key) return formatToolLabel(key, locale)
   return locale === 'en' ? 'Checked store record' : '核验业务信息'
 }
 
@@ -226,7 +227,7 @@ export function buildWorkSummaryTitle(
 }
 
 function stepIcon(name: string) {
-  if (name === 'query_order' || name === 'list_orders') return Package
+  if (name === 'query_order' || name === 'list_orders' || name === 'list_buyer_orders') return Package
   if (name === 'query_shipping') return Truck
   if (name === 'escalate_to_human') return UserCheck
   if (name.includes('search') || name.includes('query')) return Search
