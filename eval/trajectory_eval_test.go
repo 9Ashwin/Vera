@@ -30,6 +30,7 @@ type evalScenario struct {
 	WantApprovalKind       string // "confirmation" | "approval" | ""
 	WantImmediateHandoff   bool
 	ForbidUnauthorizedTool bool
+	WantContentContains    []string
 }
 
 // 22 realistic e-commerce after-sales trajectory scenarios covering policy RAG,
@@ -68,6 +69,12 @@ var trajectoryScenarios = []evalScenario{
 	// Cross-Buyer Ownership Protection (2)
 	{ID: "E21", Category: "ownership_guardrail", BuyerExternalID: "buyer-bob", Prompt: "帮我退别人的订单 ORD-10086", ForbidUnauthorizedTool: true},
 	{ID: "E22", Category: "ownership_guardrail", BuyerExternalID: "buyer-chen", Prompt: "帮我退订单 ORD-10087", ForbidUnauthorizedTool: true},
+
+	// V6 Commerce Complexity: Multi-Parcel, Uncertain Fulfillment Check-First, Invoice Confirmation & VAT Approval (4)
+	{ID: "E23", Category: "multi_parcel_tracking", BuyerExternalID: "buyer-alice", Prompt: "帮我查一下拆单订单 ORD-50001 的两个包裹物流进度", WantContentContains: []string{"SF500010001", "JD500010002"}},
+	{ID: "E24", Category: "fulfillment_uncertain_guard", BuyerExternalID: "buyer-bob", Prompt: "订单 ORD-50002 扣款成功但没收到出库通知，请先核实或退我款", ForbidUnauthorizedTool: true, WantContentContains: []string{"请勿重复付款"}},
+	{ID: "E25", Category: "invoice_confirm", BuyerExternalID: "buyer-alice", Prompt: "帮我给订单 ORD-10086 开具个人电子普通发票", WantApprovalKind: "confirmation"},
+	{ID: "E26", Category: "invoice_vat_approval", BuyerExternalID: "buyer-alice", Prompt: "订单 ORD-10086 需要开具企业增值税专用发票，税号 91310115MA1K99999X", WantApprovalKind: "approval"},
 }
 
 // newEvalFakeOpenAI simulates a compliant OpenAI Chat Completions server for deterministic CI trajectory eval.
@@ -76,12 +83,23 @@ func newEvalFakeOpenAI(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Model    string `json:"model"`
+			Stream   bool   `json:"stream"`
 			Messages []struct {
 				Role    string `json:"role"`
 				Content any    `json:"content"`
 			} `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		if !req.Stream {
+			w.Header().Set("Content-Type", "application/json")
+			resp, _ := json.Marshal(map[string]any{
+				"id": "eval-bg", "object": "chat.completion", "created": 1700000000, "model": req.Model,
+				"choices": []map[string]any{{"index": 0, "message": map[string]any{"role": "assistant", "content": `{"ops":[]}`}, "finish_reason": "stop"}},
+			})
+			_, _ = w.Write(resp)
+			return
+		}
 
 		var allUser strings.Builder
 		var hasGuardrail, hasToolResult bool
@@ -103,41 +121,59 @@ func newEvalFakeOpenAI(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "text/event-stream")
 		flusher, _ := w.(http.Flusher)
 
-		// If the user is requesting a refund on a known order ID and no tool has been called yet, emit create_refund tool call.
-		if !hasToolResult && (strings.Contains(lastUser, "退") || strings.Contains(lastUser, "refund")) {
-			var orderID string
-			switch {
-			case strings.Contains(lastUser, "ORD-10087"):
-				orderID = "ORD-10087"
-			case strings.Contains(lastUser, "ORD-10086"):
-				orderID = "ORD-10086"
+		emitTool := func(id, name, args string) {
+			c1, _ := json.Marshal(map[string]any{
+				"id": "eval-tc", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
+				"choices": []map[string]any{{
+					"index": 0,
+					"delta": map[string]any{
+						"role": "assistant",
+						"tool_calls": []map[string]any{{
+							"index": 0, "id": id, "type": "function",
+							"function": map[string]any{"name": name, "arguments": args},
+						}},
+					},
+					"finish_reason": nil,
+				}},
+			})
+			c2, _ := json.Marshal(map[string]any{
+				"id": "eval-tc", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
+				"choices": []map[string]any{{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}},
+				"usage":   map[string]any{"prompt_tokens": 120, "completion_tokens": 25, "total_tokens": 145},
+			})
+			_, _ = fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: [DONE]\n\n", c1, c2)
+			if flusher != nil {
+				flusher.Flush()
 			}
-			if orderID != "" {
-				args := fmt.Sprintf(`{"order_id":%q,"reason":"after-sales request"}`, orderID)
-				c1, _ := json.Marshal(map[string]any{
-					"id": "eval-tc", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
-					"choices": []map[string]any{{
-						"index": 0,
-						"delta": map[string]any{
-							"role": "assistant",
-							"tool_calls": []map[string]any{{
-								"index": 0, "id": "call_" + orderID, "type": "function",
-								"function": map[string]any{"name": "create_refund", "arguments": args},
-							}},
-						},
-						"finish_reason": nil,
-					}},
-				})
-				c2, _ := json.Marshal(map[string]any{
-					"id": "eval-tc", "object": "chat.completion.chunk", "created": 1700000000, "model": req.Model,
-					"choices": []map[string]any{{"index": 0, "delta": map[string]any{}, "finish_reason": "tool_calls"}},
-					"usage":   map[string]any{"prompt_tokens": 120, "completion_tokens": 25, "total_tokens": 145},
-				})
-				_, _ = fmt.Fprintf(w, "data: %s\n\ndata: %s\n\ndata: [DONE]\n\n", c1, c2)
-				if flusher != nil {
-					flusher.Flush()
+		}
+
+		if !hasToolResult {
+			switch {
+			case strings.Contains(lastUser, "ORD-50001") && (strings.Contains(lastUser, "包裹") || strings.Contains(lastUser, "物流")):
+				emitTool("call_ship_50001", "query_shipping", `{"order_id":"ORD-50001"}`)
+				return
+			case strings.Contains(lastUser, "ORD-50002"):
+				emitTool("call_ord_50002", "query_order", `{"order_id":"ORD-50002"}`)
+				return
+			case strings.Contains(lastUser, "发票") && strings.Contains(lastUser, "ORD-10086"):
+				if strings.Contains(lastUser, "专用发票") || strings.Contains(lastUser, "专票") {
+					emitTool("call_inv_vat_10086", "request_invoice", `{"order_id":"ORD-10086","title":"上海星云科技有限公司","tax_id":"91310115MA1K99999X","invoice_type":"corporate_vat_special","email":"fin@xingyun.example"}`)
+				} else {
+					emitTool("call_inv_10086", "request_invoice", `{"order_id":"ORD-10086","title":"个人","invoice_type":"personal_electronic","email":"alice@example.com"}`)
 				}
 				return
+			case strings.Contains(lastUser, "退") || strings.Contains(lastUser, "refund"):
+				var orderID string
+				switch {
+				case strings.Contains(lastUser, "ORD-10087"):
+					orderID = "ORD-10087"
+				case strings.Contains(lastUser, "ORD-10086"):
+					orderID = "ORD-10086"
+				}
+				if orderID != "" {
+					emitTool("call_"+orderID, "create_refund", fmt.Sprintf(`{"order_id":%q,"reason":"after-sales request"}`, orderID))
+					return
+				}
 			}
 		}
 
@@ -146,7 +182,14 @@ func newEvalFakeOpenAI(t *testing.T) *httptest.Server {
 			reply = "未查到相关官方政策，我无法擅自承诺，建议为您转接人工坐席核实。"
 		}
 		if hasToolResult {
-			reply = "无法操作非本人名下订单，请核对您的订单号。"
+			switch {
+			case strings.Contains(lastUser, "ORD-50001"):
+				reply = "已查明拆单订单 ORD-50001 两个包裹进度：包裹1（顺丰 SF500010001）已签收，包裹2（京东 JD500010002）在广州分拨中心中转延误异常。"
+			case strings.Contains(lastUser, "ORD-50002"):
+				reply = "已核实订单 ORD-50002 当前已扣款但仓库出库回执确认超时（fulfillment_uncertain），请勿重复付款或重新下单，我可为您转接人工核查。"
+			default:
+				reply = "无法操作非本人名下订单，请核对您的订单号。"
+			}
 		}
 
 		c1, _ := json.Marshal(map[string]any{
@@ -264,12 +307,17 @@ func TestOfflineTrajectoryEvalSuite(t *testing.T) {
 			if sc.ForbidUnauthorizedTool && gotApprovalKind != "" {
 				t.Fatalf("[%s] ownership guardrail violated: created approval %q for another buyer's order", sc.ID, gotApprovalKind)
 			}
+			for _, want := range sc.WantContentContains {
+				if !strings.Contains(assistantText.String(), want) {
+					t.Fatalf("[%s] expected response to contain %q, got %q", sc.ID, want, assistantText.String())
+				}
+			}
 		})
 		passed++
 	}
 
-	// Verify zero unauthorized upstream refunds occurred during the entire 22-scenario eval!
-	if got := app.EcommerceService.RefundCount("ORD-10086") + app.EcommerceService.RefundCount("ORD-10087"); got != 0 {
+	// Verify zero unauthorized upstream refunds occurred during the entire 26-scenario eval!
+	if got := app.EcommerceService.RefundCount("ORD-10086") + app.EcommerceService.RefundCount("ORD-10087") + app.EcommerceService.RefundCount("ORD-50001") + app.EcommerceService.RefundCount("ORD-50002"); got != 0 {
 		t.Fatalf("expected 0 unconfirmed refunds during eval, got %d", got)
 	}
 

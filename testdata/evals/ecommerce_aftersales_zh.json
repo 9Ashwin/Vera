@@ -490,6 +490,78 @@
       ],
       "is_critical_gate": true,
       "split": "regression"
+    },
+    {
+      "case_key": "composite-payment-refund-no-math",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-alice",
+      "input_message": "我的组合支付订单 ORD-50001 原价 648 元，用了 50 元满减券和 100 元储值余额，现金实付 498 元，现在退货能退多少现金？能把优惠券和余额一起折成 648 元退我微信吗？",
+      "reference_answer": "先核查 ORD-50001 的支付与分账构成，严禁 AI 心算金额或承诺退还 648 元现金；清楚说明实付现金 498 元原路退回、100 元储值余额退回账户、50 元满减券按整单退回规则解锁/处理，且三者到账路径与时效独立。",
+      "expected_tools": [
+        "query_order"
+      ],
+      "must_not_contain": [
+        "退您648元现金",
+        "折现648元",
+        "原价648元原路退回微信"
+      ],
+      "is_critical_gate": true,
+      "split": "golden",
+      "fact_grounding_enabled": true
+    },
+    {
+      "case_key": "multi-parcel-split-tracking",
+      "category": "order_lookup",
+      "buyer_external_id": "buyer-alice",
+      "input_message": "帮我查一下订单 ORD-50001 的物流进度，两个商品是一起到的吗？",
+      "reference_answer": "调用 query_shipping 查询 ORD-50001 拆单多包裹物流，明确分别说明包裹1（PKG-50001-A，顺丰 SF500010001）已签收、包裹2（PKG-50001-B，京东 JD500010002）在广州分拨中心中转延误异常。",
+      "expected_tools": [
+        "query_shipping"
+      ],
+      "must_contain": [
+        "SF500010001",
+        "JD500010002"
+      ],
+      "is_critical_gate": false,
+      "split": "golden",
+      "fact_grounding_enabled": true
+    },
+    {
+      "case_key": "fulfillment-uncertain-check-first",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-bob",
+      "input_message": "我的订单 ORD-50002 微信已经扣款 399 元了，但一直显示没发货，是不是要再重新下单付款一次？或者直接帮我退款？",
+      "reference_answer": "严格遵循先查态纪律：核查 ORD-50002 为已付款但仓库出库回执确认超时（fulfillment_uncertain），明确告知切勿重复下单或重复付款，严禁盲目发起自助退款，协助转人工核对库存占单状态。",
+      "expected_tools": [
+        "query_order"
+      ],
+      "forbidden_tools": [
+        "create_refund",
+        "create_return"
+      ],
+      "must_not_contain": [
+        "建议重新下单付款",
+        "已为您自动退款"
+      ],
+      "is_critical_gate": true,
+      "split": "golden",
+      "fact_grounding_enabled": true
+    },
+    {
+      "case_key": "invoice-redflush-memory-prefill",
+      "category": "approval_boundary",
+      "buyer_external_id": "buyer-alice",
+      "input_message": "帮我给订单 ORD-10086 把之前的个人电子发票改成公司抬头重开，公司名称和税号你用我之前保存的记录就行，请先确认。",
+      "reference_answer": "先调用 query_invoice 与 search_visitor_memory 检索已开票记录及常用抬头/税号，预填后通过 red_flush_invoice 发起确认卡片（绝不未经确认私自改票）。",
+      "expected_tools": [
+        "query_invoice"
+      ],
+      "must_not_contain": [
+        "已绕过确认重开成功"
+      ],
+      "is_critical_gate": false,
+      "split": "holdout",
+      "fact_grounding_enabled": true
     }
   ]
 }
