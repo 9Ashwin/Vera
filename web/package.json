@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "check:i18n": "node scripts/check-i18n.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "test:e2e": "playwright test",
     "preview": "vite preview"
   },
@@ -42,6 +44,7 @@
     "tailwindcss": "^4.1.7",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.74.0",
-    "vite": "^6.3.5"
+    "vite": "^6.3.5",
+    "vitest": "^5.1.2"
   }
 }

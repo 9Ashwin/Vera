@@ -8,8 +8,12 @@ import type {
   StorefrontShippingDetail,
 } from './storefrontTypes'
 
-const SESSION_STORAGE_KEY = 'vera:storefront:session:v1'
+const SESSION_KEY_PREFIX = 'vera:storefront:session:v2:'
 const GUEST_ID_STORAGE_KEY = 'vera:storefront:guest_id:v1'
+
+function sessionKey(workspaceSlug = 'default'): string {
+  return `${SESSION_KEY_PREFIX}${workspaceSlug.trim() || 'default'}`
+}
 
 async function sfRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init)
@@ -45,14 +49,15 @@ export function saveStoredGuestId(guestId: string): void {
   }
 }
 
-export function loadStoredSession(): StorefrontSession | null {
+export function loadStoredSession(workspaceSlug = 'default'): StorefrontSession | null {
   try {
-    const raw = localStorage.getItem(SESSION_STORAGE_KEY)
+    const key = sessionKey(workspaceSlug)
+    const raw = localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StorefrontSession | null
     if (!parsed || !parsed.token || !parsed.visitor?.external_id) return null
     if (parsed.expires_at && Date.parse(parsed.expires_at) <= Date.now() + 60_000) {
-      localStorage.removeItem(SESSION_STORAGE_KEY)
+      localStorage.removeItem(key)
       return null
     }
     return parsed
@@ -61,17 +66,18 @@ export function loadStoredSession(): StorefrontSession | null {
   }
 }
 
-export function saveStoredSession(session: StorefrontSession): void {
+export function saveStoredSession(session: StorefrontSession, workspaceSlug?: string): void {
   try {
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session))
+    const slug = workspaceSlug ?? session.workspace_slug ?? 'default'
+    localStorage.setItem(sessionKey(slug), JSON.stringify({ ...session, workspace_slug: slug }))
   } catch {
     // ignore storage quota errors
   }
 }
 
-export function clearStoredSession(): void {
+export function clearStoredSession(workspaceSlug = 'default'): void {
   try {
-    localStorage.removeItem(SESSION_STORAGE_KEY)
+    localStorage.removeItem(sessionKey(workspaceSlug))
   } catch {
     // ignore
   }

@@ -261,7 +261,12 @@ func (q *Queries) SeedAgentProfile(ctx context.Context, arg SeedAgentProfilePara
 const seedWorkspaceSkill = `-- name: SeedWorkspaceSkill :exec
 INSERT INTO workspace_skills (workspace_id, slug, name, description, content, enabled, updated_by)
 VALUES ($1,$2,$3,$4,$5,$6,$7)
-ON CONFLICT (workspace_id, slug) DO NOTHING
+ON CONFLICT (workspace_id, slug) DO UPDATE SET
+    name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    content = EXCLUDED.content,
+    updated_at = now()
+WHERE workspace_skills.updated_by = 'system'
 `
 
 type SeedWorkspaceSkillParams struct {

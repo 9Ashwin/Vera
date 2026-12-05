@@ -567,6 +567,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			VisitorID:        input.VisitorID,
 			BuyerExternalID:  input.BuyerExternalID,
 			RecentUserQuery:  recentUserQuery,
+			IsEval:           input.IsEval,
 			KBCategories:     slices.Clone(input.KBCategories),
 			AgentProfileSlug: input.AgentProfileSlug,
 			MemoryEnabled:    input.MemoryEnabled == nil || *input.MemoryEnabled,

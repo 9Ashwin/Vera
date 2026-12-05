@@ -86,6 +86,7 @@ export function buildDeskNavGroups(
 export function buildDeskCommandItems({
   isAdmin,
   locale,
+  workspaceSlug,
   theme,
   prefs,
   t,
@@ -97,6 +98,7 @@ export function buildDeskCommandItems({
 }: {
   isAdmin: boolean
   locale: Locale
+  workspaceSlug?: string
   theme: 'light' | 'dark'
   prefs: DeskPreferences
   t: TranslateFn
@@ -204,7 +206,7 @@ export function buildDeskCommandItems({
       keywords: 'visitor portal h5 widget 访客端',
       icon: <MessageCircle className="h-4 w-4" />,
       onSelect: () => {
-        window.location.href = getVisitorPortalUrl(locale)
+        window.location.href = getVisitorPortalUrl(locale, workspaceSlug)
       },
     },
     {

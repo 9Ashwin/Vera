@@ -8,7 +8,7 @@ LDFLAGS     := -s -w \
 	-X github.com/9Ashwin/vera/internal/version.CommitHash=$(COMMIT_HASH) \
 	-X github.com/9Ashwin/vera/internal/version.BuildTime=$(BUILD_TIME)
 
-.PHONY: up down sqlc lint-go lint-web lint build-api build-commerce build-web build release dev-api dev-commerce dev-visitor dev-desk test eval flywheel rsi-flywheel import-datasets bench seed-demo
+.PHONY: up down sqlc lint-go lint-web lint build-api build-commerce build-web build release dev-api dev-commerce dev-visitor dev-desk test test-unit test-db-reset test-web test-e2e verify eval flywheel rsi-flywheel import-datasets bench seed-demo
 
 up:
 	docker compose up -d
@@ -59,9 +59,24 @@ dev-visitor:
 dev-desk:
 	cd web && pnpm dev:desk
 
+test-db-reset:
+	./scripts/test-db.sh reset
+
+test-unit:
+	VERA_SKIP_DOTENV=1 DISABLE_IM_CHANNELS=true go test -race ./internal/arch/... ./internal/assistant/... ./internal/auth/... ./internal/automation/... ./internal/channel/... ./internal/config/... ./internal/coord/... ./internal/ecommerce/... ./internal/embedchannel/... ./internal/embedpolicy/... ./internal/evalstudio/... ./internal/handoff/... ./internal/i18n/... ./internal/knowledge/... ./internal/ledger/... ./internal/memory/... ./internal/modelcatalog/... ./internal/netguard/... ./internal/opspro/... ./internal/provision/... ./internal/realtime/... ./internal/redact/... ./internal/runtimefence/... ./internal/settings/... ./internal/telemetry/... ./internal/turn/...
+
+test-web:
+	cd web && pnpm test
+
+test-e2e:
+	./scripts/run-e2e.sh
+
 test:
 	go vet ./...
-	go test -race ./...
+	./scripts/test-db.sh ensure
+	VERA_SKIP_DOTENV=1 DB_NAME=$${VERA_TEST_DB_NAME:-vera_test} REDIS_DB=$${VERA_TEST_REDIS_DB:-2} DISABLE_IM_CHANNELS=true go test -race ./...
+
+verify: lint test-web test test-e2e
 
 eval:
 	go test -race -v ./eval/...

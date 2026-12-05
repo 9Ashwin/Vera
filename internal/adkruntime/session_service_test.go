@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,7 +20,13 @@ import (
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/config"
+	internaldb "github.com/9Ashwin/vera/internal/db"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+)
+
+var (
+	migrateOnce sync.Once
+	migrateErr  error
 )
 
 func openTestPGPool(t *testing.T) *pgxpool.Pool {
@@ -25,6 +35,23 @@ func openTestPGPool(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
+	pgAddr := net.JoinHostPort(cfg.DBHost, strconv.Itoa(cfg.DBPort))
+	if conn, err := net.DialTimeout("tcp", pgAddr, 500*time.Millisecond); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("CI requires PostgreSQL at %s: %v", pgAddr, err)
+		}
+		t.Skipf("PostgreSQL unavailable at %s: %v", pgAddr, err)
+	} else {
+		_ = conn.Close()
+	}
+
+	migrateOnce.Do(func() {
+		migrateErr = internaldb.Migrate(cfg.DatabaseURL())
+	})
+	if migrateErr != nil {
+		t.Fatalf("internaldb.Migrate: %v", migrateErr)
+	}
+
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 

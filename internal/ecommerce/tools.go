@@ -187,6 +187,7 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 		engine.RegisterTool(t)
 	}
 
+	engine.RegisterContextProvider(NewOrderPrefetchContextProvider(ecom))
 	engine.SetApprovalGate(newApprovalGate(ecom, approvals))
 }
 

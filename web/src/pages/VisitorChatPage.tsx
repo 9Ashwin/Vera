@@ -146,12 +146,16 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       sf.setGeneratedCreds(null)
       const issued = await visitorApi.issueToken(externalId, displayName, workspaceSlug)
       if (!embedMode) {
-        saveStoredSession({
-          mode: 'demo',
-          token: issued.token,
-          expires_at: issued.expires_at,
-          visitor: issued.visitor,
-        })
+        saveStoredSession(
+          {
+            mode: 'demo',
+            token: issued.token,
+            expires_at: issued.expires_at,
+            workspace_slug: workspaceSlug,
+            visitor: issued.visitor,
+          },
+          workspaceSlug,
+        )
       }
       await conv.applyVisitorSession(issued.token, issued.visitor, !embedMode)
     },
@@ -180,7 +184,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       }
 
       void sf.refreshCatalog()
-      const stored = loadStoredSession()
+      const stored = loadStoredSession(workspaceSlug)
       if (stored && stored.mode === 'customer') {
         try {
           sf.setSessionMode('customer')
@@ -188,7 +192,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           await conv.applyVisitorSession(stored.token, stored.visitor, true)
           return
         } catch {
-          clearStoredSession()
+          clearStoredSession(workspaceSlug)
         }
       } else if (stored && stored.mode === 'demo' && stored.visitor.external_id) {
         await switchBuyer(stored.visitor.external_id, stored.visitor.name || t('visitor.defaultBuyerName'))
@@ -291,9 +295,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
 
   const handleAddressUpdated = (updated: StorefrontCustomer) => {
     sf.setCustomer(updated)
-    const stored = loadStoredSession()
+    const stored = loadStoredSession(workspaceSlug)
     if (stored && stored.mode === 'customer') {
-      saveStoredSession({ ...stored, customer: updated })
+      saveStoredSession({ ...stored, customer: updated, workspace_slug: workspaceSlug }, workspaceSlug)
     }
   }
 
@@ -305,18 +309,22 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
     sf.setSessionMode('customer')
     sf.setCustomer(res.customer)
     sf.setGeneratedCreds(generatedCreds ?? null)
-    saveStoredSession({
-      mode: 'customer',
-      token: res.token,
-      expires_at: res.expires_at,
-      visitor: res.visitor,
-      customer: res.customer,
-    })
+    saveStoredSession(
+      {
+        mode: 'customer',
+        token: res.token,
+        expires_at: res.expires_at,
+        workspace_slug: workspaceSlug,
+        visitor: res.visitor,
+        customer: res.customer,
+      },
+      workspaceSlug,
+    )
     await conv.applyVisitorSession(res.token, res.visitor, true)
   }
 
   const handleLogout = async () => {
-    clearStoredSession()
+    clearStoredSession(workspaceSlug)
     sf.setGeneratedCreds(null)
     await authenticateAsGuest(workspaceSlug)
   }
@@ -399,7 +407,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         streamingText={conv.stream.streamingText}
         streamingReasoning={conv.stream.streamingReasoning}
         liveSteps={conv.stream.liveSteps}
-        liveCitations={conv.stream.liveCitations}
         liveCards={conv.stream.liveCards}
         visibleApprovals={visibleApprovals}
         feedbackMap={conv.feedbackMap}
@@ -407,7 +414,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onDirectHandoff={conv.handleDirectHandoff}
         onThumb={conv.handleThumb}
         onConfirmApproval={conv.handleConfirmApproval}
-        onSelectCitation={conv.setActiveCitation}
         onOpenLightbox={conv.setLightboxUrl}
       />
 
@@ -463,8 +469,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         buyers={buyers}
         selectedBuyerExt={selectedBuyerExt}
         onSwitchBuyer={switchBuyer}
-        activeCitation={conv.activeCitation}
-        onCloseCitation={() => conv.setActiveCitation(null)}
         downModalMsgId={conv.downModalMsgId}
         onCloseDownModal={() => conv.setDownModalMsgId(null)}
         downReason={conv.downReason}

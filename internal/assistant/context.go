@@ -13,6 +13,7 @@ type TurnContext struct {
 	VisitorID        uuid.UUID
 	BuyerExternalID  string
 	RecentUserQuery  string
+	IsEval           bool
 	MemoryEnabled    bool
 	KBCategories     []string
 	AgentProfileSlug string

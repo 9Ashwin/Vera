@@ -16,14 +16,12 @@ import (
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/redact"
-	"github.com/google/uuid"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/plugin"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
-	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 	"google.golang.org/genai"
 )
 
@@ -80,34 +78,9 @@ func (e *Engine) executeWithModel(
 		instructions += fmt.Sprintf("\nCurrent verified Visitor external_id: %s", input.BuyerExternalID)
 	}
 
-	historyContents, histErr := e.loadConversationHistoryWithCompaction(ctx, input)
-	if histErr != nil {
-		return execResult{}, histErr
-	}
-
-	allCtxProvs := make([]ContextProvider, 0, len(e.ctxProvs)+len(input.ContextProviders))
-	allCtxProvs = append(allCtxProvs, e.ctxProvs...)
-	allCtxProvs = append(allCtxProvs, input.ContextProviders...)
-
-	contextBlocks := make([]string, 0, len(allCtxProvs))
-	for _, cp := range allCtxProvs {
-		if cp == nil {
-			continue
-		}
-		block, cpErr := cp(ctx, input.UserMessage)
-		if cpErr != nil {
-			return execResult{}, fmt.Errorf("context provider: %w", cpErr)
-		}
-		if trimmed := strings.TrimSpace(block); trimmed != "" {
-			contextBlocks = append(contextBlocks, trimmed)
-		}
-	}
-	extraKB := strings.TrimSpace(input.ExtraKBContext)
-	if extraKB == "" {
-		extraKB = strings.TrimSpace(e.replayExtraKBContext)
-	}
-	if extraKB != "" {
-		contextBlocks = append(contextBlocks, "[Candidate Official Knowledge Base Context]\n"+extraKB)
+	prep, prepErr := e.prepareExecutionInputs(ctx, input)
+	if prepErr != nil {
+		return execResult{}, prepErr
 	}
 	if drainCustom != nil && !drainCustom() {
 		return execResult{}, nil
@@ -121,39 +94,6 @@ func (e *Engine) executeWithModel(
 			return execResult{}, aErr
 		}
 		adkTools = append(adkTools, adapted)
-	}
-
-	var skillSrc skill.Source
-	if e.skillSourceFactory != nil && input.WorkspaceID != uuid.Nil {
-		skillSrc = e.skillSourceFactory(input.WorkspaceID)
-	}
-	mergedSkillOverrides := e.replaySkillOverrides
-	if len(input.SkillOverrides) > 0 {
-		mergedSkillOverrides = input.SkillOverrides
-	}
-	if len(mergedSkillOverrides) > 0 {
-		ovRecords := make(map[string]adkruntime.SkillRecord, len(mergedSkillOverrides))
-		for slug, content := range mergedSkillOverrides {
-			if strings.TrimSpace(content) == "" {
-				continue
-			}
-			ovRecords[slug] = adkruntime.SkillRecord{
-				Slug:    slug,
-				Content: content,
-				Enabled: true,
-			}
-		}
-		skillSrc = adkruntime.NewOverlaySkillSource(skillSrc, ovRecords)
-	}
-	var wsAPITools []tool.Tool
-	if e.wsAPIToolsProvider != nil && input.WorkspaceID != uuid.Nil {
-		loadedTools, wErr := e.wsAPIToolsProvider(ctx, input.WorkspaceID)
-		if wErr != nil {
-			slog.WarnContext(ctx, "load workspace api tools failed",
-				"workspace_id", input.WorkspaceID.String(), "error", wErr)
-		} else {
-			wsAPITools = loadedTools
-		}
 	}
 
 	hasFallback := e.router != nil && e.router.FallbackModel() != nil && llm.Name() != e.router.FallbackModel().Name()
@@ -175,9 +115,9 @@ func (e *Engine) executeWithModel(
 		SystemPrompt:      instructions,
 		Tools:             adkTools,
 		AllowedTools:      input.AllowedTools,
-		SkillSource:       skillSrc,
-		WorkspaceAPITools: wsAPITools,
-		EnableToolSearch:  len(wsAPITools) > 0,
+		SkillSource:       prep.skillSrc,
+		WorkspaceAPITools: prep.wsAPITools,
+		EnableToolSearch:  len(prep.wsAPITools) > 0,
 		ApprovalGate:      e.approvalGate,
 	})
 	if agErr != nil {
@@ -209,7 +149,7 @@ func (e *Engine) executeWithModel(
 	}
 
 	isGemini := e.router != nil && e.router.ProviderKind() == adkruntime.ProviderGemini
-	ctxPlugin, cpPluginErr := newContextInjectionPlugin(len(historyContents), contextBlocks, isGemini)
+	ctxPlugin, cpPluginErr := newContextInjectionPlugin(len(prep.historyContents), prep.contextBlocks, isGemini)
 	if cpPluginErr != nil {
 		return execResult{}, cpPluginErr
 	}
@@ -221,7 +161,7 @@ func (e *Engine) executeWithModel(
 		userID,
 		runID,
 		supportAgent.Name(),
-		historyContents,
+		prep.historyContents,
 	)
 	if sErr != nil {
 		return execResult{}, sErr
@@ -243,6 +183,7 @@ func (e *Engine) executeWithModel(
 	defer cancelRun()
 
 	bufferOutbound := shouldBufferOutbound(policy) || input.IsEval
+	streamGuard := newStreamingOutboundGuard(policy, adkruntime.IsLikelyEnglish(input.UserMessage))
 	var (
 		sb                      strings.Builder
 		rsb                     strings.Builder
@@ -259,6 +200,40 @@ func (e *Engine) executeWithModel(
 		verifiedRefundCompleted bool
 		activeCalls             = make(map[string]*toolCallMeta)
 	)
+
+	emitDelta := func(delta string) bool {
+		if delta == "" {
+			return true
+		}
+		if !startedText {
+			startedText = true
+			if !yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_START",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Role:      "assistant",
+				Timestamp: time.Now().UnixMilli(),
+			}, nil) {
+				aborted = true
+				cancelRun()
+				return false
+			}
+		}
+		if !yield(AGUIEvent{
+			Type:      "TEXT_MESSAGE_CONTENT",
+			ThreadID:  threadID,
+			RunID:     runID,
+			MessageID: msgID,
+			Delta:     delta,
+			Timestamp: time.Now().UnixMilli(),
+		}, nil) {
+			aborted = true
+			cancelRun()
+			return false
+		}
+		return true
+	}
 
 	emitTextPart := func(p *genai.Part) bool {
 		if p == nil || p.Text == "" {
@@ -290,34 +265,7 @@ func (e *Engine) executeWithModel(
 		if bufferOutbound {
 			return true
 		}
-		if !startedText {
-			startedText = true
-			if !yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_START",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Role:      "assistant",
-				Timestamp: time.Now().UnixMilli(),
-			}, nil) {
-				aborted = true
-				cancelRun()
-				return false
-			}
-		}
-		if !yield(AGUIEvent{
-			Type:      "TEXT_MESSAGE_CONTENT",
-			ThreadID:  threadID,
-			RunID:     runID,
-			MessageID: msgID,
-			Delta:     p.Text,
-			Timestamp: time.Now().UnixMilli(),
-		}, nil) {
-			aborted = true
-			cancelRun()
-			return false
-		}
-		return true
+		return emitDelta(streamGuard.Write(p.Text))
 	}
 
 	var runErr error
@@ -412,7 +360,8 @@ func (e *Engine) executeWithModel(
 		}
 
 		if hasFuncCalls {
-			if bufferOutbound && sb.Len() > 0 {
+			streamGuard.Reset()
+			if (bufferOutbound || !startedText) && sb.Len() > 0 {
 				sb.Reset()
 			}
 			for _, p := range ev.Content.Parts {
@@ -608,14 +557,19 @@ func (e *Engine) executeWithModel(
 				Timestamp: time.Now().UnixMilli(),
 			}, nil)
 		}
-	} else if startedText {
-		_ = yield(AGUIEvent{
-			Type:      "TEXT_MESSAGE_END",
-			ThreadID:  threadID,
-			RunID:     runID,
-			MessageID: msgID,
-			Timestamp: time.Now().UnixMilli(),
-		}, nil)
+	} else {
+		if tail := streamGuard.Flush(); tail != "" && !res.blocked {
+			_ = emitDelta(tail)
+		}
+		if startedText {
+			_ = yield(AGUIEvent{
+				Type:      "TEXT_MESSAGE_END",
+				ThreadID:  threadID,
+				RunID:     runID,
+				MessageID: msgID,
+				Timestamp: time.Now().UnixMilli(),
+			}, nil)
+		}
 	}
 
 	return res, nil

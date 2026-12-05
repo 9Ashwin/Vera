@@ -78,9 +78,11 @@ type Config struct {
 	DisableIMChannels  bool
 }
 
-// Load reads configuration from the environment, loading a local .env file first if present.
+// Load reads configuration from the environment, loading a local .env file first unless VERA_SKIP_DOTENV is true.
 func Load() (Config, error) {
-	loadDotEnv(".env")
+	if !envBool("VERA_SKIP_DOTENV", false) {
+		loadDotEnv(".env")
+	}
 
 	dbPort, err := envInt("DB_PORT", 5433)
 	if err != nil {
@@ -243,7 +245,10 @@ func loadDotEnv(path string) {
 		}
 		key = strings.TrimSpace(key)
 		val = strings.Trim(strings.TrimSpace(val), `"'`)
-		if key != "" && os.Getenv(key) == "" {
+		if key == "" {
+			continue
+		}
+		if _, exists := os.LookupEnv(key); !exists {
 			_ = os.Setenv(key, val)
 		}
 	}

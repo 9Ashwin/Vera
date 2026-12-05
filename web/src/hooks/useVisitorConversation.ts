@@ -5,7 +5,6 @@ import { useTurnStream } from '@/hooks/useTurnStream'
 import type {
   ApprovalRecord,
   ChatMessage,
-  Citation,
   Conversation,
   OrderCard,
   Principal,
@@ -49,7 +48,6 @@ export function useVisitorConversation({
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'up' | 'down'>>({})
   const [downModalMsgId, setDownModalMsgId] = useState<string | null>(null)
   const [downReason, setDownReason] = useState('')
-  const [activeCitation, setActiveCitation] = useState<Citation | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
 
   const feedRef = useRef<HTMLDivElement>(null)
@@ -115,6 +113,14 @@ export function useVisitorConversation({
 
   const applyVisitorSession = useCallback(
     async (tok: string, vis: Principal, loadOrders = false) => {
+      // Clear stale conversation/SSE state synchronously before async fetch so EventSource
+      // closes immediately and never connects to a prior guest/buyer ID using the new token.
+      setActiveConv(null)
+      setConversations([])
+      setMessages([])
+      setApprovals([])
+      setQueueStatus(null)
+      setLiveOperatorName('')
       setToken(tok)
       setVisitor(vis)
       setPendingImages([])
@@ -431,8 +437,6 @@ export function useVisitorConversation({
     setDownModalMsgId,
     downReason,
     setDownReason,
-    activeCitation,
-    setActiveCitation,
     lightboxUrl,
     setLightboxUrl,
     loadConversation,

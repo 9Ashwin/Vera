@@ -2,8 +2,7 @@ import { useMemo } from 'react'
 import { Headphones, MessageSquarePlus, Star, X } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { getDeskPortalUrl } from '@/lib/portal'
-import type { Citation, Conversation, DemoBuyer, OrderCard } from '@/lib/types'
-import { MarkdownBody } from '@/components/MarkdownMessage'
+import type { Conversation, DemoBuyer, OrderCard } from '@/lib/types'
 import { OrderCard as OrderCardView } from '@/components/OrderCard'
 import { cn, formatTime } from '@/components/ui'
 
@@ -37,8 +36,6 @@ interface VisitorModalsProps {
   buyers: DemoBuyer[]
   selectedBuyerExt: string
   onSwitchBuyer: (externalId: string, displayName: string) => Promise<void>
-  activeCitation: Citation | null
-  onCloseCitation: () => void
   downModalMsgId: string | null
   onCloseDownModal: () => void
   downReason: string
@@ -78,8 +75,6 @@ export function VisitorModals({
   buyers,
   selectedBuyerExt,
   onSwitchBuyer,
-  activeCitation,
-  onCloseCitation,
   downModalMsgId,
   onCloseDownModal,
   downReason,
@@ -383,41 +378,6 @@ export function VisitorModals({
                 </a>
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Policy Citation Excerpt */}
-      {activeCitation && (
-        <div
-          className="vera-backdrop absolute inset-0 z-30 flex items-end justify-center p-0"
-          onClick={onCloseCitation}
-        >
-          <div
-            className="vera-glass-dialog flex max-h-[82%] w-full flex-col overflow-hidden rounded-t-2xl border-t border-[var(--border)] p-4 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-[15px] font-semibold text-[var(--foreground)]">
-                  {activeCitation.title}
-                </h3>
-                <div className="mt-0.5 text-[12px] text-[var(--muted-foreground)] tabular-nums">
-                  {t('visitor.citationRelevance', { score: activeCitation.score.toFixed(2) })}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onCloseCitation}
-                className="cursor-pointer rounded-lg p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-                aria-label={t('common.close')}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-3 min-h-0 flex-1 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--secondary)] p-3.5 text-[12.5px]">
-              <MarkdownBody content={activeCitation.excerpt || t('visitor.citationNoExcerpt')} />
-            </div>
           </div>
         </div>
       )}

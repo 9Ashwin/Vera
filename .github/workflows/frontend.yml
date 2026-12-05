@@ -46,6 +46,8 @@ jobs:
         run: pnpm check:i18n
       - name: TypeScript typecheck
         run: pnpm typecheck
+      - name: Frontend unit tests
+        run: pnpm test
       - name: Build decoupled frontends
         run: |
           pnpm build:visitor

@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { History, Plus, Send, Sparkles, Square, Trash2, UserCheck, X } from 'lucide-react'
+import { History, Plus, Send, Sparkles, Square, Trash2, UserCheck } from 'lucide-react'
 import { embedPublicApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { useEmbedBridge, type EmbedSessionHandle } from '@/hooks/useEmbedBridge'
 import { useTurnStream } from '@/hooks/useTurnStream'
-import type { ChatMessage, Citation, EmbedChannelPublicConfig, OrderCard, RichCard } from '@/lib/types'
+import type { ChatMessage, EmbedChannelPublicConfig, OrderCard, RichCard } from '@/lib/types'
 import { WorkLogRow } from '@/components/ConversationTimeline'
-import { CitationPills, MarkdownBody } from '@/components/MarkdownMessage'
+import { MarkdownBody } from '@/components/MarkdownMessage'
 import { StructuredCard } from '@/components/StructuredCard'
 import { cn } from '@/components/ui'
 
@@ -27,14 +27,12 @@ export function EmbedChannelPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [historyOpen, setHistoryOpen] = useState(false)
   const [handedOff, setHandedOff] = useState(false)
-  const [activeCitation, setActiveCitation] = useState<Citation | null>(null)
 
   const {
     sending,
     streamingText,
     streamingReasoning,
     liveSteps,
-    liveCitations,
     liveCards,
     startTurn,
     abort,
@@ -90,7 +88,6 @@ export function EmbedChannelPage() {
   const createFreshSession = useCallback(
     async (tok: string, cfg: EmbedChannelPublicConfig | null) => {
       reset()
-      setActiveCitation(null)
       const created = await embedPublicApi.createSession(channelId, tok, {
         visitor_id: visitorID,
         context: hostContextRef.current,
@@ -171,7 +168,6 @@ export function EmbedChannelPage() {
     async (item: EmbedSessionHandle) => {
       if (!embedToken) return
       reset()
-      setActiveCitation(null)
       try {
         const res = await embedPublicApi.verifySession(channelId, embedToken, item.id, item.sig)
         setSessionHandle(item)
@@ -193,7 +189,6 @@ export function EmbedChannelPage() {
       if ((!text && !card) || !embedToken || !sessionHandle || sending) return
       if (!overrideText) setInput('')
       setNotice(null)
-      setActiveCitation(null)
 
       const tempUserMsg: ChatMessage = {
         id: `local-${Date.now()}`,
@@ -420,7 +415,6 @@ export function EmbedChannelPage() {
           const cards: RichCard[] = []
           if (meta.card) cards.push(meta.card)
           if (Array.isArray(meta.cards)) cards.push(...meta.cards)
-          const citations = Array.isArray(meta.citations) ? meta.citations : []
           const isAssistantMsg = msg.role !== 'visitor' && msg.role !== 'system'
 
           return (
@@ -481,9 +475,6 @@ export function EmbedChannelPage() {
                         ))}
                       </div>
                     )}
-                    {isAssistantMsg && citations.length > 0 && (
-                      <CitationPills citations={citations} onSelect={setActiveCitation} />
-                    )}
                   </>
                 )}
               </div>
@@ -520,33 +511,6 @@ export function EmbedChannelPage() {
                   ))}
                 </div>
               )}
-              {liveCitations.length > 0 && (
-                <CitationPills citations={liveCitations} onSelect={setActiveCitation} />
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeCitation && (
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-[12px] shadow-xs">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="truncate font-semibold text-[var(--foreground)]">{activeCitation.title}</div>
-                <div className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                  {t('visitor.citationRelevance', { score: activeCitation.score.toFixed(2) })}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveCitation(null)}
-                aria-label={t('common.close')}
-                className="cursor-pointer rounded-md p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--secondary)] p-2.5 text-[12px]">
-              <MarkdownBody content={activeCitation.excerpt || t('visitor.citationNoExcerpt')} />
             </div>
           </div>
         )}

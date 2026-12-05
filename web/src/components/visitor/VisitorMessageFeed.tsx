@@ -13,7 +13,6 @@ import { useI18n } from '@/i18n'
 import type {
   ApprovalRecord,
   ChatMessage,
-  Citation,
   OrderCard,
   Principal,
   ProactivePromptsResponse,
@@ -22,7 +21,7 @@ import type {
   ToolStep,
   UploadedAttachment,
 } from '@/lib/types'
-import { CitationPills, MarkdownBody } from '@/components/MarkdownMessage'
+import { MarkdownBody } from '@/components/MarkdownMessage'
 import { WorkLogRow } from '@/components/ConversationTimeline'
 import { StructuredCard } from '@/components/StructuredCard'
 import { cn, formatTime } from '@/components/ui'
@@ -39,7 +38,6 @@ interface VisitorMessageFeedProps {
   streamingText: string
   streamingReasoning: string
   liveSteps: ToolStep[]
-  liveCitations: Citation[]
   liveCards: RichCard[]
   visibleApprovals: ApprovalRecord[]
   feedbackMap: Record<string, 'up' | 'down'>
@@ -47,7 +45,6 @@ interface VisitorMessageFeedProps {
   onDirectHandoff: () => Promise<void>
   onThumb: (msgId: string, rating: 'up' | 'down') => Promise<void>
   onConfirmApproval: (approvalId: string, approve: boolean) => Promise<void>
-  onSelectCitation: (citation: Citation) => void
   onOpenLightbox: (url: string) => void
 }
 
@@ -63,7 +60,6 @@ export function VisitorMessageFeed({
   streamingText,
   streamingReasoning,
   liveSteps,
-  liveCitations,
   liveCards,
   visibleApprovals,
   feedbackMap,
@@ -71,7 +67,6 @@ export function VisitorMessageFeed({
   onDirectHandoff,
   onThumb,
   onConfirmApproval,
-  onSelectCitation,
   onOpenLightbox,
 }: VisitorMessageFeedProps) {
   const { locale, t } = useI18n()
@@ -164,7 +159,6 @@ export function VisitorMessageFeed({
             const cards: RichCard[] = []
             if (meta.card) cards.push(meta.card)
             if (Array.isArray(meta.cards)) cards.push(...meta.cards)
-            const citations = Array.isArray(meta.citations) ? meta.citations : []
 
             if (isVisitor) {
               return (
@@ -276,10 +270,6 @@ export function VisitorMessageFeed({
                     </div>
                   )}
 
-                  {citations.length > 0 && (
-                    <CitationPills citations={citations} onSelect={(c) => onSelectCitation(c)} />
-                  )}
-
                   {!m.id.startsWith('temp-') && (
                     <div className="mt-1.5 flex items-center gap-0.5 text-[var(--muted-foreground)] opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 focus-within:opacity-100">
                       <button
@@ -358,9 +348,6 @@ export function VisitorMessageFeed({
                       />
                     ))}
                   </div>
-                )}
-                {liveCitations.length > 0 && (
-                  <CitationPills citations={liveCitations} onSelect={(c) => onSelectCitation(c)} />
                 )}
               </div>
             </div>

@@ -6,12 +6,9 @@ import (
 )
 
 func shouldBufferOutbound(policy TurnGuardPolicy) bool {
-	if policy.PIIMaskingEnabled {
-		return true
-	}
 	for _, r := range policy.SensitiveWords {
 		action := strings.ToLower(strings.TrimSpace(r.Action))
-		if action == "" || action == "block" || action == "mask" {
+		if action == "" || action == SensitiveActionBlock {
 			return true
 		}
 	}

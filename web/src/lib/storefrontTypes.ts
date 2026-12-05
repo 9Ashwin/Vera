@@ -30,6 +30,7 @@ export interface StorefrontSession {
   mode: StorefrontSessionMode
   token: string
   expires_at?: string
+  workspace_slug?: string
   visitor: Principal
   customer?: StorefrontCustomer
 }

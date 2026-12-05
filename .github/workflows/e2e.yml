@@ -1,0 +1,109 @@
+name: E2E Browser Regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/*.go"
+      - "db/**"
+      - "skills/**"
+      - "web/**"
+      - "packages/ui/**"
+      - "scripts/run-e2e.sh"
+      - "scripts/e2e-mock-llm.mjs"
+      - "scripts/test-db.sh"
+      - ".github/workflows/e2e.yml"
+  pull_request:
+    paths:
+      - "**/*.go"
+      - "db/**"
+      - "skills/**"
+      - "web/**"
+      - "packages/ui/**"
+      - "scripts/run-e2e.sh"
+      - "scripts/e2e-mock-llm.mjs"
+      - "scripts/test-db.sh"
+      - ".github/workflows/e2e.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Full-Stack Playwright E2E (Visitor + Desk + Mobile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.25.11-pg17
+        env:
+          POSTGRES_USER: vera
+          POSTGRES_PASSWORD: vera
+          POSTGRES_DB: vera
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U vera -d vera"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: "5433"
+      DB_USER: vera
+      DB_PASSWORD: vera
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6380"
+      REDIS_ADDR: 127.0.0.1:6380
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Postgres, Redis, and Poppler CLI tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client redis-tools poppler-utils
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install web dependencies & Playwright Chromium
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: Build Go binaries
+        run: |
+          make build-api
+          make build-commerce
+      - name: Run full-stack Playwright E2E suite (Desktop + Mobile)
+        run: ./scripts/run-e2e.sh --skip-build --bench
+      - name: Upload Playwright report & traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            web/playwright-report
+            web/test-results
+            .local/e2e-logs
+          retention-days: 7

@@ -320,6 +320,7 @@ export function DeskLayout() {
       buildDeskCommandItems({
         isAdmin,
         locale,
+        workspaceSlug: currentWs?.slug,
         theme,
         prefs,
         t,
@@ -329,7 +330,7 @@ export function DeskLayout() {
         toggleLocale,
         updatePref,
       }),
-    [isAdmin, locale, navigate, prefs, t, theme, toggleLocale, toggleTheme, updatePref],
+    [currentWs?.slug, isAdmin, locale, navigate, prefs, t, theme, toggleLocale, toggleTheme, updatePref],
   )
 
   const renderRoleLabel = (role?: string) => {
@@ -707,6 +708,20 @@ export function DeskLayout() {
             >
               {t('layout.mustChangePasswordCta')}
             </Link>
+          </div>
+        )}
+
+        {currentWs?.slug?.startsWith('sandbox-') && (
+          <div className="flex items-center justify-between gap-3 border-b border-emerald-500/20 bg-emerald-50/70 px-5 py-1.5 text-[12px] text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+            <span className="truncate">{t('layout.sandboxStorefrontBanner', { slug: currentWs.slug })}</span>
+            <a
+              href={getVisitorPortalUrl(locale, currentWs.slug)}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1 text-[11.5px] font-medium text-white hover:bg-emerald-700"
+            >
+              {t('layout.sandboxOpenStorefrontCta')}
+            </a>
           </div>
         )}
 
