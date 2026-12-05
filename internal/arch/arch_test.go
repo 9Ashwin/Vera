@@ -485,7 +485,6 @@ func TestFileLineBudgets(t *testing.T) {
 	// Ratchet-only legacy Go files (no new exemptions allowed; shrink-only).
 	legacyGoLineBudgets := map[string]int{
 		"internal/adkruntime/guardrail_plugin.go": 780,
-		"internal/adkruntime/model.go":            764,
 		"internal/adkruntime/session_service.go":  957,
 		"internal/assistant/engine.go":            1119,
 		"internal/assistant/loop.go":              875,

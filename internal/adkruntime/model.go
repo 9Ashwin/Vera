@@ -37,13 +37,14 @@ const (
 
 // ModelConfig configures construction of a single native ADK model.LLM.
 type ModelConfig struct {
-	Provider      ProviderKind
-	ModelName     string
-	APIKey        string
-	BaseURL       string
-	HTTPClient    *http.Client
-	MaxTokens     int
-	OpenAIOptions []option.RequestOption
+	Provider        ProviderKind
+	ModelName       string
+	APIKey          string
+	BaseURL         string
+	HTTPClient      *http.Client
+	MaxTokens       int
+	DisableThinking bool
+	OpenAIOptions   []option.RequestOption
 }
 
 // NewProviderModel constructs a native ADK model.LLM for OpenAI-compatible, Anthropic, or Gemini providers.
@@ -91,27 +92,21 @@ func NewProviderModel(ctx context.Context, cfg ModelConfig) (model.LLM, error) {
 		llm, err = gemini.NewModel(ctx, modelName, gcfg)
 
 	case ProviderOpenAIResponses:
-		opts := make([]option.RequestOption, 0, 1+len(cfg.OpenAIOptions))
-		opts = append(opts, option.WithMaxRetries(0))
-		opts = append(opts, cfg.OpenAIOptions...)
 		llm, err = openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
 			API:        openaimodel.APIResponses,
 			APIKey:     apiKey,
 			BaseURL:    baseURL,
 			HTTPClient: cfg.HTTPClient,
-			Options:    opts,
+			Options:    buildOpenAIRequestOptions(cfg),
 		})
 
 	default:
-		opts := make([]option.RequestOption, 0, 1+len(cfg.OpenAIOptions))
-		opts = append(opts, option.WithMaxRetries(0))
-		opts = append(opts, cfg.OpenAIOptions...)
 		llm, err = openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
 			API:        openaimodel.APIChatCompletions,
 			APIKey:     apiKey,
 			BaseURL:    baseURL,
 			HTTPClient: cfg.HTTPClient,
-			Options:    opts,
+			Options:    buildOpenAIRequestOptions(cfg),
 		})
 	}
 	if err != nil {
@@ -137,26 +132,14 @@ func normalizeProviderKind(raw ProviderKind) ProviderKind {
 func NewRouterFromAppConfig(ctx context.Context, cfg config.Config, httpClient *http.Client) (*ResilientRouter, error) {
 	provider := normalizeProviderKind(ProviderKind(cfg.LLMProvider))
 	primaryName := cmp.Or(strings.TrimSpace(cfg.LLMPrimaryModel), "gpt-4o-mini")
-	primary, err := NewProviderModel(ctx, ModelConfig{
-		Provider:   provider,
-		ModelName:  primaryName,
-		APIKey:     cfg.LLMAPIKey,
-		BaseURL:    cfg.LLMBaseURL,
-		HTTPClient: httpClient,
-	})
+	primary, err := NewProviderModel(ctx, buildProviderModelConfig(cfg, provider, primaryName, httpClient))
 	if err != nil {
 		return nil, fmt.Errorf("adkruntime: init primary model %q: %w", primaryName, err)
 	}
 
 	fast := primary
 	if fastName := strings.TrimSpace(cfg.LLMFastModel); fastName != "" && fastName != primaryName {
-		fast, err = NewProviderModel(ctx, ModelConfig{
-			Provider:   provider,
-			ModelName:  fastName,
-			APIKey:     cfg.LLMAPIKey,
-			BaseURL:    cfg.LLMBaseURL,
-			HTTPClient: httpClient,
-		})
+		fast, err = NewProviderModel(ctx, buildProviderModelConfig(cfg, provider, fastName, httpClient))
 		if err != nil {
 			return nil, fmt.Errorf("adkruntime: init fast model %q: %w", fastName, err)
 		}
@@ -164,13 +147,7 @@ func NewRouterFromAppConfig(ctx context.Context, cfg config.Config, httpClient *
 
 	var fallback model.LLM
 	if fallbackName := strings.TrimSpace(cfg.LLMFallbackModel); fallbackName != "" {
-		fallback, err = NewProviderModel(ctx, ModelConfig{
-			Provider:   provider,
-			ModelName:  fallbackName,
-			APIKey:     cfg.LLMAPIKey,
-			BaseURL:    cfg.LLMBaseURL,
-			HTTPClient: httpClient,
-		})
+		fallback, err = NewProviderModel(ctx, buildProviderModelConfig(cfg, provider, fallbackName, httpClient))
 		if err != nil {
 			return nil, fmt.Errorf("adkruntime: init fallback model %q: %w", fallbackName, err)
 		}

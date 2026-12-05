@@ -30,6 +30,9 @@ func TestLoadSkipDotEnvAndExplicitEmptyEnvPreservation(t *testing.T) {
 		if cfg.LLMEmbedModel != "" {
 			t.Fatalf("LLMEmbedModel = %q, want empty when VERA_SKIP_DOTENV=1", cfg.LLMEmbedModel)
 		}
+		if cfg.LLMDisableThinking {
+			t.Fatal("LLMDisableThinking = true, want default false")
+		}
 	})
 
 	t.Run("explicit empty env var is preserved over .env", func(t *testing.T) {
@@ -37,6 +40,7 @@ func TestLoadSkipDotEnvAndExplicitEmptyEnvPreservation(t *testing.T) {
 		t.Setenv("DB_NAME", "isolated_db")
 		// Explicitly set empty string to disable optional embedding model even if .env defines one.
 		t.Setenv("LLM_EMBEDDING_MODEL", "")
+		t.Setenv("LLM_DISABLE_THINKING", "true")
 
 		cfg, err := Load()
 		if err != nil {
@@ -47,6 +51,9 @@ func TestLoadSkipDotEnvAndExplicitEmptyEnvPreservation(t *testing.T) {
 		}
 		if cfg.LLMEmbedModel != "" {
 			t.Fatalf("LLMEmbedModel = %q, want empty preserved over .env", cfg.LLMEmbedModel)
+		}
+		if !cfg.LLMDisableThinking {
+			t.Fatal("LLMDisableThinking = false, want true when set in env")
 		}
 	})
 }

@@ -4,10 +4,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/telemetry"
@@ -64,7 +66,7 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 		fused := fuseRRF(bm25Hits, vecHits, stage1Limit)
 		if len(fused) > 0 {
 			ranked := fused
-			if s.reranker.Enabled() && len(fused) > 1 {
+			if s.reranker.Enabled() && len(fused) > 1 && !shouldSkipExternalRerank(query) {
 				rCtx, rSpan := telemetry.StartChildObservation(ctx, "cross-encoder-rerank", "retriever", query, "")
 				reranked, ok := s.reranker.Rerank(rCtx, query, fused, max(topK*2, topK))
 				if ok && len(reranked) > 0 {
@@ -621,3 +623,48 @@ func isCJKStopGram(g string) bool {
 }
 
 var _ pgvector.Vector
+
+var (
+	fastPathOrderIDRe = regexp.MustCompile(`(?i)\b(?:ORD|GLB|SF)-[A-Z0-9-]+\b`)
+
+	rerankRequiredKeywords = []string{
+		"运费", "保价", "差价", "发票", "专票", "普票", "质保", "维修",
+		"破损", "少件", "漏发", "错发", "赠品", "拆封", "定制", "储值",
+		"预售", "定金", "色差", "颜色", "包邮", "云仓", "合箱", "未成年",
+		"投诉", "赔偿", "补偿", "到账", "几天能", "几天到", "几天内", "几天可以", "要几天", "多少天",
+		"怎么算", "规则", "政策",
+		"warranty", "invoice", "shipping", "damaged", "price", "policy",
+		"fee", "days", "how",
+	}
+
+	fastPathShortOrderKeywords = []string{
+		"不想要", "退了吧", "帮我退", "我要退", "退货退款", "查订单",
+	}
+)
+
+// shouldSkipExternalRerank bypasses the extra external Cross-Encoder HTTP hop for direct
+// single-order actions and short order-disambiguation turns where RRF + inline SOP already suffice.
+func shouldSkipExternalRerank(query string) bool {
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	for _, kw := range rerankRequiredKeywords {
+		if strings.Contains(lower, kw) {
+			return false
+		}
+	}
+	runeLen := utf8.RuneCountInString(trimmed)
+	if fastPathOrderIDRe.MatchString(trimmed) && runeLen <= 60 {
+		return true
+	}
+	if runeLen <= 32 {
+		for _, kw := range fastPathShortOrderKeywords {
+			if strings.Contains(lower, kw) {
+				return true
+			}
+		}
+	}
+	return false
+}

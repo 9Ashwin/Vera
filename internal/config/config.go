@@ -52,19 +52,20 @@ type Config struct {
 	VisitorMsgRateLimitDay     int
 	VisitorUploadRateLimitHour int
 
-	LLMProvider      string
-	LLMBaseURL       string
-	LLMAPIKey        string
-	LLMPrimaryModel  string
-	LLMFastModel     string
-	LLMFallbackModel string
-	LLMVisionModel   string
-	LLMEmbedModel    string
-	LLMEmbedBaseURL  string
-	LLMEmbedAPIKey   string
-	LLMRerankModel   string
-	LLMRerankBaseURL string
-	LLMRerankAPIKey  string
+	LLMProvider        string
+	LLMBaseURL         string
+	LLMAPIKey          string
+	LLMPrimaryModel    string
+	LLMFastModel       string
+	LLMFallbackModel   string
+	LLMVisionModel     string
+	LLMEmbedModel      string
+	LLMEmbedBaseURL    string
+	LLMEmbedAPIKey     string
+	LLMRerankModel     string
+	LLMRerankBaseURL   string
+	LLMRerankAPIKey    string
+	LLMDisableThinking bool
 
 	OTelServiceName    string
 	OTelEndpoint       string
@@ -178,6 +179,7 @@ func Load() (Config, error) {
 		LLMRerankModel:             strings.TrimSpace(os.Getenv("LLM_RERANK_MODEL")),
 		LLMRerankBaseURL:           cmp.Or(os.Getenv("LLM_RERANK_BASE_URL"), os.Getenv("LLM_EMBED_BASE_URL"), os.Getenv("LLM_BASE_URL")),
 		LLMRerankAPIKey:            cmp.Or(os.Getenv("LLM_RERANK_API_KEY"), os.Getenv("LLM_EMBED_API_KEY"), os.Getenv("LLM_API_KEY")),
+		LLMDisableThinking:         envBool("LLM_DISABLE_THINKING", false),
 		OTelServiceName:            cmp.Or(os.Getenv("OTEL_SERVICE_NAME"), "vera"),
 		OTelEndpoint:               os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		OTelHeaders:                os.Getenv("OTEL_EXPORTER_OTLP_HEADERS"),
