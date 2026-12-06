@@ -480,6 +480,7 @@ func (s *Service) TestModelConnection(ctx context.Context, workspaceID uuid.UUID
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
+	applyModelProbeHeaders(req, baseURL)
 	resp, err := s.httpClient.Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
@@ -490,6 +491,15 @@ func (s *Service) TestModelConnection(ctx context.Context, workspaceID uuid.UUID
 		return latency, "", fmt.Errorf("模型服务返回状态码 %d", resp.StatusCode)
 	}
 	return latency, model, nil
+}
+
+// applyModelProbeHeaders attaches gateway-specific routing headers (e.g. OpenCode Go session routing)
+// matching the ADK runtime client so probe calls succeed against strict upstream gateways.
+func applyModelProbeHeaders(req *http.Request, baseURL string) {
+	if strings.Contains(strings.ToLower(strings.TrimSpace(baseURL)), "opencode.ai") {
+		req.Header.Set("User-Agent", "vera-go/2.0 (openai-go)")
+		req.Header.Set("x-opencode-session", "vera-"+uuid.NewString()[:8])
+	}
 }
 
 // TestExternalEndpoint probes an external tool server URL via HTTP GET/HEAD.
