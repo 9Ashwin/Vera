@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import enCatalog from './locales/en.json'
-import zhCatalog from './locales/zh.json'
+import type enCatalog from './locales/en.json'
 
 export type Locale = 'zh' | 'en'
 
@@ -30,15 +29,34 @@ function flattenCatalog(obj: NestedRecord, prefix = '', out: Record<string, stri
   return out
 }
 
-const FLAT_MESSAGES: Record<Locale, Record<string, string>> = {
-  en: flattenCatalog(enCatalog as NestedRecord),
-  zh: flattenCatalog(zhCatalog as NestedRecord),
+const LOCALE_LOADERS: Record<Locale, () => Promise<{ default: NestedRecord }>> = {
+  en: () => import('./locales/en.json') as Promise<{ default: NestedRecord }>,
+  zh: () => import('./locales/zh.json') as Promise<{ default: NestedRecord }>,
+}
+
+const FLAT_MESSAGES: Partial<Record<Locale, Record<string, string>>> = {}
+const PENDING_LOADS: Partial<Record<Locale, Promise<void>>> = {}
+
+export async function ensureLocaleLoaded(locale: Locale): Promise<void> {
+  if (FLAT_MESSAGES[locale]) return
+  let inflight = PENDING_LOADS[locale]
+  if (!inflight) {
+    inflight = LOCALE_LOADERS[locale]()
+      .then((mod) => {
+        FLAT_MESSAGES[locale] = flattenCatalog(mod.default)
+      })
+      .finally(() => {
+        delete PENDING_LOADS[locale]
+      })
+    PENDING_LOADS[locale] = inflight
+  }
+  return inflight
 }
 
 export type TranslationParams = Record<string, string | number>
 
 export function translate(locale: Locale, key: MessageKey, params?: TranslationParams): string {
-  const raw = FLAT_MESSAGES[locale][key] ?? FLAT_MESSAGES.en[key] ?? key
+  const raw = FLAT_MESSAGES[locale]?.[key] ?? FLAT_MESSAGES.zh?.[key] ?? FLAT_MESSAGES.en?.[key] ?? key
   if (!params) return raw
   return raw.replace(/\{(\w+)\}/g, (_, name: string) =>
     name in params ? String(params[name]) : `{${name}}`,
@@ -59,7 +77,7 @@ const I18nContext = createContext<I18nContextValue>({
   t: (key, params) => translate('zh', key, params),
 })
 
-function detectInitialLocale(): Locale {
+export function detectInitialLocale(): Locale {
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search)
     const q = params.get('lang')
@@ -83,14 +101,26 @@ function detectInitialLocale(): Locale {
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(detectInitialLocale)
+  const [, setCatalogVersion] = useState(0)
 
   useEffect(() => {
+    let active = true
+    if (!FLAT_MESSAGES[locale]) {
+      void ensureLocaleLoaded(locale)
+        .then(() => {
+          if (active) setCatalogVersion((v) => v + 1)
+        })
+        .catch(() => {})
+    }
     if (typeof document !== 'undefined') {
       document.documentElement.lang = locale === 'en' ? 'en' : 'zh-CN'
     }
+    return () => {
+      active = false
+    }
   }, [locale])
 
-  const setLocale = useCallback((next: Locale) => {
+  const applyLocale = useCallback((next: Locale) => {
     setLocaleState(next)
     try {
       localStorage.setItem(STORAGE_KEY, next)
@@ -98,6 +128,19 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       // ignore
     }
   }, [])
+
+  const setLocale = useCallback(
+    (next: Locale) => {
+      if (FLAT_MESSAGES[next]) {
+        applyLocale(next)
+        return
+      }
+      void ensureLocaleLoaded(next)
+        .catch(() => {})
+        .finally(() => applyLocale(next))
+    },
+    [applyLocale],
+  )
 
   const toggleLocale = useCallback(() => {
     setLocale(locale === 'zh' ? 'en' : 'zh')

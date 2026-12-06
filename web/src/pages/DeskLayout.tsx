@@ -18,6 +18,7 @@ import { useI18n } from '@/i18n'
 import { useTheme } from '@/lib/theme'
 import { useDeskPreferences } from '@/lib/prefs'
 import { getVisitorPortalUrl } from '@/lib/portal'
+import type { DeskOutletContext } from '@/lib/deskContext'
 import type { OperatorLoginResponse, OperatorProfile, Principal, WorkspaceMembership } from '@/lib/types'
 import { CommandPalette, UserAvatar } from '@vera/ui'
 import { cn } from '@/components/ui'
@@ -727,14 +728,16 @@ export function DeskLayout() {
 
         <div className="min-h-0 flex-1 overflow-hidden">
           <Outlet
-            context={{
-              token,
-              operator,
-              profile,
-              openOnboarding: () => setOnboardingOpen(true),
-              openVisitorPreview: () => setVisitorPreviewOpen(true),
-              onTokenRotated: handleTokenRotated,
-            }}
+            context={
+              {
+                token,
+                operator,
+                profile,
+                openOnboarding: () => setOnboardingOpen(true),
+                openVisitorPreview: () => setVisitorPreviewOpen(true),
+                onTokenRotated: handleTokenRotated,
+              } satisfies DeskOutletContext
+            }
           />
         </div>
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import {
   ArrowRight,
   Check,
@@ -11,6 +11,12 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useI18n } from '@/i18n'
+import { useStickyBottomScroll } from '@/hooks/useStickyBottomScroll'
+import {
+  ArchivedSessionDivider,
+  LiveAssistantTurnContent,
+  ResolvedSessionDivider,
+} from '@/components/visitor/ChatTurnPrimitives'
 import type { StarterPromptItem } from '@/lib/visitorPrompts'
 import type { ArchivedConversationSegment } from '@/lib/visitorThread'
 import type {
@@ -88,48 +94,13 @@ export function VisitorMessageFeed({
 }: VisitorMessageFeedProps) {
   const { locale, t } = useI18n()
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
-  const pinnedToBottomRef = useRef(true)
-  const prevMsgCountRef = useRef(messages.length)
-  const prevSendingRef = useRef(sending)
-
-  useLayoutEffect(() => {
-    const appendedVisitor =
-      messages.length > prevMsgCountRef.current &&
-      messages[messages.length - 1]?.role === 'visitor'
-    const startedSending = sending && !prevSendingRef.current
-    if (appendedVisitor || startedSending) {
-      pinnedToBottomRef.current = true
-    }
-    prevMsgCountRef.current = messages.length
-    prevSendingRef.current = sending
-
-    if (pinnedToBottomRef.current && feedRef.current) {
-      feedRef.current.scrollTop = feedRef.current.scrollHeight
-    }
-  }, [
-    archivedSegments,
+  const { contentRef, handleScroll } = useStickyBottomScroll({
     feedRef,
-    liveCards,
-    liveSteps,
-    messages,
     sending,
-    streamingReasoning,
-    streamingText,
-    visibleApprovals,
-  ])
-
-  useEffect(() => {
-    const contentEl = contentRef.current
-    if (!contentEl || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => {
-      if (pinnedToBottomRef.current && feedRef.current) {
-        feedRef.current.scrollTop = feedRef.current.scrollHeight
-      }
-    })
-    observer.observe(contentEl)
-    return () => observer.disconnect()
-  }, [feedRef])
+    messageCount: messages.length,
+    lastMessageRole: messages[messages.length - 1]?.role,
+    scrollSignature: `${archivedSegments.length}:${messages.length}:${sending ? 1 : 0}:${streamingText.length}:${streamingReasoning.length}:${liveSteps.length}:${liveCards.length}:${visibleApprovals.length}:${conversationResolved ? 1 : 0}`,
+  })
   const hasCjk = (s?: string) => Boolean(s && /[\u4e00-\u9fff]/.test(s))
   const welcomeText =
     locale === 'en'
@@ -367,11 +338,7 @@ export function VisitorMessageFeed({
   return (
     <div
       ref={feedRef}
-      onScroll={(e) => {
-        const el = e.currentTarget
-        const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-        pinnedToBottomRef.current = distFromBottom <= 80
-      }}
+      onScroll={handleScroll}
       className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto"
     >
       <div
@@ -431,13 +398,7 @@ export function VisitorMessageFeed({
               {seg.messages.map((m, msgIdx) =>
                 renderMessage(m, msgIdx, seg.messages, true),
               )}
-              <div className="flex items-center gap-3 py-2" data-testid="archived-session-divider">
-                <div className="h-px flex-1 bg-[var(--border)]" />
-                <span className="text-[11.5px] font-medium text-[var(--muted-foreground)]">
-                  {t('visitor.sessionEndedDivider')}
-                </span>
-                <div className="h-px flex-1 bg-[var(--border)]" />
-              </div>
+              <ArchivedSessionDivider />
             </div>
           ))}
 
@@ -448,32 +409,13 @@ export function VisitorMessageFeed({
           {sending && (
             <div className="flex flex-col items-start">
               <div className="w-full min-w-0 text-[14px]">
-                {(streamingReasoning || liveSteps.length > 0) && (
-                  <WorkLogRow
-                    reasoning={streamingReasoning}
-                    toolSteps={liveSteps}
-                    defaultOpen
-                    hideInternal
-                  />
-                )}
-                {streamingText ? (
-                  <MarkdownBody content={streamingText} />
-                ) : (
-                  <span className="live-tool-shine inline-flex items-center gap-2 text-[13px]">
-                    {t('visitor.checkingStatus')}
-                  </span>
-                )}
-                {liveCards.length > 0 && (
-                  <div className="mt-3 max-w-[34rem] space-y-2">
-                    {liveCards.map((c, idx) => (
-                      <StructuredCard
-                        key={`live-${c.type ?? 'order'}-${c.order_id}-${idx}`}
-                        card={c}
-                        compact={embedMode}
-                      />
-                    ))}
-                  </div>
-                )}
+                <LiveAssistantTurnContent
+                  streamingReasoning={streamingReasoning}
+                  streamingText={streamingText}
+                  liveSteps={liveSteps}
+                  liveCards={liveCards}
+                  compact={embedMode}
+                />
               </div>
             </div>
           )}
@@ -592,30 +534,7 @@ export function VisitorMessageFeed({
 
           {/* Inline Resolved Session Divider */}
           {conversationResolved && !sending && (
-            <div className="pt-2" data-testid="resolved-session-divider">
-              <div className="flex items-center gap-3">
-                <div className="h-px flex-1 bg-[var(--border)]" />
-                <span className="flex items-center gap-2 text-[11.5px] font-medium text-[var(--muted-foreground)]">
-                  <span>{t('visitor.sessionEndedDivider')}</span>
-                  {!csatSubmitted && onOpenCsat && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        onClick={onOpenCsat}
-                        className="cursor-pointer font-medium text-[var(--primary)] transition-colors hover:underline"
-                      >
-                        {t('visitor.rateSessionLink')}
-                      </button>
-                    </>
-                  )}
-                </span>
-                <div className="h-px flex-1 bg-[var(--border)]" />
-              </div>
-              <p className="mt-1.5 text-center text-[11px] text-[var(--muted-foreground)]">
-                {t('visitor.continueAfterResolvedHint')}
-              </p>
-            </div>
+            <ResolvedSessionDivider csatSubmitted={csatSubmitted} onOpenCsat={onOpenCsat} />
           )}
         </div>
       </div>

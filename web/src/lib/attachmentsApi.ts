@@ -1,19 +1,5 @@
+import { requestJSON } from '@/lib/http'
 import type { ChatMessage, UploadedAttachment } from './types'
-
-async function postFormOrJSON<T>(url: string, init: RequestInit): Promise<T> {
-  const res = await fetch(url, init)
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`
-    try {
-      const body = (await res.json()) as { error?: { message?: string } }
-      if (body.error?.message) msg = body.error.message
-    } catch {
-      // ignore non-json error body
-    }
-    throw new Error(msg)
-  }
-  return (await res.json()) as T
-}
 
 export function uploadDeskAttachment(
   token: string,
@@ -23,7 +9,7 @@ export function uploadDeskAttachment(
   const fd = new FormData()
   fd.append('file', file)
   if (conversationId) fd.append('conversation_id', conversationId)
-  return postFormOrJSON<UploadedAttachment>('/api/v1/desk/attachments', {
+  return requestJSON<UploadedAttachment>('/api/v1/desk/attachments', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: fd,
@@ -36,7 +22,7 @@ export function replyDeskWithAttachments(
   content: string,
   attachments?: UploadedAttachment[],
 ): Promise<ChatMessage> {
-  return postFormOrJSON<ChatMessage>(`/api/v1/desk/conversations/${convId}/reply`, {
+  return requestJSON<ChatMessage>(`/api/v1/desk/conversations/${convId}/reply`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

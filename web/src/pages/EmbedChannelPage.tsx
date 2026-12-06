@@ -1,15 +1,21 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { Send, Sparkles, UserCheck } from 'lucide-react'
 import { embedPublicApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { useEmbedBridge, type EmbedSessionHandle } from '@/hooks/useEmbedBridge'
+import { useStickyBottomScroll } from '@/hooks/useStickyBottomScroll'
 import { useTurnStream } from '@/hooks/useTurnStream'
 import { appendArchivedSegment, type ArchivedConversationSegment } from '@/lib/visitorThread'
 import type { ChatMessage, EmbedChannelPublicConfig, OrderCard, RichCard } from '@/lib/types'
 import { WorkLogRow } from '@/components/ConversationTimeline'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { StructuredCard } from '@/components/StructuredCard'
+import {
+  ArchivedSessionDivider,
+  LiveAssistantTurnContent,
+  ResolvedSessionDivider,
+} from '@/components/visitor/ChatTurnPrimitives'
 import { cn } from '@/components/ui'
 
 export function EmbedChannelPage() {
@@ -47,7 +53,6 @@ export function EmbedChannelPage() {
 
   const hostContextRef = useRef<Record<string, unknown>>({})
   const pendingQueryRef = useRef<string | null>(null)
-  const endRef = useRef<HTMLDivElement>(null)
   const bootstrappedRef = useRef(false)
 
   const sendMessageRef = useRef<(overrideText?: string, card?: OrderCard) => Promise<void>>(async () => {})
@@ -87,9 +92,12 @@ export function EmbedChannelPage() {
     },
   )
 
-  useLayoutEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'auto' })
-  }, [messages, streamingText, streamingReasoning, liveSteps, liveCards, sending])
+  const { scrollRef, contentRef, handleScroll } = useStickyBottomScroll({
+    sending,
+    messageCount: messages.length,
+    lastMessageRole: messages[messages.length - 1]?.role,
+    scrollSignature: `${archivedSegments.length}:${messages.length}:${sending ? 1 : 0}:${streamingText.length}:${streamingReasoning.length}:${liveSteps.length}:${liveCards.length}:${sessionResolved ? 1 : 0}`,
+  })
 
   const createFreshSession = useCallback(
     async (tok: string, cfg: EmbedChannelPublicConfig | null) => {
@@ -422,98 +430,65 @@ export function EmbedChannelPage() {
       </header>
 
       {/* Message Canvas */}
-      <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-4">
-        {archivedSegments.length === 0 && messages.length === 0 && config?.welcome_message && (
-          <div className="space-y-2.5">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--foreground)]">
-              <MarkdownBody content={config.welcome_message} />
-            </div>
-            {config.quick_prompts.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {config.quick_prompts.slice(0, 3).map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    onClick={() => void handleSend(prompt)}
-                    className="cursor-pointer rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11.5px] text-[var(--foreground)] transition-colors hover:border-[var(--primary)]/40 hover:text-[var(--primary)]"
-                  >
-                    {prompt}
-                  </button>
-                ))}
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto px-3.5 py-4"
+      >
+        <div ref={contentRef} className="space-y-3">
+          {archivedSegments.length === 0 && messages.length === 0 && config?.welcome_message && (
+            <div className="space-y-2.5">
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5 text-[13px] leading-relaxed text-[var(--foreground)]">
+                <MarkdownBody content={config.welcome_message} />
               </div>
-            )}
-          </div>
-        )}
-
-        {archivedSegments.map((seg) => (
-          <div key={seg.id} className="space-y-3">
-            {seg.messages.map((msg) => renderEmbedMessage(msg, true))}
-            <div className="flex items-center gap-2.5 py-1" data-testid="archived-session-divider">
-              <div className="h-px flex-1 bg-[var(--border)]" />
-              <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-                {t('visitor.sessionEndedDivider')}
-              </span>
-              <div className="h-px flex-1 bg-[var(--border)]" />
-            </div>
-          </div>
-        ))}
-
-        {messages.map((msg) => renderEmbedMessage(msg, false))}
-
-        {sending && (
-          <div className="flex flex-col items-start">
-            <div className="max-w-[88%] rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-[13px] leading-relaxed text-[var(--foreground)]">
-              {(streamingReasoning || liveSteps.length > 0) && (
-                <WorkLogRow
-                  reasoning={streamingReasoning}
-                  toolSteps={liveSteps}
-                  defaultOpen
-                  hideInternal
-                />
-              )}
-              {streamingText ? (
-                <MarkdownBody content={streamingText} />
-              ) : (
-                <span className="live-tool-shine inline-flex items-center gap-2 text-[12.5px]">
-                  {t('visitor.checkingStatus')}
-                </span>
-              )}
-              {liveCards.length > 0 && (
-                <div className="mt-2.5 space-y-2">
-                  {liveCards.map((c, idx) => (
-                    <StructuredCard
-                      key={`live-${c.type ?? 'order'}-${c.order_id}-${idx}`}
-                      card={c}
-                      compact
-                    />
+              {config.quick_prompts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {config.quick_prompts.slice(0, 3).map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      onClick={() => void handleSend(prompt)}
+                      className="cursor-pointer rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[11.5px] text-[var(--foreground)] transition-colors hover:border-[var(--primary)]/40 hover:text-[var(--primary)]"
+                    >
+                      {prompt}
+                    </button>
                   ))}
                 </div>
               )}
             </div>
-          </div>
-        )}
+          )}
 
-        {sessionResolved && !sending && (
-          <div className="pt-1" data-testid="resolved-session-divider">
-            <div className="flex items-center gap-2.5">
-              <div className="h-px flex-1 bg-[var(--border)]" />
-              <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-                {t('visitor.sessionEndedDivider')}
-              </span>
-              <div className="h-px flex-1 bg-[var(--border)]" />
+          {archivedSegments.map((seg) => (
+            <div key={seg.id} className="space-y-3">
+              {seg.messages.map((msg) => renderEmbedMessage(msg, true))}
+              <ArchivedSessionDivider compact />
             </div>
-            <p className="mt-1 text-center text-[10.5px] text-[var(--muted-foreground)]">
-              {t('visitor.continueAfterResolvedHint')}
-            </p>
-          </div>
-        )}
+          ))}
 
-        {notice && (
-          <div className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning-surface)] px-3 py-2 text-[11.5px] text-[var(--warning-foreground)]">
-            {notice}
-          </div>
-        )}
-        <div ref={endRef} />
+          {messages.map((msg) => renderEmbedMessage(msg, false))}
+
+          {sending && (
+            <div className="flex flex-col items-start">
+              <div className="max-w-[88%] rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-[13px] leading-relaxed text-[var(--foreground)]">
+                <LiveAssistantTurnContent
+                  streamingReasoning={streamingReasoning}
+                  streamingText={streamingText}
+                  liveSteps={liveSteps}
+                  liveCards={liveCards}
+                  compact
+                />
+              </div>
+            </div>
+          )}
+
+          {sessionResolved && !sending && <ResolvedSessionDivider compact />}
+
+          {notice && (
+            <div className="rounded-xl border border-[var(--warning)]/30 bg-[var(--warning-surface)] px-3 py-2 text-[11.5px] text-[var(--warning-foreground)]">
+              {notice}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Composer */}

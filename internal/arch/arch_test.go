@@ -580,12 +580,8 @@ func TestFileLineBudgets(t *testing.T) {
 		"internal/evalstudio/rsi.go":              938,
 	}
 
-	// Ratchet-only legacy Web TS/TSX files (zero exemption for decomposed pages).
-	legacyWebLineBudgets := map[string]int{
-		"web/src/lib/api.ts":                  1529,
-		"web/src/lib/types.ts":                1359,
-		"web/src/pages/DeskKnowledgePage.tsx": 1163,
-	}
+	// All Web TS/TSX files are strictly bounded by defaultMaxWebLines (800 lines).
+	legacyWebLineBudgets := map[string]int{}
 
 	root := repoRoot(t)
 

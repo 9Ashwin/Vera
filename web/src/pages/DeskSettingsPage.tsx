@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Activity,
   ArrowUpRight,
@@ -21,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useDeskContext } from '@/lib/deskContext'
 import { AgentProfilesPanel } from '@/components/AgentProfilesPanel'
 import { TeamMembersPanel } from '@/components/TeamMembersPanel'
 import { SecurityAuditPanel } from '@/components/SecurityAuditPanel'
@@ -44,8 +45,6 @@ import type {
   AutomationRule,
   ChannelRecord,
   MCPServerConfig,
-  OperatorLoginResponse,
-  Principal,
   SkillGroup,
   WorkspaceSettings,
 } from '@/lib/types'
@@ -62,13 +61,7 @@ type SettingsTab =
   | 'developer'
 
 export function DeskSettingsPage() {
-  const { token, operator, openOnboarding, openVisitorPreview, onTokenRotated } = useOutletContext<{
-    token: string
-    operator: Principal | null
-    openOnboarding?: () => void
-    openVisitorPreview?: () => void
-    onTokenRotated?: (pair: OperatorLoginResponse) => void
-  }>()
+  const { token, operator, openOnboarding, openVisitorPreview, onTokenRotated } = useDeskContext()
   const [searchParams, setSearchParams] = useSearchParams()
   const { locale, setLocale, t } = useI18n()
   const { prefs, updatePref } = useDeskPreferences()

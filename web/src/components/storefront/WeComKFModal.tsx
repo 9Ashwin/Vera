@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import QRCode from 'qrcode'
 import { Check, Copy, ExternalLink, MessageCircle, X } from 'lucide-react'
 import { useI18n } from '@/i18n'
 
@@ -18,11 +17,15 @@ export function WeComKFModal({ open, wecomKfUrl, contextText, onClose }: WeComKF
   useEffect(() => {
     if (!open || !wecomKfUrl) return
     let active = true
-    QRCode.toDataURL(wecomKfUrl, {
-      width: 240,
-      margin: 1,
-      color: { dark: '#18181b', light: '#ffffff' },
-    })
+    void import('qrcode')
+      .then((mod) => {
+        const qr = mod.default ?? mod
+        return qr.toDataURL(wecomKfUrl, {
+          width: 240,
+          margin: 1,
+          color: { dark: '#18181b', light: '#ffffff' },
+        })
+      })
       .then((dataUrl) => {
         if (active) setQrState({ url: wecomKfUrl, dataUrl })
       })

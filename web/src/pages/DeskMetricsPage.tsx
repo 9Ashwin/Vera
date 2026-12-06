@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useOutletContext } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import {
   Activity,
   BookPlus,
@@ -17,6 +17,7 @@ import {
   ThumbsUp,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
 import { formatAuditActionLabel, formatExecutionStatus, formatQARiskFlagLabel } from '@/lib/labels'
 import type {
@@ -24,19 +25,13 @@ import type {
   FallbackRule,
   FeedbackRow,
   MetricsResponse,
-  Principal,
   QAReport,
   QASummary,
 } from '@/lib/types'
 import { cn, formatTime } from '@/components/ui'
 
-interface DeskContext {
-  token: string
-  operator: Principal | null
-}
-
 export function DeskMetricsPage() {
-  const { token, operator } = useOutletContext<DeskContext>()
+  const { token, operator } = useDeskContext()
   const navigate = useNavigate()
   const { locale, t } = useI18n()
   const [tab, setTab] = useState<'overview' | 'qa'>('overview')

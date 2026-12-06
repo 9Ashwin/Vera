@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { RefreshCw, ShieldAlert } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
 import { RuntimeAdkTab } from '@/components/runtime/RuntimeAdkTab'
 import { RuntimeModelsTab } from '@/components/runtime/RuntimeModelsTab'
@@ -11,7 +12,6 @@ import type {
   ADKAppInfoResponse,
   ChannelOutboxItem,
   ModelCatalogResponse,
-  Principal,
 } from '@/lib/types'
 import {
   Button,
@@ -22,11 +22,6 @@ import {
 } from '@vera/ui'
 import { cn } from '@/components/ui'
 
-interface DeskContext {
-  token: string
-  operator: Principal | null
-}
-
 type RuntimeTab = 'models' | 'outbox' | 'adk'
 
 function parseRuntimeTab(raw: string | null): RuntimeTab {
@@ -35,7 +30,7 @@ function parseRuntimeTab(raw: string | null): RuntimeTab {
 }
 
 export function DeskRuntimePage() {
-  const { token, operator } = useOutletContext<DeskContext>()
+  const { token, operator } = useDeskContext()
   const { t } = useI18n()
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab = parseRuntimeTab(searchParams.get('tab'))

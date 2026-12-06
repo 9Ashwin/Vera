@@ -1,29 +1,65 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { I18nProvider, useI18n } from '@/i18n'
 import { ThemeProvider } from '@/lib/theme'
-import { VisitorChatPage } from '@/pages/VisitorChatPage'
-import { EmbedChannelPage } from '@/pages/EmbedChannelPage'
-import { DeskLoginPage } from '@/pages/DeskLoginPage'
-import { DeskInvitePage } from '@/pages/DeskInvitePage'
-import { DeskLayout } from '@/pages/DeskLayout'
-import { DeskWorkbenchPage } from '@/pages/DeskWorkbenchPage'
-import { DeskApprovalsPage } from '@/pages/DeskApprovalsPage'
-import { DeskTicketsPage } from '@/pages/DeskTicketsPage'
-import { DeskKnowledgePage } from '@/pages/DeskKnowledgePage'
-import { DeskEvalsPage } from '@/pages/DeskEvalsPage'
-import { DeskMetricsPage } from '@/pages/DeskMetricsPage'
-import { DeskRuntimePage } from '@/pages/DeskRuntimePage'
-import { DeskSettingsPage } from '@/pages/DeskSettingsPage'
 
-export const APP_MODE = (import.meta.env.VITE_APP_MODE as 'visitor' | 'desk' | 'all' | undefined) ?? 'all'
+const visitorPages =
+  import.meta.env.VITE_APP_MODE !== 'desk'
+    ? {
+        VisitorChatPage: lazy(() =>
+          import('@/pages/VisitorChatPage').then((m) => ({ default: m.VisitorChatPage })),
+        ),
+        EmbedChannelPage: lazy(() =>
+          import('@/pages/EmbedChannelPage').then((m) => ({ default: m.EmbedChannelPage })),
+        ),
+      }
+    : null
+
+const deskPages =
+  import.meta.env.VITE_APP_MODE !== 'visitor'
+    ? {
+        DeskLoginPage: lazy(() =>
+          import('@/pages/DeskLoginPage').then((m) => ({ default: m.DeskLoginPage })),
+        ),
+        DeskInvitePage: lazy(() =>
+          import('@/pages/DeskInvitePage').then((m) => ({ default: m.DeskInvitePage })),
+        ),
+        DeskLayout: lazy(() =>
+          import('@/pages/DeskLayout').then((m) => ({ default: m.DeskLayout })),
+        ),
+        DeskWorkbenchPage: lazy(() =>
+          import('@/pages/DeskWorkbenchPage').then((m) => ({ default: m.DeskWorkbenchPage })),
+        ),
+        DeskApprovalsPage: lazy(() =>
+          import('@/pages/DeskApprovalsPage').then((m) => ({ default: m.DeskApprovalsPage })),
+        ),
+        DeskTicketsPage: lazy(() =>
+          import('@/pages/DeskTicketsPage').then((m) => ({ default: m.DeskTicketsPage })),
+        ),
+        DeskKnowledgePage: lazy(() =>
+          import('@/pages/DeskKnowledgePage').then((m) => ({ default: m.DeskKnowledgePage })),
+        ),
+        DeskEvalsPage: lazy(() =>
+          import('@/pages/DeskEvalsPage').then((m) => ({ default: m.DeskEvalsPage })),
+        ),
+        DeskMetricsPage: lazy(() =>
+          import('@/pages/DeskMetricsPage').then((m) => ({ default: m.DeskMetricsPage })),
+        ),
+        DeskRuntimePage: lazy(() =>
+          import('@/pages/DeskRuntimePage').then((m) => ({ default: m.DeskRuntimePage })),
+        ),
+        DeskSettingsPage: lazy(() =>
+          import('@/pages/DeskSettingsPage').then((m) => ({ default: m.DeskSettingsPage })),
+        ),
+      }
+    : null
 
 function TitleSync() {
   const { locale } = useI18n()
   useEffect(() => {
-    if (APP_MODE === 'visitor') {
+    if (import.meta.env.VITE_APP_MODE === 'visitor') {
       document.title = locale === 'en' ? 'Vera · Customer Support' : 'Vera · 智能客服中心'
-    } else if (APP_MODE === 'desk') {
+    } else if (import.meta.env.VITE_APP_MODE === 'desk') {
       document.title = locale === 'en' ? 'Vera · Operator Desk' : 'Vera · 坐席运营工作台'
     } else {
       document.title = locale === 'en' ? 'Vera · AI Support Platform' : 'Vera · 智能客服系统'
@@ -32,59 +68,63 @@ function TitleSync() {
   return null
 }
 
+const routeFallback = <div className="min-h-screen bg-[var(--background)]" />
+
 export function App() {
   const routes =
-    APP_MODE === 'visitor' ? (
+    import.meta.env.VITE_APP_MODE === 'visitor' && visitorPages ? (
       <Routes>
-        <Route path="/" element={<VisitorChatPage />} />
-        <Route path="/chat" element={<VisitorChatPage />} />
-        <Route path="/embed/:channelId" element={<EmbedChannelPage />} />
-        <Route path="/embed" element={<VisitorChatPage embedMode />} />
+        <Route path="/" element={<visitorPages.VisitorChatPage />} />
+        <Route path="/chat" element={<visitorPages.VisitorChatPage />} />
+        <Route path="/embed/:channelId" element={<visitorPages.EmbedChannelPage />} />
+        <Route path="/embed" element={<visitorPages.VisitorChatPage embedMode />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    ) : APP_MODE === 'desk' ? (
+    ) : import.meta.env.VITE_APP_MODE === 'desk' && deskPages ? (
       <Routes>
-        <Route path="/desk/login" element={<DeskLoginPage />} />
-        <Route path="/desk/invite" element={<DeskInvitePage />} />
-        <Route path="/desk" element={<DeskLayout />}>
-          <Route index element={<DeskWorkbenchPage />} />
-          <Route path="tickets" element={<DeskTicketsPage />} />
-          <Route path="approvals" element={<DeskApprovalsPage />} />
-          <Route path="knowledge" element={<DeskKnowledgePage />} />
-          <Route path="evals" element={<DeskEvalsPage />} />
-          <Route path="metrics" element={<DeskMetricsPage />} />
-          <Route path="runtime" element={<DeskRuntimePage />} />
-          <Route path="settings" element={<DeskSettingsPage />} />
+        <Route path="/desk/login" element={<deskPages.DeskLoginPage />} />
+        <Route path="/desk/invite" element={<deskPages.DeskInvitePage />} />
+        <Route path="/desk" element={<deskPages.DeskLayout />}>
+          <Route index element={<deskPages.DeskWorkbenchPage />} />
+          <Route path="tickets" element={<deskPages.DeskTicketsPage />} />
+          <Route path="approvals" element={<deskPages.DeskApprovalsPage />} />
+          <Route path="knowledge" element={<deskPages.DeskKnowledgePage />} />
+          <Route path="evals" element={<deskPages.DeskEvalsPage />} />
+          <Route path="metrics" element={<deskPages.DeskMetricsPage />} />
+          <Route path="runtime" element={<deskPages.DeskRuntimePage />} />
+          <Route path="settings" element={<deskPages.DeskSettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/desk" replace />} />
       </Routes>
-    ) : (
+    ) : visitorPages && deskPages ? (
       <Routes>
-        <Route path="/" element={<VisitorChatPage />} />
-        <Route path="/chat" element={<VisitorChatPage />} />
-        <Route path="/embed/:channelId" element={<EmbedChannelPage />} />
-        <Route path="/embed" element={<VisitorChatPage embedMode />} />
-        <Route path="/desk/login" element={<DeskLoginPage />} />
-        <Route path="/desk/invite" element={<DeskInvitePage />} />
-        <Route path="/desk" element={<DeskLayout />}>
-          <Route index element={<DeskWorkbenchPage />} />
-          <Route path="tickets" element={<DeskTicketsPage />} />
-          <Route path="approvals" element={<DeskApprovalsPage />} />
-          <Route path="knowledge" element={<DeskKnowledgePage />} />
-          <Route path="evals" element={<DeskEvalsPage />} />
-          <Route path="metrics" element={<DeskMetricsPage />} />
-          <Route path="runtime" element={<DeskRuntimePage />} />
-          <Route path="settings" element={<DeskSettingsPage />} />
+        <Route path="/" element={<visitorPages.VisitorChatPage />} />
+        <Route path="/chat" element={<visitorPages.VisitorChatPage />} />
+        <Route path="/embed/:channelId" element={<visitorPages.EmbedChannelPage />} />
+        <Route path="/embed" element={<visitorPages.VisitorChatPage embedMode />} />
+        <Route path="/desk/login" element={<deskPages.DeskLoginPage />} />
+        <Route path="/desk/invite" element={<deskPages.DeskInvitePage />} />
+        <Route path="/desk" element={<deskPages.DeskLayout />}>
+          <Route index element={<deskPages.DeskWorkbenchPage />} />
+          <Route path="tickets" element={<deskPages.DeskTicketsPage />} />
+          <Route path="approvals" element={<deskPages.DeskApprovalsPage />} />
+          <Route path="knowledge" element={<deskPages.DeskKnowledgePage />} />
+          <Route path="evals" element={<deskPages.DeskEvalsPage />} />
+          <Route path="metrics" element={<deskPages.DeskMetricsPage />} />
+          <Route path="runtime" element={<deskPages.DeskRuntimePage />} />
+          <Route path="settings" element={<deskPages.DeskSettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    )
+    ) : null
 
   return (
     <ThemeProvider>
       <I18nProvider>
         <TitleSync />
-        <BrowserRouter>{routes}</BrowserRouter>
+        <BrowserRouter>
+          <Suspense fallback={routeFallback}>{routes}</Suspense>
+        </BrowserRouter>
       </I18nProvider>
     </ThemeProvider>
   )

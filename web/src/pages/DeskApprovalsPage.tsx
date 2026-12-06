@@ -1,19 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
 import { Check, RotateCcw, X } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
 import { formatExecutionStatus, formatToolLabel } from '@/lib/labels'
-import type { ApprovalRecord, Principal } from '@/lib/types'
+import type { ApprovalRecord } from '@/lib/types'
 import { cn, formatTime } from '@/components/ui'
 
-interface DeskContext {
-  token: string
-  operator: Principal | null
-}
-
 export function DeskApprovalsPage() {
-  const { token } = useOutletContext<DeskContext>()
+  const { token } = useDeskContext()
   const { locale, t } = useI18n()
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
   const [statusFilter, setStatusFilter] = useState<string>('pending')

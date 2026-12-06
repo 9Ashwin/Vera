@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
@@ -14,9 +13,9 @@ import {
   X,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
 import type {
-  Principal,
   TicketEvent,
   TicketRecord,
   TicketStats,
@@ -24,13 +23,8 @@ import type {
 } from '@/lib/types'
 import { cn, formatTime } from '@/components/ui'
 
-interface DeskContext {
-  token: string
-  operator: Principal | null
-}
-
 export function DeskTicketsPage() {
-  const { token } = useOutletContext<DeskContext>()
+  const { token } = useDeskContext()
   const { locale, t } = useI18n()
   const [statusFilter, setStatusFilter] = useState('')
   const [onlyMine, setOnlyMine] = useState(false)

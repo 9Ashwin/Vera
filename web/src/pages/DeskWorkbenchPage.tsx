@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { deskApi } from '@/lib/api'
+import { useDeskContext } from '@/lib/deskContext'
 import { replyDeskWithAttachments, uploadDeskAttachment } from '@/lib/attachmentsApi'
 import { revokePendingLocalImages } from '@/lib/imageFiles'
 import { usePendingLocalImages } from '@/hooks/usePendingLocalImages'
@@ -18,8 +19,6 @@ import type {
   Conversation,
   CRMProfileResponse,
   HandoffPackage,
-  OperatorProfile,
-  Principal,
   ToolExecutionRecord,
   UploadedAttachment,
   VisitorInsightsBundle,
@@ -36,14 +35,8 @@ import { WorkbenchHeader } from '@/components/workbench/WorkbenchHeader'
 import { WorkbenchQueueSidebar } from '@/components/workbench/WorkbenchQueueSidebar'
 import { WorkbenchTimeline } from '@/components/workbench/WorkbenchTimeline'
 
-interface DeskContext {
-  token: string
-  operator: Principal | null
-  profile?: OperatorProfile | null
-}
-
 export function DeskWorkbenchPage() {
-  const { token, profile } = useOutletContext<DeskContext>()
+  const { token, profile } = useDeskContext()
   const { locale, t } = useI18n()
   const { prefs } = useDeskPreferences()
   const [searchParams] = useSearchParams()

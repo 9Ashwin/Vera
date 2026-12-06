@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { BellRing, Send } from 'lucide-react'
 import { useI18n } from '@/i18n'
+import { requestJSON } from '@/lib/http'
 
 interface FeishuApprovalNotifyFieldsProps {
   channelId: string
@@ -35,21 +36,10 @@ export function FeishuApprovalNotifyFields({
       const saved = await onSaveBeforeTest()
       if (!saved) return
 
-      const res = await fetch(`/api/v1/desk/channels/${channelId}/test-approval-notify`, {
+      await requestJSON(`/api/v1/desk/channels/${channelId}/test-approval-notify`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       })
-      if (!res.ok) {
-        let msg = `${t('settings.chApprovalTestFailed')} (HTTP ${res.status})`
-        try {
-          const body = (await res.json()) as { error?: { message?: string } }
-          if (body.error?.message) msg = body.error.message
-        } catch {
-          // ignore non-json error response
-        }
-        onError(msg)
-        return
-      }
       onNotice(t('settings.chApprovalTestSuccess'))
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : t('settings.chApprovalTestFailed'))

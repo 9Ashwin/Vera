@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useOutletContext, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useDeskContext } from '@/lib/deskContext'
 import { useI18n, type MessageKey } from '@/i18n'
 import { formatEvalSplitLabel, formatToolList } from '@/lib/labels'
 import type {
@@ -20,7 +21,6 @@ import type {
   EvalCaseResult,
   EvalDataset,
   EvalRun,
-  Principal,
 } from '@/lib/types'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { cn, formatTime } from '@/components/ui'
@@ -28,11 +28,6 @@ import { EvalRsiPanel } from '@/components/evals/EvalRsiPanel'
 import { EvalReplayPanel } from '@/components/evals/EvalReplayPanel'
 import { EvalComparePanel } from '@/components/evals/EvalComparePanel'
 import { AddEvalCaseModal, RunEvalModal } from '@/components/evals/EvalModals'
-
-interface DeskContext {
-  token: string
-  operator: Principal | null
-}
 
 const CATEGORY_TONE: Record<string, { key: MessageKey; tone: string }> = {
   policy_rag: { key: 'evals.catPolicyRag', tone: 'bg-[var(--primary)]/10 text-[var(--primary)]' },
@@ -51,7 +46,7 @@ const DECISION_STYLE: Record<string, string> = {
 }
 
 export function DeskEvalsPage() {
-  const { token } = useOutletContext<DeskContext>()
+  const { token } = useDeskContext()
   const { locale, t } = useI18n()
   const [searchParams] = useSearchParams()
   const queryReplayId = searchParams.get('replay') || ''

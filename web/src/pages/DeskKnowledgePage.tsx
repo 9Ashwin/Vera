@@ -1,22 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useOutletContext } from 'react-router-dom'
-import {
-  BookOpen,
-  Eye,
-  FilePlus2,
-  Globe,
-  Pencil,
-  RotateCcw,
-  Save,
-  Search,
-  Trash2,
-  Upload,
-} from 'lucide-react'
+import { FilePlus2, Globe, Search, Upload } from 'lucide-react'
 import { deskApi } from '@/lib/api'
+import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
-import { ModalDialog } from '@vera/ui'
 import { WorkspaceSkillsPanel } from '@/components/WorkspaceSkillsPanel'
-import { KnowledgeGovernanceFields } from '@/components/knowledge/KnowledgeGovernanceFields'
+import { KnowledgeDocEditor, KnowledgeImportURLModal } from '@/components/knowledge/KnowledgeDocEditor'
+import { KnowledgeDocViewer } from '@/components/knowledge/KnowledgeDocViewer'
 import { KnowledgeMiningPanel } from '@/components/knowledge/KnowledgeMiningPanel'
 import { KnowledgeSearchPanel } from '@/components/knowledge/KnowledgeSearchPanel'
 import { formatTagList, normalizeDocKind, parseTagList, type KnowledgeDocKind } from '@/lib/knowledgeGovernance'
@@ -25,14 +14,12 @@ import type {
   KnowledgeDoc,
   KnowledgeMiningItem,
   KnowledgeRevision,
-  Principal,
   WorkspaceSkill,
 } from '@/lib/types'
-import { MarkdownBody } from '@/components/MarkdownMessage'
 import { cn, formatTime } from '@/components/ui'
 
 export function DeskKnowledgePage() {
-  const { token, operator } = useOutletContext<{ token: string; operator: Principal | null }>()
+  const { token, operator } = useDeskContext()
   const { t } = useI18n()
   const isAdmin = operator?.role === 'admin' || operator?.role === 'owner'
 
@@ -49,10 +36,6 @@ export function DeskKnowledgePage() {
   const [docs, setDocs] = useState<KnowledgeDoc[]>([])
   const [miningItems, setMiningItems] = useState<KnowledgeMiningItem[]>([])
   const [urlModalOpen, setUrlModalOpen] = useState(false)
-  const [importUrl, setImportUrl] = useState('')
-  const [importUrlTitle, setImportUrlTitle] = useState('')
-  const [importUrlCat, setImportUrlCat] = useState('')
-  const [importingUrl, setImportingUrl] = useState(false)
   const [workspaceSkills, setWorkspaceSkills] = useState<WorkspaceSkill[]>([])
   const [activeCategory, setActiveCategory] = useState('__all__')
   const [activeDocKind, setActiveDocKind] = useState<'all' | KnowledgeDocKind>('all')
@@ -60,7 +43,6 @@ export function DeskKnowledgePage() {
   const [activeDocId, setActiveDocId] = useState<string>('')
   const [editorMode, setEditorMode] = useState<'view' | 'edit' | 'create'>('view')
   const [viewSubTab, setViewSubTab] = useState<'article' | 'chunks' | 'revisions'>('article')
-  const [splitPreview, setSplitPreview] = useState(true)
 
   // Editor fields
   const [editTitle, setEditTitle] = useState('')
@@ -81,8 +63,6 @@ export function DeskKnowledgePage() {
 
   // Chunks & Revisions
   const [chunks, setChunks] = useState<KnowledgeChunk[]>([])
-  const [editingChunkId, setEditingChunkId] = useState<string | null>(null)
-  const [editingChunkText, setEditingChunkText] = useState('')
   const [revisions, setRevisions] = useState<KnowledgeRevision[]>([])
 
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -227,10 +207,9 @@ export function DeskKnowledgePage() {
     }
   }
 
-  const handleSaveChunk = async (chunkId: string) => {
-    if (!token || !editingChunkText.trim()) return
-    await deskApi.updateKnowledgeChunk(token, chunkId, editingChunkText)
-    setEditingChunkId(null)
+  const handleSaveChunk = async (chunkId: string, content: string) => {
+    if (!token || !content.trim()) return
+    await deskApi.updateKnowledgeChunk(token, chunkId, content)
     await loadDocExtras()
     setNotice(t('knowledge.chunkSaved'))
   }
@@ -256,23 +235,6 @@ export function DeskKnowledgePage() {
       await refresh()
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : t('knowledge.saveFailed'))
-    }
-  }
-
-  const fileTypeLabel = (ft?: string): string => {
-    switch (ft) {
-      case 'pdf':
-        return 'PDF'
-      case 'docx':
-        return 'Word'
-      case 'xlsx':
-        return 'Excel'
-      case 'csv':
-        return 'CSV'
-      case 'text':
-        return t('knowledge.fileText')
-      default:
-        return t('knowledge.fileDoc')
     }
   }
 
@@ -520,404 +482,49 @@ export function DeskKnowledgePage() {
           {/* Right Open Editorial Canvas */}
           <section className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--card)]">
             {editorMode === 'create' || editorMode === 'edit' ? (
-              <form onSubmit={(e) => void handleSave(e)} className="flex min-h-0 flex-1 flex-col">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--card)] px-5 py-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[var(--foreground)]">
-                    <Pencil className="h-3.5 w-3.5 text-[var(--primary)]" />
-                    {editorMode === 'create' ? t('knowledge.newDoc') : `${t('knowledge.edit')}: ${activeDoc?.title ?? ''}`}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSplitPreview((v) => !v)}
-                      className={cn(
-                        'inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors',
-                        splitPreview
-                          ? 'border-[var(--primary)]/25 bg-[var(--primary)]/10 text-[var(--primary)]'
-                          : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:bg-[var(--secondary)]',
-                      )}
-                    >
-                      <Eye className="h-3.5 w-3.5" />
-                      {t('knowledge.splitPreview')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditorMode('view')}
-                      className="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)]"
-                    >
-                      {t('knowledge.cancel')}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving || !editTitle.trim() || !editContent.trim()}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-1 text-xs font-medium text-white transition-colors hover:brightness-105 disabled:opacity-40"
-                    >
-                      <Save className="h-3.5 w-3.5" />
-                      {saving ? t('knowledge.saving') : t('knowledge.saveDoc')}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-12 gap-3 border-b border-[var(--border)] bg-[var(--card)] px-5 py-3">
-                  <div className="col-span-6">
-                    <label className="mb-1 block text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {t('knowledge.titleLabel')}
-                    </label>
-                    <input
-                      required
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-sm text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
-                    />
-                  </div>
-                  <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {t('knowledge.categoryLabel')}
-                    </label>
-                    <select
-                      value={editCategory}
-                      onChange={(e) => setEditCategory(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
-                    >
-                      {categoryOptions
-                        .filter((c) => c.id !== '__all__')
-                        .map((c) => (
-                          <option key={c.id} value={c.label}>
-                            {c.label}
-                          </option>
-                        ))}
-                    </select>
-                  </div>
-                  <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {t('knowledge.slugLabel')}
-                    </label>
-                    <input
-                      value={editSlug}
-                      readOnly={editorMode === 'edit'}
-                      onChange={(e) => setEditSlug(e.target.value)}
-                      className={cn(
-                        'w-full rounded-xl border border-[var(--border)] px-3 py-1.5 font-mono text-xs focus:border-[var(--ring)] focus:outline-none',
-                        editorMode === 'edit' ? 'bg-[var(--accent)] text-[var(--muted-foreground)]' : 'bg-[var(--secondary)] text-[var(--foreground)] focus:bg-[var(--card)]',
-                      )}
-                    />
-                  </div>
-                  <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {t('knowledge.docKindLabel')}
-                    </label>
-                    <select
-                      value={editDocKind}
-                      onChange={(e) => setEditDocKind(normalizeDocKind(e.target.value))}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
-                    >
-                      <option value="rule">{t('knowledge.kindRule')}</option>
-                      <option value="document">{t('knowledge.kindDocument')}</option>
-                      <option value="faq">{t('knowledge.kindFaq')}</option>
-                    </select>
-                  </div>
-                  <div className="col-span-3">
-                    <label className="mb-1 block text-[11px] font-medium text-[var(--muted-foreground)]">
-                      {t('knowledge.expiresAtLabel')}
-                    </label>
-                    <input
-                      type="date"
-                      value={editExpiresAt}
-                      onChange={(e) => setEditExpiresAt(e.target.value)}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
-                    />
-                  </div>
-                  {editDocKind === 'faq' && (
-                    <div className="col-span-6">
-                      <label className="mb-1 block text-[11px] font-medium text-[var(--muted-foreground)]">
-                        {t('knowledge.similarQuestionsLabel')}
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={editSimilarQuestions}
-                        onChange={(e) => setEditSimilarQuestions(e.target.value)}
-                        placeholder={t('knowledge.similarQuestionsPlaceholder')}
-                        className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:bg-[var(--card)] focus:outline-none"
-                      />
-                    </div>
-                  )}
-                  <KnowledgeGovernanceFields
-                    entityAliases={editEntityAliases}
-                    onChangeEntityAliases={setEditEntityAliases}
-                    applicableScope={editApplicableScope}
-                    onChangeApplicableScope={setEditApplicableScope}
-                    ownerName={editOwnerName}
-                    onChangeOwnerName={setEditOwnerName}
-                    linkedTools={editLinkedTools}
-                    onChangeLinkedTools={setEditLinkedTools}
-                    versionNo={activeDoc?.version_no}
-                    isEditingExisting={editorMode === 'edit'}
-                  />
-                </div>
-
-                <div
-                  className={cn(
-                    'grid min-h-0 flex-1 overflow-hidden',
-                    splitPreview ? 'grid-cols-2 divide-x divide-[var(--border)]/80' : 'grid-cols-1',
-                  )}
-                >
-                  <textarea
-                    required
-                    value={editContent}
-                    onChange={(e) => setEditContent(e.target.value)}
-                    placeholder="# Policy Title"
-                    className="h-full w-full resize-none bg-[var(--card)] p-5 font-mono text-xs leading-relaxed text-[var(--foreground)] focus:outline-none"
-                  />
-                  {splitPreview && (
-                    <div className="h-full overflow-y-auto bg-[#F8F8FA] p-5">
-                      <div className="mb-2 text-[11px] font-medium text-[var(--muted-foreground)]">{t('knowledge.splitPreview')}</div>
-                      <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-2xs">
-                        {editContent.trim() ? (
-                          <MarkdownBody content={editContent} />
-                        ) : (
-                          <p className="text-xs text-[var(--muted-foreground)]">{t('knowledge.contentLabel')}</p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </form>
-            ) : activeDoc ? (
-              <div className="flex-1 overflow-y-auto bg-[var(--card)]">
-                <div className="mx-auto max-w-[740px] px-10 py-8">
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
-                        {activeDoc.doc_kind === 'rule' && (
-                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
-                            {t('knowledge.kindRule')}
-                          </span>
-                        )}
-                        {activeDoc.doc_kind === 'faq' && (
-                          <span className="rounded bg-[var(--primary)] px-1.5 py-0.5 text-[10px] font-medium text-white">
-                            FAQ
-                          </span>
-                        )}
-                        <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--foreground)] tabular-nums">
-                          v{activeDoc.version_no ?? 1}
-                        </span>
-                        {activeDoc.owner_name && (
-                          <>
-                            <span>{t('knowledge.ownerBadge', { owner: activeDoc.owner_name })}</span>
-                            <span>·</span>
-                          </>
-                        )}
-                        <span>{activeDoc.category || t('knowledge.catGeneral')}</span>
-                        <span>·</span>
-                        <span>{fileTypeLabel(activeDoc.file_type)}</span>
-                        {(activeDoc.hit_count ?? 0) > 0 && (
-                          <>
-                            <span>·</span>
-                            <span>{t('knowledge.hitsCount', { count: activeDoc.hit_count ?? 0 })}</span>
-                          </>
-                        )}
-                        {activeDoc.expires_at && (
-                          <>
-                            <span>·</span>
-                            <span>{t('knowledge.expiresOn', { date: activeDoc.expires_at.slice(0, 10) })}</span>
-                          </>
-                        )}
-                        <span>·</span>
-                        <span>{formatTime(activeDoc.updated_at)}</span>
-                      </div>
-                      {(activeDoc.applicable_scope || (activeDoc.entity_aliases?.length ?? 0) > 0 || (activeDoc.linked_tools?.length ?? 0) > 0) && (
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
-                          {activeDoc.applicable_scope && (
-                            <span className="rounded-md border border-[var(--border)] bg-[var(--secondary)] px-2 py-0.5">
-                              {t('knowledge.scopeBadge', { scope: activeDoc.applicable_scope })}
-                            </span>
-                          )}
-                          {(activeDoc.entity_aliases ?? []).map((alias) => (
-                            <span key={alias} className="rounded-md bg-[var(--accent)] px-2 py-0.5">
-                              {alias}
-                            </span>
-                          ))}
-                          {(activeDoc.linked_tools ?? []).map((toolName) => (
-                            <span
-                              key={toolName}
-                              className="rounded-md border border-[var(--primary)]/25 bg-[var(--primary)]/8 px-1.5 py-0.5 font-mono text-[10px] text-[var(--primary)]"
-                            >
-                              {toolName}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {activeDoc.doc_kind === 'faq' && (activeDoc.similar_questions?.length ?? 0) > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {activeDoc.similar_questions?.map((sq) => (
-                            <span
-                              key={sq}
-                              className="rounded-md bg-[var(--accent)] px-2 py-0.5 text-[11px] text-[var(--muted-foreground)]"
-                            >
-                              {sq}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <h2 className="mt-1.5 text-2xl font-semibold tracking-tight text-[var(--foreground)]">
-                        {activeDoc.title}
-                      </h2>
-                    </div>
-
-                    {isAdmin && (
-                      <div className="flex shrink-0 items-center gap-1 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => startEdit(activeDoc)}
-                          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          {t('knowledge.edit')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(activeDoc)}
-                          title={t('knowledge.delete')}
-                          className="inline-flex items-center gap-1 rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-rose-50 hover:text-[var(--error-foreground)]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quiet Underline Sub-Tabs */}
-                  <div className="mt-5 flex items-center gap-5 border-b border-[var(--border)]">
-                    {[
-                      { id: 'article' as const, label: t('knowledge.subTabArticle') },
-                      { id: 'chunks' as const, label: t('knowledge.subTabChunks', { count: chunks.length }) },
-                      { id: 'revisions' as const, label: t('knowledge.subTabRevisions', { count: revisions.length }) },
-                    ].map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setViewSubTab(st.id)}
-                        className={cn(
-                          'border-b-2 pb-2.5 text-xs font-medium transition-colors',
-                          viewSubTab === st.id
-                            ? 'border-[var(--primary)] text-[var(--foreground)]'
-                            : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]/85',
-                        )}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="pt-6">
-                    {viewSubTab === 'article' && (
-                      <div className="text-[14px] leading-7 text-[var(--foreground)]">
-                        <MarkdownBody content={activeDoc.content} />
-                      </div>
-                    )}
-
-                    {viewSubTab === 'chunks' && (
-                      <div className="divide-y divide-[var(--border)]">
-                        {chunks.length === 0 ? (
-                          <div className="py-12 text-center text-xs text-[var(--muted-foreground)]">{t('knowledge.noChunks')}</div>
-                        ) : (
-                          chunks.map((c) => {
-                            const isEditing = editingChunkId === c.id
-                            return (
-                              <div key={c.id} className="py-5 first:pt-0">
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
-                                    #{c.chunk_index + 1} · {c.content.length} chars
-                                  </span>
-                                  {isAdmin && !isEditing && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingChunkId(c.id)
-                                        setEditingChunkText(c.content)
-                                      }}
-                                      className="text-xs font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                                    >
-                                      {t('knowledge.edit')}
-                                    </button>
-                                  )}
-                                </div>
-                                {isEditing ? (
-                                  <div className="mt-2.5 space-y-2">
-                                    <textarea
-                                      rows={5}
-                                      value={editingChunkText}
-                                      onChange={(e) => setEditingChunkText(e.target.value)}
-                                      className="w-full rounded-xl border border-[var(--input)] p-3 font-mono text-xs focus:border-zinc-500 focus:outline-none"
-                                    />
-                                    <div className="flex justify-end gap-2">
-                                      <button
-                                        type="button"
-                                        onClick={() => setEditingChunkId(null)}
-                                        className="rounded-lg px-3 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
-                                      >
-                                        {t('knowledge.cancel')}
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => void handleSaveChunk(c.id)}
-                                        className="rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] px-3 py-1 text-xs font-medium text-white"
-                                      >
-                                        {t('common.save')}
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="mt-2 text-sm text-[var(--foreground)]/85">
-                                    <MarkdownBody content={c.content} />
-                                  </div>
-                                )}
-                              </div>
-                            )
-                          })
-                        )}
-                      </div>
-                    )}
-
-                    {viewSubTab === 'revisions' && (
-                      <div className="divide-y divide-[var(--border)]">
-                        {revisions.length === 0 ? (
-                          <div className="py-12 text-center text-xs text-[var(--muted-foreground)]">{t('knowledge.noRevisions')}</div>
-                        ) : (
-                          revisions.map((rev) => (
-                            <div key={rev.id} className="py-4 first:pt-0">
-                              <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2 text-xs">
-                                  <span className="font-medium text-[var(--foreground)]">{rev.title}</span>
-                                  <span className="text-[var(--muted-foreground)]">{formatTime(rev.created_at)}</span>
-                                </div>
-                                {isAdmin && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleRollback(rev)}
-                                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-                                  >
-                                    <RotateCcw className="h-3 w-3" />
-                                    {t('knowledge.rollbackBtn')}
-                                  </button>
-                                )}
-                              </div>
-                              <p className="mt-1.5 line-clamp-2 whitespace-pre-wrap text-xs text-[var(--muted-foreground)]">
-                                {rev.content}
-                              </p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <KnowledgeDocEditor
+                editorMode={editorMode}
+                activeDoc={activeDoc}
+                categoryOptions={categoryOptions}
+                saving={saving}
+                editTitle={editTitle}
+                onChangeTitle={setEditTitle}
+                editCategory={editCategory}
+                onChangeCategory={setEditCategory}
+                editSlug={editSlug}
+                onChangeSlug={setEditSlug}
+                editDocKind={editDocKind}
+                onChangeDocKind={setEditDocKind}
+                editExpiresAt={editExpiresAt}
+                onChangeExpiresAt={setEditExpiresAt}
+                editSimilarQuestions={editSimilarQuestions}
+                onChangeSimilarQuestions={setEditSimilarQuestions}
+                editEntityAliases={editEntityAliases}
+                onChangeEntityAliases={setEditEntityAliases}
+                editApplicableScope={editApplicableScope}
+                onChangeApplicableScope={setEditApplicableScope}
+                editOwnerName={editOwnerName}
+                onChangeOwnerName={setEditOwnerName}
+                editLinkedTools={editLinkedTools}
+                onChangeLinkedTools={setEditLinkedTools}
+                editContent={editContent}
+                onChangeContent={setEditContent}
+                onCancel={() => setEditorMode('view')}
+                onSubmit={handleSave}
+              />
             ) : (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 text-xs text-[var(--muted-foreground)]">
-                <BookOpen className="h-8 w-8 opacity-40" />
-                <span>{t('knowledge.selectPrompt')}</span>
-              </div>
+              <KnowledgeDocViewer
+                activeDoc={activeDoc}
+                isAdmin={isAdmin}
+                viewSubTab={viewSubTab}
+                onChangeSubTab={setViewSubTab}
+                chunks={chunks}
+                revisions={revisions}
+                onEdit={startEdit}
+                onDelete={handleDelete}
+                onSaveChunk={handleSaveChunk}
+                onRollback={handleRollback}
+              />
             )}
           </section>
         </div>
@@ -958,80 +565,20 @@ export function DeskKnowledgePage() {
         />
       )}
 
-      <ModalDialog
+      <KnowledgeImportURLModal
+        token={token}
         open={urlModalOpen}
-        onClose={() => !importingUrl && setUrlModalOpen(false)}
-        title={t('knowledge.importUrlTitle')}
-      >
-        <div className="space-y-3">
-          <div>
-            <input
-              type="url"
-              value={importUrl}
-              onChange={(e) => setImportUrl(e.target.value)}
-              placeholder={t('knowledge.importUrlPlaceholder')}
-              className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--ring)] focus:outline-none"
-            />
-            <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">{t('knowledge.importUrlHint')}</p>
-          </div>
-          <input
-            type="text"
-            value={importUrlTitle}
-            onChange={(e) => setImportUrlTitle(e.target.value)}
-            placeholder={t('knowledge.importUrlTitlePlaceholder')}
-            className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--ring)] focus:outline-none"
-          />
-          <input
-            type="text"
-            value={importUrlCat}
-            onChange={(e) => setImportUrlCat(e.target.value)}
-            placeholder={t('knowledge.importUrlCategoryPlaceholder')}
-            className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-xs text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:border-[var(--ring)] focus:outline-none"
-          />
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              disabled={importingUrl}
-              onClick={() => setUrlModalOpen(false)}
-              className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)]"
-            >
-              {t('knowledge.cancel')}
-            </button>
-            <button
-              type="button"
-              disabled={importingUrl || !importUrl.trim()}
-              onClick={async () => {
-                setImportingUrl(true)
-                setErrorMsg(null)
-                try {
-                  const doc = await deskApi.importKnowledgeURL(token, {
-                    url: importUrl.trim(),
-                    title: importUrlTitle.trim() || undefined,
-                    category: importUrlCat.trim() || undefined,
-                  })
-                  setUrlModalOpen(false)
-                  setImportUrl('')
-                  setImportUrlTitle('')
-                  setImportUrlCat('')
-                  setNotice(t('knowledge.importUrlDone'))
-                  await refresh()
-                  if (doc?.id) {
-                    setActiveDocId(doc.id)
-                    setEditorMode('view')
-                  }
-                } catch (err: unknown) {
-                  setErrorMsg(err instanceof Error ? err.message : t('knowledge.saveFailed'))
-                } finally {
-                  setImportingUrl(false)
-                }
-              }}
-              className="rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] px-3.5 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
-            >
-              {importingUrl ? t('knowledge.importUrlFetching') : t('knowledge.importUrlSubmit')}
-            </button>
-          </div>
-        </div>
-      </ModalDialog>
+        onClose={() => setUrlModalOpen(false)}
+        onError={setErrorMsg}
+        onImported={async (doc) => {
+          setNotice(t('knowledge.importUrlDone'))
+          await refresh()
+          if (doc?.id) {
+            setActiveDocId(doc.id)
+            setEditorMode('view')
+          }
+        }}
+      />
     </div>
   )
 }

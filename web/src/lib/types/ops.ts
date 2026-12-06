@@ -1,0 +1,586 @@
+import type { WOWServiceKPIReport } from '@/lib/analyticsTypes'
+import type { KnowledgeGovernanceMeta, KnowledgeHitGovernance } from '@/lib/knowledgeGovernance'
+import type { OperatorRole, OrderCard } from './chat'
+
+export interface KnowledgeDoc extends KnowledgeGovernanceMeta {
+  id: string
+  title: string
+  slug: string
+  category?: string
+  file_type?: string
+  similar_questions?: string[]
+  hit_count?: number
+  last_hit_at?: string | null
+  expires_at?: string | null
+  content: string
+  source: string
+  updated_at: string
+}
+
+export interface KnowledgeChunk {
+  id: string
+  doc_id: string
+  chunk_index: number
+  title: string
+  content: string
+  created_at: string
+}
+
+export interface KnowledgeRevision {
+  id: string
+  doc_id: string
+  title: string
+  category: string
+  content: string
+  saved_by: string
+  created_at: string
+}
+
+export interface KnowledgeSearchHit extends KnowledgeHitGovernance {
+  chunk_id: string
+  doc_id: string
+  title: string
+  slug: string
+  category?: string
+  content: string
+  score: number
+  match_type?: 'hybrid' | 'keyword' | 'semantic'
+}
+
+export interface AuditLogRow {
+  id: string
+  actor_type: string
+  actor_id: string
+  action: string
+  resource_type: string
+  resource_id: string
+  payload: Record<string, unknown>
+  trace_id: string
+  created_at: string
+}
+
+export interface TicketRecord {
+  id: string
+  workspace_id: string
+  conversation_id?: string | null
+  visitor_id?: string | null
+  unique_key?: string | null
+  title: string
+  description: string
+  category: 'refund' | 'shipping' | 'invoice' | 'complaint' | 'general'
+  priority: 'low' | 'normal' | 'urgent' | 'critical'
+  status: 'submitted' | 'open' | 'in_progress' | 'on_hold' | 'resolved'
+  assignee_id?: string | null
+  sla_due_at: string
+  urge_count: number
+  last_urged_at?: string | null
+  created_at: string
+  updated_at: string
+  resolved_at?: string | null
+}
+
+export interface TicketEvent {
+  id: string
+  ticket_id: string
+  actor_type: string
+  actor_id: string
+  event_type: string
+  body: string
+  metadata: Record<string, unknown>
+  created_at: string
+}
+
+export interface TicketStats {
+  total_tickets: number
+  open_tickets: number
+  in_progress_tickets: number
+  resolved_tickets: number
+  sla_breached_tickets: number
+}
+
+export interface WorkspaceOperator {
+  id: string
+  email: string
+  name: string
+  role: OperatorRole
+}
+
+export interface CRMProfileResponse {
+  visitor: {
+    id: string
+    external_id: string
+    display_name: string
+    tier: string
+    tags: string[]
+    conversation_count: number
+    created_at: string
+  }
+  orders: OrderCard[]
+  tickets: TicketRecord[]
+}
+
+export interface AssistSuggestion {
+  suggested_reply: string
+  summary: string
+  recommended_actions: string[]
+  citations: Array<{
+    doc_id: string
+    title: string
+    score: number
+    excerpt: string
+  }>
+  confidence: 'high' | 'medium' | 'low'
+  model_name: string
+  latency_ms: number
+}
+
+export interface FeedbackRow {
+  id: string
+  conversation_id: string
+  message_id: string
+  visitor_id: string
+  rating: 'up' | 'down'
+  reason: string
+  status: 'open' | 'reviewed' | 'resolved'
+  assistant_content: string
+  created_at: string
+}
+
+export interface FeedbackStats {
+  total_feedback: number
+  positive_feedback: number
+  negative_feedback: number
+  open_badcases: number
+}
+
+export interface FallbackRule {
+  id: string
+  name: string
+  match_mode: 'all' | 'part'
+  keywords: string[]
+  response_text: string
+  menu_options: string[]
+  escalate_to_human: boolean
+  priority: number
+  enabled: boolean
+  hit_count: number
+}
+
+
+export interface MetricsResponse {
+  summary: {
+    total_runs: number
+    resolved_runs: number
+    handed_off_runs: number
+    awaiting_approval_runs: number
+    failed_runs: number
+    resolution_rate: number
+    handoff_rate: number
+    avg_latency_ms: number
+    avg_ttft_ms?: number
+    p95_ttft_ms?: number
+    total_prompt_tokens: number
+    total_completion_tokens: number
+    total_tool_calls: number
+    fallback_hits?: number
+    feedback_positive_rate?: number
+    total_cost_usd?: number
+    today_tokens?: number
+    today_cost_usd?: number
+    today_runs?: number
+    today_cache_hits?: number
+    cache_hits?: number
+    cache_hit_rate?: number
+  }
+  csat?: {
+    invited: number
+    submitted: number
+    response_rate: number
+    avg_score: number
+    positive_rate: number
+    distribution: Record<string, number>
+    recent: Array<{
+      id: string
+      conversation_id: string
+      score: number | null
+      comment: string
+      submitted_at?: string | null
+    }>
+  }
+  tickets?: TicketStats
+  feedback?: FeedbackStats
+  recent_runs: Array<{
+    id: string
+    conversation_id: string
+    model_slot: string
+    model_name: string
+    prompt_tokens: number
+    completion_tokens: number
+    latency_ms: number
+    tool_calls: number
+    outcome: string
+    created_at: string
+  }>
+  wow_kpis?: WOWServiceKPIReport
+}
+
+
+export interface MCPServerConfig {
+  id: string
+  name: string
+  endpoint: string
+  description: string
+  enabled: boolean
+  auth_header?: string
+}
+
+export interface WorkingDaySchedule {
+  enabled: boolean
+  start: string
+  end: string
+}
+
+export interface WorkspaceSettings {
+  workspace_id: string
+  brand_name: string
+  primary_color: string
+  welcome_message: string
+  quick_prompts: string[]
+  refund_auto_limit_cny: number
+  system_prompt: string
+  primary_model: string
+  vision_model: string
+  embedding_model: string
+  llm_base_url: string
+  has_api_key: boolean
+  widget_enabled: boolean
+  widget_position: 'bottom-right' | 'bottom-left'
+  bot_avatar_url?: string
+  mcp_servers: MCPServerConfig[]
+  working_hours_enabled?: boolean
+  working_timezone?: string
+  working_hours?: Record<string, WorkingDaySchedule>
+  off_hours_message?: string
+  auto_assign_enabled?: boolean
+  pii_masking_enabled?: boolean
+  sensitive_words?: SensitiveWordRule[]
+  approval_timeout_minutes?: number
+  semantic_cache_enabled?: boolean
+  daily_token_quota?: number
+  visitor_daily_turn_quota?: number
+  kb_generation?: number
+  updated_at: string
+}
+
+export interface SensitiveWordRule {
+  word: string
+  action: 'block' | 'mask' | 'review'
+}
+
+
+export interface OperatorProfile {
+  id: string
+  email: string
+  name: string
+  role: OperatorRole
+  avatar_url: string
+  status: 'online' | 'busy' | 'away'
+  max_concurrent_chats?: number
+  skill_groups?: string[]
+  wecom_userid?: string
+  feishu_open_id?: string
+}
+
+
+export interface ChannelRecord {
+  id: string
+  workspace_id: string
+  kind: 'web_widget' | 'wecom' | 'wecom_kf' | 'feishu' | 'lark' | 'wechat_mp' | 'webhook'
+  name: string
+  status: 'active' | 'paused'
+  runtime_status?: { state: string; last_error?: string; connected_at?: string }
+  config: Record<string, unknown>
+  webhook_secret: string
+  last_event_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface CannedResponseRecord {
+  id: string
+  short_code: string
+  title: string
+  content: string
+  category: string
+  updated_at: string
+}
+
+export interface AutomationRule {
+  id: string
+  workspace_id: string
+  name: string
+  trigger_kind: 'ticket_sla_warn' | 'idle_conversation_close' | 'eval_daily_regression' | 'shipping_anomaly_notify'
+  schedule_label: string
+  interval_minutes: number
+  config: Record<string, unknown>
+  enabled: boolean
+  last_run_at?: string | null
+  last_status: string
+  last_summary: string
+  created_at: string
+  updated_at: string
+}
+
+export interface WorkspaceMembership {
+  id: string
+  slug: string
+  name: string
+  role: OperatorRole
+  created_at: string
+}
+
+export interface SkillGroup {
+  id: string
+  slug: string
+  name: string
+  description: string
+  priority_weight: number
+  auto_route_keywords: string[]
+  default_wecom_userid?: string
+  default_feishu_open_id?: string
+}
+
+
+export interface APIToolSpec {
+  name: string
+  method: 'GET' | 'POST'
+  path: string
+  description: string
+  read_only: boolean
+}
+
+export interface APIToolGroup {
+  id: string
+  name: string
+  base_url: string
+  auth_kind: 'none' | 'bearer' | 'hmac_sha256'
+  auth_header: string
+  has_secret: boolean
+  description: string
+  tools: APIToolSpec[]
+  enabled: boolean
+  updated_at: string
+}
+
+export interface APIToolTestResult {
+  ok: boolean
+  status_code: number
+  latency_ms: number
+  request_url: string
+  response: string
+  error_detail?: string
+}
+
+export interface ToolDescriptor {
+  name: string
+  category: 'read_only' | 'approval_guarded' | 'handoff' | string
+  description: string
+}
+
+export interface AgentProfile {
+  id: string
+  slug: string
+  name: string
+  description: string
+  skill_group_slug: string
+  system_prompt: string
+  allowed_tools: string[]
+  kb_categories: string[]
+  skill_slugs: string[]
+  handoff_triggers: string[]
+  max_turns_before_handoff: number
+  is_default: boolean
+  enabled: boolean
+  updated_at: string
+}
+
+export interface WorkspaceSkill {
+  id: string
+  slug: string
+  name: string
+  description: string
+  content: string
+  enabled: boolean
+  updated_by: string
+  updated_at: string
+}
+
+export interface MacroAction {
+  type:
+    | 'assign_skill_group'
+    | 'add_tag'
+    | 'send_reply'
+    | 'create_ticket'
+    | 'resolve_conversation'
+    | 'return_to_ai'
+  value?: string
+  meta?: Record<string, string>
+}
+
+export interface DeskMacro {
+  id: string
+  slug: string
+  name: string
+  description: string
+  actions: MacroAction[]
+  updated_at: string
+}
+
+export interface MacroExecutionResult {
+  macro_id: string
+  macro_slug: string
+  macro_name: string
+  conversation_id: string
+  executed_steps: string[]
+  created_ticket_id?: string
+  tags?: string[]
+}
+
+export interface SnoozeResult {
+  conversation_id: string
+  snoozed_until: string | null
+  status: string
+}
+
+
+export interface ModelCatalogSpec {
+  provider: string
+  model_id: string
+  display_name: string
+  context_window: number
+  max_output_tokens: number
+  supports_vision: boolean
+  supports_tools: boolean
+  supports_streaming: boolean
+  supports_thinking: boolean
+  supports_json_schema: boolean
+  cost_tier: 'low' | 'medium' | 'high' | string
+  deprecated?: boolean
+}
+
+export interface ActiveModelSlot {
+  role: 'primary' | 'fast' | 'fallback' | string
+  model_id: string
+  known: boolean
+  spec?: ModelCatalogSpec | null
+}
+
+export interface RouterTierStatus {
+  model_name: string
+  state: 'closed' | 'open' | 'half_open' | string
+  consecutive_failures: number
+  open_until?: string | null
+  last_failure_at?: string | null
+  last_success_at?: string | null
+  last_error?: string
+}
+
+export interface RouterStatusSnapshot {
+  active_model: string
+  primary: RouterTierStatus
+  fast?: RouterTierStatus | null
+  fallback?: RouterTierStatus | null
+}
+
+export interface ModelCatalogResponse {
+  active_provider: string
+  slots: ActiveModelSlot[]
+  providers: string[]
+  models: ModelCatalogSpec[]
+  router_status?: RouterStatusSnapshot | null
+}
+
+export interface ChannelOutboxItem {
+  id: string
+  workspace_id: string
+  channel_id: string
+  conversation_id: string | null
+  message_id: string | null
+  channel_type: string
+  external_user_id: string
+  idempotency_key: string
+  payload: unknown
+  status: 'pending' | 'processing' | 'sent' | 'dead' | string
+  attempts: number
+  max_attempts: number
+  next_attempt_at: string | null
+  locked_until: string | null
+  last_error: string
+  sent_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ChannelOutboxResponse {
+  items: ChannelOutboxItem[]
+  counts: Record<string, number>
+}
+
+export interface ADKFunctionDeclaration {
+  name?: string
+  description?: string
+  parameters?: Record<string, unknown>
+}
+
+export interface ADKToolDeclaration {
+  functionDeclarations?: ADKFunctionDeclaration[]
+}
+
+export interface ADKAgentInfo {
+  name: string
+  description: string
+  instruction: string
+  tools: ADKToolDeclaration[]
+  subAgents: string[]
+}
+
+export interface ADKAppInfoResponse {
+  name: string
+  rootAgentName: string
+  description: string
+  language: string
+  agents: Record<string, ADKAgentInfo>
+}
+
+export interface A2AAgentInterface {
+  url: string
+  protocolBinding: string
+  protocolVersion?: string
+  tenant?: string
+}
+
+export interface A2AAgentSkill {
+  id: string
+  name: string
+  description: string
+  tags?: string[]
+  examples?: string[]
+  inputModes?: string[]
+  outputModes?: string[]
+}
+
+export interface A2AAgentCard {
+  name: string
+  description: string
+  version: string
+  defaultInputModes?: string[]
+  defaultOutputModes?: string[]
+  supportedInterfaces?: A2AAgentInterface[]
+  capabilities?: {
+    streaming?: boolean
+    pushNotifications?: boolean
+    extendedAgentCard?: boolean
+    extensions?: Array<{ uri?: string; description?: string; required?: boolean }>
+  }
+  skills?: A2AAgentSkill[]
+}
