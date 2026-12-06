@@ -12,19 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countEmbedChannelConversations = `-- name: CountEmbedChannelConversations :one
-SELECT COUNT(*)::bigint
-FROM conversations
-WHERE embed_channel_id = $1
-`
-
-func (q *Queries) CountEmbedChannelConversations(ctx context.Context, embedChannelID pgtype.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countEmbedChannelConversations, embedChannelID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const createEmbedChannel = `-- name: CreateEmbedChannel :one
 
 INSERT INTO embed_channels (

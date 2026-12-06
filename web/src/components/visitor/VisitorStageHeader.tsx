@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import type { Conversation, PublicWidgetConfig, VisitorQueueStatus } from '@/lib/types'
-import { UserAvatar } from '@/components/Avatar'
+import { UserAvatar } from '@vera/ui'
 import { cn } from '@/components/ui'
 
 interface VisitorStageHeaderProps {

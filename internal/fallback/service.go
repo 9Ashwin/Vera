@@ -150,11 +150,6 @@ func (s *Service) ToggleRule(ctx context.Context, workspaceID, ruleID uuid.UUID,
 	})
 }
 
-// TotalHits returns total fallback rule hits across the workspace.
-func (s *Service) TotalHits(ctx context.Context, workspaceID uuid.UUID) (int64, error) {
-	return s.queries.SumFallbackHits(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
-}
-
 // Evaluate checks enabled rules in priority order using ALL (exact) and PART (substring + 10x length guard).
 func (s *Service) Evaluate(ctx context.Context, workspaceID uuid.UUID, message string) (MatchResult, error) {
 	rules, err := s.queries.ListEnabledFallbackRules(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})

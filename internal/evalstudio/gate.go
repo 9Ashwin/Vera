@@ -103,11 +103,6 @@ func isReadOnlyLookupTool(name string) bool {
 	return adkruntime.IsDefaultReadOnlyTool(name)
 }
 
-// EvaluateHardGate applies deterministic assertions without trace payloads (backward-compatible wrapper).
-func EvaluateHardGate(c sqlc.EvalCase, actualResp string, toolsCalled []string, citationCount int) HardGateOutcome {
-	return EvaluateHardGateWithTrace(c, actualResp, toolsCalled, nil, citationCount)
-}
-
 // EvaluateHardGateWithTrace applies deterministic assertions, tool DAG constraints, and tool-fact grounding.
 func EvaluateHardGateWithTrace(
 	c sqlc.EvalCase,

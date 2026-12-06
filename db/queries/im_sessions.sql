@@ -18,12 +18,6 @@ WHERE channel_id = $1
   AND thread_id = $4
   AND is_active = TRUE;
 
--- name: DeactivateIMChannelSessionByConv :execrows
-UPDATE im_channel_sessions
-SET is_active = FALSE, updated_at = NOW()
-WHERE conversation_id = $1
-  AND is_active = TRUE;
-
 -- name: CreateIMChannelSession :one
 INSERT INTO im_channel_sessions (
     workspace_id, channel_id, platform, external_user_id, chat_id, thread_id, conversation_id, is_active

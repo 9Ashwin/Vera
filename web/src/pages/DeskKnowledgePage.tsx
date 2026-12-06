@@ -4,10 +4,7 @@ import {
   BookOpen,
   Eye,
   FilePlus2,
-  FileText,
   Globe,
-  History,
-  Layers,
   Pencil,
   RotateCcw,
   Save,
@@ -792,9 +789,9 @@ export function DeskKnowledgePage() {
                   {/* Quiet Underline Sub-Tabs */}
                   <div className="mt-5 flex items-center gap-5 border-b border-[var(--border)]">
                     {[
-                      { id: 'article' as const, label: t('knowledge.subTabArticle'), icon: FileText },
-                      { id: 'chunks' as const, label: t('knowledge.subTabChunks', { count: chunks.length }), icon: Layers },
-                      { id: 'revisions' as const, label: t('knowledge.subTabRevisions', { count: revisions.length }), icon: History },
+                      { id: 'article' as const, label: t('knowledge.subTabArticle') },
+                      { id: 'chunks' as const, label: t('knowledge.subTabChunks', { count: chunks.length }) },
+                      { id: 'revisions' as const, label: t('knowledge.subTabRevisions', { count: revisions.length }) },
                     ].map((st) => (
                       <button
                         key={st.id}

@@ -244,48 +244,6 @@ func (q *Queries) GetRSIArtifactRevisionByID(ctx context.Context, arg GetRSIArti
 	return i, err
 }
 
-const getRSICycleByID = `-- name: GetRSICycleByID :one
-SELECT id, workspace_id, dataset_id, trigger_kind, status, baseline_run_id, candidate_run_id, holdout_baseline_run_id, holdout_candidate_run_id, calibration_passed, calibration_catch_rate, failure_buckets, patch_target_kind, patch_target_slug, patch_summary, patch_before, patch_after, gate_report, auto_promoted, rolled_back, error_message, created_at, completed_at FROM rsi_cycles
-WHERE workspace_id = $1 AND id = $2
-LIMIT 1
-`
-
-type GetRSICycleByIDParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ID          pgtype.UUID `json:"id"`
-}
-
-func (q *Queries) GetRSICycleByID(ctx context.Context, arg GetRSICycleByIDParams) (RsiCycle, error) {
-	row := q.db.QueryRow(ctx, getRSICycleByID, arg.WorkspaceID, arg.ID)
-	var i RsiCycle
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.DatasetID,
-		&i.TriggerKind,
-		&i.Status,
-		&i.BaselineRunID,
-		&i.CandidateRunID,
-		&i.HoldoutBaselineRunID,
-		&i.HoldoutCandidateRunID,
-		&i.CalibrationPassed,
-		&i.CalibrationCatchRate,
-		&i.FailureBuckets,
-		&i.PatchTargetKind,
-		&i.PatchTargetSlug,
-		&i.PatchSummary,
-		&i.PatchBefore,
-		&i.PatchAfter,
-		&i.GateReport,
-		&i.AutoPromoted,
-		&i.RolledBack,
-		&i.ErrorMessage,
-		&i.CreatedAt,
-		&i.CompletedAt,
-	)
-	return i, err
-}
-
 const getWorkspaceSkillBySlug = `-- name: GetWorkspaceSkillBySlug :one
 SELECT id, workspace_id, slug, name, description, content, enabled, updated_by, created_at, updated_at
 FROM workspace_skills

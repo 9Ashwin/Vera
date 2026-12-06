@@ -232,44 +232,6 @@ func (q *Queries) GetTicketByID(ctx context.Context, arg GetTicketByIDParams) (T
 	return i, err
 }
 
-const getTicketByUniqueKey = `-- name: GetTicketByUniqueKey :one
-SELECT id, workspace_id, conversation_id, visitor_id, unique_key, title, description, category, priority, status, assignee_id, created_by_operator_id, sla_due_at, urge_count, last_urged_at, custom_fields, created_at, updated_at, resolved_at FROM tickets
-WHERE workspace_id = $1 AND unique_key = $2
-LIMIT 1
-`
-
-type GetTicketByUniqueKeyParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	UniqueKey   pgtype.Text `json:"unique_key"`
-}
-
-func (q *Queries) GetTicketByUniqueKey(ctx context.Context, arg GetTicketByUniqueKeyParams) (Ticket, error) {
-	row := q.db.QueryRow(ctx, getTicketByUniqueKey, arg.WorkspaceID, arg.UniqueKey)
-	var i Ticket
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.ConversationID,
-		&i.VisitorID,
-		&i.UniqueKey,
-		&i.Title,
-		&i.Description,
-		&i.Category,
-		&i.Priority,
-		&i.Status,
-		&i.AssigneeID,
-		&i.CreatedByOperatorID,
-		&i.SlaDueAt,
-		&i.UrgeCount,
-		&i.LastUrgedAt,
-		&i.CustomFields,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ResolvedAt,
-	)
-	return i, err
-}
-
 const listTicketEvents = `-- name: ListTicketEvents :many
 SELECT id, workspace_id, ticket_id, actor_type, actor_id, event_type, body, metadata, created_at FROM ticket_events
 WHERE workspace_id = $1 AND ticket_id = $2

@@ -34,13 +34,6 @@ SET status = $3,
 WHERE id = $1 AND workspace_id = $2
 RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id, active_adk_session_id;
 
--- name: UpdateConversationState :exec
-UPDATE conversations
-SET verified_state = $3,
-    session_state = $4,
-    updated_at = NOW()
-WHERE id = $1 AND workspace_id = $2;
-
 -- name: CreateMessage :one
 INSERT INTO messages (conversation_id, workspace_id, role, sender_id, content, metadata)
 VALUES ($1, $2, $3, $4, $5, $6)

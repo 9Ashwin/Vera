@@ -443,7 +443,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       />
 
       <VisitorComposer
-        embedMode={isCompactStage}
         input={conv.input}
         onChangeInput={conv.setInput}
         pendingImages={conv.pendingImages}
@@ -453,10 +452,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onSend={() => conv.handleSend()}
         onOpenOrderPicker={() => void openOrderPicker('all')}
         onNotice={conv.setNotice}
-        storeDisplayLabel={storeDisplayLabel}
-        buyerDisplayLabel={accountDisplayLabel}
-        statusDotClass={conv.statusDotClass}
-        statusText={conv.statusText}
       />
 
       <VisitorModals

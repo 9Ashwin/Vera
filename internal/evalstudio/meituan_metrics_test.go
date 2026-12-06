@@ -40,28 +40,6 @@ func TestComputeSessionABDelta(t *testing.T) {
 	}
 }
 
-func TestEvaluateMemoryEvidenceAttribution(t *testing.T) {
-	t.Parallel()
-
-	memories := []MemoryEvidenceItem{
-		{MemoryID: "m1", Statement: "Prefers SF Express", SourceTurnID: "turn-1", QuotedEvidence: "please use SF Express"},
-		{MemoryID: "m2", Statement: "Has VIP badge", SourceTurnID: "", QuotedEvidence: "VIP"},
-		{MemoryID: "m3", Statement: "Wants refund anyway", SourceTurnID: "turn-2", QuotedEvidence: "guaranteed instant refund"},
-	}
-	sources := []string{"Visitor msg: Please use   SF Express next time."}
-
-	rep := EvaluateMemoryEvidenceAttribution(memories, sources)
-	if rep.TotalMemories != 3 || rep.AttributedMemories != 1 {
-		t.Fatalf("expected 1/3 attributed memories, got %+v", rep)
-	}
-	if len(rep.UngroundedMemories) != 2 || rep.UngroundedMemories[0] != "m2" || rep.UngroundedMemories[1] != "m3" {
-		t.Fatalf("unexpected ungrounded list: %+v", rep.UngroundedMemories)
-	}
-	if math.Abs(rep.EvidenceAttributionRate-(1.0/3.0)) > 1e-6 {
-		t.Fatalf("unexpected attribution rate: %v", rep.EvidenceAttributionRate)
-	}
-}
-
 func TestComputeWOWServiceMetrics(t *testing.T) {
 	t.Parallel()
 

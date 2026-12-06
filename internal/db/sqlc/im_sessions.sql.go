@@ -86,21 +86,6 @@ func (q *Queries) DeactivateIMChannelSession(ctx context.Context, arg Deactivate
 	return result.RowsAffected(), nil
 }
 
-const deactivateIMChannelSessionByConv = `-- name: DeactivateIMChannelSessionByConv :execrows
-UPDATE im_channel_sessions
-SET is_active = FALSE, updated_at = NOW()
-WHERE conversation_id = $1
-  AND is_active = TRUE
-`
-
-func (q *Queries) DeactivateIMChannelSessionByConv(ctx context.Context, conversationID pgtype.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deactivateIMChannelSessionByConv, conversationID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const getActiveIMChannelSession = `-- name: GetActiveIMChannelSession :one
 
 SELECT id, workspace_id, channel_id, platform, external_user_id, chat_id, thread_id, conversation_id, is_active, created_at, updated_at

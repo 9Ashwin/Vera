@@ -6,11 +6,6 @@ SET description = EXCLUDED.description,
     updated_at = NOW()
 RETURNING *;
 
--- name: GetEvalDatasetByID :one
-SELECT * FROM eval_datasets
-WHERE workspace_id = $1 AND id = $2
-LIMIT 1;
-
 -- name: ListEvalDatasets :many
 SELECT
     d.*,

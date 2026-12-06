@@ -451,46 +451,6 @@ func (q *Queries) ListAllEnabledAutomationRules(ctx context.Context) ([]Automati
 	return items, nil
 }
 
-const listAllWorkspaces = `-- name: ListAllWorkspaces :many
-SELECT id, slug, name, created_at, updated_at
-FROM workspaces
-ORDER BY created_at ASC
-`
-
-type ListAllWorkspacesRow struct {
-	ID        pgtype.UUID        `json:"id"`
-	Slug      string             `json:"slug"`
-	Name      string             `json:"name"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
-}
-
-func (q *Queries) ListAllWorkspaces(ctx context.Context) ([]ListAllWorkspacesRow, error) {
-	rows, err := q.db.Query(ctx, listAllWorkspaces)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListAllWorkspacesRow{}
-	for rows.Next() {
-		var i ListAllWorkspacesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Slug,
-			&i.Name,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listAutomationRules = `-- name: ListAutomationRules :many
 SELECT id, workspace_id, name, trigger_kind, schedule_label, interval_minutes, config,
        enabled, last_run_at, last_status, last_summary, created_at, updated_at,

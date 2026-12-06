@@ -77,14 +77,6 @@ func (p *Provider) ExportTarget() string {
 	return p.exportTarget
 }
 
-// ADKProviders returns the underlying ADK telemetry providers bundle.
-func (p *Provider) ADKProviders() *adktelemetry.Providers {
-	if p == nil {
-		return nil
-	}
-	return p.adkProviders
-}
-
 // TracerProvider returns the configured single OpenTelemetry TracerProvider.
 func (p *Provider) TracerProvider() *sdktrace.TracerProvider {
 	if p == nil || p.adkProviders == nil {

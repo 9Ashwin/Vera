@@ -50,64 +50,6 @@ type AssistSuggestion struct {
 	LatencyMs          int64                     `json:"latency_ms"`
 }
 
-// RewriteDiff tracks how much an operator accepted vs edited a Copilot draft before sending.
-type RewriteDiff struct {
-	DraftID   string  `json:"draft_id"`
-	Action    string  `json:"action"`     // adopted_exact | edited | ignored
-	EditRatio float64 `json:"edit_ratio"` // 0.0 (identical) .. 1.0 (completely rewritten)
-}
-
-// ComputeRewriteDiff compares a Copilot suggested draft against what the operator actually sent.
-func ComputeRewriteDiff(draftID, draft, sent string) RewriteDiff {
-	dRunes := []rune(strings.TrimSpace(draft))
-	sRunes := []rune(strings.TrimSpace(sent))
-	if len(sRunes) == 0 {
-		return RewriteDiff{DraftID: draftID, Action: "ignored", EditRatio: 1.0}
-	}
-	if string(dRunes) == string(sRunes) {
-		return RewriteDiff{DraftID: draftID, Action: "adopted_exact", EditRatio: 0.0}
-	}
-	if len(dRunes) == 0 {
-		return RewriteDiff{DraftID: draftID, Action: "edited", EditRatio: 1.0}
-	}
-	dist := runeLevenshtein(dRunes, sRunes)
-	ratio := float64(dist) / float64(max(len(dRunes), len(sRunes)))
-	if ratio > 1.0 {
-		ratio = 1.0
-	}
-	action := "edited"
-	if ratio >= 0.85 {
-		action = "ignored"
-	}
-	return RewriteDiff{DraftID: draftID, Action: action, EditRatio: ratio}
-}
-
-func runeLevenshtein(a, b []rune) int {
-	if len(a) == 0 {
-		return len(b)
-	}
-	if len(b) == 0 {
-		return len(a)
-	}
-	prev := make([]int, len(b)+1)
-	curr := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		curr[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			curr[j] = min(prev[j]+1, min(curr[j-1]+1, prev[j-1]+cost))
-		}
-		copy(prev, curr)
-	}
-	return prev[len(b)]
-}
-
 const copilotSystemPrompt = `You are Vera Operator Copilot, assisting a human support Operator during a live customer conversation.
 You MUST output ONLY valid JSON (no markdown fences, no commentary) with this exact schema:
 {

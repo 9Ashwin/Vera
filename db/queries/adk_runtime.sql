@@ -72,10 +72,6 @@ WHERE app_name = $1
 ORDER BY event_timestamp DESC, seq DESC
 LIMIT $4;
 
--- name: DeleteADKEventsBySession :execrows
-DELETE FROM adk_events
-WHERE app_name = $1 AND user_id = $2 AND session_id = $3;
-
 -- ============================================================================
 -- ADK App & User States
 -- ============================================================================
@@ -220,10 +216,6 @@ WHERE app_name = $1
   AND user_id = $2
 ORDER BY event_timestamp DESC, id DESC
 LIMIT $3;
-
--- name: DeleteADKMemoriesBySession :execrows
-DELETE FROM adk_memories
-WHERE app_name = $1 AND user_id = $2 AND session_id = $3;
 
 -- ============================================================================
 -- ADK Runtime Persistence Fences

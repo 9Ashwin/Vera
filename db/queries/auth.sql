@@ -69,12 +69,6 @@ SELECT id, workspace_id, external_id, display_name, metadata, created_at, update
 FROM visitors
 WHERE id = $1 AND workspace_id = $2;
 
--- name: ListVisitorsByWorkspace :many
-SELECT id, workspace_id, external_id, display_name, metadata, created_at, updated_at
-FROM visitors
-WHERE workspace_id = $1
-ORDER BY created_at ASC;
-
 -- name: CreateAuditLog :one
 INSERT INTO audit_logs (workspace_id, actor_type, actor_id, action, resource_type, resource_id, payload, trace_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)

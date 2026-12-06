@@ -352,41 +352,6 @@ func (q *Queries) ListAuditLogsByWorkspace(ctx context.Context, arg ListAuditLog
 	return items, nil
 }
 
-const listVisitorsByWorkspace = `-- name: ListVisitorsByWorkspace :many
-SELECT id, workspace_id, external_id, display_name, metadata, created_at, updated_at
-FROM visitors
-WHERE workspace_id = $1
-ORDER BY created_at ASC
-`
-
-func (q *Queries) ListVisitorsByWorkspace(ctx context.Context, workspaceID pgtype.UUID) ([]Visitor, error) {
-	rows, err := q.db.Query(ctx, listVisitorsByWorkspace, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Visitor{}
-	for rows.Next() {
-		var i Visitor
-		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.ExternalID,
-			&i.DisplayName,
-			&i.Metadata,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const revokeAPIKey = `-- name: RevokeAPIKey :execrows
 UPDATE api_keys
 SET revoked_at = NOW()

@@ -140,44 +140,6 @@ func (q *Queries) DeleteADKArtifactVersion(ctx context.Context, arg DeleteADKArt
 	return result.RowsAffected(), nil
 }
 
-const deleteADKEventsBySession = `-- name: DeleteADKEventsBySession :execrows
-DELETE FROM adk_events
-WHERE app_name = $1 AND user_id = $2 AND session_id = $3
-`
-
-type DeleteADKEventsBySessionParams struct {
-	AppName   string `json:"app_name"`
-	UserID    string `json:"user_id"`
-	SessionID string `json:"session_id"`
-}
-
-func (q *Queries) DeleteADKEventsBySession(ctx context.Context, arg DeleteADKEventsBySessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteADKEventsBySession, arg.AppName, arg.UserID, arg.SessionID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const deleteADKMemoriesBySession = `-- name: DeleteADKMemoriesBySession :execrows
-DELETE FROM adk_memories
-WHERE app_name = $1 AND user_id = $2 AND session_id = $3
-`
-
-type DeleteADKMemoriesBySessionParams struct {
-	AppName   string `json:"app_name"`
-	UserID    string `json:"user_id"`
-	SessionID string `json:"session_id"`
-}
-
-func (q *Queries) DeleteADKMemoriesBySession(ctx context.Context, arg DeleteADKMemoriesBySessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteADKMemoriesBySession, arg.AppName, arg.UserID, arg.SessionID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteADKSession = `-- name: DeleteADKSession :execrows
 DELETE FROM adk_sessions
 WHERE app_name = $1 AND user_id = $2 AND session_id = $3

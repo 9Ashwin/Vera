@@ -4,7 +4,7 @@ import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import type {
   APIKeyRecord,
-  AuditLogRecord,
+  AuditLogRow,
   OperatorLoginResponse,
   Principal,
 } from '@/lib/types'
@@ -43,7 +43,7 @@ export function SecurityAuditPanel({
   const [copiedKey, setCopiedKey] = useState(false)
 
   // Audit logs (admin+)
-  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([])
+  const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([])
   const [loadingLogs, setLoadingLogs] = useState(false)
 
   const refresh = useCallback(async () => {
@@ -52,7 +52,7 @@ export function SecurityAuditPanel({
     try {
       const [keys, logs] = await Promise.all([
         isOwner ? deskApi.listAPIKeys(token).catch(() => [] as APIKeyRecord[]) : Promise.resolve([] as APIKeyRecord[]),
-        isAdmin ? deskApi.listAuditLogs(token, 50).catch(() => [] as AuditLogRecord[]) : Promise.resolve([] as AuditLogRecord[]),
+        isAdmin ? deskApi.listAuditLogs(token, 50).catch(() => [] as AuditLogRow[]) : Promise.resolve([] as AuditLogRow[]),
       ])
       setApiKeys(keys)
       setAuditLogs(logs)

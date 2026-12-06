@@ -199,32 +199,6 @@ func (q *Queries) DeleteEvalCase(ctx context.Context, arg DeleteEvalCaseParams) 
 	return err
 }
 
-const getEvalDatasetByID = `-- name: GetEvalDatasetByID :one
-SELECT id, workspace_id, name, version, description, created_at, updated_at FROM eval_datasets
-WHERE workspace_id = $1 AND id = $2
-LIMIT 1
-`
-
-type GetEvalDatasetByIDParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ID          pgtype.UUID `json:"id"`
-}
-
-func (q *Queries) GetEvalDatasetByID(ctx context.Context, arg GetEvalDatasetByIDParams) (EvalDataset, error) {
-	row := q.db.QueryRow(ctx, getEvalDatasetByID, arg.WorkspaceID, arg.ID)
-	var i EvalDataset
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.Name,
-		&i.Version,
-		&i.Description,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const getEvalRunByID = `-- name: GetEvalRunByID :one
 SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides FROM eval_runs
 WHERE workspace_id = $1 AND id = $2

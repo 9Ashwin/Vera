@@ -6,7 +6,6 @@ import { PendingImageStrip } from '@/components/composer/PendingImageStrip'
 import { cn } from '@/components/ui'
 
 interface VisitorComposerProps {
-  embedMode: boolean
   input: string
   onChangeInput: (val: string) => void
   pendingImages: PendingLocalImage[]
@@ -16,14 +15,9 @@ interface VisitorComposerProps {
   onSend: () => Promise<void>
   onOpenOrderPicker: () => void
   onNotice: (msg: string | null) => void
-  storeDisplayLabel: string
-  buyerDisplayLabel: string
-  statusDotClass: string
-  statusText: string
 }
 
 export function VisitorComposer({
-  embedMode,
   input,
   onChangeInput,
   pendingImages,
@@ -33,10 +27,6 @@ export function VisitorComposer({
   onSend,
   onOpenOrderPicker,
   onNotice,
-  storeDisplayLabel,
-  buyerDisplayLabel,
-  statusDotClass,
-  statusText,
 }: VisitorComposerProps) {
   const { t } = useI18n()
   const {
@@ -54,7 +44,7 @@ export function VisitorComposer({
 
   return (
     <div className="shrink-0 bg-gradient-to-t from-[var(--background)] via-[var(--background)]/95 to-transparent pb-3 pt-2">
-      <div className={cn('mx-auto w-full', embedMode ? 'px-3' : 'max-w-[46rem] px-4 sm:px-6')}>
+      <div className="mx-auto w-full px-3">
         <PendingImageStrip
           images={pendingImages}
           onRemove={onRemoveImage}
@@ -88,7 +78,7 @@ export function VisitorComposer({
           )}
 
           <textarea
-            rows={embedMode ? 1 : 2}
+            rows={1}
             value={input}
             onChange={(e) => onChangeInput(e.target.value)}
             onPaste={handlePaste}
@@ -133,21 +123,6 @@ export function VisitorComposer({
             </button>
           </div>
         </form>
-
-        {/* Whisper-Quiet ContextStrip below Composer */}
-        {!embedMode && (
-          <div className="mt-1.5 flex items-center justify-between gap-3 px-2 text-[11.5px] text-[var(--muted-foreground)]">
-            <div className="flex min-w-0 items-center gap-1.5 truncate">
-              <span className="truncate">{storeDisplayLabel}</span>
-              <span className="opacity-50">·</span>
-              <span className="truncate">{buyerDisplayLabel}</span>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <span className={cn('h-1.5 w-1.5 rounded-full', statusDotClass)} />
-              <span>{statusText}</span>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   )

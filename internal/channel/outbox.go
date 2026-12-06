@@ -121,38 +121,11 @@ func WithBackoff(base, maxBackoff time.Duration) OutboxOption {
 	}
 }
 
-// WithDefaultMaxAttempts configures the default retry limit when EnqueueInput.MaxAttempts <= 0.
-func WithDefaultMaxAttempts(maxAttempts int32) OutboxOption {
-	return func(s *OutboxService) {
-		if maxAttempts > 0 {
-			s.defaultMaxAttempts = maxAttempts
-		}
-	}
-}
-
-// WithWorkerBatchSize configures the batch size claimed per polling tick in StartWorker.
-func WithWorkerBatchSize(batchSize int32) OutboxOption {
-	return func(s *OutboxService) {
-		if batchSize > 0 {
-			s.workerBatchSize = batchSize
-		}
-	}
-}
-
 // WithWorkerChannelType restricts StartWorker polling ticks to a specific channel_type.
 // When empty (default), StartWorker claims due rows only for channel types registered in its Registry.
 func WithWorkerChannelType(channelType string) OutboxOption {
 	return func(s *OutboxService) {
 		s.workerChannelType = strings.TrimSpace(channelType)
-	}
-}
-
-// WithClock overrides the time source used for backoff scheduling (primarily for tests).
-func WithClock(now func() time.Time) OutboxOption {
-	return func(s *OutboxService) {
-		if now != nil {
-			s.now = now
-		}
 	}
 }
 

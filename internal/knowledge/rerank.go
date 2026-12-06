@@ -95,13 +95,6 @@ func NewReranker(baseURL, apiKey, model string) *Reranker {
 	}
 }
 
-// SetOptions overrides rerank threshold and passage truncation settings.
-func (r *Reranker) SetOptions(opts RerankOptions) {
-	if r != nil {
-		r.opts = normalizeRerankOptions(opts)
-	}
-}
-
 // Enabled reports whether remote cross-encoder reranking is configured.
 func (r *Reranker) Enabled() bool {
 	return r != nil && r.baseURL != "" && r.model != ""

@@ -74,22 +74,6 @@ func (s *Service) SetReranker(r *Reranker) {
 	}
 }
 
-// ActiveEmbedModel returns the active embedding model identifier used by this knowledge service.
-func (s *Service) ActiveEmbedModel() string {
-	if s == nil {
-		return ""
-	}
-	return s.embedder.Model()
-}
-
-// ActiveRerankModel returns the active cross-encoder rerank model name, or empty when disabled.
-func (s *Service) ActiveRerankModel() string {
-	if s == nil {
-		return ""
-	}
-	return s.reranker.Model()
-}
-
 // ReindexResult summarizes a workspace-wide vector re-embedding pass.
 type ReindexResult struct {
 	DocsReindexed   int    `json:"docs_reindexed"`
@@ -167,11 +151,6 @@ type UpsertDocumentInput struct {
 	ApplicableScope  string     // Meituan AIDE: explicit applicability boundary
 	LinkedTools      []string   // Meituan AIDE: bound verification/action tools
 	OwnerName        string     // Meituan CARE: documented owner
-}
-
-// UpsertDocument creates or updates a knowledge document with default metadata.
-func (s *Service) UpsertDocument(ctx context.Context, actor auth.Principal, title, slug, content string) (sqlc.KnowledgeDoc, error) {
-	return s.UpsertDocumentWithMeta(ctx, actor, title, slug, content, "通用政策", "markdown")
 }
 
 // UpsertDocumentWithMeta creates or updates a knowledge document, stores a revision, re-chunks & embeds it, and audits.

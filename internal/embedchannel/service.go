@@ -317,18 +317,6 @@ func (s *Service) GetByWorkspace(ctx context.Context, workspaceID, channelID uui
 	), nil
 }
 
-// GetRawByID loads the raw sqlc.EmbedChannel record for auth middleware and internal policy resolution.
-func (s *Service) GetRawByID(ctx context.Context, channelID uuid.UUID) (sqlc.EmbedChannel, error) {
-	row, err := s.q.GetEmbedChannelByID(ctx, pgtype.UUID{Bytes: channelID, Valid: true})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return sqlc.EmbedChannel{}, apperror.NotFound("embed_channel_not_found", "embed channel not found")
-		}
-		return sqlc.EmbedChannel{}, apperror.Internal("get embed channel", err)
-	}
-	return row, nil
-}
-
 // Update updates channel configuration and allowed origins (preserving webhook_secret when empty).
 func (s *Service) Update(ctx context.Context, workspaceID, channelID uuid.UUID, in UpsertInput) (DTO, error) {
 	name, enabled, agentProfilePG, skillGroup, originsJSON, welcome, primaryColor, pageTitle, widgetPos, rlMin, rlDay, allowUpload, locale, webhookURL, webhookSecret, err := s.normalizeInput(in)

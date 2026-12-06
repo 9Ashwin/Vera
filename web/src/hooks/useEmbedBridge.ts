@@ -235,22 +235,11 @@ export function useEmbedBridge(
     [channelId],
   )
 
-  const clearHistory = useCallback(() => {
-    if (!channelId) return
-    setHistory([])
-    try {
-      localStorage.removeItem(historyKey(channelId))
-    } catch {
-      // ignore
-    }
-  }, [channelId])
-
   return {
     history,
     visitorID,
     postToHost,
     saveSessionHandle,
     removeSessionHandle,
-    clearHistory,
   }
 }

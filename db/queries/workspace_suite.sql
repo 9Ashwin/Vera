@@ -193,11 +193,6 @@ SELECT id, slug, name, created_at, updated_at
 FROM workspaces
 WHERE id = $1;
 
--- name: ListAllWorkspaces :many
-SELECT id, slug, name, created_at, updated_at
-FROM workspaces
-ORDER BY created_at ASC;
-
 -- name: CountTicketSLAScan :one
 SELECT
     COUNT(*) FILTER (WHERE status IN ('open', 'in_progress'))::bigint AS open_count,

@@ -89,18 +89,6 @@ export interface CreatedAPIKey {
   created_at: string
 }
 
-export interface AuditLogRecord {
-  id: string
-  actor_type: string
-  actor_id: string
-  action: string
-  resource_type: string
-  resource_id: string
-  payload?: Record<string, unknown>
-  trace_id?: string
-  created_at: string
-}
-
 export interface DemoBuyer {
   external_id: string
   display_name: string
@@ -382,11 +370,6 @@ export interface KnowledgeSearchHit extends KnowledgeHitGovernance {
   content: string
   score: number
   match_type?: 'hybrid' | 'keyword' | 'semantic'
-}
-
-export interface SkillSummary {
-  name: string
-  description: string
 }
 
 export interface AuditLogRow {

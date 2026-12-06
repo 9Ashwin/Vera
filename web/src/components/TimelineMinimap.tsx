@@ -72,8 +72,8 @@ export const TimelineMinimap = memo(function TimelineMinimap({
   onSelectTurn: (turnId: string) => void
   noReplyLabel?: string
 }) {
-  const { locale } = useI18n()
-  const resolvedNoReply = noReplyLabel ?? (locale === 'en' ? 'Awaiting reply...' : '等待回复...')
+  const { t } = useI18n()
+  const resolvedNoReply = noReplyLabel ?? t('minimap.noReply')
   const railRef = useRef<HTMLDivElement>(null)
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const [focusedIdx, setFocusedIdx] = useState<number | null>(null)
@@ -114,7 +114,7 @@ export const TimelineMinimap = memo(function TimelineMinimap({
       <div
         ref={railRef}
         role="navigation"
-        aria-label={locale === 'en' ? 'Conversation timeline' : '对话时间线'}
+        aria-label={t('minimap.ariaNav')}
         onMouseMove={(e) => setHoveredIdx(indexFromClientY(e.clientY))}
         onClick={(e) => {
           const idx = indexFromClientY(e.clientY)
@@ -134,11 +134,10 @@ export const TimelineMinimap = memo(function TimelineMinimap({
               key={turn.id}
               type="button"
               tabIndex={0}
-              aria-label={
-                locale === 'en'
-                  ? `Jump to turn ${idx + 1}: ${turn.userText.slice(0, 32)}`
-                  : `跳转到第 ${idx + 1} 轮：${turn.userText.slice(0, 32)}`
-              }
+              aria-label={t('minimap.jumpTurn', {
+                index: idx + 1,
+                preview: turn.userText.slice(0, 32),
+              })}
               onFocus={() => setFocusedIdx(idx)}
               onBlur={() => setFocusedIdx((cur) => (cur === idx ? null : cur))}
               onKeyDown={(e) => {

@@ -19,8 +19,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// MaskPhone masks a buyer phone number while keeping country/prefix and last 4 digits.
-func MaskPhone(raw string) string {
+// maskPhone masks a buyer phone number while keeping country/prefix and last 4 digits.
+func maskPhone(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
@@ -36,8 +36,8 @@ func MaskPhone(raw string) string {
 	return "***"
 }
 
-// MaskShippingAddress masks detailed street, building, and room segments while keeping district/city context.
-func MaskShippingAddress(raw string) string {
+// maskShippingAddress masks detailed street, building, and room segments while keeping district/city context.
+func maskShippingAddress(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
@@ -83,7 +83,7 @@ func maskAddressCore(addr string) string {
 func maskOrderPII(orders []ecommerce.Order) []ecommerce.Order {
 	masked := make([]ecommerce.Order, len(orders))
 	for i, ord := range orders {
-		ord.ShippingAddress = MaskShippingAddress(ord.ShippingAddress)
+		ord.ShippingAddress = maskShippingAddress(ord.ShippingAddress)
 		masked[i] = ord
 	}
 	return masked
@@ -145,7 +145,7 @@ func (h *DeskOpsHandler) lookupMaskedBuyerPhone(ctx context.Context, externalID 
 	if err != nil {
 		return ""
 	}
-	return MaskPhone(cust.Phone)
+	return maskPhone(cust.Phone)
 }
 
 // RevealCRMPII returns an unmasked phone or shipping_address on explicit Operator+ request

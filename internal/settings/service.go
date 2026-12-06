@@ -563,10 +563,6 @@ func (s *Service) GetChannel(ctx context.Context, id uuid.UUID) (sqlc.Channel, e
 	return row, nil
 }
 
-func (s *Service) TouchChannelEvent(ctx context.Context, id uuid.UUID) {
-	_ = s.queries.TouchChannelEvent(ctx, pgtype.UUID{Bytes: id, Valid: true})
-}
-
 // CheckWorkingHours loads workspace working-hours config and evaluates whether now is within live support hours.
 func (s *Service) CheckWorkingHours(ctx context.Context, workspaceID uuid.UUID, now time.Time) (bool, string) {
 	dto, err := s.Get(ctx, workspaceID)

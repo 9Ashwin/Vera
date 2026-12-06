@@ -26,11 +26,6 @@ SET status = $3,
 WHERE workspace_id = $1 AND id = $2
 RETURNING *;
 
--- name: GetRSICycleByID :one
-SELECT * FROM rsi_cycles
-WHERE workspace_id = $1 AND id = $2
-LIMIT 1;
-
 -- name: ListRSICycles :many
 SELECT * FROM rsi_cycles
 WHERE workspace_id = $1

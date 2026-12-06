@@ -113,25 +113,6 @@ func (s *Service) UpdateStatus(ctx context.Context, workspaceID, convID uuid.UUI
 	return conv, nil
 }
 
-func (s *Service) UpdateState(ctx context.Context, workspaceID, convID uuid.UUID, verified VerifiedState, sessionState []byte) error {
-	vs, err := json.Marshal(verified)
-	if err != nil {
-		return apperror.Internal("marshal verified state", err)
-	}
-	if len(sessionState) == 0 {
-		sessionState = []byte(`{}`)
-	}
-	if err := s.queries.UpdateConversationState(ctx, sqlc.UpdateConversationStateParams{
-		ID:            pgtype.UUID{Bytes: convID, Valid: true},
-		WorkspaceID:   pgtype.UUID{Bytes: workspaceID, Valid: true},
-		VerifiedState: vs,
-		SessionState:  sessionState,
-	}); err != nil {
-		return apperror.Internal("update conversation state", err)
-	}
-	return nil
-}
-
 func (s *Service) AppendMessage(ctx context.Context, workspaceID, convID uuid.UUID, role, senderID, content string, metadata map[string]any) (sqlc.Message, error) {
 	rawMeta := []byte(`{}`)
 	if metadata != nil {
@@ -162,13 +143,4 @@ func (s *Service) ListMessages(ctx context.Context, workspaceID, convID uuid.UUI
 		return nil, apperror.Internal("list messages", err)
 	}
 	return rows, nil
-}
-
-// ParseVerifiedState unmarshals verified_state JSON safely.
-func ParseVerifiedState(raw []byte) VerifiedState {
-	var vs VerifiedState
-	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &vs)
-	}
-	return vs
 }

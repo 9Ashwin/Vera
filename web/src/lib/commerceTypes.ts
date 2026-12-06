@@ -1,5 +1,4 @@
 import type {
-  AfterSalesOptionsCard,
   CRMProfileResponse,
   LogisticsTimelineCard,
   OrderCard,
@@ -99,12 +98,6 @@ export interface InvoiceCardPayload {
   pdf_url?: string
   saved_profiles?: InvoiceProfileItem[]
 }
-
-export type ExtendedRichCard =
-  | RichOrderCard
-  | RichLogisticsTimelineCard
-  | AfterSalesOptionsCard
-  | InvoiceCardPayload
 
 export interface ServiceHoursHint {
   enabled: boolean

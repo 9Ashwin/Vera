@@ -582,7 +582,6 @@ export function useVisitorConversation({
     setDownReason,
     lightboxUrl,
     setLightboxUrl,
-    loadConversation,
     applyVisitorSession,
     startFreshConversation,
     handleSend,

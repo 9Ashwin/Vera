@@ -83,15 +83,26 @@ for (const rel of lockedZeroCJKFiles) {
   })
 }
 
+function walkSourceFiles(dir) {
+  const out = []
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      out.push(...walkSourceFiles(full))
+    } else if (entry.isFile() && (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx'))) {
+      out.push(full)
+    }
+  }
+  return out
+}
+
 // Optional strict check: report any hardcoded CJK literals across all components/pages when --strict is passed
 const strict = process.argv.includes('--strict')
 if (strict) {
   const scanDirs = [path.join(webRoot, 'src', 'components'), path.join(webRoot, 'src', 'pages')]
   let leaks = 0
   for (const dir of scanDirs) {
-    for (const file of fs.readdirSync(dir)) {
-      if (!file.endsWith('.ts') && !file.endsWith('.tsx')) continue
-      const full = path.join(dir, file)
+    for (const full of walkSourceFiles(dir)) {
       const lines = fs.readFileSync(full, 'utf8').split('\n')
       lines.forEach((line, idx) => {
         if (cjkRe.test(line) && !allowLineRe.test(line)) {

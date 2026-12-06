@@ -40,7 +40,6 @@ import type {
   Principal,
   ProactivePromptsResponse,
   PublicWidgetConfig,
-  SkillSummary,
   TicketEvent,
   TicketRecord,
   TicketStats,
@@ -259,16 +258,6 @@ export const visitorApi = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
         body: JSON.stringify({ rating, reason }),
-      },
-    ),
-
-  cancelRun: (token: string, convId: string, reason = 'visitor_stopped') =>
-    requestJSON<{ canceled: boolean; run_id: string; reason: string }>(
-      `/api/v1/visitor/conversations/${convId}/cancel`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Visitor-Token': token },
-        body: JSON.stringify({ reason }),
       },
     ),
 
@@ -618,11 +607,6 @@ export const deskApi = {
       headers: { Authorization: `Bearer ${token}` },
     }),
 
-  listSkills: (token: string) =>
-    requestJSON<{ skills: SkillSummary[] }>('/api/v1/desk/skills', {
-      headers: { Authorization: `Bearer ${token}` },
-    }).then((r) => r.skills ?? []),
-
   getMetrics: (token: string) =>
     requestJSON<MetricsResponse>('/api/v1/desk/metrics', {
       headers: { Authorization: `Bearer ${token}` },
@@ -749,13 +733,6 @@ export const deskApi = {
   listEvalDatasets: (token: string) =>
     requestJSON<{ datasets: EvalDataset[]; otlp_target: string }>('/api/v1/desk/evals/datasets', {
       headers: { Authorization: `Bearer ${token}` },
-    }),
-
-  createEvalDataset: (token: string, payload: { name: string; version: string; description: string }) =>
-    requestJSON<EvalDataset>('/api/v1/desk/evals/datasets', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
     }),
 
   listEvalCases: (token: string, datasetId: string) =>
@@ -1081,12 +1058,6 @@ export const deskApi = {
       { headers: { Authorization: `Bearer ${token}` } },
     ),
 
-  inspectConversationQA: (token: string, convId: string) =>
-    requestJSON<QAReport>(`/api/v1/desk/qa/conversations/${convId}/inspect`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-
   markQAReviewed: (token: string, reportId: string) =>
     requestJSON<{ status: string }>(`/api/v1/desk/qa/reports/${reportId}/review`, {
       method: 'POST',
@@ -1221,22 +1192,6 @@ export const deskApi = {
       headers: { Authorization: `Bearer ${token}` },
     }).then((r) => r.canned_responses ?? []),
 
-  upsertCannedResponse: (
-    token: string,
-    payload: { short_code: string; title: string; content: string; category?: string },
-  ) =>
-    requestJSON<import('./types').CannedResponseRecord>('/api/v1/desk/canned-responses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
-    }),
-
-  deleteCannedResponse: (token: string, id: string) =>
-    requestJSON<{ status: string }>(`/api/v1/desk/canned-responses/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-
   listMacros: (token: string) =>
     requestJSON<{ macros: import('./types').DeskMacro[] }>('/api/v1/desk/macros', {
       headers: { Authorization: `Bearer ${token}` },
@@ -1256,30 +1211,6 @@ export const deskApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ duration_minutes: durationMinutes }),
-    }),
-
-  updateOperatorCapacity: (token: string, maxConcurrentChats: number, skillGroups: string[]) =>
-    requestJSON<{ id: string; status: string; max_concurrent_chats: number; skill_groups: string[] }>(
-      '/api/v1/desk/profile/capacity',
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ max_concurrent_chats: maxConcurrentChats, skill_groups: skillGroups }),
-      },
-    ),
-
-  drainACDQueue: (token: string) =>
-    requestJSON<{
-      assigned_count: number
-      assignments: Array<{
-        conversation_id: string
-        operator_id: string
-        operator_name: string
-        skill_group_slug: string
-      }>
-    }>('/api/v1/desk/acd/drain', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
     }),
 
   clearContext: (token: string, convId: string) =>
@@ -1355,16 +1286,6 @@ export const deskApi = {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
     }),
-
-  updateEmbedChannel: (token: string, channelId: string, payload: import('./types').EmbedChannelUpsertInput) =>
-    requestJSON<import('./types').EmbedChannelRecord>(
-      `/api/v1/desk/embed-channels/${encodeURIComponent(channelId)}`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(payload),
-      },
-    ),
 
   deleteEmbedChannel: (token: string, channelId: string) =>
     requestJSON<{ status: string }>(`/api/v1/desk/embed-channels/${encodeURIComponent(channelId)}`, {

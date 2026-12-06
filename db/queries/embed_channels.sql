@@ -82,11 +82,6 @@ RETURNING id, workspace_id, publish_token, updated_at;
 DELETE FROM embed_channels
 WHERE id = $1 AND workspace_id = $2;
 
--- name: CountEmbedChannelConversations :one
-SELECT COUNT(*)::bigint
-FROM conversations
-WHERE embed_channel_id = $1;
-
 -- name: SetConversationEmbedChannel :exec
 UPDATE conversations
 SET embed_channel_id = $2,

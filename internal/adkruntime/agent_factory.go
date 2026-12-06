@@ -39,7 +39,6 @@ type ToolSpec struct {
 	JSONSchema       json.RawMessage
 	ReadOnly         bool
 	RequiresApproval bool
-	IsLongRunning    bool
 	Execute          func(ctx context.Context, args json.RawMessage) (string, error)
 	ExecuteMap       func(ctx context.Context, args json.RawMessage) (map[string]any, error)
 }
@@ -109,13 +108,10 @@ func (a *ToolAdapter) Name() string { return a.spec.Name }
 func (a *ToolAdapter) Description() string { return a.spec.Description }
 
 // IsLongRunning implements tool.Tool.
-func (a *ToolAdapter) IsLongRunning() bool { return a.spec.IsLongRunning }
+func (a *ToolAdapter) IsLongRunning() bool { return false }
 
 // IsReadOnly implements ReadOnlyTool for per-invocation guardrail deduplication.
 func (a *ToolAdapter) IsReadOnly() bool { return a.spec.ReadOnly }
-
-// RequiresApproval reports whether the tool is marked as a mutating/approval-gated action.
-func (a *ToolAdapter) RequiresApproval() bool { return a.spec.RequiresApproval }
 
 // Declaration implements ADK's FunctionTool declaration surface.
 func (a *ToolAdapter) Declaration() *genai.FunctionDeclaration {
@@ -238,25 +234,21 @@ type ApprovalGate func(ctx agent.Context, toolName string, args map[string]any) 
 
 // SupportAgentConfig configures declarative construction of Vera's customer-service LLM agent.
 type SupportAgentConfig struct {
-	Name                  string
-	Description           string
-	Model                 model.LLM
-	SystemPrompt          string
-	InstructionProvider   llmagent.InstructionProvider
-	Tools                 []tool.Tool
-	ToolSpecs             []ToolSpec
-	AllowedTools          []string
-	SkillSource           skill.Source
-	WorkspaceAPITools     []tool.Tool
-	EnableMemoryTool      bool
-	EnableToolSearch      bool
-	ToolSearchMaxResults  int
-	Toolsets              []tool.Toolset
-	ApprovalGate          ApprovalGate
-	HandoffToolNames      []string
-	GenerateContentConfig *genai.GenerateContentConfig
-	BeforeToolCallbacks   []llmagent.BeforeToolCallback
-	AfterToolCallbacks    []llmagent.AfterToolCallback
+	Name                string
+	Description         string
+	Model               model.LLM
+	SystemPrompt        string
+	InstructionProvider llmagent.InstructionProvider
+	Tools               []tool.Tool
+	ToolSpecs           []ToolSpec
+	AllowedTools        []string
+	SkillSource         skill.Source
+	WorkspaceAPITools   []tool.Tool
+	EnableMemoryTool    bool
+	EnableToolSearch    bool
+	Toolsets            []tool.Toolset
+	ApprovalGate        ApprovalGate
+	AfterToolCallbacks  []llmagent.AfterToolCallback
 }
 
 // BuildSupportAgent constructs a declarative single-hop customer-service LLMAgent (ModeChat)
@@ -349,7 +341,6 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 				baseTS := NewStaticToolset("workspace_api_tools", filteredAPI)
 				gatedTS, err := toolsearch.New(baseTS, toolsearch.Config{
 					GatedToolNames: gatedNames,
-					MaxResults:     cfg.ToolSearchMaxResults,
 				})
 				if err != nil {
 					return nil, fmt.Errorf("adkruntime: init toolsearch toolset: %w", err)
@@ -362,18 +353,6 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 	}
 
 	handoffSet := map[string]bool{"escalate_to_human": true}
-	if len(cfg.HandoffToolNames) > 0 {
-		handoffSet = make(map[string]bool, len(cfg.HandoffToolNames))
-		for _, name := range cfg.HandoffToolNames {
-			if trimmed := strings.TrimSpace(name); trimmed != "" {
-				handoffSet[trimmed] = true
-			}
-		}
-	}
-
-	beforeCallbacks := make([]llmagent.BeforeToolCallback, 0, 1+len(cfg.BeforeToolCallbacks))
-	beforeCallbacks = append(beforeCallbacks, buildSupportBeforeToolCallback(cfg.ApprovalGate))
-	beforeCallbacks = append(beforeCallbacks, cfg.BeforeToolCallbacks...)
 
 	afterCallbacks := make([]llmagent.AfterToolCallback, 0, 1+len(cfg.AfterToolCallbacks))
 	afterCallbacks = append(afterCallbacks, buildSupportAfterToolCallback(handoffSet))
@@ -390,16 +369,15 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 	}
 
 	return llmagent.New(llmagent.Config{
-		Name:                  cmp.Or(strings.TrimSpace(cfg.Name), SupportAgentName),
-		Description:           cmp.Or(strings.TrimSpace(cfg.Description), "Vera e-commerce customer support agent"),
-		Model:                 cfg.Model,
-		Mode:                  llmagent.ModeChat,
-		InstructionProvider:   instructionProvider,
-		GenerateContentConfig: cfg.GenerateContentConfig,
-		Tools:                 tools,
-		Toolsets:              toolsets,
-		BeforeToolCallbacks:   beforeCallbacks,
-		AfterToolCallbacks:    afterCallbacks,
+		Name:                cmp.Or(strings.TrimSpace(cfg.Name), SupportAgentName),
+		Description:         cmp.Or(strings.TrimSpace(cfg.Description), "Vera e-commerce customer support agent"),
+		Model:               cfg.Model,
+		Mode:                llmagent.ModeChat,
+		InstructionProvider: instructionProvider,
+		Tools:               tools,
+		Toolsets:            toolsets,
+		BeforeToolCallbacks: []llmagent.BeforeToolCallback{buildSupportBeforeToolCallback(cfg.ApprovalGate)},
+		AfterToolCallbacks:  afterCallbacks,
 	})
 }
 

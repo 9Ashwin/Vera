@@ -10,11 +10,6 @@ SELECT * FROM tickets
 WHERE workspace_id = $1 AND id = $2
 LIMIT 1;
 
--- name: GetTicketByUniqueKey :one
-SELECT * FROM tickets
-WHERE workspace_id = $1 AND unique_key = $2
-LIMIT 1;
-
 -- name: ListTickets :many
 SELECT * FROM tickets
 WHERE workspace_id = $1

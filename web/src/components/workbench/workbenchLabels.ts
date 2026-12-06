@@ -1,33 +1,35 @@
+import { translate, type Locale } from '@/i18n'
+
 export function conversationStatusMeta(
   status: string,
   assignedOperatorId?: string | null,
-  locale: 'zh' | 'en' = 'zh',
+  locale: Locale = 'zh',
 ): { label: string; dot: string } {
   switch (status) {
     case 'human_handling':
       return assignedOperatorId
-        ? { label: locale === 'en' ? 'Human Handling' : '人工接待中', dot: 'bg-[var(--primary)]' }
-        : { label: locale === 'en' ? 'Awaiting Agent' : '待人工接入', dot: 'bg-[var(--warning)]' }
+        ? { label: translate(locale, 'wb.statusHumanHandling'), dot: 'bg-[var(--primary)]' }
+        : { label: translate(locale, 'wb.statusWaitingHuman'), dot: 'bg-[var(--warning)]' }
     case 'awaiting_approval':
-      return { label: locale === 'en' ? 'Pending Approval' : '待审批', dot: 'bg-[var(--warning)]' }
+      return { label: translate(locale, 'wb.statusAwaitingApproval'), dot: 'bg-[var(--warning)]' }
     case 'awaiting_confirmation':
-      return { label: locale === 'en' ? 'Awaiting Buyer' : '待客户确认', dot: 'bg-[var(--primary)]' }
+      return { label: translate(locale, 'wb.statusAwaitingConfirm'), dot: 'bg-[var(--primary)]' }
     case 'resolved':
-      return { label: locale === 'en' ? 'Resolved' : '已解决', dot: 'bg-[var(--success)]' }
+      return { label: translate(locale, 'wb.statusResolved'), dot: 'bg-[var(--success)]' }
     case 'ai_handling':
     default:
-      return { label: locale === 'en' ? 'AI Handling' : 'AI 接待中', dot: 'bg-[var(--success)]' }
+      return { label: translate(locale, 'wb.statusAiHandling'), dot: 'bg-[var(--success)]' }
   }
 }
 
-export function ticketStatusLabel(status: string, locale: 'zh' | 'en' = 'zh'): string {
+export function ticketStatusLabel(status: string, locale: Locale = 'zh'): string {
   switch (status) {
     case 'resolved':
-      return locale === 'en' ? 'Resolved' : '已解决'
+      return translate(locale, 'tickets.statusResolved')
     case 'in_progress':
-      return locale === 'en' ? 'In Progress' : '处理中'
+      return translate(locale, 'tickets.statusInProgress')
     case 'open':
-      return locale === 'en' ? 'Open' : '待处理'
+      return translate(locale, 'tickets.statusOpen')
     case 'closed':
       return locale === 'en' ? 'Closed' : '已关闭'
     default:
@@ -35,19 +37,19 @@ export function ticketStatusLabel(status: string, locale: 'zh' | 'en' = 'zh'): s
   }
 }
 
-export function channelBadgeLabel(kind?: string, locale: 'zh' | 'en' = 'zh'): string {
+export function channelBadgeLabel(kind?: string, locale: Locale = 'zh'): string {
   switch (kind) {
     case 'web_widget':
-      return locale === 'en' ? 'Widget' : '网站挂件'
+      return translate(locale, 'wb.channelWidget')
     case 'wecom':
-      return locale === 'en' ? 'WeCom' : '企微'
+      return translate(locale, 'wb.channelWecom')
     case 'feishu':
-      return locale === 'en' ? 'Feishu' : '飞书'
+      return translate(locale, 'wb.channelFeishu')
     case 'wechat_mp':
-      return locale === 'en' ? 'WeChat OA' : '公众号'
+      return translate(locale, 'wb.channelWechatMp')
     case 'webhook':
-      return locale === 'en' ? 'Webhook' : '外部渠道'
+      return translate(locale, 'wb.channelWebhook')
     default:
-      return locale === 'en' ? 'Web' : '网页'
+      return translate(locale, 'wb.channelWeb')
   }
 }

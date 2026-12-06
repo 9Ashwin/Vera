@@ -45,33 +45,19 @@ packages/ui/
     ├── hooks/
     │   ├── useEscapeKey.ts
     │   ├── useClickOutside.ts
-    │   ├── useHotkeys.ts
     │   └── useCopyToClipboard.ts
     └── components/
-        ├── Accordion.tsx        # Accordion, Collapsible
-        ├── Alert.tsx            # Alert, CalloutBanner
         ├── Avatar.tsx           # UserAvatar, PRESET_AVATARS
         ├── Badge.tsx            # Badge, StatusDot, Kbd
-        ├── Breadcrumb.tsx       # Breadcrumb
         ├── Button.tsx           # Button, IconButton, ButtonGroup, CopyButton
-        ├── Card.tsx             # Card, CardHeader, CardContent, CardFooter, ActionCard
-        ├── Checkbox.tsx         # Checkbox, RadioGroup
-        ├── CodePanel.tsx        # CodePanel
         ├── CommandPalette.tsx   # CommandPalette (⌘K)
-        ├── ConfirmDialog.tsx    # ConfirmDialog
         ├── DataTable.tsx        # Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell
         ├── Dialog.tsx           # ModalDialog, FormDialogShell
-        ├── Drawer.tsx           # Drawer, Sheet
-        ├── DropdownMenu.tsx     # DropdownMenu
         ├── EmptyState.tsx       # EmptyState, PanePlaceholder
-        ├── Field.tsx            # Field, Label
         ├── Input.tsx            # Input, SearchInput, Textarea, NativeSelect, TagsInput
         ├── Layout.tsx           # PageHeader, SectionBlock, SettingsGroup, SettingsRow, Separator
-        ├── Pagination.tsx       # Pagination
         ├── Popover.tsx          # PopoverPanel
-        ├── Progress.tsx         # Progress, Spinner, InlineLoadingRow, Skeleton
         ├── Switch.tsx           # Switch, Toggle
         ├── Tabs.tsx             # UnderlineTabs, SegmentedControl
-        ├── Toast.tsx            # FloatingToast
-        └── Tooltip.tsx          # Tooltip, InfoHint
+        └── Toast.tsx            # FloatingToast
 ```

@@ -297,31 +297,6 @@ func (q *Queries) ListMessagesByConversation(ctx context.Context, arg ListMessag
 	return items, nil
 }
 
-const updateConversationState = `-- name: UpdateConversationState :exec
-UPDATE conversations
-SET verified_state = $3,
-    session_state = $4,
-    updated_at = NOW()
-WHERE id = $1 AND workspace_id = $2
-`
-
-type UpdateConversationStateParams struct {
-	ID            pgtype.UUID     `json:"id"`
-	WorkspaceID   pgtype.UUID     `json:"workspace_id"`
-	VerifiedState json.RawMessage `json:"verified_state"`
-	SessionState  json.RawMessage `json:"session_state"`
-}
-
-func (q *Queries) UpdateConversationState(ctx context.Context, arg UpdateConversationStateParams) error {
-	_, err := q.db.Exec(ctx, updateConversationState,
-		arg.ID,
-		arg.WorkspaceID,
-		arg.VerifiedState,
-		arg.SessionState,
-	)
-	return err
-}
-
 const updateConversationStatus = `-- name: UpdateConversationStatus :one
 UPDATE conversations
 SET status = $3,

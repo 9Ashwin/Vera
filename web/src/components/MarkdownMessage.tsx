@@ -1,9 +1,6 @@
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { FileText } from 'lucide-react'
-import type { Citation } from '@/lib/types'
 import { cn } from '@/components/ui'
-import { useI18n } from '@/i18n'
 
 export function MarkdownBody({ content, inverted = false }: { content: string; inverted?: boolean }) {
   return (
@@ -25,38 +22,6 @@ export function MarkdownBody({ content, inverted = false }: { content: string; i
       )}
     >
       <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
-    </div>
-  )
-}
-
-export function CitationPills({
-  citations,
-  onSelect,
-}: {
-  citations?: Citation[]
-  onSelect: (c: Citation) => void
-}) {
-  const { locale } = useI18n()
-  if (!citations || citations.length === 0) return null
-  return (
-    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-      <span className="text-[11px] text-[var(--muted-foreground)]">
-        {locale === 'en' ? 'Sources' : '参考来源'}
-      </span>
-      {citations.map((c, idx) => (
-        <button
-          key={`${c.chunk_id}-${idx}`}
-          type="button"
-          onClick={() => onSelect(c)}
-          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--input)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-        >
-          <FileText className="h-3 w-3 opacity-70" />
-          <span className="max-w-[180px] truncate">{c.title}</span>
-          <span className="font-mono text-[10px] opacity-60 tabular-nums">
-            [{idx + 1}]
-          </span>
-        </button>
-      ))}
     </div>
   )
 }

@@ -1,15 +1,12 @@
 import { useCallback, useRef, useState } from 'react'
 import { EventType } from '@ag-ui/core'
-import type { AGUIEvent, Citation, RichCard, ToolStep } from '@/lib/types'
+import type { AGUIEvent, RichCard, ToolStep } from '@/lib/types'
 
 export interface TurnStreamOptions {
   transport: (onEvent: (evt: AGUIEvent) => void, signal: AbortSignal) => Promise<void>
-  onDelta?: (delta: string, accumulated: string) => void
   onHandoffCreated?: (payload?: Record<string, unknown>) => void
   onRoutedToOperator?: () => void
-  onRunCanceled?: (reason?: string) => void
   onRunError?: (message: string) => void
-  onAborted?: () => void
   onError?: (err: unknown) => void
   onComplete?: (summary: { text: string; aborted: boolean; errored: boolean }) => Promise<void> | void
 }
@@ -31,7 +28,6 @@ export function useTurnStream() {
   const [streamingText, setStreamingText] = useState('')
   const [streamingReasoning, setStreamingReasoning] = useState('')
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([])
-  const [liveCitations, setLiveCitations] = useState<Citation[]>([])
   const [liveCards, setLiveCards] = useState<RichCard[]>([])
 
   const streamAbortRef = useRef<AbortController | null>(null)
@@ -41,7 +37,6 @@ export function useTurnStream() {
     setStreamingText('')
     setStreamingReasoning('')
     setLiveSteps([])
-    setLiveCitations([])
     setLiveCards([])
   }, [])
 
@@ -53,15 +48,8 @@ export function useTurnStream() {
     clearLiveState()
   }, [clearLiveState])
 
-  const abort = useCallback(async (cancelOnServer?: () => Promise<void>) => {
+  const abort = useCallback(() => {
     streamAbortRef.current?.abort()
-    if (cancelOnServer) {
-      try {
-        await cancelOnServer()
-      } catch {
-        // Best-effort server-side cancel alongside client stream abort.
-      }
-    }
   }, [])
 
   const startTurn = useCallback(
@@ -77,7 +65,6 @@ export function useTurnStream() {
       setStreamingText('')
       setStreamingReasoning('')
       setLiveSteps([])
-      setLiveCitations([])
       setLiveCards([])
 
       let accumulated = ''
@@ -90,7 +77,6 @@ export function useTurnStream() {
         if (evt.type === EventType.TEXT_MESSAGE_CONTENT) {
           accumulated += evt.delta
           setStreamingText(accumulated)
-          opts.onDelta?.(evt.delta, accumulated)
         } else if (evt.type === EventType.REASONING_MESSAGE_CONTENT) {
           setStreamingReasoning((prev) => prev + evt.delta)
         } else if (evt.type === EventType.TOOL_CALL_START) {
@@ -151,17 +137,12 @@ export function useTurnStream() {
             evt.value && typeof evt.value === 'object'
               ? (evt.value as Record<string, unknown>)
               : undefined
-          if (evt.name === 'CITATIONS' && Array.isArray(val?.citations)) {
-            setLiveCitations(val.citations as Citation[])
-          } else if (evt.name === 'RICH_CARD' && val) {
+          if (evt.name === 'RICH_CARD' && val) {
             setLiveCards((prev) => [...prev, val as unknown as RichCard])
           } else if (evt.name === 'HANDOFF_CREATED') {
             opts.onHandoffCreated?.(val)
           } else if (evt.name === 'ROUTED_TO_OPERATOR') {
             opts.onRoutedToOperator?.()
-          } else if (evt.name === 'RUN_CANCELED') {
-            const reason = typeof val?.reason === 'string' ? val.reason : undefined
-            opts.onRunCanceled?.(reason)
           }
         } else if (evt.type === EventType.RUN_ERROR) {
           errored = true
@@ -175,7 +156,6 @@ export function useTurnStream() {
         if (streamAbortRef.current !== ac) return
         if (err instanceof DOMException && err.name === 'AbortError') {
           aborted = true
-          opts.onAborted?.()
         } else {
           errored = true
           opts.onError?.(err)
@@ -201,7 +181,6 @@ export function useTurnStream() {
     streamingText,
     streamingReasoning,
     liveSteps,
-    liveCitations,
     liveCards,
     startTurn,
     abort,
