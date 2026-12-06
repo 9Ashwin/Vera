@@ -79,3 +79,32 @@ Vera 2.0 将 ADK 协议适配、持久化存储与客服业务编排划分为清
 3. **`StreamHygieneModel`**：验证 `<｜DSML｜>` 标记过滤与 `textLoopSentinel` 复读流熔断在 `StreamingModeSSE` 下干净收束。
 4. **`PGSessionService` 一致性套件**：`TestPGSessionService_ADKConformanceSuite`（ADK `sessiontestsuite` 全套子测试）。
 5. **`skilltoolset` 契约**：验证 `NewSkillToolset` 正确注册 `list_skills` / `load_skill` / `load_skill_resource` 并注入 `<available_skills>` XML 指令。
+
+## 内部模块与业界标准概念对照
+
+从架构形态上看，Vera 并非单纯的问答聊天机器人，而是一套 **Policy-Gated Transactional Agent Runtime（策略门控交易型智能体运行时）**——综合了**支付核心账本（幂等恢复点 + 双人复核）**、**现代联络中心（Skills-Based ACD + Warm Transfer）**与**安全包线控制（Hard Interlock）**三类系统模式：
+
+| Vera 内部实现 | 业界标准术语 | 一手参考 / 系统出处 |
+| --- | --- | --- |
+| 身份核验、¥500 限额、参数上限与策略拦截（`internal/ledger/approvals.go`、`guardrail_plugin.go`） | **Decoupled Policy Enforcement（外置策略执行）** | [Open Policy Agent Documentation](https://www.openpolicyagent.org/docs) |
+| `internal/runtimefence`（`GenerationID` / `ErrFenceSuperseded` / `ContextClearedWatermark`） | **Fencing Token（单调围栏令牌）** | [How to do distributed locking (Martin Kleppmann)](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html) |
+| `internal/ledger/service.go`（`tool_executions` 双键抢占、`uncertain` 禁重试） | **Idempotency Keys with Recovery Points** | [Implementing Stripe-like Idempotency Keys in Postgres](https://brandur.org/idempotency-keys) |
+| `ApprovalService` 挂起待办、`StartSweeper` 与 Redis `/stream/resume` | **Durable Execution（持久化挂起执行）** | [Understanding Temporal](https://docs.temporal.io/evaluate/understanding-temporal) |
+| `EnableToolSpotlighting` 工具返回隔离包裹与间接注入检测 | **Spotlighting（聚光隔离）** | [Defending Against Indirect Prompt Injection Attacks With Spotlighting](https://arxiv.org/abs/2403.14720) |
+| 禁 Shell 沙箱、`agent_profiles.allowed_tools` 与服务端身份硬绑定 | **Capability-Based Control/Data Flow Isolation** | [CaMeL: Defeating Prompt Injections by Design](https://arxiv.org/abs/2503.18813) |
+| `internal/channel/outbox.go`（PG `channel_outbox` + 租约与死信重投） | **Transactional Outbox（事务发件箱）** | [Pattern: Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html) |
+| `internal/knowledge/retrieval.go`（BM25 + pgvector + RRF + 阈值拒答） | **Reciprocal Rank Fusion (RRF)** | [Elasticsearch Reciprocal Rank Fusion](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/reciprocal-rank-fusion) |
+| `internal/memory`（分级、置信度、冲突覆写链与 30 天抑制墓碑） | **Temporal Agent Memory（时序智能体记忆）** | [Zep: A Temporal Knowledge Graph Architecture for Agent Memory](https://arxiv.org/abs/2501.13956) |
+| `eval/pass_k_test.go` & `26 × pass^3` 门禁 | **`pass^k` Reliability（多轮一致性可靠性）** | [τ-bench (arXiv:2406.12045)](https://arxiv.org/abs/2406.12045) |
+| `internal/evalstudio/rsi.go`（5 类错因反思 + 增量 SOP 补丁 + 留出集回滚） | **Agentic Context Engineering / Evolving Playbooks** | [Agentic Context Engineering (ACE)](https://arxiv.org/abs/2510.04618) |
+| `internal/arch/arch_test.go`、SQLC 护栏与 i18n 零 CJK 棘轮 | **Architectural Fitness Functions（架构适应度函数）** | [Architectural fitness function (Thoughtworks)](https://www.thoughtworks.com/en-us/radar/techniques/architectural-fitness-function) |
+
+## 已知工程边界与生产加固清单（Known Boundaries）
+
+以下 5 项是当前代码尚未完整闭环的生产级加固点，在直接承载高并发真金白银流量前需要重点补齐：
+
+1. **聚合资金与成本速率熔断（Velocity Limit / Blast-Radius Cap）**：当前具备单笔退款限额（`¥500`）与模型提供商熔断，但尚未限制**单店铺每小时累计自助退款总额**或**单访客单位时间 Token/写工具调用频次**；恶意或失控 SOP 仍可能通过拆分多笔 `¥499` 请求绕过单笔审批上限。
+2. **`uncertain` 账本行的后台自动对账闭环（Reconciliation Worker）**：`tool_executions` 对上游超时的行会正确标记 `uncertain` 并阻断自动重试（`ErrUncertainExecution`），但目前依赖人工介入核对，尚未内置按幂等键定时反查电商侧状态并自动收口终态的对账巡检任务。
+3. **SOP / 模型演进后的线上灰度与影子放量（Canary / Shadow Rollout）**：`RunRSICycle` 通过离线留出集门禁后会直接 `AutoPromote` 全量生效，尚缺线上按比例（如 `5% → 25% → 100%`）灰度放量、影子对比及指标恶化自动回滚机制。
+4. **LLM-as-a-Judge 与线上盲审的人机一致性校准（Judge Drift / Cohen's κ）**：`RunPoisonCalibration` 校验确定性代码门禁的干净样本与毒丸召回，尚未持续追踪语义裁判与人类专家背靠背标注的一致性系数，裁判模型漂移时晋级门禁可能静默失准。
+5. **跨存储 PII 生命周期、级联擦除与跨天长周期工作流**：尽管已有 CRM 掩码审计、密钥脱敏与单条记忆删除，买家凭证图片与聊天原文仍分散在 PG `messages`、`adk_events`、`data/uploads/`、Redis 流缓存及外发 **Langfuse Cloud** OTLP Trace 中，缺少统一的留存 TTL 清理、跨存储擦除接口与外发遥测前 PII 清洗；同时跨越多天等待买家退货签收后再触发二次打款的场景目前仍需多步事件编排（Durable Workflow / Saga）扩展。

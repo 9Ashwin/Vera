@@ -1,6 +1,6 @@
-# 安全护栏、两级审批、持久化围栏与企业 RBAC
+# 安全护栏、外置策略执行与企业 RBAC
 
-面向真实订单与资金的客服系统，不能仅靠 Prompt 约束。Vera 2.0 将**输入防御（ADK `GuardrailPlugin`）、写操作两级审批、原子双键幂等账本、PostgreSQL 持久化围栏、集中式密钥脱敏、零代码沙箱（AST 机械校验）与企业级 4 级 RBAC**全部下沉到 Go 代码与 PostgreSQL 约束层执行。
+面向真实订单与资金的交易型智能体，绝不能依赖 Prompt 约束模型“自觉守规矩”。Vera 遵循 **[Decoupled Policy Enforcement（外置策略执行）](https://www.openpolicyagent.org/docs)** 与 **[Capability-Based Isolation](https://arxiv.org/abs/2503.18813)** 原则，从根本上防范大模型的 **Confused Deputy（错位代理）** 风险：将**工具返回聚光隔离（[Spotlighting](https://arxiv.org/abs/2403.14720)）、两级人工协同挂起门禁、带恢复点语义的原子幂等账本（[Idempotency Keys](https://brandur.org/idempotency-keys)）、PostgreSQL 单调围栏令牌（[Fencing Token](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html)）、全渠道事务发件箱（[Transactional Outbox](https://microservices.io/patterns/data/transactional-outbox.html)）、集中式密钥脱敏与 Go AST 架构适应度函数（[Architectural Fitness Functions](https://www.thoughtworks.com/en-us/radar/techniques/architectural-fitness-function)）**全部下沉到模型外部的确定性代码与数据库约束层执行。
 
 ## 1. 两级审批与原子双键幂等状态机
 
@@ -62,3 +62,8 @@ Vera 在工作区维度实行 **4 级层级权限模型（`owner > admin > opera
 - **直接建号**：管理员在 **「设置 → 团队成员与邀请」** 直接输入邮箱与角色（留空密码自动生成 14 位强临时密码，同事首次登录后由顶部横幅引导立即改密）。
 - **受控邀请链接（免 SMTP 依赖）**：管理员选择角色、最大使用次数与有效期，生成 `/desk/invite?token=...` 链接发给同事自助设密入驻，支持随时撤销。
 - **离职/改密即时下线**：停用账号或重置密码时递增 `operators.token_version` 并撤销全部 `refresh_tokens`，鉴权中间件实时校验状态，旧 JWT 立刻失效，全部操作自动写入 `audit_logs`。
+
+### 资金与边界已知待加固项
+
+- **防拆分聚合速率熔断（Velocity Limit）**：目前门禁按**单笔金额**（`≤ ¥500` vs `> ¥500`）切分审批级别，生产多店铺放量前应补充按店铺/买家的滑动窗口累计退款金额与频次上限，避免拆分多笔小额请求绕过审批。
+- **`uncertain` 自动对账闭环**：双键账本对超时请求严格执行 `ErrUncertainExecution` 禁自动重试；建议接入上游结算单据定时反查对账 Worker，自动将超期未决状态收口或告警升级（更多跨存储 PII 与灰度边界见 [总体架构 · 已知工程边界](/02-architecture/01-overview#已知工程边界与生产加固清单-known-boundaries)）。

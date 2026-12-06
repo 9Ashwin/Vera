@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Vera
-  text: 开源的 AI 智能客服与售后工作台框架
-  tagline: Vera 基于 ADK-Go v2 原生运行时、PostgreSQL (ParadeDB / pgvector)、Redis 与 React 19，把混合 RAG 知识库、订单核验、两级退款审批、全渠道可靠触达与人工协同整合在同一套开放画布工作台中
+  text: 策略门控的交易型智能体运行时
+  tagline: 面向电商售后等真实资金与履约场景的 Policy-Gated Transactional Agent Runtime — 把外置策略执行、两级审批与幂等账本、RRF 混合检索与时序记忆、单线程全渠道协同和 pass^k 评测演进整合在同一套 ADK-Go v2 原生工程体系中
   actions:
     - theme: brand
       text: 5 分钟快速开始
@@ -17,18 +17,18 @@ hero:
       link: /05-eval-and-perf/01-eval-studio
 
 features:
-  - title: ADK-Go v2 原生运行时与全量 PG 持久化
-    details: 基于 google.golang.org/adk/v2 (v2.9.0) 构建主对话、Copilot 与裁判智能体，配套 PostgreSQL 原生 Session / Artifact / Memory 服务、单一全局 OTel + Langfuse 观测、原生 A2A v1、鉴权 /api/v1/adk/* 接口与内置 vera adk CLI。
-  - title: 开放画布坐席协同 & 运行时控制台
-    details: 三栏坐席工作台同屏呈现对话、订单与客户记忆，支持一键人工接管、内部备注与 AI 上下文严格隔离、紧凑 WorkLogRow 工具核验轨，以及 /desk/runtime 控制台（模型熔断路由观测 + 渠道出站队列死信重试）。
-  - title: 双阶段混合 RAG（实测 Recall@3 100%）
-    details: 并行 ParadeDB 中文分词 BM25 + pgvector 向量召回 + Redis 向量缓存 + 可选 Cross-Encoder 重排（BAAI/bge-reranker-v2-m3），支持多格式文件与 SSRF 安全网页 URL 导入、结构化 FAQ、分块微调与历史回滚。
-  - title: 两级资金审批、真实电商账务与 PII 审计
-    details: 支持复合支付与分渠道退款账本、一单多包裹履约、履约超时先查态、电子发票与红冲、≤¥500 自确认 / >¥500 坐席审批、原子双键幂等账本、坐席 CRM PII 默认脱敏与 60 秒审计解密，以及 AST 架构边界守卫。
-  - title: 全渠道统一适配与 PostgreSQL 可靠 Outbox
-    details: 统一接入飞书、企业微信、微信客服、微信公众号与通用 Webhook，内置入站去重、连发防抖与 PostgreSQL 持久出站队列（Durable Outbox），支持失败退避重试与死信一键重投。
-  - title: Eval Studio + 199 题多语集 + Langfuse 飞轮
-    details: 内置 8 套共 199 题中英/行业基准（Bitext 27K、τ-bench、SOP-Maze、VitaBench、ABCD 等）、26 场景 pass^3 门禁、Safe Mock Replay 安全回放、记忆消融 A/B、SSE 并发压测与公网一键隔离体验空间。
+  - title: 外置策略执行与两级审批门禁
+    details: 采用 Decoupled Policy Enforcement 原则将买家归属、金额上限与能力白名单（零 Shell 沙箱）建在模型外部；复合支付分账、履约超时先查态、电子发票与红冲全部受控放行，≤¥500 自助确认、>¥500 强制坐席审批。
+  - title: 单调围栏、双键幂等账本与防注入隔离
+    details: 工具写账本由 PostgreSQL 双键幂等状态机拦截重复打款（uncertain 状态严格禁自动重试），Spotlighting 隔离外部抓取网页与订单备注以抵御间接提示注入，runtimefence 单调代际围栏与内部密钥脱敏阻止僵尸协程脏写与凭据外泄。
+  - title: RRF 混合检索与时序客户记忆
+    details: 并行 ParadeDB 中文分词 BM25 + pgvector 向量召回 + RRF 倒数排名融合（实测 Recall@3 100%，低分自动触发防幻觉拒答），配套分层归档、置信度排序、冲突覆写与 30 天墓碑抑制的 Temporal Agent Memory。
+  - title: 开放画布协同、单线程访客端与事务发件箱
+    details: 访客 H5 / 嵌入挂件提供无切换入口的单条连续对话流（含结案分割线、发新消息自动抢占与卡片终态锁定）；三栏坐席台支持热转接交接包、内部备注隔离与事件驱动 ACD 派单，外部 IM 由 PostgreSQL 持久 Transactional Outbox 保障必达与死信重投。
+  - title: pass^k 一致性评测与演进式剧本
+    details: 内置 8 套 199 题中英与开源基准（τ-bench、Bitext 27K、SOP-Maze、VitaBench、ABCD 等）、26 场景 pass^3 门禁与 Safe Mock Replay，通过毒丸校准与留出集门控对可编辑 SOP 剧本做增量演进（ACE Evolving Playbooks）并无缝接入 Langfuse OTLP。
+  - title: ADK-Go v2 原生运行时与架构适应度守卫
+    details: 基于 google.golang.org/adk/v2 (v2.9.0) + PostgreSQL + Redis 构建并暴露 A2A v1 与 /desk/runtime 运维控制面；全仓由 internal/arch Go AST 测试、sqlc 护栏与 i18n 棘轮构成 Architectural Fitness Functions，持续守卫分层与安全红线。
 ---
 
 <script setup>

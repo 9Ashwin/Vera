@@ -3,7 +3,7 @@ import { withMermaid } from 'vitepress-plugin-mermaid'
 export default withMermaid({
   title: 'Vera',
   titleTemplate: ':title · Vera 文档',
-  description: '开源的 AI 智能客服与售后工作台框架文档站 — 把知识库检索、订单查询、退款审批与人工协同整合在同一套工作台中',
+  description: '策略门控的交易型智能体运行时（Policy-Gated Transactional Agent Runtime）— 为电商与售后场景提供外置策略审批、幂等账本、混合 RAG 与 pass^k 评测演进',
   lang: 'zh-CN',
   base: process.env.DOCS_BASE || '/Vera/',
   cleanUrls: true,

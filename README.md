@@ -5,8 +5,8 @@
 <div align="center">
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>开源的 AI 智能客服与售后工作台框架（Vera v2.1 · ADK-Go v2 原生运行时）</strong><br/>
-  面向电商与售后业务场景，把知识库检索、订单查询、退款审批、全渠道可靠触达与人工协同整合在同一套开放画布工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
+  <p><strong>策略门控的交易型智能体运行时（Policy-Gated Transactional Agent Runtime · Vera v2.1 · ADK-Go v2 原生）</strong><br/>
+  面向电商售后等真实资金与履约场景，把外置策略审批、幂等账本、RRF 混合检索、事务发件箱与人工协同整合在同一套开放画布工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
     <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-18181B?style=flat-square" alt="Release v2.1.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
@@ -28,7 +28,7 @@
   ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>文档站高清播放 (Docs HD Player)</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.1.0/vera-promo.mp4"><strong>下载 1080p MP4 (Download 1080p MP4)</strong></a></sub>
 </p>
 
-> 为什么叫 Vera？ — 源自拉丁语 *vera*，意为「真实、经核验、可信赖」。在交易型客服场景中，回复“说得通顺”远远不够：每一条答复都必须建立在经核验的官方政策与实时订单事实之上，每一笔退款/退货等资金写操作都必须经过确定性两级审批与幂等账本约束，复杂异常则无缝移交人工坐席处理。
+> 为什么叫 Vera？ — 源自拉丁语 *vera*，意为「真实、经核验、可信赖」。在涉及资金与履约的交易型智能体场景中，回复“说得通顺”远远不够：它必须把确定性边界建在模型外部——每条答复基于经核验政策与实时订单事实，每次写操作受外置策略门控、两级审批与双键幂等账本约束（`uncertain` 禁重试），高风险或复杂异常通过热转接无缝移交人工坐席处理。
 
 ---
 
@@ -37,7 +37,7 @@
 Vera 2.0 全面升级为 **开放画布对话界面（`@vera/ui`）**，采用无框流式正文、悬浮毛玻璃输入框（`.composer-glass`）、紧凑工具核验轨（`WorkLogRow`）与全新 `/desk/runtime` 运行时控制面。
 
 ### 1. 手机版 H5 客户端与官网悬浮挂件
-- 原生移动端开放画布 H5 客服交互体验，商店首页内置 **60 秒自助服务快捷体验导览**（免配置一键实测拆单物流 `ORD-50001`、未出库先核验 `ORD-50002`、电子发票与高额退货专员复核），提供流式 Markdown 富文本回复、**极简 `WorkLogRow` 工具核验轨迹**、**在途回复即时停止生成与追问抢占**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
+- 原生移动端开放画布 H5 客服交互体验，商店首页内置 **60 秒自助服务快捷体验导览**（免配置一键实测拆单物流 `ORD-50001`、未出库先核验 `ORD-50002`、电子发票与高额退货专员复核），提供流式 Markdown 富文本回复、**极简 `WorkLogRow` 工具核验轨迹**、**单条连续对话流（含结案分割线与在途追问自动抢占，无多余会话切换或停止按钮）**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
 - 提供一行嵌入脚本 `<script src="http://127.0.0.1:8088/vera-widget.js" data-channel="YOUR_CHANNEL_UUID" data-token-endpoint="https://your-host.example.com/api/vera-embed-token" defer></script>`，支持 `window.Vera.open()` / `sendProductCard(card)` / `requestHuman()` / `trackEvent(evt)` 等标准前端集成方法。
 
 | 手机 H5 客服咨询页 | 第三方商城内嵌悬浮挂件演示 |
@@ -95,11 +95,11 @@ Vera 采用 **2 个独立 Go 服务 + 2 个独立前端** 的解耦多服务架�
 
 ### 核心工程亮点
 - **ADK-Go v2 原生运行时与全量 PG 持久化**：基于 `google.golang.org/adk/v2`（`v2.9.0`）构建主对话智能体、坐席 Copilot 与 Eval 语义裁判，配套 PostgreSQL 原生 `session.Service` / `artifact.Service` / `memory.Service`（迁移 `000015`）及 `MergedSkillSource` 技能源；同一二进制内置 `vera adk console` 与 `vera adk web` CLI，原生暴露 A2A v1 发现卡（`GET /.well-known/agent-card.json`）、鉴权 A2A JSON-RPC（`/api/v1/a2a/invoke`）与鉴权 `/api/v1/adk/*` REST 接口。
-- **交易级安全防线、持久化围栏与自动脱敏**：双键幂等工具执行账本（执行状态不确定时严禁自动重试）+ 两级资金审批门禁（限额内客户自助确认，超限额强制人工坐席审批）+ ADK `GuardrailPlugin` 两阶段 Prompt Injection 护栏 + PostgreSQL 持久化围栏（`internal/runtimefence`，杜绝被抢占/重置/删除会话的脏写）+ 集中式凭据脱敏（`internal/redact`，自动清洗 `slog` 与工具输出中的密钥）+ `internal/arch` AST 架构与安全边界测试。
-- **单一 OTel Provider 与可靠全渠道出站队列**：通过 `adk/v2/telemetry` 独占注册全局 TracerProvider / LoggerProvider，统一服务于 Vera、Langfuse OTLP 与 ADK 调试处理器；`internal/channel` 提供飞书、企微、企微客服、微信公众号与通用 Webhook 统一适配、入站去重防抖与 PostgreSQL 持久 Outbox 死信重试（`/api/v1/desk/channels/outbox`）。
-- **实时中断、追问抢占与事件驱动派单**：基于 Redis Pub/Sub 的在途 AI Run 注册表（访客点击「停止生成」、快速连发追问或转人工时秒级中断在途流，杜绝旧回复竞态）+ 事件驱动 ACD 自动派单（按在线状态、技能组与最小并发负载自动分流，结单自动出队）。
-- **声明式智能体定义与零沙箱安全边界**：按店铺或技能组配置智能体人设、安全工具白名单、确定性转人工触发词、结构化白名单 UI 卡片与在线可编辑服务流程（SOP Playbooks），架构与 AST 测试层面彻底禁止向 C 端客服引入代码/Shell 执行沙箱。
-- **在线质检 + 离线评测双闭环与双旗舰多租户**：会话解决后自动执行 CARE 盲测质检（含承诺兑现检测）+ **26 场景（`E01`–`E26`）× `pass^3` 轨迹门禁**与 199 题评测集；默认预置 `Vera 旗舰店`（中文）与 `Vera Global Store`（全英文）双工作空间，支持 006 真实电商账务/多包裹/电子发票与坐席 CRM PII 默认脱敏+审计解密。
+- **外置策略执行、单调围栏与幂等账本（Decoupled Policy Enforcement + Fencing Token + Idempotency Keys）**：双键幂等工具执行账本（`uncertain` 状态严禁自动重试）+ 两级资金审批门禁（限额内客户自助确认，超限额强制人工审批）+ ADK `GuardrailPlugin` 聚光隔离护栏（Spotlighting）与两阶段防注入 + PostgreSQL 持久化围栏令牌（`internal/runtimefence`，阻止被抢占/重置/删除会话的僵尸回写）+ 集中式凭据脱敏（`internal/redact`）+ `internal/arch` AST **架构适应度函数（Architectural Fitness Functions）**。
+- **单一 OTel Provider 与可靠事务发件箱（Transactional Outbox）**：通过 `adk/v2/telemetry` 独占注册全局 TracerProvider / LoggerProvider，统一服务于 Vera、Langfuse OTLP 与 ADK 调试处理器；`internal/channel` 提供飞书、企微、企微客服、微信公众号与通用 Webhook 统一适配、入站去重防抖与 PostgreSQL 持久 Outbox 死信重试（`/api/v1/desk/channels/outbox`）。
+- **追问抢占、单线程协同与事件驱动 ACD 派单**：基于 Redis Pub/Sub 的在途 AI Run 注册表（访客快速连发追问或转人工接管时秒级中断在途流，配合持久化围栏杜绝旧回复竞态）+ 事件驱动 ACD 自动派单（按在线状态、技能组与最小并发负载自动分流，结单自动出队）。
+- **基于能力隔离的声明式智能体与零沙箱边界（Capability-Based Allowlist）**：按店铺或技能组配置智能体人设、安全工具白名单、确定性转人工触发词、结构化白名单 UI 卡片与在线可编辑服务流程（SOP Playbooks），架构与 AST 测试层面彻底禁止向 C 端客服引入代码/Shell 执行沙箱。
+- **在线盲审 + `pass^k` 离线评测闭环与演进式剧本**：会话解决后自动执行 CARE 盲测质检（含承诺兑现检测）+ **26 场景（`E01`–`E26`）× `pass^k`（`pass^3`）一致性门禁**、199 题评测集与留出集门控的增量 SOP 演进（ACE Evolving Playbooks）；默认预置 `Vera 旗舰店`（中文）与 `Vera Global Store`（全英文）双工作空间，支持 006 真实电商账务/多包裹/电子发票与坐席 CRM PII 默认脱敏+审计解密。
 
 ---
 
