@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"hash/fnv"
+	"log/slog"
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pgvector/pgvector-go"
@@ -17,8 +19,9 @@ import (
 )
 
 const (
-	embeddingDims     = 1536
-	embeddingCacheTTL = 24 * time.Hour
+	embeddingDims      = 1536
+	embeddingCacheTTL  = 24 * time.Hour
+	embeddingBatchSize = 16
 )
 
 // Embedder produces 1536-dim vectors for pgvector cosine retrieval.
@@ -27,11 +30,12 @@ const (
 // otherwise (or on upstream failure) it falls back to a deterministic semantic-concept + CJK n-gram projection
 // so hybrid retrieval never breaks even offline.
 type Embedder struct {
-	baseURL    string
-	apiKey     string
-	model      string
-	httpClient *http.Client
-	cache      *redis.Client
+	baseURL     string
+	apiKey      string
+	model       string
+	httpClient  *http.Client
+	cache       *redis.Client
+	dimWarnOnce sync.Once
 }
 
 func NewEmbedder(baseURL, apiKey, model string) *Embedder {
@@ -65,43 +69,128 @@ func (e *Embedder) cacheKey(text string) string {
 	return "vera:emb:v1:" + hex.EncodeToString(sum[:16])
 }
 
+// Embed returns the 1536-dim vector for text (cached in Redis when configured,
+// falling back to local semantic projection if no remote endpoint is available or on error).
 func (e *Embedder) Embed(ctx context.Context, text string) pgvector.Vector {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return pgvector.NewVector(make([]float32, embeddingDims))
-	}
-	if e != nil && e.baseURL != "" && e.model != "" {
-		if e.cache != nil {
-			if raw, err := e.cache.Get(ctx, e.cacheKey(text)).Bytes(); err == nil && len(raw) > 0 {
-				var vals []float32
-				if json.Unmarshal(raw, &vals) == nil && len(vals) == embeddingDims {
-					return pgvector.NewVector(vals)
-				}
-			}
-		}
-		if vec, ok := e.callRemote(ctx, text); ok {
-			if e.cache != nil {
-				if encoded, err := json.Marshal(vec.Slice()); err == nil {
-					_ = e.cache.Set(ctx, e.cacheKey(text), encoded, embeddingCacheTTL).Err()
-				}
-			}
-			return vec
-		}
-	}
-	return localSemanticVector(text)
+	return e.EmbedBatch(ctx, []string{text})[0]
 }
 
-func (e *Embedder) callRemote(ctx context.Context, text string) (pgvector.Vector, bool) {
+// EmbedBatch returns one 1536-dim vector per input text, consulting Redis cache first,
+// deduplicating repeated texts, and batching uncached texts in chunks of 16 to /embeddings.
+func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) []pgvector.Vector {
+	out := make([]pgvector.Vector, len(texts))
+	if len(texts) == 0 {
+		return out
+	}
+
+	remoteEnabled := e != nil && e.baseURL != "" && e.model != ""
+	slotsByText := make(map[string][]int, len(texts))
+	uniqueTexts := make([]string, 0, len(texts))
+
+	for i, raw := range texts {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			out[i] = pgvector.NewVector(make([]float32, embeddingDims))
+			continue
+		}
+		if !remoteEnabled {
+			out[i] = localSemanticVector(trimmed)
+			continue
+		}
+		if _, exists := slotsByText[trimmed]; !exists {
+			uniqueTexts = append(uniqueTexts, trimmed)
+		}
+		slotsByText[trimmed] = append(slotsByText[trimmed], i)
+	}
+	if !remoteEnabled || len(uniqueTexts) == 0 {
+		return out
+	}
+
+	uncached := make([]string, 0, len(uniqueTexts))
+	for _, txt := range uniqueTexts {
+		if e.cache != nil {
+			if raw, err := e.cache.Get(ctx, e.cacheKey(txt)).Bytes(); err == nil && len(raw) > 0 {
+				var vals []float32
+				if json.Unmarshal(raw, &vals) == nil && len(vals) == embeddingDims {
+					vec := pgvector.NewVector(vals)
+					for _, idx := range slotsByText[txt] {
+						out[idx] = vec
+					}
+					continue
+				}
+			}
+		}
+		uncached = append(uncached, txt)
+	}
+
+	for start := 0; start < len(uncached); start += embeddingBatchSize {
+		end := min(start+embeddingBatchSize, len(uncached))
+		batch := uncached[start:end]
+		vecs, reason, ok := e.requestRemoteEmbeddings(ctx, batch)
+		if !ok {
+			slog.WarnContext(ctx, "remote embedding failed; falling back to local vector",
+				"model", e.model,
+				"batch_size", len(batch),
+				"reason", reason,
+			)
+			for _, txt := range batch {
+				localVec := localSemanticVector(txt)
+				for _, idx := range slotsByText[txt] {
+					out[idx] = localVec
+				}
+			}
+			continue
+		}
+		for i, txt := range batch {
+			vec := vecs[i]
+			if e.cache != nil {
+				if encoded, err := json.Marshal(vec.Slice()); err == nil {
+					_ = e.cache.Set(ctx, e.cacheKey(txt), encoded, embeddingCacheTTL).Err()
+				}
+			}
+			for _, idx := range slotsByText[txt] {
+				out[idx] = vec
+			}
+		}
+	}
+	return out
+}
+
+func (e *Embedder) fitEmbeddingVector(ctx context.Context, raw []float32) pgvector.Vector {
+	if len(raw) > embeddingDims && e != nil {
+		e.dimWarnOnce.Do(func() {
+			slog.WarnContext(ctx, "remote embedding vector exceeds pgvector column dims; truncating tail dimensions",
+				"model", e.model,
+				"source_dims", len(raw),
+				"target_dims", embeddingDims,
+			)
+		})
+	}
+	// Fit into 1536 dimensions (pad or truncate) + L2 normalize.
+	out := make([]float32, embeddingDims)
+	copy(out, raw)
+	normalizeL2(out)
+	return pgvector.NewVector(out)
+}
+
+func (e *Embedder) requestRemoteEmbeddings(ctx context.Context, texts []string) ([]pgvector.Vector, string, bool) {
+	if len(texts) == 0 {
+		return nil, "empty_batch", false
+	}
+	var inputPayload any = texts
+	if len(texts) == 1 {
+		inputPayload = texts[0]
+	}
 	body, err := json.Marshal(map[string]any{
 		"model": e.model,
-		"input": text,
+		"input": inputPayload,
 	})
 	if err != nil {
-		return pgvector.Vector{}, false
+		return nil, "marshal_error", false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.baseURL+"/embeddings", bytes.NewReader(body))
 	if err != nil {
-		return pgvector.Vector{}, false
+		return nil, "build_request_error", false
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if e.apiKey != "" {
@@ -109,29 +198,44 @@ func (e *Embedder) callRemote(ctx context.Context, text string) (pgvector.Vector
 	}
 	resp, err := e.httpClient.Do(req)
 	if err != nil {
-		return pgvector.Vector{}, false
+		return nil, err.Error(), false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return pgvector.Vector{}, false
+		return nil, resp.Status, false
 	}
 	var parsed struct {
 		Data []struct {
+			Index     *int      `json:"index"`
 			Embedding []float32 `json:"embedding"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil || len(parsed.Data) == 0 {
-		return pgvector.Vector{}, false
+		return nil, "decode_or_empty_data", false
 	}
-	raw := parsed.Data[0].Embedding
-	if len(raw) == 0 {
-		return pgvector.Vector{}, false
+
+	vecs := make([]pgvector.Vector, len(texts))
+	filled := make([]bool, len(texts))
+	for i, item := range parsed.Data {
+		if len(item.Embedding) == 0 {
+			continue
+		}
+		targetIdx := i
+		if item.Index != nil {
+			targetIdx = *item.Index
+		}
+		if targetIdx < 0 || targetIdx >= len(texts) || filled[targetIdx] {
+			continue
+		}
+		vecs[targetIdx] = e.fitEmbeddingVector(ctx, item.Embedding)
+		filled[targetIdx] = true
 	}
-	// Fit into 1536 dimensions (pad or truncate) + L2 normalize.
-	out := make([]float32, embeddingDims)
-	copy(out, raw)
-	normalizeL2(out)
-	return pgvector.NewVector(out), true
+	for _, ok := range filled {
+		if !ok {
+			return nil, "incomplete_embedding_batch", false
+		}
+	}
+	return vecs, "", true
 }
 
 // synonymConcepts maps colloquial customer phrasing to canonical after-sales concepts

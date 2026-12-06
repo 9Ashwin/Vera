@@ -459,13 +459,19 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		var recentUserQuery string
+		var recentUserQueries []string
 		if e.convSvc != nil && input.ConversationID != uuid.Nil {
 			if msgs, mErr := e.convSvc.ListMessages(ctx, input.WorkspaceID, input.ConversationID); mErr == nil {
-				for i := len(msgs) - 1; i >= 0; i-- {
-					if msgs[i].Role == "visitor" && strings.TrimSpace(msgs[i].Content) != "" && strings.TrimSpace(msgs[i].Content) != strings.TrimSpace(input.UserMessage) {
-						recentUserQuery = msgs[i].Content
-						break
+				curMsg := strings.TrimSpace(input.UserMessage)
+				for i := len(msgs) - 1; i >= 0 && len(recentUserQueries) < 3; i-- {
+					if msgs[i].Role == "visitor" {
+						if txt := strings.TrimSpace(msgs[i].Content); txt != "" && txt != curMsg && !slices.Contains(recentUserQueries, txt) {
+							recentUserQueries = append(recentUserQueries, txt)
+						}
 					}
+				}
+				if len(recentUserQueries) > 0 {
+					recentUserQuery = recentUserQueries[0]
 				}
 			}
 		}
@@ -571,15 +577,16 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		turnCtx := WithTurnContext(spanCtx, TurnContext{
-			WorkspaceID:      input.WorkspaceID,
-			ConversationID:   input.ConversationID,
-			VisitorID:        input.VisitorID,
-			BuyerExternalID:  input.BuyerExternalID,
-			RecentUserQuery:  recentUserQuery,
-			IsEval:           input.IsEval,
-			KBCategories:     slices.Clone(input.KBCategories),
-			AgentProfileSlug: input.AgentProfileSlug,
-			MemoryEnabled:    input.MemoryEnabled == nil || *input.MemoryEnabled,
+			WorkspaceID:       input.WorkspaceID,
+			ConversationID:    input.ConversationID,
+			VisitorID:         input.VisitorID,
+			BuyerExternalID:   input.BuyerExternalID,
+			RecentUserQuery:   recentUserQuery,
+			RecentUserQueries: recentUserQueries,
+			IsEval:            input.IsEval,
+			KBCategories:      slices.Clone(input.KBCategories),
+			AgentProfileSlug:  input.AgentProfileSlug,
+			MemoryEnabled:     input.MemoryEnabled == nil || *input.MemoryEnabled,
 			EmitCustom: func(name string, value map[string]any) {
 				stateMu.Lock()
 				switch name {

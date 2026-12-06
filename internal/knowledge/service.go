@@ -74,6 +74,22 @@ func (s *Service) SetReranker(r *Reranker) {
 	}
 }
 
+// ActiveEmbedModel returns the active embedding model identifier used by this knowledge service.
+func (s *Service) ActiveEmbedModel() string {
+	if s == nil {
+		return ""
+	}
+	return s.embedder.Model()
+}
+
+// ActiveRerankModel returns the active cross-encoder rerank model name, or empty when disabled.
+func (s *Service) ActiveRerankModel() string {
+	if s == nil {
+		return ""
+	}
+	return s.reranker.Model()
+}
+
 // ReindexResult summarizes a workspace-wide vector re-embedding pass.
 type ReindexResult struct {
 	DocsReindexed   int    `json:"docs_reindexed"`
@@ -104,15 +120,19 @@ func (s *Service) ReindexWorkspace(ctx context.Context, actor auth.Principal) (R
 			parseJSONStringSlice(doc.EntityAliases),
 			doc.ApplicableScope,
 		)
+		inputs := make([]string, len(chunks))
 		for i, chunk := range chunks {
-			vec := s.embedder.Embed(ctx, doc.Title+"\n"+chunk)
+			inputs[i] = doc.Title + "\n" + chunk
+		}
+		vecs := s.embedder.EmbedBatch(ctx, inputs)
+		for i, chunk := range chunks {
 			if _, err := s.queries.InsertKnowledgeChunk(ctx, sqlc.InsertKnowledgeChunkParams{
 				WorkspaceID: wsUUID,
 				DocID:       doc.ID,
 				ChunkIndex:  int32(i),
 				Title:       doc.Title,
 				Content:     chunk,
-				Embedding:   vec,
+				Embedding:   vecs[i],
 			}); err != nil {
 				return res, apperror.Internal("insert chunk during reindex", err)
 			}
@@ -296,15 +316,19 @@ func (s *Service) upsertDocFullInternal(
 	}
 
 	chunks := buildIndexChunks(doc.Title, doc.Content, doc.DocKind, in.SimilarQuestions, in.EntityAliases, in.ApplicableScope)
+	inputs := make([]string, len(chunks))
 	for i, chunk := range chunks {
-		vec := s.embedder.Embed(ctx, doc.Title+"\n"+chunk)
+		inputs[i] = doc.Title + "\n" + chunk
+	}
+	vecs := s.embedder.EmbedBatch(ctx, inputs)
+	for i, chunk := range chunks {
 		if _, err := s.queries.InsertKnowledgeChunk(ctx, sqlc.InsertKnowledgeChunkParams{
 			WorkspaceID: wsUUID,
 			DocID:       doc.ID,
 			ChunkIndex:  int32(i),
 			Title:       doc.Title,
 			Content:     chunk,
-			Embedding:   vec,
+			Embedding:   vecs[i],
 		}); err != nil {
 			return sqlc.KnowledgeDoc{}, apperror.Internal("insert knowledge chunk", err)
 		}

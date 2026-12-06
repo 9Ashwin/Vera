@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -498,5 +500,239 @@ func TestAuthorityHierarchyAndRuleChunkIndexing(t *testing.T) {
 	ranked := applyAuthorityAndDiversity(hits, 2, defaultMMRLambda)
 	if len(ranked) != 2 || ranked[0].DocKind != DocKindRule || ranked[0].Title != "退款审批红线" {
 		t.Fatalf("expected mandatory rule promoted first despite lower raw score, got %+v", ranked)
+	}
+}
+
+func TestRerankerCompositeThresholdDegradeAndReject(t *testing.T) {
+	t.Run("CompositeOrderingAndPassageFit", func(t *testing.T) {
+		longBody := strings.Repeat("超长售后细则条款内容。", 350) // > 3500 runes
+		candidates := []SearchHit{
+			{ChunkID: uuid.New(), Title: "Doc Regular", DocKind: DocKindDocument, Content: longBody, Score: 9.0, MatchType: "hybrid"},
+			{ChunkID: uuid.New(), Title: "Rule Authority", DocKind: DocKindRule, Content: "专票税号变更需作废重开", Score: 6.0, MatchType: "semantic"},
+		}
+
+		var sentDocs []string
+		var sentTopN int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				Documents []string `json:"documents"`
+				TopN      int      `json:"top_n"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			sentDocs = req.Documents
+			sentTopN = req.TopN
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"results": []map[string]any{
+					{"index": 0, "relevance_score": 0.45},
+					{"index": 1, "relevance_score": 0.62},
+				},
+			})
+		}))
+		defer srv.Close()
+
+		rr := NewReranker(srv.URL, "k", "BAAI/bge-reranker-v2-m3")
+		res := rr.RerankDetailed(t.Context(), "专票税号填错怎么重开", candidates, 2)
+		if res.Outcome != RerankOutcomeOK || len(res.Hits) != 2 {
+			t.Fatalf("expected RerankOutcomeOK with 2 hits, got %+v", res)
+		}
+		if sentTopN != len(candidates) {
+			t.Fatalf("expected top_n=%d sent to reranker, got %d", len(candidates), sentTopN)
+		}
+		if len([]rune(sentDocs[0])) > DefaultRerankOptions().MaxPassageRunes+3 {
+			t.Fatalf("expected oversized passage truncated <= %d runes, got %d", DefaultRerankOptions().MaxPassageRunes+3, len([]rune(sentDocs[0])))
+		}
+		if res.Hits[0].Title != "Rule Authority" {
+			t.Fatalf("expected Rule Authority ranked first via composite score, got %s", res.Hits[0].Title)
+		}
+	})
+
+	t.Run("ThresholdDegraded", func(t *testing.T) {
+		candidates := []SearchHit{
+			{ChunkID: uuid.New(), Title: "Doc Weak", Content: "退换货时效说明", Score: 6.0},
+			{ChunkID: uuid.New(), Title: "Doc Noise", Content: "会员积分说明", Score: 4.0},
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"results": []map[string]any{
+					{"index": 0, "relevance_score": 0.28},
+					{"index": 1, "relevance_score": 0.12},
+				},
+			})
+		}))
+		defer srv.Close()
+
+		rr := NewReranker(srv.URL, "k", "BAAI/bge-reranker-v2-m3")
+		res := rr.RerankDetailed(t.Context(), "退换货几天", candidates, 2)
+		if res.Outcome != RerankOutcomeThresholdDegraded || len(res.Hits) != 1 || res.Hits[0].Title != "Doc Weak" {
+			t.Fatalf("expected single degraded hit Doc Weak, got %+v", res)
+		}
+	})
+
+	t.Run("FallbackTop1AndAllBelowThreshold", func(t *testing.T) {
+		candidates := []SearchHit{
+			{ChunkID: uuid.New(), Title: "Doc Borderline", Content: "运费险理赔周期", Score: 7.0},
+			{ChunkID: uuid.New(), Title: "Doc Low", Content: "仓储地址说明", Score: 5.0},
+		}
+		var mode atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if mode.Load() == 0 {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"results": []map[string]any{
+						{"index": 0, "relevance_score": 0.18},
+						{"index": 1, "relevance_score": 0.16},
+					},
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"results": []map[string]any{
+					{"index": 0, "relevance_score": 0.07},
+					{"index": 1, "relevance_score": 0.03},
+				},
+			})
+		}))
+		defer srv.Close()
+
+		rr := NewReranker(srv.URL, "k", "BAAI/bge-reranker-v2-m3")
+		resTop1 := rr.RerankDetailed(t.Context(), "邮费啥时候到账", candidates, 2)
+		if resTop1.Outcome != RerankOutcomeFallbackTop1 || len(resTop1.Hits) != 1 || resTop1.Hits[0].Title != "Doc Borderline" {
+			t.Fatalf("expected FallbackTop1 with single best hit, got %+v", resTop1)
+		}
+
+		mode.Store(1)
+		resReject := rr.RerankDetailed(t.Context(), "附近有什么好吃的", candidates, 2)
+		if resReject.Outcome != RerankOutcomeAllBelowThreshold || len(resReject.Hits) != 0 {
+			t.Fatalf("expected AllBelowThreshold with 0 hits, got %+v", resReject)
+		}
+		hits, ok := rr.Rerank(t.Context(), "附近有什么好吃的", candidates, 2)
+		if !ok || len(hits) != 0 {
+			t.Fatalf("expected Rerank ok=true and nil/empty hits on AllBelowThreshold, got ok=%v len=%d", ok, len(hits))
+		}
+	})
+}
+
+func TestChunkMergeEliminatesOverlapAndDuplicateBreadcrumbs(t *testing.T) {
+	p1 := "第一条款：" + strings.Repeat("商品自签收次日起七天内保持吊牌完整未拆封洗水可申请无理由退货。", 12) + "第一段结尾唯一重叠校验标记 OVERLAP-ANCHOR-01。"
+	p2 := "第二条款：" + strings.Repeat("如因个人原因退货且未购买运费险，退回运费需由买家承担；若为质量或破损问题，商家承担往返运费。", 8) + "第二段结尾唯一校验标记。"
+	p3 := "第三条款：" + strings.Repeat("超期质量问题需提交清晰商品照片及开箱视频由客服专员人工核验定损。", 8)
+	doc := "## 退货细则\n\n" + p1 + "\n\n" + p2 + "\n\n" + p3
+
+	chunks := buildIndexChunks("售后政策手册", doc, DocKindRule, nil, []string{"七天退换", "无理由退货"}, "全站实物订单")
+	if len(chunks) < 3 {
+		t.Fatalf("expected >= 3 chunks, got %d", len(chunks))
+	}
+	for i, c := range chunks {
+		if !strings.Contains(c, "Aliases: 七天退换, 无理由退货") || !strings.Contains(c, "Scope: 全站实物订单") {
+			t.Fatalf("expected Aliases and Scope propagated onto chunk %d, got:\n%s", i, c)
+		}
+	}
+
+	joined := joinChunkContent(chunks[0], chunks[1])
+	if strings.Count(joined, "Aliases: 七天退换, 无理由退货") != 1 {
+		t.Fatalf("expected duplicated Aliases prefix stripped on join, got:\n%s", joined)
+	}
+	if strings.Count(joined, "[售后政策手册") != 1 {
+		t.Fatalf("expected duplicated breadcrumb stripped on join, got:\n%s", joined)
+	}
+	if strings.Count(joined, "OVERLAP-ANCHOR-01") != 1 {
+		t.Fatalf("expected 100-rune sliding overlap deduplicated to count 1 (got %d) in:\n%s", strings.Count(joined, "OVERLAP-ANCHOR-01"), joined)
+	}
+
+	docA := uuid.New()
+	faqDoc := uuid.New()
+	hits := []SearchHit{
+		{ChunkID: uuid.New(), DocID: docA, ChunkIndex: 1, DocKind: DocKindRule, Title: "售后政策手册", Content: chunks[1], Score: 9.5},
+		{ChunkID: uuid.New(), DocID: docA, ChunkIndex: 0, DocKind: DocKindRule, Title: "售后政策手册", Content: chunks[0], Score: 8.8},
+		{ChunkID: uuid.New(), DocID: docA, ChunkIndex: 4, DocKind: DocKindRule, Title: "售后政策手册", Content: "第四条款：退货地址与仓配说明。", Score: 8.1},
+		{ChunkID: uuid.New(), DocID: faqDoc, ChunkIndex: 0, DocKind: DocKindFAQ, Title: "运费谁出", Content: "含运费险赔付首重", Score: 7.9},
+	}
+	merged := mergeAdjacentHits(hits, defaultMergedHitMaxRunes)
+	if len(merged) != 3 {
+		t.Fatalf("expected chunk 0+1 merged while keeping chunk 4 & FAQ separate (3 hits), got %d", len(merged))
+	}
+	if merged[0].DocID != docA || merged[0].Score != 9.5 || !strings.Contains(merged[0].Content, "第一条款") || !strings.Contains(merged[0].Content, "第二条款") {
+		t.Fatalf("expected merged chunk 0+1 to retain top score and full contiguous text, got %+v", merged[0])
+	}
+	if merged[1].ChunkIndex != 4 || merged[2].DocKind != DocKindFAQ {
+		t.Fatalf("expected non-adjacent chunk 4 and FAQ preserved in order, got %+v", merged[1:])
+	}
+}
+
+func TestMultiTurnFollowUpDisambiguationAcrossOrderIDTurn(t *testing.T) {
+	enrichedInvoice := DisambiguateFollowUpQueries("那税号填错了能重开吗？", []string{"ORD-10086", "企业增值税专用发票怎么开？"})
+	if !strings.Contains(enrichedInvoice, "企业增值税专用发票怎么开") || !strings.Contains(enrichedInvoice, "那税号填错了能重开吗") {
+		t.Fatalf("expected disambiguation to skip bare order ID turn and preserve invoice topic, got %q", enrichedInvoice)
+	}
+
+	enrichedAck := DisambiguateFollowUpQueries("拆封了还能退吗", []string{"好的", "七天无理由退货运费谁承担"})
+	if !strings.Contains(enrichedAck, "七天无理由退货运费谁承担") {
+		t.Fatalf("expected disambiguation to skip brief ack turn, got %q", enrichedAck)
+	}
+
+	standalone := "请问企业采购下单后超过30天还能否申请开具增值税专用发票？具体需要提交什么资质材料？"
+	if got := DisambiguateFollowUpQueries(standalone, []string{"ORD-10086", "七天退换"}); got != standalone {
+		t.Fatalf("expected standalone query untouched, got %q", got)
+	}
+}
+
+func TestEmbedBatchSingleHTTPCallAndDimensionFit(t *testing.T) {
+	var calls atomic.Int32
+	var received []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		received = slices.Clone(req.Input)
+
+		data := make([]map[string]any, len(req.Input))
+		for i := range req.Input {
+			vec := make([]float32, embeddingDims+64) // deliberately > 1536 dims to verify truncation fit
+			vec[i] = 3.0
+			vec[i+10] = 4.0
+			data[i] = map[string]any{"index": i, "embedding": vec}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	defer srv.Close()
+
+	emb := NewEmbedder(srv.URL, "k", "BAAI/bge-m3")
+	vecs := emb.EmbedBatch(t.Context(), []string{"退货运费险", "专票重开", "退货运费险", "破损理赔"})
+	if calls.Load() != 1 {
+		t.Fatalf("expected 1 batched /embeddings HTTP call, got %d", calls.Load())
+	}
+	if len(received) != 3 {
+		t.Fatalf("expected deduplicated 3 unique inputs in batch, got %v", received)
+	}
+	if len(vecs) != 4 || !slices.Equal(vecs[0].Slice(), vecs[2].Slice()) {
+		t.Fatalf("expected 4 vectors with identical embeddings for duplicate inputs")
+	}
+	if len(vecs[0].Slice()) != embeddingDims {
+		t.Fatalf("expected truncated vector dims %d, got %d", embeddingDims, len(vecs[0].Slice()))
+	}
+	var sqSum float64
+	for _, x := range vecs[0].Slice() {
+		sqSum += float64(x) * float64(x)
+	}
+	if math.Abs(math.Sqrt(sqSum)-1.0) > 1e-4 {
+		t.Fatalf("expected L2-normalized vector after dim fit, got norm=%.6f", math.Sqrt(sqSum))
+	}
+}
+
+func TestClampHNSWEfSearch(t *testing.T) {
+	cases := []struct {
+		limit int
+		want  int
+	}{
+		{4, 64},
+		{12, 64},
+		{20, 80},
+		{100, 200},
+	}
+	for _, tc := range cases {
+		if got := clampHNSWEfSearch(tc.limit); got != tc.want {
+			t.Fatalf("clampHNSWEfSearch(%d) = %d, want %d", tc.limit, got, tc.want)
+		}
 	}
 }

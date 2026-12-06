@@ -1,9 +1,12 @@
 package knowledge
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/google/uuid"
@@ -32,8 +35,14 @@ func RegisterProviders(engine *assistant.Engine, retriever Retriever, defaultWor
 			wsID = tc.WorkspaceID
 		}
 		effectiveQuery := query
-		if hasTC && strings.TrimSpace(tc.RecentUserQuery) != "" {
-			effectiveQuery = DisambiguateFollowUpQuery(query, tc.RecentUserQuery)
+		if hasTC {
+			recent := tc.RecentUserQueries
+			if len(recent) == 0 && strings.TrimSpace(tc.RecentUserQuery) != "" {
+				recent = []string{tc.RecentUserQuery}
+			}
+			if len(recent) > 0 {
+				effectiveQuery = DisambiguateFollowUpQueries(query, recent)
+			}
 		}
 
 		var (
@@ -174,15 +183,25 @@ func writeXMLBlock(sb *strings.Builder, tag string, idx int, r RetrievedPolicy) 
 
 var followUpPronounMarkers = []string{
 	"这个", "那个", "它", "这单", "那单", "那这个", "那怎么", "怎么算", "能退吗", "还能退", "多久",
+	"那", "重开", "补开", "换开", "能改吗", "运费呢", "保价呢", "差价呢", "要多久", "怎么赔",
 	"that one", "this one", "it ", " it?", "what about", "how long", "can i return that", "that order",
 }
 
 // DisambiguateFollowUpQuery deterministically enriches short ellipsis/pronoun follow-up messages
 // using the immediately preceding user turn so hybrid RAG preserves topic context at zero extra LLM cost.
 func DisambiguateFollowUpQuery(current, prevUserQuery string) string {
+	if strings.TrimSpace(prevUserQuery) == "" {
+		return strings.TrimSpace(current)
+	}
+	return DisambiguateFollowUpQueries(current, []string{prevUserQuery})
+}
+
+// DisambiguateFollowUpQueries enriches short or pronoun-heavy follow-up messages using a sliding window
+// of recent user turns (ordered newest-first), skipping bare order-ID or acknowledgment turns so
+// earlier topic context survives intervening messages.
+func DisambiguateFollowUpQueries(current string, recentUserQueries []string) string {
 	cur := strings.TrimSpace(current)
-	prev := strings.TrimSpace(prevUserQuery)
-	if cur == "" || prev == "" || strings.EqualFold(cur, prev) {
+	if cur == "" || len(recentUserQueries) == 0 {
 		return cur
 	}
 	runes := []rune(cur)
@@ -199,9 +218,68 @@ func DisambiguateFollowUpQuery(current, prevUserQuery string) string {
 	if !needsContext {
 		return cur
 	}
-	prevRunes := []rune(prev)
-	if len(prevRunes) > 80 {
-		prev = string(prevRunes[:80])
+
+	var fallbackPrev, topicPrev string
+	for _, raw := range recentUserQueries {
+		cand := strings.TrimSpace(raw)
+		if cand == "" || strings.EqualFold(cand, cur) {
+			continue
+		}
+		if fallbackPrev == "" {
+			fallbackPrev = cand
+		}
+		if !isLowInfoContextTurn(cand) {
+			topicPrev = cand
+			break
+		}
 	}
-	return prev + " " + cur
+
+	chosen := cmp.Or(topicPrev, fallbackPrev)
+	if chosen == "" {
+		return cur
+	}
+	chosenRunes := []rune(chosen)
+	if len(chosenRunes) > 80 {
+		chosen = string(chosenRunes[:80])
+	}
+	return chosen + " " + cur
+}
+
+var lowInfoAcknowledgments = []string{
+	"好的", "好", "嗯", "嗯嗯", "收到", "谢谢", "感谢", "明白", "知道了", "了解", "行", "可以",
+	"ok", "okay", "yes", "yep", "thanks", "thank you",
+}
+
+var lowInfoFillerReplacer = strings.NewReplacer(
+	"物流单号", " ",
+	"运单号", " ",
+	"快递单号", " ",
+	"订单号", " ",
+	"订单", " ",
+	"单号", " ",
+	"order", " ",
+	"id", " ",
+)
+
+func isLowInfoContextTurn(turn string) bool {
+	trimmed := strings.TrimSpace(turn)
+	if trimmed == "" {
+		return true
+	}
+	stripped := strings.ToLower(strings.TrimFunc(trimmed, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
+	}))
+	if slices.Contains(lowInfoAcknowledgments, stripped) {
+		return true
+	}
+	withoutOrders := fastPathOrderIDRe.ReplaceAllString(stripped, " ")
+	withoutFillers := lowInfoFillerReplacer.Replace(withoutOrders)
+	contentRunes := 0
+	for _, r := range withoutFillers {
+		if unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
+			continue
+		}
+		contentRunes++
+	}
+	return contentRunes < 4
 }

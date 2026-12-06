@@ -14,6 +14,7 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pgvector/pgvector-go"
 )
@@ -66,21 +67,26 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 		fused := fuseRRF(bm25Hits, vecHits, stage1Limit)
 		if len(fused) > 0 {
 			ranked := fused
-			if s.reranker.Enabled() && len(fused) > 1 && !shouldSkipExternalRerank(query) {
+			if s.reranker.Enabled() && len(fused) > 0 && !shouldSkipExternalRerank(query) {
 				rCtx, rSpan := telemetry.StartChildObservation(ctx, "cross-encoder-rerank", "retriever", query, "")
-				reranked, ok := s.reranker.Rerank(rCtx, query, fused, max(topK*2, topK))
-				if ok && len(reranked) > 0 {
-					rTitles := make([]string, 0, len(reranked))
-					for _, h := range reranked {
+				res := s.reranker.RerankDetailed(rCtx, query, fused, max(topK*2, topK))
+				switch res.Outcome {
+				case RerankOutcomeAllBelowThreshold:
+					telemetry.FinishChildObservation(rSpan, string(res.Outcome), nil)
+					return nil, nil
+				case RerankOutcomeOK, RerankOutcomeThresholdDegraded, RerankOutcomeFallbackTop1:
+					rTitles := make([]string, 0, len(res.Hits))
+					for _, h := range res.Hits {
 						rTitles = append(rTitles, fmt.Sprintf("%s (%.2f)", h.Title, h.Score))
 					}
-					telemetry.FinishChildObservation(rSpan, strings.Join(rTitles, "; "), nil)
-					ranked = reranked
-				} else {
+					telemetry.FinishChildObservation(rSpan, fmt.Sprintf("%s: %s", res.Outcome, strings.Join(rTitles, "; ")), nil)
+					ranked = res.Hits
+				default:
 					telemetry.FinishChildObservation(rSpan, "fallback-to-rrf", nil)
 				}
 			}
 			diverse := applyAuthorityAndDiversity(ranked, topK, defaultMMRLambda)
+			diverse = mergeAdjacentHits(diverse, defaultMergedHitMaxRunes)
 			diverse = s.hydrateFAQAnswers(ctx, workspaceID, diverse)
 			diverse = s.expandShortDocumentChunks(ctx, workspaceID, diverse)
 			return diverse, nil
@@ -93,6 +99,7 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 		return nil, err
 	}
 	fallbackHits = applyAuthorityAndDiversity(fallbackHits, topK, defaultMMRLambda)
+	fallbackHits = mergeAdjacentHits(fallbackHits, defaultMergedHitMaxRunes)
 	fallbackHits = s.hydrateFAQAnswers(ctx, workspaceID, fallbackHits)
 	fallbackHits = s.expandShortDocumentChunks(ctx, workspaceID, fallbackHits)
 	return fallbackHits, nil
@@ -194,21 +201,79 @@ type pgxRows interface {
 	Close()
 }
 
+func clampHNSWEfSearch(limit int) int {
+	return min(max(limit*4, 64), 200)
+}
+
+func (s *Service) withHNSWSearchQueries(ctx context.Context, limit int, fn func(q *sqlc.Queries) error) error {
+	if s.pool == nil {
+		return fn(s.queries)
+	}
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return fn(s.queries)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	efSearch := clampHNSWEfSearch(limit)
+	if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL hnsw.ef_search = %d", efSearch)); err != nil {
+		return fn(s.queries)
+	}
+	if _, spErr := tx.Exec(ctx, "SAVEPOINT vera_hnsw_iter"); spErr == nil {
+		if _, iterErr := tx.Exec(ctx, "SET LOCAL hnsw.iterative_scan = relaxed_order"); iterErr != nil {
+			_, _ = tx.Exec(ctx, "ROLLBACK TO SAVEPOINT vera_hnsw_iter")
+		} else {
+			_, _ = tx.Exec(ctx, "RELEASE SAVEPOINT vera_hnsw_iter")
+		}
+	}
+	return fn(s.queries.WithTx(tx))
+}
+
 func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query string, limit int, categories []string) []SearchHit {
 	if s.queries == nil {
 		return nil
 	}
 	qVec := s.embedder.Embed(ctx, query)
 	var hits []SearchHit
-	if len(categories) > 0 {
-		rows, err := s.queries.SearchKnowledgeChunksVectorScoped(ctx, sqlc.SearchKnowledgeChunksVectorScopedParams{
+	_ = s.withHNSWSearchQueries(ctx, limit, func(q *sqlc.Queries) error {
+		if len(categories) > 0 {
+			rows, err := q.SearchKnowledgeChunksVectorScoped(ctx, sqlc.SearchKnowledgeChunksVectorScopedParams{
+				WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
+				Embedding:   qVec,
+				Limit:       int32(limit),
+				Column4:     categories,
+			})
+			if err != nil {
+				return err
+			}
+			for _, r := range rows {
+				if r.Sim >= 0.48 {
+					hits = append(hits, SearchHit{
+						ChunkID:         uuid.UUID(r.ID.Bytes),
+						DocID:           uuid.UUID(r.DocID.Bytes),
+						ChunkIndex:      int(r.ChunkIndex),
+						Title:           r.Title,
+						Slug:            r.Slug,
+						Category:        r.Category,
+						DocKind:         r.DocKind,
+						ApplicableScope: r.ApplicableScope,
+						LinkedTools:     parseJSONStringSlice(r.LinkedTools),
+						VersionNo:       int(r.VersionNo),
+						Content:         r.Content,
+						Score:           r.Sim,
+						MatchType:       "semantic",
+					})
+				}
+			}
+			return nil
+		}
+		rows, err := q.SearchKnowledgeChunksVector(ctx, sqlc.SearchKnowledgeChunksVectorParams{
 			WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
 			Embedding:   qVec,
 			Limit:       int32(limit),
-			Column4:     categories,
 		})
 		if err != nil {
-			return nil
+			return err
 		}
 		for _, r := range rows {
 			if r.Sim >= 0.48 {
@@ -229,35 +294,8 @@ func (s *Service) searchVector(ctx context.Context, workspaceID uuid.UUID, query
 				})
 			}
 		}
-		return hits
-	}
-	rows, err := s.queries.SearchKnowledgeChunksVector(ctx, sqlc.SearchKnowledgeChunksVectorParams{
-		WorkspaceID: pgtype.UUID{Bytes: workspaceID, Valid: true},
-		Embedding:   qVec,
-		Limit:       int32(limit),
-	})
-	if err != nil {
 		return nil
-	}
-	for _, r := range rows {
-		if r.Sim >= 0.48 {
-			hits = append(hits, SearchHit{
-				ChunkID:         uuid.UUID(r.ID.Bytes),
-				DocID:           uuid.UUID(r.DocID.Bytes),
-				ChunkIndex:      int(r.ChunkIndex),
-				Title:           r.Title,
-				Slug:            r.Slug,
-				Category:        r.Category,
-				DocKind:         r.DocKind,
-				ApplicableScope: r.ApplicableScope,
-				LinkedTools:     parseJSONStringSlice(r.LinkedTools),
-				VersionNo:       int(r.VersionNo),
-				Content:         r.Content,
-				Score:           r.Sim,
-				MatchType:       "semantic",
-			})
-		}
-	}
+	})
 	return hits
 }
 
@@ -415,52 +453,6 @@ func formatHydratedFAQ(title, answer string) string {
 	return fmt.Sprintf("Standard Question: %s\nAnswer:\n%s", strings.TrimSpace(title), strings.TrimSpace(answer))
 }
 
-func (s *Service) expandShortDocumentChunks(ctx context.Context, workspaceID uuid.UUID, hits []SearchHit) []SearchHit {
-	const (
-		shortChunkRuneThreshold = 260
-		expandedMaxRunes        = 900
-	)
-	if s.queries == nil || len(hits) == 0 {
-		return hits
-	}
-	wsUUID := pgtype.UUID{Bytes: workspaceID, Valid: true}
-	for i := range hits {
-		h := &hits[i]
-		if h.DocKind == "faq" || h.DocID == uuid.Nil || h.ChunkIndex < 0 {
-			continue
-		}
-		if len([]rune(strings.TrimSpace(h.Content))) >= shortChunkRuneThreshold {
-			continue
-		}
-		lo := int32(max(h.ChunkIndex-1, 0))
-		hi := int32(h.ChunkIndex + 1)
-		adj, err := s.queries.ListAdjacentKnowledgeChunks(ctx, sqlc.ListAdjacentKnowledgeChunksParams{
-			DocID:        pgtype.UUID{Bytes: h.DocID, Valid: true},
-			WorkspaceID:  wsUUID,
-			ChunkIndex:   lo,
-			ChunkIndex_2: hi,
-		})
-		if err != nil || len(adj) <= 1 {
-			continue
-		}
-		var parts []string
-		seen := make(map[string]bool, len(adj))
-		for _, c := range adj {
-			trimmed := strings.TrimSpace(c.Content)
-			if trimmed == "" || seen[trimmed] {
-				continue
-			}
-			seen[trimmed] = true
-			parts = append(parts, trimmed)
-		}
-		if len(parts) > 1 {
-			merged := strings.Join(parts, "\n\n")
-			h.Content, _ = truncateRunes(merged, expandedMaxRunes)
-		}
-	}
-	return hits
-}
-
 func normalizeCategoryFilter(categories []string) []string {
 	if len(categories) == 0 {
 		return nil
@@ -480,121 +472,6 @@ func normalizeCategoryFilter(categories []string) []string {
 		out = append(out, trimmed)
 	}
 	return out
-}
-
-// buildIndexChunks produces indexable chunks with AIDE alias/scope metadata and heading breadcrumbs
-// for rules/documents, or question-only chunks for structured FAQs (full answers are hydrated on retrieval).
-func buildIndexChunks(title, content, docKind string, similarQuestions, entityAliases []string, applicableScope string) []string {
-	aliases := cleanStringSlice(entityAliases)
-	scope := strings.TrimSpace(applicableScope)
-
-	var metaLines []string
-	if len(aliases) > 0 {
-		metaLines = append(metaLines, "Aliases: "+strings.Join(aliases, ", "))
-	}
-	if scope != "" {
-		metaLines = append(metaLines, "Scope: "+scope)
-	}
-	metaPrefix := strings.Join(metaLines, "\n")
-
-	if normalizeDocKind(docKind) == DocKindFAQ {
-		var sb strings.Builder
-		fmt.Fprintf(&sb, "Standard Question: %s\n", strings.TrimSpace(title))
-		if len(similarQuestions) > 0 {
-			sb.WriteString("Similar Questions:\n")
-			for _, q := range similarQuestions {
-				if trimmed := strings.TrimSpace(q); trimmed != "" {
-					fmt.Fprintf(&sb, "- %s\n", trimmed)
-				}
-			}
-		}
-		if metaPrefix != "" {
-			sb.WriteString(metaPrefix + "\n")
-		}
-		return chunkMarkdownWithBreadcrumbs(title, strings.TrimSpace(sb.String()))
-	}
-
-	chunks := chunkMarkdownWithBreadcrumbs(title, content)
-	if metaPrefix != "" && len(chunks) > 0 {
-		chunks[0] = metaPrefix + "\n" + chunks[0]
-	}
-	return chunks
-}
-
-// chunkMarkdownWithBreadcrumbs splits Markdown into semantic chunks (~600 runes) while
-// preserving parent heading breadcrumbs (# Title > ## Section) and ~100-rune sliding overlap
-// across consecutive chunks in the same section.
-func chunkMarkdownWithBreadcrumbs(docTitle, content string) []string {
-	const (
-		maxChunkRunes = 600
-		overlapRunes  = 100
-	)
-	parts := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n\n")
-	var chunks []string
-	var cur strings.Builder
-	activeHeading := ""
-
-	flush := func(nextOverlap string) {
-		body := strings.TrimSpace(cur.String())
-		if body == "" {
-			cur.Reset()
-			return
-		}
-		breadcrumb := strings.TrimSpace(docTitle)
-		if activeHeading != "" && !strings.HasPrefix(body, "#") {
-			if breadcrumb != "" {
-				breadcrumb = breadcrumb + " > " + activeHeading
-			} else {
-				breadcrumb = activeHeading
-			}
-		}
-		if breadcrumb != "" && !strings.HasPrefix(body, "[") {
-			chunks = append(chunks, "["+breadcrumb+"]\n"+body)
-		} else {
-			chunks = append(chunks, body)
-		}
-		cur.Reset()
-		if nextOverlap != "" {
-			cur.WriteString(nextOverlap)
-		}
-	}
-
-	tailRunes := func(s string, n int) string {
-		r := []rune(strings.TrimSpace(s))
-		if len(r) <= n {
-			return string(r)
-		}
-		return string(r[len(r)-n:])
-	}
-
-	for _, raw := range parts {
-		p := strings.TrimSpace(raw)
-		if p == "" {
-			continue
-		}
-		if strings.HasPrefix(p, "#") {
-			if cur.Len() > 0 {
-				flush("")
-			}
-			firstLine, _, _ := strings.Cut(p, "\n")
-			activeHeading = strings.TrimSpace(strings.TrimLeft(firstLine, "#"))
-		}
-		if len([]rune(cur.String()))+len([]rune(p)) > maxChunkRunes && cur.Len() > 0 {
-			ov := tailRunes(cur.String(), overlapRunes)
-			flush(ov)
-		}
-		if cur.Len() > 0 {
-			cur.WriteString("\n\n")
-		}
-		cur.WriteString(p)
-	}
-	if cur.Len() > 0 {
-		flush("")
-	}
-	if len(chunks) == 0 {
-		chunks = append(chunks, strings.TrimSpace(content))
-	}
-	return chunks
 }
 
 func sanitizeBM25Query(q string) string {
