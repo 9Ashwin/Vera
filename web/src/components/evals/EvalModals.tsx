@@ -69,41 +69,48 @@ export function RunEvalModal({
               className="w-full rounded-lg border border-[var(--input)] px-3 py-2 text-xs"
             />
           </div>
-          <div>
-            <label className="mb-1 block font-medium text-[var(--foreground)]/85">
-              {t('evals.memoryModeLabel')}
-            </label>
-            <select
-              value={memoryMode}
-              onChange={(e) => onMemoryModeChange(e.target.value as EvalMemoryMode)}
-              className="w-full rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 py-1.5 text-xs"
-            >
-              <option value="default">{t('evals.memoryModeDefault')}</option>
-              <option value="on">{t('evals.memoryModeOn')}</option>
-              <option value="off">{t('evals.memoryModeOff')}</option>
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block font-medium text-[var(--foreground)]/85">
-              {t('evals.trialsLabel')}
-            </label>
-            <select
-              value={trialsCount}
-              onChange={(e) => onTrialsCountChange(Number(e.target.value) || 1)}
-              className="w-full rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 py-1.5 text-xs"
-            >
-              <option value={1}>{t('evals.trialsOption', { count: 1 })}</option>
-              <option value={3}>{t('evals.trialsOption', { count: 3 })}</option>
-            </select>
-          </div>
-          <label className="flex items-center gap-2 text-[var(--foreground)]/85">
-            <input
-              type="checkbox"
-              checked={judgeEnabled}
-              onChange={(e) => onJudgeEnabledChange(e.target.checked)}
-            />
-            {t('evals.enableJudge')}
-          </label>
+          <details className="rounded-lg border border-[var(--border)] bg-[var(--secondary)]/50 px-3 py-2">
+            <summary className="cursor-pointer select-none text-xs font-medium text-[var(--muted-foreground)]">
+              {t('evals.advancedRunOptions')}
+            </summary>
+            <div className="mt-3 space-y-3">
+              <div>
+                <label className="mb-1 block font-medium text-[var(--foreground)]/85">
+                  {t('evals.memoryModeLabel')}
+                </label>
+                <select
+                  value={memoryMode}
+                  onChange={(e) => onMemoryModeChange(e.target.value as EvalMemoryMode)}
+                  className="w-full rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 py-1.5 text-xs"
+                >
+                  <option value="default">{t('evals.memoryModeDefault')}</option>
+                  <option value="on">{t('evals.memoryModeOn')}</option>
+                  <option value="off">{t('evals.memoryModeOff')}</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-medium text-[var(--foreground)]/85">
+                  {t('evals.trialsLabel')}
+                </label>
+                <select
+                  value={trialsCount}
+                  onChange={(e) => onTrialsCountChange(Number(e.target.value) || 1)}
+                  className="w-full rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 py-1.5 text-xs"
+                >
+                  <option value={1}>{t('evals.trialsOption', { count: 1 })}</option>
+                  <option value={3}>{t('evals.trialsOption', { count: 3 })}</option>
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-[var(--foreground)]/85">
+                <input
+                  type="checkbox"
+                  checked={judgeEnabled}
+                  onChange={(e) => onJudgeEnabledChange(e.target.checked)}
+                />
+                {t('evals.enableJudge')}
+              </label>
+            </div>
+          </details>
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <button

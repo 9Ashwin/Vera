@@ -305,6 +305,24 @@ export function DeskKnowledgePage() {
           <div className="flex items-center gap-5 self-stretch">
             {[
               { id: 'docs' as const, label: t('knowledge.tabDocs', { count: docs.length }) },
+              { id: 'skills' as const, label: t('knowledge.tabSkills', { count: workspaceSkills.length }) },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={cn(
+                  'relative shrink-0 cursor-pointer py-4 text-[13px] font-medium transition-colors',
+                  tab === item.id
+                    ? 'text-[var(--foreground)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--primary)]'
+                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+            <span className="h-4 w-px shrink-0 bg-[var(--border)]" aria-hidden="true" />
+            {[
               {
                 id: 'mining' as const,
                 label: t('knowledge.tabMining', {
@@ -312,7 +330,6 @@ export function DeskKnowledgePage() {
                 }),
               },
               { id: 'search' as const, label: t('knowledge.tabSearch') },
-              { id: 'skills' as const, label: t('knowledge.tabSkills', { count: workspaceSkills.length }) },
             ].map((item) => (
               <button
                 key={item.id}

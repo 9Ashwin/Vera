@@ -4,6 +4,8 @@ import {
   Activity,
   ArrowUpRight,
   Bot,
+  ChevronDown,
+  ChevronRight,
   Compass,
   Globe,
   MessageCircle,
@@ -96,10 +98,17 @@ export function DeskSettingsPage() {
   const [apiToolGroups, setApiToolGroups] = useState<APIToolGroup[]>([])
   const [skillGroups, setSkillGroups] = useState<SkillGroup[]>([])
   const [settingsSearch, setSettingsSearch] = useState('')
+  const [devGroupOpen, setDevGroupOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [runningRuleId, setRunningRuleId] = useState<string | null>(null)
+  const showDevGroup =
+    devGroupOpen ||
+    Boolean(settingsSearch.trim()) ||
+    tab === 'tools' ||
+    tab === 'automations' ||
+    tab === 'developer'
 
   const refreshAll = useCallback(async () => {
     if (!token) return
@@ -253,6 +262,9 @@ export function DeskSettingsPage() {
               {[
                 { id: 'policy' as const, label: t('settings.tabPolicy'), icon: Sliders, kw: 'model llm prompt refund 模型 退款 提示词' },
                 { id: 'channels' as const, label: t('settings.tabChannels'), icon: Globe, kw: 'channel widget wecom feishu 渠道 挂件 飞书 企微' },
+                ...(isAdmin
+                  ? [{ id: 'agents' as const, label: t('settings.tabAgents'), icon: Bot, kw: 'agent profile persona tools handoff 智能体 人设 工具白名单' }]
+                  : []),
               ]
                 .filter((item) => matchesSearch(item.label, item.kw))
                 .map((item) => {
@@ -279,37 +291,51 @@ export function DeskSettingsPage() {
 
           {isAdmin && (
             <div className="flex shrink-0 items-center gap-1 md:block">
-              <div className="mb-1.5 hidden px-3 text-[11px] font-medium text-[var(--muted-foreground)] md:block">
-                {t('settings.groupDeveloper')}
-              </div>
-              <nav className="flex gap-1 md:block md:space-y-0.5">
-                {[
-                  { id: 'agents' as const, label: t('settings.tabAgents'), icon: Bot, kw: 'agent profile persona tools handoff 智能体 人设 工具白名单' },
-                  { id: 'tools' as const, label: t('settings.tabTools'), icon: Plug, kw: 'api mcp tool hmac webhook 外部工具 调试' },
-                  { id: 'automations' as const, label: t('settings.tabAutomations'), icon: Zap, kw: 'automation care cron sla 巡检 定时' },
-                  { id: 'developer' as const, label: t('settings.tabDeveloper'), icon: Terminal, kw: 'adk a2a agent card runtime outbox models protocol protocol dev 开发者 协议 运行态' },
-                ]
-                  .filter((item) => matchesSearch(item.label, item.kw))
-                  .map((item) => {
-                    const Icon = item.icon
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setTab(item.id)}
-                        className={cn(
-                          'flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-[background-color,color,box-shadow] md:w-full',
-                          tab === item.id
-                            ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
-                            : 'font-medium text-[var(--muted-foreground)] hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]',
-                        )}
-                      >
-                        <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]')} />
-                        {item.label}
-                      </button>
-                    )
-                  })}
-              </nav>
+              <button
+                type="button"
+                aria-expanded={showDevGroup}
+                onClick={() => setDevGroupOpen((v) => !v)}
+                className="mb-1.5 flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-md px-3 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]"
+              >
+                <span className="flex items-center gap-1 whitespace-nowrap">
+                  {showDevGroup ? (
+                    <ChevronDown className="h-3 w-3 shrink-0" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3 shrink-0" />
+                  )}
+                  {t('settings.groupDeveloper')}
+                </span>
+                <span className="font-mono text-[10px] opacity-75">3</span>
+              </button>
+              {showDevGroup && (
+                <nav className="flex gap-1 md:block md:space-y-0.5">
+                  {[
+                    { id: 'tools' as const, label: t('settings.tabTools'), icon: Plug, kw: 'api mcp tool hmac webhook 外部工具 调试' },
+                    { id: 'automations' as const, label: t('settings.tabAutomations'), icon: Zap, kw: 'automation care cron sla 巡检 定时' },
+                    { id: 'developer' as const, label: t('settings.tabDeveloper'), icon: Terminal, kw: 'adk a2a agent card runtime outbox models protocol protocol dev 开发者 协议 运行态' },
+                  ]
+                    .filter((item) => matchesSearch(item.label, item.kw))
+                    .map((item) => {
+                      const Icon = item.icon
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setTab(item.id)}
+                          className={cn(
+                            'flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-[background-color,color,box-shadow] md:w-full',
+                            tab === item.id
+                              ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
+                              : 'font-medium text-[var(--muted-foreground)] hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]',
+                          )}
+                        >
+                          <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]')} />
+                          {item.label}
+                        </button>
+                      )
+                    })}
+                </nav>
+              )}
             </div>
           )}
         </div>

@@ -3,6 +3,9 @@ import { useOutletContext, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  FlaskConical,
   Play,
   Plus,
   ShieldAlert,
@@ -56,6 +59,8 @@ export function DeskEvalsPage() {
   const [tab, setTab] = useState<'datasets' | 'runs' | 'compare' | 'replay' | 'rsi'>(
     queryReplayId ? 'replay' : 'datasets',
   )
+  const [labsOpen, setLabsOpen] = useState(Boolean(queryReplayId))
+  const showLabTabs = labsOpen || tab === 'replay' || tab === 'rsi'
   const [otlpTarget, setOtlpTarget] = useState('local_only')
   const [datasets, setDatasets] = useState<EvalDataset[]>([])
   const [activeDatasetId, setActiveDatasetId] = useState('')
@@ -203,8 +208,6 @@ export function DeskEvalsPage() {
               { id: 'datasets' as const, label: t('evals.tabDatasets', { count: cases.length }) },
               { id: 'runs' as const, label: t('evals.tabRuns', { count: runs.length }) },
               { id: 'compare' as const, label: t('evals.tabCompare') },
-              { id: 'replay' as const, label: t('evals.tabReplay') },
-              { id: 'rsi' as const, label: t('evals.tabRsi') },
             ].map((item) => (
               <button
                 key={item.id}
@@ -220,6 +223,44 @@ export function DeskEvalsPage() {
                 {item.label}
               </button>
             ))}
+            <button
+              type="button"
+              aria-expanded={showLabTabs}
+              onClick={() => setLabsOpen((v) => !v)}
+              className={cn(
+                'inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-[12px] font-medium transition-colors',
+                showLabTabs
+                  ? 'border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]'
+                  : 'border-transparent text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
+              )}
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              <span>{t('evals.labsToggle')}</span>
+              {showLabTabs ? (
+                <ChevronDown className="h-3 w-3" />
+              ) : (
+                <ChevronRight className="h-3 w-3" />
+              )}
+            </button>
+            {showLabTabs &&
+              [
+                { id: 'replay' as const, label: t('evals.tabReplay') },
+                { id: 'rsi' as const, label: t('evals.tabRsi') },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={cn(
+                    'relative shrink-0 cursor-pointer py-3.5 text-[13px] font-medium transition-colors sm:py-4',
+                    tab === item.id
+                      ? 'text-[var(--foreground)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--primary)]'
+                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
           </div>
         </div>
 

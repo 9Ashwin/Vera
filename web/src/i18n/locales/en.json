@@ -904,6 +904,8 @@
     "tabCompare": "Compare",
     "tabReplay": "Safe Replay",
     "tabRsi": "Auto-RSI",
+    "labsToggle": "Labs",
+    "advancedRunOptions": "Advanced run options (memory / trials / judge)",
     "selectPrompt": "Select an experiment run on the left to inspect trajectories and scores",
     "datasetAria": "Active evaluation dataset",
     "casesCount": "{count} cases",

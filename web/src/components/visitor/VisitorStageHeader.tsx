@@ -125,19 +125,18 @@ export function VisitorStageHeader({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={onOpenOrderPicker}
-            className={cn(
-              'inline-flex h-7 cursor-pointer items-center rounded-lg text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
-              compactHeader ? 'w-7 justify-center' : 'gap-1.5 px-2',
-            )}
-            title={t('visitor.sendOrder')}
-            aria-label={t('visitor.sendOrder')}
-          >
-            <Package className="h-3.5 w-3.5" />
-            {!compactHeader && <span className="hidden sm:inline">{t('visitor.sendOrder')}</span>}
-          </button>
+          {!compactHeader && (
+            <button
+              type="button"
+              onClick={onOpenOrderPicker}
+              className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+              title={t('visitor.sendOrder')}
+              aria-label={t('visitor.sendOrder')}
+            >
+              <Package className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t('visitor.sendOrder')}</span>
+            </button>
+          )}
 
           {activeConv?.status !== 'human_handling' && (
             <button

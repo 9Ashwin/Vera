@@ -904,6 +904,8 @@
     "tabCompare": "版本对比",
     "tabReplay": "安全回放",
     "tabRsi": "自演化飞轮",
+    "labsToggle": "实验功能",
+    "advancedRunOptions": "高级评测参数（记忆模式 / 重复次数 / 裁判）",
     "selectPrompt": "从左侧选择一个实验查看逐题轨迹与评分明细",
     "datasetAria": "当前评测集",
     "casesCount": "{count} 题",
