@@ -5,10 +5,10 @@
 <div align="center">
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>A Policy-Gated Transactional Agent Runtime for AI Customer Support &amp; After-Sales Operations (Vera v2.1 · ADK-Go v2 Native)</strong><br/>
+  <p><strong>A Policy-Gated Transactional Agent Runtime for AI Customer Support &amp; After-Sales Operations (Vera v2.2 · ADK-Go v2 Native)</strong><br/>
   Combining decoupled policy enforcement, idempotent write ledgers, hybrid RRF retrieval, a transactional outbox, and 3-column human handoff in one open-canvas workspace — Go API + Mobile H5 / Widget + Operator Desk</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-18181B?style=flat-square" alt="Release v2.1.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/release-v2.2.0-18181B?style=flat-square" alt="Release v2.2.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4355E8?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.1.0.md">v2.1.0 Release Notes</a> · <a href="./docs/benchmarks/v2.1-benchmark-report.md">Benchmark Report</a>
+    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.2.0.md">v2.2.0 Release Notes</a> · <a href="./docs/benchmarks/v2.2-benchmark-report.md">Benchmark Report</a>
   </p>
 </div>
 
@@ -73,8 +73,8 @@ Vera 2.0 introduces an **open-canvas conversational interface (`@vera/ui`)** fea
 </p>
 
 ### 6. Built-in Agent Evaluation Studio, Production Flywheel &amp; Langfuse Cloud Sync
-- Ships with **8 bilingual &amp; open-source datasets (199 total cases)** under [`testdata/evals/`](./testdata/evals/) (Flagship ZH `34`, ZH Real Complaints `36`, VitaBench/Meeseeks `24`, SOP-Maze `16`, Flagship EN `20`, Bitext 27K `30`, ASAPP ABCD `24`, and Sierra τ-bench Retail `15`), `pass^3` stability checks, Safe Mock Replay, Memory Ablation A/B, one-command live flywheel simulation (`make flywheel`), dual-layer grading (Hard Gate + ADK LLM-as-a-Judge), and clean semantic **Langfuse Cloud** OTLP + Dataset/Score sync.
-- **v2.1 Real-LLM Benchmark Highlights** (`qwen3.8-flash` + `BAAI/bge-m3` — see full report &amp; failure analysis in [`docs/benchmarks/v2.1-benchmark-report.md`](./docs/benchmarks/v2.1-benchmark-report.md)): deterministic `make eval` `26/26 × pass^3` (`0` unauthorized refunds); ZH 34-case pass rate **`82.4%`** with memory (`+5.9%` lift &amp; `-8.9%` tokens vs. memory off); 3-scenario counterfactual memory ablation **`66.7% → 100.0%`**; Sierra τ-bench Retail **`86.7%` (`PROMOTE` / `0` critical)**; and **`6/6` (100%) SSE Goodput** (`32.0 ms` avg TPOT, Mid-Stream Abort `PASS`).
+- Ships with **8 bilingual &amp; open-source datasets (199 total cases)** under [`testdata/evals/`](./testdata/evals/) (Flagship ZH `34`, ZH Real Complaints `36`, VitaBench/Meeseeks `24`, SOP-Maze `16`, Flagship EN `20`, Bitext 27K `30`, ASAPP ABCD `24`, and Sierra τ-bench Retail `15`), `pass^3` stability checks, Safe Mock Replay, one-command live flywheel simulation (`make flywheel`), dual-layer grading (Hard Gate + ADK LLM-as-a-Judge), and clean semantic **Langfuse Cloud** OTLP + Dataset/Score sync.
+- **v2.2 Real-LLM Benchmark Highlights** (`qwen3.8-flash` + `BAAI/bge-m3` — see full report &amp; failure analysis in [`docs/benchmarks/v2.2-benchmark-report.md`](./docs/benchmarks/v2.2-benchmark-report.md)): deterministic `make eval` `26/26 × pass^3` (`0` unauthorized refunds); Global EN 20-case **`87.95` avg score (`0` critical, `PROMOTE`)**; Flagship ZH 34-case **`82.35%` (`28/34`)**; SOP-Maze avg **`76.38` (critical `4 → 2`)**; Sierra τ-bench Retail **`73.33%` (`0` critical)**; and **`6/6` (100.0%) SSE Goodput** (`3,390 ms` P50 TTFT, `29.8 ms` avg TPOT, `4,227 ms` P50 E2E, Mid-Stream Abort `PASS`).
 
 <p align="center">
   <img src="./docs/screenshots/en/desk-evals.png" alt="Evaluation Studio and Version Diff" width="100%" />

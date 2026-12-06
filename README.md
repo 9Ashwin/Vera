@@ -5,10 +5,10 @@
 <div align="center">
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>策略门控的交易型智能体运行时（Policy-Gated Transactional Agent Runtime · Vera v2.1 · ADK-Go v2 原生）</strong><br/>
+  <p><strong>策略门控的交易型智能体运行时（Policy-Gated Transactional Agent Runtime · Vera v2.2 · ADK-Go v2 原生）</strong><br/>
   面向电商售后等真实资金与履约场景，把外置策略审批、幂等账本、RRF 混合检索、事务发件箱与人工协同整合在同一套开放画布工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-18181B?style=flat-square" alt="Release v2.1.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/release-v2.2.0-18181B?style=flat-square" alt="Release v2.2.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/Langfuse-OTLP_%2B_Datasets_%2B_Scores-4355E8?style=flat-square" alt="Langfuse" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.1.0.md">v2.1.0 发布说明</a> · <a href="./docs/benchmarks/v2.1-benchmark-report.md">Benchmark 评测报告</a>
+    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.2.0.md">v2.2.0 发布说明</a> · <a href="./docs/benchmarks/v2.2-benchmark-report.md">Benchmark 评测报告</a>
   </p>
 </div>
 
@@ -73,8 +73,8 @@ Vera 2.0 全面升级为 **开放画布对话界面（`@vera/ui`）**，采用�
 | <img src="./docs/screenshots/desk-channels-widget.png" alt="网站挂件与多渠道接入" width="100%" /> | <img src="./docs/screenshots/desk-automations.png" alt="自动化与定时任务" width="100%" /> |
 
 ### 6. 服务质量评测工作台、生产飞轮与 Langfuse 全链路闭环
-- 内置 **8 套 / 199 题**脱敏双语与开源基准评测语料 [`testdata/evals/`](./testdata/evals/)（中文 34 题 + 中文投诉 36 题 + VitaBench/Meeseeks 24 题 + SOP-Maze 16 题 + 英文 20 题 + Bitext 30 题 + ASAPP ABCD 24 题 + τ-bench Retail 15 题），支持 **`pass^3` 稳定性验证**、Safe Mock Replay 安全回放、记忆消融 A/B、一键模拟生产飞轮（`make flywheel`），并经单一全局 OTel Provider 向 **Langfuse Cloud** 同步语义链路与评分。
-- **v2.1 真实在线模型实测基准**（`qwen3.8-flash` + `BAAI/bge-m3`，详情见 [`docs/benchmarks/v2.1-benchmark-report.md`](./docs/benchmarks/v2.1-benchmark-report.md)）：`make eval` 26 场景 `pass^3` **26/26（0 越权退款）**；中文 34 题开启受控记忆通过率 **`82.4%`**（较无记忆 **`+5.9%`**、Token **`-8.9%`**）、反事实 3 维度消融 **`66.7% → 100.0%`**；Sierra τ-bench Retail **`86.7%`（`PROMOTE` / `0` 红线）**；SSE 3 并发 **`6/6` Goodput `100%`**（avg TPOT `32.0 ms`，Mid-Stream Abort `PASS`）。
+- 内置 **8 套 / 199 题**脱敏双语与开源基准评测语料 [`testdata/evals/`](./testdata/evals/)（中文 34 题 + 中文投诉 36 题 + VitaBench/Meeseeks 24 题 + SOP-Maze 16 题 + 英文 20 题 + Bitext 30 题 + ASAPP ABCD 24 题 + τ-bench Retail 15 题），支持 **`pass^3` 稳定性验证**、Safe Mock Replay 安全回放、一键模拟生产飞轮（`make flywheel`），并经单一全局 OTel Provider 向 **Langfuse Cloud** 同步语义链路与评分。
+- **v2.2 真实在线模型实测基准**（`qwen3.8-flash` + `BAAI/bge-m3`，详情见 [`docs/benchmarks/v2.2-benchmark-report.md`](./docs/benchmarks/v2.2-benchmark-report.md)）：`make eval` 26 场景 `pass^3` **26/26（0 越权退款）**；英文旗舰 20 题均分 **`87.95`（`0` 红线、`PROMOTE`）**、中文全链路 34 题通过率 **`82.35%`（`28/34`）**、SOP-Maze 均分升至 **`76.38`（红线 `4 → 2`）**、Sierra τ-bench Retail **`73.33%`（`0` 红线）**；SSE 3 并发 **`6/6` Goodput `100.0%`**（TTFT `P50=3,390 ms`、avg TPOT `29.8 ms`、E2E `P50=4,227 ms`、Mid-Stream Abort `PASS`）。
 
 <p align="center">
   <img src="./docs/screenshots/desk-evals.png" alt="服务质量评测与版本对比" width="100%" />
