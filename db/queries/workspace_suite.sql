@@ -1,4 +1,4 @@
--- Phase 4: Attachments, Settings, Channels, Visitor Memories, Automation Rules, Workspaces
+-- Workspace suite: Attachments, Settings, Channels, Visitor Memories, Automation Rules, Workspaces
 
 -- name: CreateAttachment :one
 INSERT INTO attachments (

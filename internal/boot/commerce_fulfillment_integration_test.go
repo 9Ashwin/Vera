@@ -39,8 +39,8 @@ func signedCommerceReq(t *testing.T, secret, method, url string, body any) *http
 	return req
 }
 
-func TestCommerceV6_MultiParcelInvoicesAndAuditedCRMPII(t *testing.T) {
-	app := bootPhase2App(t, boot.Options{})
+func TestCommerce_MultiParcelInvoicesAndAuditedCRMPII(t *testing.T) {
+	app := bootTestApp(t, boot.Options{})
 	secret := "test-v6-hmac-secret"
 	comSrv, err := samplecommerce.NewServer(t.Context(), app.Pool, secret)
 	if err != nil {
@@ -140,8 +140,8 @@ func TestCommerceV6_MultiParcelInvoicesAndAuditedCRMPII(t *testing.T) {
 	}
 
 	// 5. Operator Desk CRM PII masking & audited reveal (never store plaintext PII in audit_logs).
-	adminToken := loginPhase2Admin(t, app.Handler)
-	visToken := issuePhase2Visitor(t, app.Handler, "buyer-alice", "Alice")
+	adminToken := loginTestAdmin(t, app.Handler)
+	visToken := issueTestVisitor(t, app.Handler, "buyer-alice", "Alice")
 	convRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/conversations", nil, map[string]string{
 		"X-Visitor-Token": visToken,
 	})
@@ -218,8 +218,8 @@ func TestCommerceV6_MultiParcelInvoicesAndAuditedCRMPII(t *testing.T) {
 	}
 }
 
-func TestCommerceV6_LegacyPre006SchemaUpgrade(t *testing.T) {
-	app := bootPhase2App(t, boot.Options{})
+func TestCommerce_LegacyPre006SchemaUpgrade(t *testing.T) {
+	app := bootTestApp(t, boot.Options{})
 	if _, err := app.Pool.Exec(t.Context(), `DROP SCHEMA IF EXISTS commerce CASCADE`); err != nil {
 		t.Fatalf("drop commerce schema: %v", err)
 	}

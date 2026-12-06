@@ -19,17 +19,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// V2DeskHandler exposes Vera 2.0 Desk endpoints for curated model catalog observability
+// RuntimeDeskHandler exposes Desk endpoints for curated model catalog observability
 // and durable channel outbox inspection & dead-letter replay.
-type V2DeskHandler struct {
+type RuntimeDeskHandler struct {
 	cfg       config.Config
 	router    *adkruntime.ResilientRouter
 	outboxSvc *channel.OutboxService
 }
 
-// NewV2DeskHandler constructs a V2DeskHandler.
-func NewV2DeskHandler(cfg config.Config, router *adkruntime.ResilientRouter, outboxSvc *channel.OutboxService) *V2DeskHandler {
-	return &V2DeskHandler{
+// NewRuntimeDeskHandler constructs a RuntimeDeskHandler.
+func NewRuntimeDeskHandler(cfg config.Config, router *adkruntime.ResilientRouter, outboxSvc *channel.OutboxService) *RuntimeDeskHandler {
+	return &RuntimeDeskHandler{
 		cfg:       cfg,
 		router:    router,
 		outboxSvc: outboxSvc,
@@ -38,7 +38,7 @@ func NewV2DeskHandler(cfg config.Config, router *adkruntime.ResilientRouter, out
 
 // GetModelCatalog returns the curated model catalog, active configured model slots,
 // and live ResilientRouter circuit-breaker status.
-func (h *V2DeskHandler) GetModelCatalog(w http.ResponseWriter, _ *http.Request) {
+func (h *RuntimeDeskHandler) GetModelCatalog(w http.ResponseWriter, _ *http.Request) {
 	summary := modelcatalog.SummaryForConfig(
 		h.cfg.LLMProvider,
 		h.cfg.LLMPrimaryModel,
@@ -63,7 +63,7 @@ func (h *V2DeskHandler) GetModelCatalog(w http.ResponseWriter, _ *http.Request) 
 
 // ListChannelOutbox returns durable channel outbox deliveries for the caller's workspace
 // along with per-status counts.
-func (h *V2DeskHandler) ListChannelOutbox(w http.ResponseWriter, r *http.Request) {
+func (h *RuntimeDeskHandler) ListChannelOutbox(w http.ResponseWriter, r *http.Request) {
 	if h.outboxSvc == nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"items":  []sqlc.ChannelMessageOutbox{},
@@ -104,7 +104,7 @@ func (h *V2DeskHandler) ListChannelOutbox(w http.ResponseWriter, r *http.Request
 }
 
 // RetryChannelOutbox resets a dead-lettered outbox row back to pending for immediate re-dispatch.
-func (h *V2DeskHandler) RetryChannelOutbox(w http.ResponseWriter, r *http.Request) {
+func (h *RuntimeDeskHandler) RetryChannelOutbox(w http.ResponseWriter, r *http.Request) {
 	if h.outboxSvc == nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("outbox_unavailable", "channel outbox service is unavailable"))
 		return

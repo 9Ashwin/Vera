@@ -136,7 +136,7 @@ func buildServiceHoursHint(ctx context.Context, settingsSvc *settings.Service, w
 	return hint
 }
 
-func (h *OpsPhase2Handler) lookupMaskedBuyerPhone(ctx context.Context, externalID string) string {
+func (h *DeskOpsHandler) lookupMaskedBuyerPhone(ctx context.Context, externalID string) string {
 	sp, ok := h.ecomSvc.(ecommerce.StorefrontProvider)
 	if !ok {
 		return ""
@@ -150,7 +150,7 @@ func (h *OpsPhase2Handler) lookupMaskedBuyerPhone(ctx context.Context, externalI
 
 // RevealCRMPII returns an unmasked phone or shipping_address on explicit Operator+ request
 // and synchronously writes a non-plaintext crm.pii_revealed audit log record.
-func (h *OpsPhase2Handler) RevealCRMPII(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) RevealCRMPII(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	convID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {

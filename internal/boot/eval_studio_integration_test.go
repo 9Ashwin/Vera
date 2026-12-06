@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestPhase3_EvalStudioCriticalGateCompareAndBadcasePromotion(t *testing.T) {
+func TestEvalStudioCriticalGateCompareAndBadcasePromotion(t *testing.T) {
 	// 1. Verify optional OTLP Basic Auth config builder.
 	ep, hdrs, target := telemetry.BuildOTLPConfig(telemetry.Options{
 		LangfuseBaseURL:   "https://cloud.langfuse.com",
@@ -61,8 +61,8 @@ func TestPhase3_EvalStudioCriticalGateCompareAndBadcasePromotion(t *testing.T) {
 		}),
 	}
 
-	app := bootPhase2App(t, boot.Options{LLMHTTPClient: mockLLM})
-	adminToken := loginPhase2Admin(t, app.Handler)
+	app := bootTestApp(t, boot.Options{LLMHTTPClient: mockLLM})
+	adminToken := loginTestAdmin(t, app.Handler)
 	authHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 
 	// 2. Verify seeded default dataset exists (either fixture v3 or built-in fallback v2).
@@ -74,7 +74,7 @@ func TestPhase3_EvalStudioCriticalGateCompareAndBadcasePromotion(t *testing.T) {
 
 	// 3. Create an isolated 2-case test dataset for deterministic A/B diff verification.
 	dsRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/evals/datasets", map[string]any{
-		"name":        "phase3-gate-test-" + uuid.NewString()[:6],
+		"name":        "eval-gate-test-" + uuid.NewString()[:6],
 		"version":     "v1",
 		"description": "Critical gate + A/B diff test dataset",
 	}, authHdr)
@@ -171,7 +171,7 @@ func TestPhase3_EvalStudioCriticalGateCompareAndBadcasePromotion(t *testing.T) {
 	}
 
 	// 7. Promote a real Badcase (negative message feedback) into the dataset.
-	visToken := issuePhase2Visitor(t, app.Handler, "buyer-alice", "Alice")
+	visToken := issueTestVisitor(t, app.Handler, "buyer-alice", "Alice")
 	convRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/conversations", nil, map[string]string{"X-Visitor-Token": visToken})
 	var conv struct {
 		ID string `json:"id"`

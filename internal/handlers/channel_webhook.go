@@ -25,7 +25,7 @@ type channelWithRuntimeStatus struct {
 	RuntimeStatus *channel.IMChannelRuntimeStatus `json:"runtime_status,omitzero"`
 }
 
-func (h *Phase4Handler) ListChannels(w http.ResponseWriter, r *http.Request) {
+func (h *WorkspaceSuiteHandler) ListChannels(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	rows, err := h.settingsSvc.ListChannels(r.Context(), p.WorkspaceID)
 	if err != nil {
@@ -47,7 +47,7 @@ func (h *Phase4Handler) ListChannels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"channels": out})
 }
 
-func (h *Phase4Handler) CreateChannel(w http.ResponseWriter, r *http.Request) {
+func (h *WorkspaceSuiteHandler) CreateChannel(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	var req struct {
 		Kind   string         `json:"kind"`
@@ -69,7 +69,7 @@ func (h *Phase4Handler) CreateChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, row)
 }
 
-func (h *Phase4Handler) UpdateChannel(w http.ResponseWriter, r *http.Request) {
+func (h *WorkspaceSuiteHandler) UpdateChannel(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -96,7 +96,7 @@ func (h *Phase4Handler) UpdateChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, row)
 }
 
-func (h *Phase4Handler) DeleteChannel(w http.ResponseWriter, r *http.Request) {
+func (h *WorkspaceSuiteHandler) DeleteChannel(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -114,7 +114,7 @@ func (h *Phase4Handler) DeleteChannel(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestChannelApprovalNotify sends a synchronous sample approval card using the channel's saved Feishu/Lark notification targets.
-func (h *Phase4Handler) TestChannelApprovalNotify(w http.ResponseWriter, r *http.Request) {
+func (h *WorkspaceSuiteHandler) TestChannelApprovalNotify(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -141,7 +141,7 @@ func (h *Phase4Handler) TestChannelApprovalNotify(w http.ResponseWriter, r *http
 // HandleChannelWebhook receives normalized inbound messages from Feishu / WeCom / WeCom KF / WeChat MP / Generic Webhook
 // via internal/channel.Registry + DedupStore, routes them into the workspace Conversation Queue + AI Assistant,
 // and durably enqueues outbound channel replies via OutboxService.
-func (h *Phase4Handler) HandleChannelWebhook(w http.ResponseWriter, r *http.Request) {
+func (h *WorkspaceSuiteHandler) HandleChannelWebhook(w http.ResponseWriter, r *http.Request) {
 	chID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "渠道编号无效"))

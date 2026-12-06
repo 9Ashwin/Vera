@@ -28,7 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
+func TestADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 	ctx := t.Context()
 	fakeLLM, _ := newFakeOpenAIServer(t, false)
 
@@ -51,7 +51,7 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 
-	adminToken := loginPhase2Admin(t, app.Handler)
+	adminToken := loginTestAdmin(t, app.Handler)
 	deskHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 
 	// 1. Public A2A discovery card (/.well-known/agent-card.json)
@@ -483,7 +483,7 @@ func TestV2ADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 	})
 }
 
-func TestV2MainChatUnifiedSkillToolsetAndToolSearch(t *testing.T) {
+func TestMainChatUnifiedSkillToolsetAndToolSearch(t *testing.T) {
 	ctx := t.Context()
 
 	var (
@@ -558,7 +558,7 @@ func TestV2MainChatUnifiedSkillToolsetAndToolSearch(t *testing.T) {
 	ts := httptest.NewServer(app.Handler)
 	t.Cleanup(ts.Close)
 
-	adminToken := loginPhase2Admin(t, app.Handler)
+	adminToken := loginTestAdmin(t, app.Handler)
 	deskHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 	suffix := uuid.NewString()[:8]
 
@@ -663,7 +663,7 @@ func TestEmbedChannelsDeskSSOAndIMRoutingIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 
-	adminToken := loginPhase2Admin(t, app.Handler)
+	adminToken := loginTestAdmin(t, app.Handler)
 	deskHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 	suffix := uuid.NewString()[:6]
 

@@ -18,7 +18,7 @@ import (
 	"github.com/google/uuid"
 )
 
-func bootPhase2App(t *testing.T, opts boot.Options) *boot.App {
+func bootTestApp(t *testing.T, opts boot.Options) *boot.App {
 	t.Helper()
 	cfg, err := config.Load()
 	if err != nil {
@@ -33,7 +33,7 @@ func bootPhase2App(t *testing.T, opts boot.Options) *boot.App {
 	return app
 }
 
-func loginPhase2Admin(t *testing.T, handler http.Handler) string {
+func loginTestAdmin(t *testing.T, handler http.Handler) string {
 	t.Helper()
 	rec := doJSON(t, handler, http.MethodPost, "/api/v1/auth/login", map[string]string{
 		"email":    auth.DefaultAdminEmail,
@@ -47,7 +47,7 @@ func loginPhase2Admin(t *testing.T, handler http.Handler) string {
 	return tp.AccessToken
 }
 
-func issuePhase2Visitor(t *testing.T, handler http.Handler, externalID, displayName string) string {
+func issueTestVisitor(t *testing.T, handler http.Handler, externalID, displayName string) string {
 	t.Helper()
 	rec := doJSON(t, handler, http.MethodPost, "/api/v1/visitor/token", map[string]string{
 		"external_id":  externalID,
@@ -61,10 +61,10 @@ func issuePhase2Visitor(t *testing.T, handler http.Handler, externalID, displayN
 	return vt.Token
 }
 
-func TestPhase2_TicketLifecycleIdempotencyAndConcurrentClaim(t *testing.T) {
-	app := bootPhase2App(t, boot.Options{})
-	adminToken := loginPhase2Admin(t, app.Handler)
-	visToken := issuePhase2Visitor(t, app.Handler, "buyer-alice", "Alice")
+func TestDeskOps_TicketLifecycleIdempotencyAndConcurrentClaim(t *testing.T) {
+	app := bootTestApp(t, boot.Options{})
+	adminToken := loginTestAdmin(t, app.Handler)
+	visToken := issueTestVisitor(t, app.Handler, "buyer-alice", "Alice")
 
 	// Create a conversation to link the ticket.
 	convRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/conversations", nil, map[string]string{
@@ -78,7 +78,7 @@ func TestPhase2_TicketLifecycleIdempotencyAndConcurrentClaim(t *testing.T) {
 	}
 	_ = json.Unmarshal(convRec.Body.Bytes(), &conv)
 
-	uniqueKey := "phase2-test-" + uuid.NewString()
+	uniqueKey := "desk-ops-test-" + uuid.NewString()
 	createPayload := map[string]any{
 		"conversation_id": conv.ID,
 		"unique_key":      uniqueKey,
@@ -191,7 +191,7 @@ func TestPhase2_TicketLifecycleIdempotencyAndConcurrentClaim(t *testing.T) {
 	}
 }
 
-func TestPhase2_CRMOrdersProactiveCopilotFallbackAndFeedback(t *testing.T) {
+func TestDeskOps_CRMOrdersProactiveCopilotFallbackAndFeedback(t *testing.T) {
 	// Inject a failing LLM HTTP client to verify deterministic fallback chain + copilot graceful fallback.
 	failingClient := &http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -202,9 +202,9 @@ func TestPhase2_CRMOrdersProactiveCopilotFallbackAndFeedback(t *testing.T) {
 			}, nil
 		}),
 	}
-	app := bootPhase2App(t, boot.Options{LLMHTTPClient: failingClient})
-	adminToken := loginPhase2Admin(t, app.Handler)
-	visToken := issuePhase2Visitor(t, app.Handler, "buyer-bob", "Bob")
+	app := bootTestApp(t, boot.Options{LLMHTTPClient: failingClient})
+	adminToken := loginTestAdmin(t, app.Handler)
+	visToken := issueTestVisitor(t, app.Handler, "buyer-bob", "Bob")
 
 	// 1. Visitor Orders & Proactive Prompts.
 	ordersRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/visitor/orders?tab=in_transit", nil, map[string]string{

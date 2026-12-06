@@ -12,8 +12,8 @@ import (
 )
 
 func TestOpsPro_AutoQA_KnowledgeMining_QueueAndAPIToolGroup(t *testing.T) {
-	app := bootPhase2App(t, boot.Options{})
-	adminToken := loginPhase2Admin(t, app.Handler)
+	app := bootTestApp(t, boot.Options{})
+	adminToken := loginTestAdmin(t, app.Handler)
 	deskAuth := map[string]string{"Authorization": "Bearer " + adminToken}
 
 	// 1. Issue visitor token & create conversation

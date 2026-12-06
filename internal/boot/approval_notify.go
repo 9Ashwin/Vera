@@ -15,7 +15,7 @@ import (
 func wireApprovalNotifications(
 	approvalSvc *ledger.ApprovalService,
 	imDispatcher *opspro.IMDispatcher,
-	phase4Handler *handlers.Phase4Handler,
+	workspaceSuiteHandler *handlers.WorkspaceSuiteHandler,
 	imManager *channel.IMManager,
 	queries *sqlc.Queries,
 	authSvc *auth.Service,
@@ -44,8 +44,8 @@ func wireApprovalNotifications(
 			})
 		})
 	}
-	if phase4Handler != nil && imDispatcher != nil {
-		phase4Handler.SetApprovalNotifyTester(imDispatcher.SendTestApprovalCard)
+	if workspaceSuiteHandler != nil && imDispatcher != nil {
+		workspaceSuiteHandler.SetApprovalNotifyTester(imDispatcher.SendTestApprovalCard)
 	}
 	if imManager != nil && approvalSvc != nil && queries != nil {
 		cardHandler := opspro.NewFeishuApprovalCardHandler(

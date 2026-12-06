@@ -25,10 +25,9 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// OpsPhase2Handler serves Phase 2 operations endpoints:
-// Visitor Order Picker / Proactive Prompts / Message Feedback,
-// Operator CRM / Copilot Assist / Tickets / Feedback Review / Fallback Rules.
-type OpsPhase2Handler struct {
+// DeskOpsHandler serves visitor self-service order/feedback endpoints and operator CRM,
+// Copilot Assist, tickets, feedback review, and fallback rule workflows.
+type DeskOpsHandler struct {
 	queries     *sqlc.Queries
 	convSvc     *conversation.Service
 	ecomSvc     ecommerce.Provider
@@ -41,11 +40,11 @@ type OpsPhase2Handler struct {
 	tp          *telemetry.Provider
 }
 
-func (h *OpsPhase2Handler) SetSettingsService(s *settings.Service) {
+func (h *DeskOpsHandler) SetSettingsService(s *settings.Service) {
 	h.settingsSvc = s
 }
 
-func NewOpsPhase2Handler(
+func NewDeskOpsHandler(
 	queries *sqlc.Queries,
 	convSvc *conversation.Service,
 	ecomSvc ecommerce.Provider,
@@ -55,8 +54,8 @@ func NewOpsPhase2Handler(
 	fallbackSvc *fallback.Service,
 	authSvc *auth.Service,
 	tp *telemetry.Provider,
-) *OpsPhase2Handler {
-	return &OpsPhase2Handler{
+) *DeskOpsHandler {
+	return &DeskOpsHandler{
 		queries:     queries,
 		convSvc:     convSvc,
 		ecomSvc:     ecomSvc,
@@ -71,7 +70,7 @@ func NewOpsPhase2Handler(
 
 // --- Visitor Self-Service Orders, Proactive Prompts & Message Feedback ---
 
-func (h *OpsPhase2Handler) ListVisitorOrders(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) ListVisitorOrders(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	tab := r.URL.Query().Get("tab")
 	orders := h.ecomSvc.ListOrdersByBuyer(p.ExternalID, tab)
@@ -83,13 +82,13 @@ func (h *OpsPhase2Handler) ListVisitorOrders(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-func (h *OpsPhase2Handler) GetProactivePrompts(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) GetProactivePrompts(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	res := h.ecomSvc.BuildProactivePrompts(p.ExternalID)
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (h *OpsPhase2Handler) SubmitMessageFeedback(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) SubmitMessageFeedback(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	convID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -176,7 +175,7 @@ func (h *OpsPhase2Handler) SubmitMessageFeedback(w http.ResponseWriter, r *http.
 
 // --- Operator CRM Context & Copilot Assist ---
 
-func (h *OpsPhase2Handler) GetConversationCRM(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) GetConversationCRM(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	convID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -242,7 +241,7 @@ func (h *OpsPhase2Handler) GetConversationCRM(w http.ResponseWriter, r *http.Req
 	})
 }
 
-func (h *OpsPhase2Handler) GenerateCopilotAssist(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) GenerateCopilotAssist(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	convID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -327,7 +326,7 @@ func (h *OpsPhase2Handler) GenerateCopilotAssist(w http.ResponseWriter, r *http.
 
 // --- Tickets ---
 
-func (h *OpsPhase2Handler) CreateTicket(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) CreateTicket(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	var req struct {
 		ConversationID string         `json:"conversation_id"`
@@ -401,7 +400,7 @@ func (h *OpsPhase2Handler) CreateTicket(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusCreated, created)
 }
 
-func (h *OpsPhase2Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	filter := ticket.ListFilter{
 		Status:   r.URL.Query().Get("status"),
@@ -432,7 +431,7 @@ func (h *OpsPhase2Handler) ListTickets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *OpsPhase2Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) GetTicket(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	ticketID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -447,7 +446,7 @@ func (h *OpsPhase2Handler) GetTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, detail)
 }
 
-func (h *OpsPhase2Handler) ClaimTicket(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) ClaimTicket(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	ticketID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -462,7 +461,7 @@ func (h *OpsPhase2Handler) ClaimTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (h *OpsPhase2Handler) TransferTicket(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) TransferTicket(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	ticketID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -490,7 +489,7 @@ func (h *OpsPhase2Handler) TransferTicket(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (h *OpsPhase2Handler) ReplyTicket(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) ReplyTicket(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	ticketID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -512,7 +511,7 @@ func (h *OpsPhase2Handler) ReplyTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, ev)
 }
 
-func (h *OpsPhase2Handler) UpdateTicketStatus(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) UpdateTicketStatus(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	ticketID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -535,7 +534,7 @@ func (h *OpsPhase2Handler) UpdateTicketStatus(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (h *OpsPhase2Handler) UrgeTicket(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) UrgeTicket(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	ticketID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -556,7 +555,7 @@ func (h *OpsPhase2Handler) UrgeTicket(w http.ResponseWriter, r *http.Request) {
 
 // --- Feedback Review Queue & Fallback Rules ---
 
-func (h *OpsPhase2Handler) ListFeedback(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) ListFeedback(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	rating := r.URL.Query().Get("rating")
 	status := r.URL.Query().Get("status")
@@ -577,7 +576,7 @@ func (h *OpsPhase2Handler) ListFeedback(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func (h *OpsPhase2Handler) UpdateFeedbackStatus(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) UpdateFeedbackStatus(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	fbID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -608,7 +607,7 @@ func (h *OpsPhase2Handler) UpdateFeedbackStatus(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (h *OpsPhase2Handler) ListFallbackRules(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) ListFallbackRules(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	rules, err := h.fallbackSvc.ListRules(r.Context(), p.WorkspaceID)
 	if err != nil {
@@ -618,7 +617,7 @@ func (h *OpsPhase2Handler) ListFallbackRules(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, map[string]any{"rules": rules})
 }
 
-func (h *OpsPhase2Handler) UpsertFallbackRule(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) UpsertFallbackRule(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	var req fallback.RuleInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -633,7 +632,7 @@ func (h *OpsPhase2Handler) UpsertFallbackRule(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, rule)
 }
 
-func (h *OpsPhase2Handler) ToggleFallbackRule(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) ToggleFallbackRule(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	ruleID, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
@@ -655,7 +654,7 @@ func (h *OpsPhase2Handler) ToggleFallbackRule(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, rule)
 }
 
-func (h *OpsPhase2Handler) ListOperators(w http.ResponseWriter, r *http.Request) {
+func (h *DeskOpsHandler) ListOperators(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	ops, err := h.queries.ListWorkspaceOperators(r.Context(), pgtype.UUID{Bytes: p.WorkspaceID, Valid: true})
 	if err != nil {

@@ -21,7 +21,7 @@ import (
 )
 
 func TestDecoupledCommerceHTTP_HMACAndMultiStoreIsolation(t *testing.T) {
-	app := bootPhase2App(t, boot.Options{})
+	app := bootTestApp(t, boot.Options{})
 
 	// 1. Start independent PostgreSQL-backed sample-commerce server with HMAC-SHA256 verification.
 	secret := "test-commerce-hmac-secret"
@@ -83,7 +83,7 @@ func TestDecoupledCommerceHTTP_HMACAndMultiStoreIsolation(t *testing.T) {
 	}
 
 	// 2. Verify Multi-Store (Chinese Flagship vs English Global Store) isolation & seeded workspaces.
-	adminToken := loginPhase2Admin(t, app.Handler)
+	adminToken := loginTestAdmin(t, app.Handler)
 	deskAuth := map[string]string{"Authorization": "Bearer " + adminToken}
 
 	wsRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/desk/workspaces", nil, deskAuth)

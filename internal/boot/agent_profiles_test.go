@@ -12,8 +12,8 @@ import (
 )
 
 func TestAgentProfiles_CRUD_ToolWhitelistAndHandoffTrigger(t *testing.T) {
-	app := bootPhase2App(t, boot.Options{})
-	adminTok := loginPhase2Admin(t, app.Handler)
+	app := bootTestApp(t, boot.Options{})
+	adminTok := loginTestAdmin(t, app.Handler)
 
 	// 1. Verify /healthz exposes build version metadata
 	hRec := httptest.NewRecorder()

@@ -20,11 +20,11 @@ type Dependencies struct {
 	Handoff                    *handlers.HandoffHandler
 	Knowledge                  *handlers.KnowledgeHandler
 	Metrics                    *handlers.MetricsHandler
-	OpsPhase2                  *handlers.OpsPhase2Handler
+	DeskOps                    *handlers.DeskOpsHandler
 	EvalStudio                 *handlers.EvalStudioHandler
-	Phase4                     *handlers.Phase4Handler
+	WorkspaceSuite             *handlers.WorkspaceSuiteHandler
 	OpsPro                     *handlers.OpsProHandler
-	V2Desk                     *handlers.V2DeskHandler
+	RuntimeDesk                *handlers.RuntimeDeskHandler
 	EmbedChannels              *handlers.EmbedChannelHandler
 	Storefront                 *handlers.StorefrontHandler
 	ADKHandler                 http.Handler
@@ -57,8 +57,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	}
 
 	// Canonical Embed Widget SDK script for external websites.
-	if deps.Phase4 != nil {
-		r.Get("/vera-widget.js", deps.Phase4.ServeWidgetJS)
+	if deps.WorkspaceSuite != nil {
+		r.Get("/vera-widget.js", deps.WorkspaceSuite.ServeWidgetJS)
 	}
 
 	publicLimit := deps.PublicRateLimit
@@ -120,11 +120,11 @@ func NewRouter(deps Dependencies) http.Handler {
 			})
 		}
 
-		if deps.Phase4 != nil {
-			r.Get("/public/widget-config", deps.Phase4.GetPublicWidgetConfig)
-			r.Get("/attachments/{id}", deps.Phase4.ServeAttachment)
-			r.Get("/channels/{id}/webhook", deps.Phase4.HandleChannelWebhook)
-			r.Post("/channels/{id}/webhook", deps.Phase4.HandleChannelWebhook)
+		if deps.WorkspaceSuite != nil {
+			r.Get("/public/widget-config", deps.WorkspaceSuite.GetPublicWidgetConfig)
+			r.Get("/attachments/{id}", deps.WorkspaceSuite.ServeAttachment)
+			r.Get("/channels/{id}/webhook", deps.WorkspaceSuite.HandleChannelWebhook)
+			r.Post("/channels/{id}/webhook", deps.WorkspaceSuite.HandleChannelWebhook)
 		}
 		if deps.EmbedChannels != nil {
 			r.Get("/embed-frame-policy", deps.EmbedChannels.FramePolicy)
@@ -163,20 +163,20 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Get("/conversations/{id}/stream/resume", deps.Chat.ResumeVisitorStream)
 			r.Post("/conversations/{id}/cancel", deps.Chat.CancelActiveRun)
 			r.Post("/conversations/{id}/request-human", deps.Chat.RequestHumanHandoff)
-			r.Post("/conversations/{id}/messages/{messageId}/feedback", deps.OpsPhase2.SubmitMessageFeedback)
+			r.Post("/conversations/{id}/messages/{messageId}/feedback", deps.DeskOps.SubmitMessageFeedback)
 			r.Get("/conversations/{id}/events", deps.Handoff.StreamVisitorEvents)
 			r.Get("/conversations/{id}/approvals", deps.Approvals.ListVisitorApprovals)
 			r.Get("/conversations/{id}/csat", deps.Handoff.GetCSAT)
 			r.Post("/conversations/{id}/csat", deps.Handoff.SubmitCSAT)
 			r.Post("/approvals/{id}/decide", deps.Approvals.DecideVisitorConfirmation)
-			r.Get("/orders", deps.OpsPhase2.ListVisitorOrders)
-			r.Get("/proactive-prompts", deps.OpsPhase2.GetProactivePrompts)
-			if deps.Phase4 != nil {
+			r.Get("/orders", deps.DeskOps.ListVisitorOrders)
+			r.Get("/proactive-prompts", deps.DeskOps.GetProactivePrompts)
+			if deps.WorkspaceSuite != nil {
 				r.Group(func(r chi.Router) {
 					if deps.VisitorUploadRateLimitHour > 0 {
 						r.Use(auth.RateLimitPublic(deps.Redis, "visitor_upload_hr", deps.VisitorUploadRateLimitHour, time.Hour))
 					}
-					r.Post("/attachments", deps.Phase4.UploadVisitorAttachment)
+					r.Post("/attachments", deps.WorkspaceSuite.UploadVisitorAttachment)
 				})
 			}
 			if deps.OpsPro != nil {
@@ -210,15 +210,15 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/events", deps.Handoff.StreamDeskEvents)
 				r.Get("/conversations", deps.Chat.ListDeskConversations)
 				r.Get("/conversations/{id}", deps.Chat.GetDeskConversation)
-				r.Get("/conversations/{id}/crm", deps.OpsPhase2.GetConversationCRM)
+				r.Get("/conversations/{id}/crm", deps.DeskOps.GetConversationCRM)
 				r.Get("/conversations/{id}/tool-executions", deps.Approvals.ListDeskToolExecutions)
 				r.Get("/approvals", deps.Approvals.ListDeskApprovals)
 				r.Get("/handoffs", deps.Handoff.ListDeskHandoffs)
-				r.Get("/tickets", deps.OpsPhase2.ListTickets)
-				r.Get("/tickets/{id}", deps.OpsPhase2.GetTicket)
-				r.Get("/feedback", deps.OpsPhase2.ListFeedback)
-				r.Get("/fallback-rules", deps.OpsPhase2.ListFallbackRules)
-				r.Get("/operators", deps.OpsPhase2.ListOperators)
+				r.Get("/tickets", deps.DeskOps.ListTickets)
+				r.Get("/tickets/{id}", deps.DeskOps.GetTicket)
+				r.Get("/feedback", deps.DeskOps.ListFeedback)
+				r.Get("/fallback-rules", deps.DeskOps.ListFallbackRules)
+				r.Get("/operators", deps.DeskOps.ListOperators)
 				r.Get("/members", deps.Auth.ListMembers)
 				r.Post("/profile/password", deps.Auth.ChangeOwnPassword)
 				r.Get("/knowledge", deps.Knowledge.ListDocs)
@@ -235,17 +235,17 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/evals/rsi/cycles", deps.EvalStudio.ListRSICycles)
 				r.Get("/evals/rsi/revisions", deps.EvalStudio.ListRSIRevisions)
 
-				if deps.Phase4 != nil {
-					r.Get("/conversations/{id}/memories", deps.Phase4.ListConversationMemories)
-					r.Get("/settings", deps.Phase4.GetSettings)
-					r.Get("/channels", deps.Phase4.ListChannels)
-					r.Get("/automations", deps.Phase4.ListAutomations)
-					r.Get("/workspaces", deps.Phase4.ListWorkspaces)
-					r.Post("/workspaces/{id}/switch", deps.Phase4.SwitchWorkspace)
-					r.Get("/profile", deps.Phase4.GetOperatorProfile)
-					r.Patch("/profile", deps.Phase4.UpdateOperatorProfile)
-					r.Post("/profile/avatar", deps.Phase4.UploadDeskAvatar)
-					r.Post("/attachments", deps.Phase4.UploadDeskAttachment)
+				if deps.WorkspaceSuite != nil {
+					r.Get("/conversations/{id}/memories", deps.WorkspaceSuite.ListConversationMemories)
+					r.Get("/settings", deps.WorkspaceSuite.GetSettings)
+					r.Get("/channels", deps.WorkspaceSuite.ListChannels)
+					r.Get("/automations", deps.WorkspaceSuite.ListAutomations)
+					r.Get("/workspaces", deps.WorkspaceSuite.ListWorkspaces)
+					r.Post("/workspaces/{id}/switch", deps.WorkspaceSuite.SwitchWorkspace)
+					r.Get("/profile", deps.WorkspaceSuite.GetOperatorProfile)
+					r.Patch("/profile", deps.WorkspaceSuite.UpdateOperatorProfile)
+					r.Post("/profile/avatar", deps.WorkspaceSuite.UploadDeskAvatar)
+					r.Post("/attachments", deps.WorkspaceSuite.UploadDeskAttachment)
 				}
 				if deps.OpsPro != nil {
 					r.Get("/conversations/{id}/insights", deps.OpsPro.GetConversationInsights)
@@ -258,9 +258,9 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/canned-responses", deps.OpsPro.ListCannedResponses)
 					r.Get("/macros", deps.OpsPro.ListMacros)
 				}
-				if deps.V2Desk != nil {
-					r.Get("/models/catalog", deps.V2Desk.GetModelCatalog)
-					r.Get("/channels/outbox", deps.V2Desk.ListChannelOutbox)
+				if deps.RuntimeDesk != nil {
+					r.Get("/models/catalog", deps.RuntimeDesk.GetModelCatalog)
+					r.Get("/channels/outbox", deps.RuntimeDesk.ListChannelOutbox)
 				}
 				if deps.EmbedChannels != nil {
 					r.Get("/embed-channels", deps.EmbedChannels.List)
@@ -275,17 +275,17 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/approvals/{id}/retry-execution", deps.Approvals.RetryOperatorApprovalExecution)
 					r.Post("/conversations/{id}/claim", deps.Handoff.ClaimConversation)
 					r.Post("/conversations/{id}/reply", deps.Handoff.OperatorReply)
-					r.Post("/conversations/{id}/assist", deps.OpsPhase2.GenerateCopilotAssist)
-					r.Post("/conversations/{id}/crm/reveal", deps.OpsPhase2.RevealCRMPII)
+					r.Post("/conversations/{id}/assist", deps.DeskOps.GenerateCopilotAssist)
+					r.Post("/conversations/{id}/crm/reveal", deps.DeskOps.RevealCRMPII)
 					r.Post("/conversations/{id}/return-to-ai", deps.Handoff.ReturnToAI)
 					r.Post("/conversations/{id}/resolve", deps.Handoff.ResolveConversation)
-					r.Post("/tickets", deps.OpsPhase2.CreateTicket)
-					r.Post("/tickets/{id}/claim", deps.OpsPhase2.ClaimTicket)
-					r.Post("/tickets/{id}/transfer", deps.OpsPhase2.TransferTicket)
-					r.Post("/tickets/{id}/reply", deps.OpsPhase2.ReplyTicket)
-					r.Post("/tickets/{id}/status", deps.OpsPhase2.UpdateTicketStatus)
-					r.Post("/tickets/{id}/urge", deps.OpsPhase2.UrgeTicket)
-					r.Patch("/feedback/{id}", deps.OpsPhase2.UpdateFeedbackStatus)
+					r.Post("/tickets", deps.DeskOps.CreateTicket)
+					r.Post("/tickets/{id}/claim", deps.DeskOps.ClaimTicket)
+					r.Post("/tickets/{id}/transfer", deps.DeskOps.TransferTicket)
+					r.Post("/tickets/{id}/reply", deps.DeskOps.ReplyTicket)
+					r.Post("/tickets/{id}/status", deps.DeskOps.UpdateTicketStatus)
+					r.Post("/tickets/{id}/urge", deps.DeskOps.UrgeTicket)
+					r.Patch("/feedback/{id}", deps.DeskOps.UpdateFeedbackStatus)
 					r.Post("/feedback/{id}/promote-eval", deps.EvalStudio.PromoteFeedback)
 					r.Post("/evals/datasets", deps.EvalStudio.CreateDataset)
 					r.Post("/evals/datasets/{id}/cases", deps.EvalStudio.CreateCase)
@@ -297,15 +297,15 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/memory-ablation", deps.EvalStudio.RunMemoryAblation)
 					r.Post("/evals/rsi/cycles", deps.EvalStudio.RunRSICycle)
 					r.Post("/evals/rsi/revisions/{id}/rollback", deps.EvalStudio.RollbackRSIRevision)
-					if deps.Phase4 != nil {
-						r.Post("/conversations/{id}/memories", deps.Phase4.AddConversationMemory)
-						r.Patch("/conversations/{id}/memory-state", deps.Phase4.UpdateVisitorMemoryState)
-						r.Delete("/conversations/{id}/memories", deps.Phase4.ClearConversationMemories)
-						r.Patch("/memories/{memoryId}", deps.Phase4.UpdateVisitorMemory)
-						r.Post("/memories/{memoryId}/approve", deps.Phase4.ApproveVisitorMemory)
-						r.Post("/memories/{memoryId}/reject", deps.Phase4.RejectVisitorMemory)
-						r.Delete("/memories/{memoryId}", deps.Phase4.DeleteVisitorMemory)
-						r.Post("/automations/{id}/run", deps.Phase4.RunAutomationNow)
+					if deps.WorkspaceSuite != nil {
+						r.Post("/conversations/{id}/memories", deps.WorkspaceSuite.AddConversationMemory)
+						r.Patch("/conversations/{id}/memory-state", deps.WorkspaceSuite.UpdateVisitorMemoryState)
+						r.Delete("/conversations/{id}/memories", deps.WorkspaceSuite.ClearConversationMemories)
+						r.Patch("/memories/{memoryId}", deps.WorkspaceSuite.UpdateVisitorMemory)
+						r.Post("/memories/{memoryId}/approve", deps.WorkspaceSuite.ApproveVisitorMemory)
+						r.Post("/memories/{memoryId}/reject", deps.WorkspaceSuite.RejectVisitorMemory)
+						r.Delete("/memories/{memoryId}", deps.WorkspaceSuite.DeleteVisitorMemory)
+						r.Post("/automations/{id}/run", deps.WorkspaceSuite.RunAutomationNow)
 					}
 					if deps.OpsPro != nil {
 						r.Patch("/conversations/{id}/skill-group", deps.OpsPro.AssignSkillGroup)
@@ -323,8 +323,8 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Patch("/profile/capacity", deps.OpsPro.UpdateOperatorCapacity)
 						r.Post("/acd/drain", deps.OpsPro.DrainACDQueue)
 					}
-					if deps.V2Desk != nil {
-						r.Post("/channels/outbox/{id}/retry", deps.V2Desk.RetryChannelOutbox)
+					if deps.RuntimeDesk != nil {
+						r.Post("/channels/outbox/{id}/retry", deps.RuntimeDesk.RetryChannelOutbox)
 					}
 				})
 
@@ -338,8 +338,8 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Patch("/knowledge/chunks/{chunkId}", deps.Knowledge.UpdateChunk)
 					r.Post("/knowledge/{id}/revisions/{revId}/rollback", deps.Knowledge.RollbackRevision)
 					r.Delete("/knowledge/{id}", deps.Knowledge.DeleteDoc)
-					r.Post("/fallback-rules", deps.OpsPhase2.UpsertFallbackRule)
-					r.Patch("/fallback-rules/{id}", deps.OpsPhase2.ToggleFallbackRule)
+					r.Post("/fallback-rules", deps.DeskOps.UpsertFallbackRule)
+					r.Patch("/fallback-rules/{id}", deps.DeskOps.ToggleFallbackRule)
 					r.Get("/audit-logs", deps.Auth.ListAuditLogs)
 					r.Post("/members", deps.Auth.CreateMember)
 					r.Patch("/members/{id}/role", deps.Auth.UpdateMemberRole)
@@ -349,17 +349,17 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/invitations", deps.Auth.ListInvitations)
 					r.Post("/invitations", deps.Auth.CreateInvitation)
 					r.Delete("/invitations/{id}", deps.Auth.RevokeInvitation)
-					if deps.Phase4 != nil {
-						r.Put("/settings", deps.Phase4.UpdateSettings)
-						r.Post("/settings/test-model", deps.Phase4.TestModelConnection)
-						r.Post("/settings/test-tool", deps.Phase4.TestToolServer)
-						r.Post("/channels", deps.Phase4.CreateChannel)
-						r.Patch("/channels/{id}", deps.Phase4.UpdateChannel)
-						r.Delete("/channels/{id}", deps.Phase4.DeleteChannel)
-						r.Post("/channels/{id}/test-approval-notify", deps.Phase4.TestChannelApprovalNotify)
-						r.Post("/automations", deps.Phase4.CreateAutomationRule)
-						r.Patch("/automations/{id}", deps.Phase4.ToggleAutomation)
-						r.Post("/workspaces", deps.Phase4.CreateWorkspace)
+					if deps.WorkspaceSuite != nil {
+						r.Put("/settings", deps.WorkspaceSuite.UpdateSettings)
+						r.Post("/settings/test-model", deps.WorkspaceSuite.TestModelConnection)
+						r.Post("/settings/test-tool", deps.WorkspaceSuite.TestToolServer)
+						r.Post("/channels", deps.WorkspaceSuite.CreateChannel)
+						r.Patch("/channels/{id}", deps.WorkspaceSuite.UpdateChannel)
+						r.Delete("/channels/{id}", deps.WorkspaceSuite.DeleteChannel)
+						r.Post("/channels/{id}/test-approval-notify", deps.WorkspaceSuite.TestChannelApprovalNotify)
+						r.Post("/automations", deps.WorkspaceSuite.CreateAutomationRule)
+						r.Patch("/automations/{id}", deps.WorkspaceSuite.ToggleAutomation)
+						r.Post("/workspaces", deps.WorkspaceSuite.CreateWorkspace)
 					}
 					if deps.OpsPro != nil {
 						r.Post("/api-tool-groups", deps.OpsPro.UpsertAPIToolGroup)

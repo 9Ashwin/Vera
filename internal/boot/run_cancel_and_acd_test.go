@@ -46,8 +46,8 @@ func TestActiveRunCancellationAndACDQueueDrain(t *testing.T) {
 		}),
 	}
 
-	app := bootPhase2App(t, boot.Options{LLMHTTPClient: mockLLM})
-	adminToken := loginPhase2Admin(t, app.Handler)
+	app := bootTestApp(t, boot.Options{LLMHTTPClient: mockLLM})
+	adminToken := loginTestAdmin(t, app.Handler)
 	authHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 
 	// Create visitor

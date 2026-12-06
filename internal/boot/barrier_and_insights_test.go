@@ -39,8 +39,8 @@ func TestContextClearBarrierAndVisitorInsightsEndToEnd(t *testing.T) {
 		}),
 	}
 
-	app := bootPhase2App(t, boot.Options{LLMHTTPClient: mockLLM})
-	adminToken := loginPhase2Admin(t, app.Handler)
+	app := bootTestApp(t, boot.Options{LLMHTTPClient: mockLLM})
+	adminToken := loginTestAdmin(t, app.Handler)
 	deskHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 
 	visRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/token", map[string]any{

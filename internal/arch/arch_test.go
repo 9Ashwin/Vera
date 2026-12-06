@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -343,7 +344,7 @@ func TestLayerBoundaries(t *testing.T) {
 			},
 		},
 		{
-			name: "core_v2_foundation",
+			name: "runtime_foundation",
 			dirs: []string{
 				"internal/adkruntime",
 				"internal/channel",
@@ -418,10 +419,10 @@ func TestLayerBoundaries(t *testing.T) {
 	}
 }
 
-// TestNoDirectSQLInV2ServicePackages ensures all SQL access in v2 service
-// packages flows through generated internal/db/sqlc queries rather than
+// TestNoDirectSQLInRuntimeServicePackages ensures all SQL access in core runtime
+// service packages flows through generated internal/db/sqlc queries rather than
 // hand-written Exec/Query/QueryRow/SendBatch calls.
-func TestNoDirectSQLInV2ServicePackages(t *testing.T) {
+func TestNoDirectSQLInRuntimeServicePackages(t *testing.T) {
 	root := repoRoot(t)
 	dirs := []string{
 		"internal/adkruntime",
@@ -445,7 +446,7 @@ func TestNoDirectSQLInV2ServicePackages(t *testing.T) {
 				}
 				if slices.Contains(forbiddenMethods, sel.Sel.Name) {
 					pos := fset.Position(call.Pos())
-					t.Errorf("%s:%d calls .%s(...): direct SQL is forbidden in v2 service packages; use internal/db/sqlc", relPath, pos.Line, sel.Sel.Name)
+					t.Errorf("%s:%d calls .%s(...): direct SQL is forbidden in runtime service packages; use internal/db/sqlc", relPath, pos.Line, sel.Sel.Name)
 				}
 				return true
 			})
@@ -465,12 +466,98 @@ func TestSingleWidgetSDKSource(t *testing.T) {
 	if _, err := os.Stat(duplicate); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("duplicate widget SDK at %s must not exist (single source is internal/handlers/widgetsdk/vera-widget.js)", duplicate)
 	}
-	phase4Data, err := os.ReadFile(filepath.Join(root, "internal", "handlers", "phase4.go"))
+	suiteData, err := os.ReadFile(filepath.Join(root, "internal", "handlers", "workspace_suite.go"))
 	if err != nil {
-		t.Fatalf("read phase4.go: %v", err)
+		t.Fatalf("read workspace_suite.go: %v", err)
 	}
-	if strings.Contains(string(phase4Data), "__VERA_WIDGET_DEFAULTS__") {
-		t.Fatal("phase4.go must not inline duplicate widget SDK JS; serve widgetsdk.Script")
+	if strings.Contains(string(suiteData), "__VERA_WIDGET_DEFAULTS__") {
+		t.Fatal("workspace_suite.go must not inline duplicate widget SDK JS; serve widgetsdk.Script")
+	}
+}
+
+// TestNoMilestoneNaming prevents development phase/milestone, priority, or internal
+// iteration version labels (e.g. phase2, phase4, p0_p1_p2, v2/v3/v6) from appearing
+// in code/query filenames or Go symbols. Historical db/migrations filenames stay immutable,
+// and external protocol versions require an explicit entry in externalProtocolExempt.
+func TestNoMilestoneNaming(t *testing.T) {
+	root := repoRoot(t)
+	fileMilestoneRe := regexp.MustCompile(`(?i)(^|[_-])(phase\d+|p\d+[_-]p\d+|v[2-9])([_.-]|$)`)
+	symMilestoneRe := regexp.MustCompile(`(?:(?i)(?:phase\d+|p0p1p2|p0_p1|[_-]v[2-9]))|(?:V[2-9](?:$|[A-Z_]))`)
+	externalProtocolExempt := map[string]string{
+		"internal/channel/feishu.go:parseNativeV2Event": "external Feishu webhook schema 2.0",
+		"internal/channel/feishu.go:convertV2Event":     "external Feishu webhook schema 2.0",
+	}
+
+	for _, dir := range []string{"cmd", "internal", "db/queries"} {
+		absDir := filepath.Join(root, filepath.FromSlash(dir))
+		err := filepath.WalkDir(absDir, func(p string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() {
+				return nil
+			}
+			rel, relErr := filepath.Rel(root, p)
+			if relErr != nil {
+				return relErr
+			}
+			rel = filepath.ToSlash(rel)
+			if fileMilestoneRe.MatchString(path.Base(rel)) {
+				t.Errorf("%s uses milestone/iteration naming in filename; name files by business domain instead", rel)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
+	}
+
+	isDisallowedSym := func(relPath, name string) bool {
+		if _, exempt := externalProtocolExempt[relPath+":"+name]; exempt {
+			return false
+		}
+		return symMilestoneRe.MatchString(name)
+	}
+
+	for _, dir := range []string{"cmd", "internal"} {
+		for _, relPath := range allGoFiles(t, root, dir) {
+			if strings.HasPrefix(relPath, "internal/db/sqlc/") {
+				continue
+			}
+			fset, file := parseFile(t, root, relPath, 0)
+			for _, decl := range file.Decls {
+				switch d := decl.(type) {
+				case *ast.FuncDecl:
+					if isDisallowedSym(relPath, d.Name.Name) {
+						pos := fset.Position(d.Pos())
+						t.Errorf("%s:%d defines func %s using milestone/iteration naming; use domain naming instead", relPath, pos.Line, d.Name.Name)
+					}
+				case *ast.GenDecl:
+					for _, spec := range d.Specs {
+						ts, ok := spec.(*ast.TypeSpec)
+						if !ok {
+							continue
+						}
+						if isDisallowedSym(relPath, ts.Name.Name) {
+							pos := fset.Position(ts.Pos())
+							t.Errorf("%s:%d defines type %s using milestone/iteration naming; use domain naming instead", relPath, pos.Line, ts.Name.Name)
+						}
+						st, ok := ts.Type.(*ast.StructType)
+						if !ok || st.Fields == nil {
+							continue
+						}
+						for _, field := range st.Fields.List {
+							for _, ident := range field.Names {
+								if isDisallowedSym(relPath, ident.Name) {
+									pos := fset.Position(ident.Pos())
+									t.Errorf("%s:%d defines field %s using milestone/iteration naming; use domain naming instead", relPath, pos.Line, ident.Name)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }
 

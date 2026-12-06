@@ -79,7 +79,7 @@ func TestEnterpriseRBACMembersInvitationsAndSandboxGuard(t *testing.T) {
 	})
 
 	// 3. Owner logs in and provisions an Admin colleague directly with generated password.
-	ownerToken := loginPhase2Admin(t, app.Handler)
+	ownerToken := loginTestAdmin(t, app.Handler)
 	ownerHdr := map[string]string{"Authorization": "Bearer " + ownerToken}
 
 	tag := uuid.NewString()[:8]

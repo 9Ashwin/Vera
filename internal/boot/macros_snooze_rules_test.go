@@ -18,8 +18,8 @@ import (
 )
 
 func TestMacrosSnoozeWorkingHoursAndEventRules(t *testing.T) {
-	app := bootPhase2App(t, boot.Options{})
-	adminToken := loginPhase2Admin(t, app.Handler)
+	app := bootTestApp(t, boot.Options{})
+	adminToken := loginTestAdmin(t, app.Handler)
 	authHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 	wsID := app.AuthService.DefaultWorkspaceID()
 

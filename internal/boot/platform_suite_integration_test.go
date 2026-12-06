@@ -22,7 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func TestP0P1P2EndToEndIntegration(t *testing.T) {
+func TestPlatformSuiteEndToEndIntegration(t *testing.T) {
 	var llmCalls atomic.Int32
 	var forceReplayRefundTool atomic.Bool
 
@@ -82,7 +82,7 @@ func TestP0P1P2EndToEndIntegration(t *testing.T) {
 
 			_ = callIdx
 			return mockOpenAIHTTPResponse(reqMap.Stream, map[string]any{
-				"id": "chatcmpl-p012",
+				"id": "chatcmpl-suite",
 				"choices": []map[string]any{{
 					"index": 0,
 					"message": map[string]any{
@@ -100,8 +100,8 @@ func TestP0P1P2EndToEndIntegration(t *testing.T) {
 		}),
 	}
 
-	app := bootPhase2App(t, boot.Options{LLMHTTPClient: mockLLM})
-	adminToken := loginPhase2Admin(t, app.Handler)
+	app := bootTestApp(t, boot.Options{LLMHTTPClient: mockLLM})
+	adminToken := loginTestAdmin(t, app.Handler)
 	authHdr := map[string]string{"Authorization": "Bearer " + adminToken}
 	wsID := app.AuthService.DefaultWorkspaceID()
 	wsPG := pgtype.UUID{Bytes: wsID, Valid: true}
@@ -295,7 +295,7 @@ func TestP0P1P2EndToEndIntegration(t *testing.T) {
 	}
 
 	// --- 3. Semantic Cache Generation Fencing (Hit on gen N -> Miss on gen N+1) ---
-	visToken := issuePhase2Visitor(t, app.Handler, "buyer-p012-"+uuid.NewString()[:8], "P012 Buyer")
+	visToken := issueTestVisitor(t, app.Handler, "buyer-suite-"+uuid.NewString()[:8], "Suite Buyer")
 	visHdr := map[string]string{"Authorization": "Bearer " + visToken}
 	convRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/conversations", map[string]any{"title": "Cache & CSAT"}, visHdr)
 	if convRec.Code != http.StatusCreated {

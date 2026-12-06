@@ -592,32 +592,32 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoffHandler := handlers.NewHandoffHandler(handoffSvc, convSvc, broker)
 	knowledgeHandler := handlers.NewKnowledgeHandler(knowledgeSvc)
 	metricsHandler := handlers.NewMetricsHandler(queries)
-	opsPhase2Handler := handlers.NewOpsPhase2Handler(queries, convSvc, commerceProv, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
-	opsPhase2Handler.SetSettingsService(settingsSvc)
+	deskOpsHandler := handlers.NewDeskOpsHandler(queries, convSvc, commerceProv, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
+	deskOpsHandler.SetSettingsService(settingsSvc)
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
-	phase4Handler := handlers.NewPhase4Handler(
+	workspaceSuiteHandler := handlers.NewWorkspaceSuiteHandler(
 		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,
 		provisioner, convSvc, cfg.VisitorAppURL,
 	)
-	phase4Handler.ConfigureChannels(channelReg, dedupStore, outboxSvc)
-	phase4Handler.SetWeComKFURL(cfg.WeComKFURL)
+	workspaceSuiteHandler.ConfigureChannels(channelReg, dedupStore, outboxSvc)
+	workspaceSuiteHandler.SetWeComKFURL(cfg.WeComKFURL)
 	imAdapter := turn.NewIMAdapter(queries, convSvc, handoffSvc, attachSvc, turnOrch)
 	imManager := channel.NewIMManager(queries, channelReg, dedupStore, outboxSvc, rdb, imAdapter, logger)
-	phase4Handler.ConfigureIMManager(imManager)
+	workspaceSuiteHandler.ConfigureIMManager(imManager)
 	handoffSvc.SetOperatorReplyHook(imManager.PushOperatorReply)
 	if !cfg.DisableIMChannels {
-		wireApprovalNotifications(approvalSvc, imDispatcher, phase4Handler, imManager, queries, authSvc, cfg.DeskAppURL)
+		wireApprovalNotifications(approvalSvc, imDispatcher, workspaceSuiteHandler, imManager, queries, authSvc, cfg.DeskAppURL)
 		if imErr := imManager.Start(context.Background()); imErr != nil {
 			logger.Warn("im websocket manager start failed", "error", imErr)
 		}
 	}
-	phase4Handler.SetOperatorOnlineHook(func(wsID uuid.UUID) {
+	workspaceSuiteHandler.SetOperatorOnlineHook(func(wsID uuid.UUID) {
 		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_, _ = opsProSvc.DrainWaitingQueue(drainCtx, wsID, false)
 	})
 	opsProHandler := handlers.NewOpsProHandler(opsProSvc)
-	v2DeskHandler := handlers.NewV2DeskHandler(cfg, resilientRouter, outboxSvc)
+	runtimeDeskHandler := handlers.NewRuntimeDeskHandler(cfg, resilientRouter, outboxSvc)
 	embedChannelSvc := embedchannel.NewService(queries, embedchannel.NewSessionStore(rdb), embedchannel.NewRateLimiter(rdb), embedchannel.NewWebhookDispatcher(nil), cfg.AppEnv)
 	embedChannelHandler := handlers.NewEmbedChannelHandler(embedChannelSvc, queries, convSvc, handoffSvc, turnOrch)
 	storefrontHandler := handlers.NewStorefrontHandler(authSvc, commerceProv, cfg.WeComKFURL)
@@ -631,11 +631,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Handoff:                    handoffHandler,
 		Knowledge:                  knowledgeHandler,
 		Metrics:                    metricsHandler,
-		OpsPhase2:                  opsPhase2Handler,
+		DeskOps:                    deskOpsHandler,
 		EvalStudio:                 evalStudioHandler,
-		Phase4:                     phase4Handler,
+		WorkspaceSuite:             workspaceSuiteHandler,
 		OpsPro:                     opsProHandler,
-		V2Desk:                     v2DeskHandler,
+		RuntimeDesk:                runtimeDeskHandler,
 		EmbedChannels:              embedChannelHandler,
 		Storefront:                 storefrontHandler,
 		ADKHandler:                 adkMux,
