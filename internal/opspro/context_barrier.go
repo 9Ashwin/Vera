@@ -19,7 +19,7 @@ type ContextClearResult struct {
 
 // ClearConversationContext inserts a non-destructive AI context clearance barrier on convID.
 // Full message history remains preserved in PostgreSQL for operators, audit logs, and Auto-QA,
-// while subsequent AI turns only read messages created after the barrier.
+// while rotating conversations.active_adk_session_id so subsequent AI turns start a fresh ADK session.
 func (s *Service) ClearConversationContext(ctx context.Context, actor auth.Principal, convID uuid.UUID) (ContextClearResult, error) {
 	conv, err := s.convSvc.Get(ctx, actor.WorkspaceID, convID)
 	if err != nil {

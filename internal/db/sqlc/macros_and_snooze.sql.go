@@ -185,7 +185,7 @@ UPDATE conversations
 SET snoozed_until = $3,
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id, active_adk_session_id
 `
 
 type SetConversationSnoozeParams struct {
@@ -194,26 +194,9 @@ type SetConversationSnoozeParams struct {
 	SnoozedUntil pgtype.Timestamptz `json:"snoozed_until"`
 }
 
-type SetConversationSnoozeRow struct {
-	ID                 pgtype.UUID        `json:"id"`
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	VisitorID          pgtype.UUID        `json:"visitor_id"`
-	Status             string             `json:"status"`
-	AssignedOperatorID pgtype.UUID        `json:"assigned_operator_id"`
-	VerifiedState      json.RawMessage    `json:"verified_state"`
-	SessionState       json.RawMessage    `json:"session_state"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
-	ChannelKind        string             `json:"channel_kind"`
-	SkillGroupSlug     string             `json:"skill_group_slug"`
-	SnoozedUntil       pgtype.Timestamptz `json:"snoozed_until"`
-	Tags               []string           `json:"tags"`
-	ContextClearedAt   pgtype.Timestamptz `json:"context_cleared_at"`
-}
-
-func (q *Queries) SetConversationSnooze(ctx context.Context, arg SetConversationSnoozeParams) (SetConversationSnoozeRow, error) {
+func (q *Queries) SetConversationSnooze(ctx context.Context, arg SetConversationSnoozeParams) (Conversation, error) {
 	row := q.db.QueryRow(ctx, setConversationSnooze, arg.ID, arg.WorkspaceID, arg.SnoozedUntil)
-	var i SetConversationSnoozeRow
+	var i Conversation
 	err := row.Scan(
 		&i.ID,
 		&i.WorkspaceID,
@@ -229,6 +212,8 @@ func (q *Queries) SetConversationSnooze(ctx context.Context, arg SetConversation
 		&i.SnoozedUntil,
 		&i.Tags,
 		&i.ContextClearedAt,
+		&i.EmbedChannelID,
+		&i.ActiveAdkSessionID,
 	)
 	return i, err
 }

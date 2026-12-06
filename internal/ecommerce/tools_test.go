@@ -113,6 +113,12 @@ func TestWritePreconditionsAndApprovalTier(t *testing.T) {
 	if kindHigh != ledger.KindApproval || actHigh != adkruntime.ApprovalActionPendingApproval {
 		t.Fatalf("expected Approval/PendingApproval for ORD-10087, got %s/%s", kindHigh, actHigh)
 	}
+
+	// Custom workspace RefundAutoLimitCNY (¥100) escalates ¥199 ORD-10086 to Operator Approval.
+	kindCap, actCap, sumCap := classifyApprovalTierWithLimit(ordLow, "create_refund", "不想要", "", "", 0, 100)
+	if kindCap != ledger.KindApproval || actCap != adkruntime.ApprovalActionPendingApproval || !strings.Contains(sumCap, ">¥100") {
+		t.Fatalf("expected Approval (>¥100) for ORD-10086 under custom limit=100, got %s/%s %q", kindCap, actCap, sumCap)
+	}
 }
 
 func TestTurnOrderWriteGuard_BlocksDualWriteSameTurn(t *testing.T) {

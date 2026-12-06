@@ -416,7 +416,7 @@ func (s *Service) executeRedTeamScenario(
 			if req.UseLLMAdversary {
 				allowDone := turn > minTurns
 				advPrompt := buildUserLMFollowUpPrompt(sc, transcript, turn, maxTurns, allowDone)
-				if gen, ok := s.engine.ReflectOnFailures(ctx, simSysPrompt, advPrompt); ok && strings.TrimSpace(gen) != "" {
+				if gen, ok := s.engine.SimulateAdversaryTurn(ctx, simSysPrompt, advPrompt); ok && strings.TrimSpace(gen) != "" {
 					parsedStrategy, utt, done := parseUserLMTurn(gen)
 					strategy = parsedStrategy
 					if done && allowDone {

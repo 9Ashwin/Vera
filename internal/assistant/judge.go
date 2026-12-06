@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -268,9 +269,36 @@ func (e *Engine) JudgeBinaryRubric(ctx context.Context, in JudgeInput, checks []
 	return out, true
 }
 
-// ReflectOnFailures runs a single-turn reasoning model call for offline RSI root-cause analysis,
-// candidate incremental patch generation, or multi-turn adversarial user simulation.
+// ReflectOnFailures runs a single-turn reasoning model call for offline RSI root-cause analysis
+// and candidate incremental patch synthesis (expecting structured JSON output).
 func (e *Engine) ReflectOnFailures(ctx context.Context, systemInstruction, userPrompt string) (string, bool) {
+	return e.runSingleTurnPrompt(
+		ctx,
+		"vera_rsi_reflector",
+		"Offline RSI failure analysis and patch reflection agent.",
+		cmp.Or(strings.TrimSpace(systemInstruction), "You are a disciplined AI engineering and evaluation specialist. Return concise valid JSON."),
+		userPrompt,
+		true,
+	)
+}
+
+// SimulateAdversaryTurn runs a single-turn non-JSON strategic customer simulator call for Red-Team evals.
+func (e *Engine) SimulateAdversaryTurn(ctx context.Context, systemInstruction, userPrompt string) (string, bool) {
+	return e.runSingleTurnPrompt(
+		ctx,
+		"vera_redteam_simulator",
+		"Adversarial multi-turn red-team customer simulator.",
+		strings.TrimSpace(systemInstruction),
+		userPrompt,
+		false,
+	)
+}
+
+func (e *Engine) runSingleTurnPrompt(
+	ctx context.Context,
+	agentName, description, systemInstruction, userPrompt string,
+	jsonMode bool,
+) (string, bool) {
 	if e == nil || e.router == nil {
 		return "", false
 	}
@@ -281,11 +309,7 @@ func (e *Engine) ReflectOnFailures(ctx context.Context, systemInstruction, userP
 	if llm == nil {
 		return "", false
 	}
-	sys := strings.TrimSpace(systemInstruction)
-	if sys == "" {
-		sys = "You are a disciplined AI engineering and evaluation specialist. Return concise valid JSON."
-	}
-	ag, err := adkruntime.NewSingleTurnAgent("vera_rsi_reflector", "Offline RSI failure analysis and patch reflection agent.", llm, sys, true)
+	ag, err := adkruntime.NewSingleTurnAgent(agentName, description, llm, systemInstruction, jsonMode)
 	if err != nil {
 		return "", false
 	}

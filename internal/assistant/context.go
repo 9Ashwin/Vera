@@ -8,19 +8,20 @@ import (
 
 // TurnContext carries workspace, conversation, visitor, and custom event emitter into assistant tools and middlewares.
 type TurnContext struct {
-	WorkspaceID       uuid.UUID
-	ConversationID    uuid.UUID
-	VisitorID         uuid.UUID
-	BuyerExternalID   string
-	RecentUserQuery   string
-	RecentUserQueries []string
-	IsEval            bool
-	KBCategories      []string
-	AgentProfileSlug  string
-	EmitCustom        func(name string, value map[string]any)
-	SetOutcome        func(status string)
-	RecordCitations   func(citations []map[string]any)
-	RecordCard        func(card map[string]any)
+	WorkspaceID        uuid.UUID
+	ConversationID     uuid.UUID
+	VisitorID          uuid.UUID
+	BuyerExternalID    string
+	RecentUserQuery    string
+	RecentUserQueries  []string
+	IsEval             bool
+	KBCategories       []string
+	AgentProfileSlug   string
+	RefundAutoLimitCNY float64
+	EmitCustom         func(name string, value map[string]any)
+	SetOutcome         func(status string)
+	RecordCitations    func(citations []map[string]any)
+	RecordCard         func(card map[string]any)
 }
 
 type turnContextKey struct{}

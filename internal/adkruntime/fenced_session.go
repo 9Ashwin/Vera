@@ -163,6 +163,58 @@ func (s *PGSessionService) PersistTurnEventsTx(
 	return nil
 }
 
+// AppendEventsEnsureSession loads the target session (creating it idempotently if ErrNotFound)
+// and appends all events in order.
+func AppendEventsEnsureSession(
+	ctx context.Context,
+	svc session.Service,
+	appName, userID, sessionID string,
+	convID uuid.UUID,
+	events []*session.Event,
+) error {
+	if svc == nil || len(events) == 0 {
+		return nil
+	}
+	appName = cmp.Or(strings.TrimSpace(appName), DefaultAppName)
+	userID = cmp.Or(strings.TrimSpace(userID), "visitor")
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return errors.New("adkruntime: sessionID is required")
+	}
+	sessCtx := WithSessionConversationID(ctx, convID)
+	getResp, err := svc.Get(sessCtx, &session.GetRequest{
+		AppName:   appName,
+		UserID:    userID,
+		SessionID: sessionID,
+	})
+	var targetSess session.Session
+	if err != nil {
+		if !errors.Is(err, session.ErrNotFound) {
+			return err
+		}
+		createResp, cErr := svc.Create(sessCtx, &session.CreateRequest{
+			AppName:   appName,
+			UserID:    userID,
+			SessionID: sessionID,
+		})
+		if cErr != nil {
+			return cErr
+		}
+		targetSess = createResp.Session
+	} else {
+		targetSess = getResp.Session
+	}
+	for _, ev := range events {
+		if ev == nil {
+			continue
+		}
+		if aErr := svc.AppendEvent(ctx, targetSess, cloneEventForStorage(ctx, ev)); aErr != nil {
+			return aErr
+		}
+	}
+	return nil
+}
+
 // AppendOperatorReply records a human operator's public reply directly into the active ADK session
 // using SupportAgentName + RoleModel so future AI turns continue seamlessly without foreign-author rewrites.
 func (s *PGSessionService) AppendOperatorReply(
@@ -184,30 +236,6 @@ func (s *PGSessionService) AppendOperatorReply(
 		return errors.New("adkruntime: sessionID is required for operator reply")
 	}
 
-	sessCtx := WithSessionConversationID(ctx, conversationID)
-	getResp, err := s.Get(sessCtx, &session.GetRequest{
-		AppName:   DefaultAppName,
-		UserID:    userID,
-		SessionID: sessionID,
-	})
-	var curSess session.Session
-	if err != nil {
-		if !errors.Is(err, session.ErrNotFound) {
-			return err
-		}
-		createResp, cErr := s.Create(sessCtx, &session.CreateRequest{
-			AppName:   DefaultAppName,
-			UserID:    userID,
-			SessionID: sessionID,
-		})
-		if cErr != nil {
-			return cErr
-		}
-		curSess = createResp.Session
-	} else {
-		curSess = getResp.Session
-	}
-
 	ev := &session.Event{
 		ID:        platform.NewUUID(ctx),
 		Timestamp: platform.Now(ctx).UTC().Truncate(time.Microsecond),
@@ -218,7 +246,7 @@ func (s *PGSessionService) AppendOperatorReply(
 		"operator_name": strings.TrimSpace(operatorName),
 	}
 	ev.LLMResponse.Content = genai.NewContentFromText("[人工坐席回复] "+trimmed, genai.RoleModel)
-	return s.AppendEvent(ctx, curSess, ev)
+	return AppendEventsEnsureSession(ctx, s, DefaultAppName, userID, sessionID, conversationID, []*session.Event{ev})
 }
 
 // FencedTurnSessionService wraps a backing session.Service for a single AI turn, buffering all
@@ -477,40 +505,7 @@ func (s *FencedTurnSessionService) FlushToInner(ctx context.Context) error {
 	if s == nil || s.inner == nil {
 		return nil
 	}
-	events := s.PendingEvents()
-	if len(events) == 0 {
-		return nil
-	}
-	sessCtx := WithSessionConversationID(ctx, s.convID)
-	getResp, err := s.inner.Get(sessCtx, &session.GetRequest{
-		AppName:   s.appName,
-		UserID:    s.userID,
-		SessionID: s.sessionID,
-	})
-	var targetSess session.Session
-	if err != nil {
-		if !errors.Is(err, session.ErrNotFound) {
-			return err
-		}
-		cResp, cErr := s.inner.Create(sessCtx, &session.CreateRequest{
-			AppName:   s.appName,
-			UserID:    s.userID,
-			SessionID: s.sessionID,
-		})
-		if cErr != nil {
-			return cErr
-		}
-		targetSess = cResp.Session
-	} else {
-		targetSess = getResp.Session
-	}
-
-	for _, ev := range events {
-		if aErr := s.inner.AppendEvent(ctx, targetSess, cloneEventForStorage(ctx, ev)); aErr != nil {
-			return aErr
-		}
-	}
-	return nil
+	return AppendEventsEnsureSession(ctx, s.inner, s.appName, s.userID, s.sessionID, s.convID, s.PendingEvents())
 }
 
 // IndexableMemoryEvents extracts clean, redacted user + final assistant text events for long-term memory.

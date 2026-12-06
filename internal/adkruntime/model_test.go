@@ -257,3 +257,72 @@ func TestNewProviderModel_Constructors(t *testing.T) {
 		t.Fatalf("OpenAI Responses NewProviderModel: model=%v err=%v", respModel, err)
 	}
 }
+
+func TestResilientRouter_EmptyResponseAndRouteOutcome(t *testing.T) {
+	ctx := t.Context()
+	srv, _ := newMockOpenAIServer(t, func(modelName string, _ int32) (int, string) {
+		if modelName == "primary-empty" {
+			return http.StatusOK, ""
+		}
+		return http.StatusOK, "fallback-ok-" + modelName
+	})
+
+	primary, err := adkruntime.NewProviderModel(ctx, adkruntime.ModelConfig{
+		Provider:   adkruntime.ProviderOpenAICompletions,
+		ModelName:  "primary-empty",
+		APIKey:     "test-key",
+		BaseURL:    srv.URL + "/v1",
+		HTTPClient: srv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("NewProviderModel primary: %v", err)
+	}
+	fallback, err := adkruntime.NewProviderModel(ctx, adkruntime.ModelConfig{
+		Provider:   adkruntime.ProviderOpenAICompletions,
+		ModelName:  "fallback-model",
+		APIKey:     "test-key",
+		BaseURL:    srv.URL + "/v1",
+		HTTPClient: srv.Client(),
+	})
+	if err != nil {
+		t.Fatalf("NewProviderModel fallback: %v", err)
+	}
+
+	router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+		Primary:        primary,
+		Fallback:       fallback,
+		RetryBaseDelay: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewResilientRouter: %v", err)
+	}
+
+	var outcome adkruntime.RouteOutcome
+	reqCtx := adkruntime.WithRouteOutcome(t.Context(), &outcome)
+	req := &model.LLMRequest{
+		Contents: []*genai.Content{genai.NewContentFromText("hello", genai.RoleUser)},
+	}
+	var text strings.Builder
+	for resp, gErr := range router.GenerateContent(reqCtx, req, false) {
+		if gErr != nil {
+			t.Fatalf("expected failover on empty primary response, got err=%v", gErr)
+		}
+		if resp != nil && resp.Content != nil {
+			for _, p := range resp.Content.Parts {
+				if p != nil {
+					text.WriteString(p.Text)
+				}
+			}
+		}
+	}
+	if text.String() != "fallback-ok-fallback-model" {
+		t.Fatalf("reply = %q, want fallback-ok-fallback-model", text.String())
+	}
+	if slot, name := outcome.Snapshot(); slot != "fallback" || name != "fallback-model" {
+		t.Fatalf("RouteOutcome = (%q, %q), want (fallback, fallback-model)", slot, name)
+	}
+	st := router.SnapshotStatus()
+	if st.Primary.ConsecutiveFailures != 1 || st.Fallback == nil || st.Fallback.LastSuccessAt.IsZero() {
+		t.Fatalf("expected primary failure=1 and fallback success timestamp, got %+v", st)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 )
@@ -99,12 +100,7 @@ func CountRedundantToolCalls(toolSeq []string) int {
 }
 
 func isReadOnlyLookupTool(name string) bool {
-	switch name {
-	case "list_buyer_orders", "query_product_catalog", "query_order", "query_shipping", "search_knowledge", "read_document", "load_memory":
-		return true
-	default:
-		return false
-	}
+	return adkruntime.IsDefaultReadOnlyTool(name)
 }
 
 // EvaluateHardGate applies deterministic assertions without trace payloads (backward-compatible wrapper).

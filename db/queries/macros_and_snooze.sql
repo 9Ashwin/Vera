@@ -32,7 +32,7 @@ UPDATE conversations
 SET snoozed_until = $3,
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at;
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id, active_adk_session_id;
 
 -- name: WakeDueSnoozedConversations :many
 UPDATE conversations

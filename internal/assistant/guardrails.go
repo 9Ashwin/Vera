@@ -368,23 +368,19 @@ func ApplyOutboundGuardChain(text string, policy TurnGuardPolicy, verifiedRefund
 	}
 
 	if len(policy.SensitiveWords) > 0 {
-		filtered, act, hits, failClosed := FilterSensitiveWords(res.Text, policy.SensitiveWords)
+		filtered, act, hits, _ := FilterSensitiveWords(res.Text, policy.SensitiveWords)
 		res.SensitiveAction = act
 		res.SensitiveHits = hits
 		switch act {
 		case SensitiveActionBlock:
 			res.Blocked = true
-			if failClosed && en {
-				res.Text = safeOutboundBlockedEN
-			} else if en {
+			if en {
 				res.Text = safeOutboundBlockedEN
 			} else {
 				res.Text = safeOutboundBlockedZH
 			}
 		case SensitiveActionMask:
 			res.Text = filtered
-		default:
-			_ = failClosed
 		}
 	}
 

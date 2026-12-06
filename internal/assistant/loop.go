@@ -24,15 +24,10 @@ import (
 	"google.golang.org/genai"
 )
 
-const (
-	maxToolIterations     = 5
-	maxStepRetryAttempts  = 1
-	maxRetryAfterCap      = 2 * time.Second
-	defaultRetryBaseDelay = 250 * time.Millisecond
-)
+const maxToolIterations = 5
 
 // ErrEmptyModelResponse indicates the model finished normally with neither text nor tool calls.
-var ErrEmptyModelResponse = errors.New("assistant: model returned empty response")
+var ErrEmptyModelResponse = adkruntime.ErrEmptyModelResponse
 
 type toolCallMeta struct {
 	stepIdx   int
@@ -94,18 +89,6 @@ func (e *Engine) executeWithModel(
 			return execResult{}, aErr
 		}
 		adkTools = append(adkTools, adapted)
-	}
-
-	hasFallback := e.router != nil && e.router.FallbackModel() != nil && llm.Name() != e.router.FallbackModel().Name()
-	baseDelay := e.retryBaseDelay
-	if baseDelay <= 0 {
-		baseDelay = defaultRetryBaseDelay
-	}
-	wrappedModel := &retryingADKModel{
-		inner:       llm,
-		baseDelay:   baseDelay,
-		hasFallback: hasFallback,
-		runID:       runID,
 	}
 
 	baseInstructions := instructions
@@ -179,7 +162,7 @@ func (e *Engine) executeWithModel(
 	supportAgent, agErr := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
 		Name:                adkruntime.SupportAgentName,
 		Description:         "Vera e-commerce customer support agent",
-		Model:               wrappedModel,
+		Model:               llm,
 		InstructionProvider: instructionProvider,
 		Tools:               adkTools,
 		AllowedTools:        input.AllowedTools,
@@ -211,7 +194,6 @@ func (e *Engine) executeWithModel(
 		MaxToolOutputChars:     maxToolOutputRunes,
 		Redact:                 redact.Redact,
 		EnableToolSpotlighting: true,
-		ReadOnlyTools:          map[string]bool{"list_buyer_orders": true, "query_product_catalog": true},
 		MaxNumericParamCaps:    caps,
 		OnInjectionBlocked: func(cbCtx agent.InvocationContext, text string, stage int) {
 			injectionBlocked = true
@@ -232,8 +214,7 @@ func (e *Engine) executeWithModel(
 		return execResult{}, gpErr
 	}
 
-	adkUserID := adkruntime.ScopedUserID(input.WorkspaceID, input.VisitorID, input.BuyerExternalID)
-	adkSessionID := cmp.Or(strings.TrimSpace(input.ActiveADKSessionID), strings.TrimSpace(threadID), runID)
+	adkUserID, adkSessionID := resolveADKSessionScope(input, threadID, runID)
 	baseSessSvc := e.adkSessionSvc
 	if baseSessSvc == nil {
 		baseSessSvc = session.InMemoryService()
@@ -251,7 +232,7 @@ func (e *Engine) executeWithModel(
 		memSvc = memory.InMemoryService()
 	}
 
-	compactionModel := cmp.Or(fastLLM, model.LLM(wrappedModel))
+	compactionModel := cmp.Or(fastLLM, llm)
 	summarizer, sumErr := compaction.NewLLMSummarizer(compaction.LLMSummarizerConfig{
 		Model:   compactionModel,
 		Timeout: 20 * time.Second,
@@ -528,8 +509,7 @@ func (e *Engine) executeWithModel(
 						startedAt: time.Now(),
 					}
 				}
-				summary, isDedup := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, fr.Response, nil)
-				_ = isDedup
+				summary, _ := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, fr.Response, nil)
 				if !yieldToolEnd(fr.ID, msgID, summary, fr.Name, input.IsEval, fr.Response, yield) {
 					aborted = true
 					cancelRun()

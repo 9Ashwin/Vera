@@ -358,10 +358,9 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	guardrailPlugin, err := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
 		Name:                   "vera_guardrail",
 		FastModel:              resilientRouter.FastModel(),
-		MaxToolOutputChars:     12000,
+		MaxToolOutputChars:     4000,
 		Redact:                 redact.Redact,
 		EnableToolSpotlighting: true,
-		ReadOnlyTools:          map[string]bool{"query_product_catalog": true},
 		MaxNumericParamCaps:    map[string]float64{"amount": 500, "refund_amount": 500},
 	})
 	if err != nil {

@@ -3,7 +3,6 @@ package assistant
 import (
 	"context"
 	"encoding/json"
-	"iter"
 	"log/slog"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+	"google.golang.org/adk/v2/memory"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
@@ -151,32 +151,7 @@ func flushSessionEvents(
 		_ = fencedSess.FlushToInner(ctx)
 		return
 	}
-	if sessSvc == nil || len(events) == 0 {
-		return
-	}
-	sessCtx := adkruntime.WithSessionConversationID(ctx, convID)
-	getResp, err := sessSvc.Get(sessCtx, &session.GetRequest{
-		AppName:   adkruntime.DefaultAppName,
-		UserID:    adkUserID,
-		SessionID: adkSessionID,
-	})
-	var target session.Session
-	if err != nil {
-		cResp, cErr := sessSvc.Create(sessCtx, &session.CreateRequest{
-			AppName:   adkruntime.DefaultAppName,
-			UserID:    adkUserID,
-			SessionID: adkSessionID,
-		})
-		if cErr != nil {
-			return
-		}
-		target = cResp.Session
-	} else {
-		target = getResp.Session
-	}
-	for _, ev := range events {
-		_ = sessSvc.AppendEvent(ctx, target, ev)
-	}
+	_ = adkruntime.AppendEventsEnsureSession(ctx, sessSvc, adkruntime.DefaultAppName, adkUserID, adkSessionID, convID, events)
 }
 
 func (e *Engine) indexTurnMemory(
@@ -191,55 +166,13 @@ func (e *Engine) indexTurnMemory(
 	if len(memEvents) == 0 {
 		return
 	}
-	memSess := &memorySessionStub{
-		appName:   adkruntime.DefaultAppName,
-		userID:    adkUserID,
-		sessionID: adkSessionID,
-		events:    memEvents,
-	}
-	if err := e.adkMemorySvc.AddSessionToMemory(ctx, memSess); err != nil {
+	if err := memory.AddEventsToMemory(ctx, e.adkMemorySvc, &memory.AddEventsRequest{
+		AppName:   adkruntime.DefaultAppName,
+		UserID:    adkUserID,
+		SessionID: adkSessionID,
+		Events:    memEvents,
+	}); err != nil {
 		slog.WarnContext(ctx, "add turn to ADK memory failed",
 			"user_id", adkUserID, "session_id", adkSessionID, "error", err)
-	}
-}
-
-type memorySessionStub struct {
-	appName   string
-	userID    string
-	sessionID string
-	events    []*session.Event
-}
-
-func (m *memorySessionStub) ID() string                { return m.sessionID }
-func (m *memorySessionStub) AppName() string           { return m.appName }
-func (m *memorySessionStub) UserID() string            { return m.userID }
-func (m *memorySessionStub) State() session.State      { return emptyMemoryState{} }
-func (m *memorySessionStub) Events() session.Events    { return memoryEventsSlice(m.events) }
-func (m *memorySessionStub) LastUpdateTime() time.Time { return time.Now().UTC() }
-
-type emptyMemoryState struct{}
-
-func (emptyMemoryState) Get(string) (any, error) { return nil, session.ErrStateKeyNotExist }
-func (emptyMemoryState) Set(string, any) error   { return nil }
-func (emptyMemoryState) All() iter.Seq2[string, any] {
-	return func(func(string, any) bool) {}
-}
-
-type memoryEventsSlice []*session.Event
-
-func (m memoryEventsSlice) Len() int { return len(m) }
-func (m memoryEventsSlice) At(i int) *session.Event {
-	if i < 0 || i >= len(m) {
-		return nil
-	}
-	return m[i]
-}
-func (m memoryEventsSlice) All() iter.Seq[*session.Event] {
-	return func(yield func(*session.Event) bool) {
-		for _, ev := range m {
-			if !yield(ev) {
-				return
-			}
-		}
 	}
 }

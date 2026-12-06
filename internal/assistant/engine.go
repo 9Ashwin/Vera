@@ -31,7 +31,6 @@ type ModelSlot string
 
 const (
 	SlotPrimary  ModelSlot = "primary"
-	SlotFast     ModelSlot = "fast"
 	SlotFallback ModelSlot = "fallback"
 )
 
@@ -107,15 +106,13 @@ type Engine struct {
 	fallbackHandler      FallbackHandler
 	replaySkillOverrides map[string]string
 	replayExtraKBContext string
-	retryBaseDelay       time.Duration
 }
 
 // NewEngine creates an ADK-Go v2 Assistant Engine over router and convSvc.
 func NewEngine(router *adkruntime.ResilientRouter, convSvc ConversationStore) *Engine {
 	return &Engine{
-		router:         router,
-		convSvc:        convSvc,
-		retryBaseDelay: 250 * time.Millisecond,
+		router:  router,
+		convSvc: convSvc,
 	}
 }
 
@@ -207,18 +204,6 @@ func (e *Engine) Router() *adkruntime.ResilientRouter {
 	return e.router
 }
 
-func (e *Engine) resolveActiveSlot() (ModelSlot, model.LLM) {
-	if e.router == nil {
-		return SlotPrimary, nil
-	}
-	if e.router.IsPrimaryCircuitOpen() {
-		if fb := e.router.FallbackModel(); fb != nil {
-			return SlotFallback, fb
-		}
-	}
-	return SlotPrimary, e.router.PrimaryModel()
-}
-
 // BaseTools returns a shallow clone of all registered base tools.
 func (e *Engine) BaseTools() []Tool {
 	return slices.Clone(e.baseTools)
@@ -286,10 +271,13 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		threadID := input.ConversationID.String()
 		msgID := uuid.NewString()
 
-		slot, activeLLM := e.resolveActiveSlot()
+		slot := SlotPrimary
 		modelName := ""
-		if activeLLM != nil {
-			modelName = activeLLM.Name()
+		var activeLLM model.LLM
+		if e.router != nil {
+			slot = ModelSlot(e.router.ActiveSlot())
+			modelName = e.router.ActiveModelName()
+			activeLLM = e.router
 		}
 		isChildObs := input.IsEval && trace.SpanFromContext(ctx).SpanContext().IsValid()
 		var (
@@ -505,15 +493,16 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		turnCtx := WithTurnContext(spanCtx, TurnContext{
-			WorkspaceID:       input.WorkspaceID,
-			ConversationID:    input.ConversationID,
-			VisitorID:         input.VisitorID,
-			BuyerExternalID:   input.BuyerExternalID,
-			RecentUserQuery:   recentUserQuery,
-			RecentUserQueries: recentUserQueries,
-			IsEval:            input.IsEval,
-			KBCategories:      slices.Clone(input.KBCategories),
-			AgentProfileSlug:  input.AgentProfileSlug,
+			WorkspaceID:        input.WorkspaceID,
+			ConversationID:     input.ConversationID,
+			VisitorID:          input.VisitorID,
+			BuyerExternalID:    input.BuyerExternalID,
+			RecentUserQuery:    recentUserQuery,
+			RecentUserQueries:  recentUserQueries,
+			IsEval:             input.IsEval,
+			KBCategories:       slices.Clone(input.KBCategories),
+			AgentProfileSlug:   input.AgentProfileSlug,
+			RefundAutoLimitCNY: policy.RefundCapCNY,
 			EmitCustom: func(name string, value map[string]any) {
 				stateMu.Lock()
 				switch name {
@@ -560,21 +549,13 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			return yield(ev, yErr)
 		}
 
+		var routeOut adkruntime.RouteOutcome
 		res, runErr := e.executeWithModel(
-			turnCtx, evalInput, policy, activeLLM, threadID, runID, msgID, drainCustom, trackedYield,
+			adkruntime.WithRouteOutcome(turnCtx, &routeOut), evalInput, policy, activeLLM, threadID, runID, msgID, drainCustom, trackedYield,
 		)
-
-		// Automatic failover to fallback slot when primary fails before emitting content.
-		if runErr != nil && slot == SlotPrimary && res.text == "" && !res.prematureRefund && !res.exhaustedIters && e.router.FallbackModel() != nil && isFailoverEligible(ctx, runErr) {
-			e.router.RecordPrimaryFailure(runErr)
-			slot = SlotFallback
-			activeLLM = e.router.FallbackModel()
-			modelName = activeLLM.Name()
-			res, runErr = e.executeWithModel(
-				turnCtx, evalInput, policy, activeLLM, threadID, runID, msgID, drainCustom, trackedYield,
-			)
-		} else if runErr == nil && slot == SlotPrimary {
-			e.router.RecordPrimarySuccess()
+		if usedSlot, usedModel := routeOut.Snapshot(); usedModel != "" {
+			slot = ModelSlot(usedSlot)
+			modelName = usedModel
 		}
 
 		text := res.text
@@ -700,25 +681,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		if !handledGuardFollowup && (outcome.Status == "handed_off" || outcome.Status == "awaiting_approval") && shouldAppendTerminalFollowup(text, outcome.Status) {
-			followup := buildTerminalFollowup(en, outcome.Status, finalApproval, finalHandoff, toolSteps)
-			if followup != "" {
-				hadPriorText := strings.TrimSpace(text) != ""
-				delta := followup
-				if hadPriorText {
-					delta = "\n\n" + followup
-				} else {
-					_ = yield(NewTextMessageStartEvent(msgID), nil)
-				}
-				_ = trackedYield(NewTextMessageContentEvent(msgID, delta), nil)
-				if !hadPriorText {
-					_ = yield(NewTextMessageEndEvent(msgID), nil)
-				}
-				if outcome.TTFTMs == 0 && !firstTokenAt.IsZero() {
-					outcome.TTFTMs = max(firstTokenAt.Sub(start).Milliseconds(), 1)
-				}
-				text += delta
-				outcome.AssistantText = text
-			}
+			emitSystemNotice(buildTerminalFollowup(en, outcome.Status, finalApproval, finalHandoff, toolSteps))
 		}
 
 		if ctx.Err() == nil && strings.TrimSpace(text) != "" {

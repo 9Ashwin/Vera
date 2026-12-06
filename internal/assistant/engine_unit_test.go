@@ -85,16 +85,55 @@ func mustTestRouter(t *testing.T, primary, fast, fallback model.LLM) *adkruntime
 }
 
 func TestResilientRouterCircuitBreakerAndSlots(t *testing.T) {
-	r := mustTestRouter(
-		t,
-		&fakeADKModel{name: "qwen-plus"},
-		&fakeADKModel{name: "qwen-turbo"},
-		&fakeADKModel{name: "deepseek-chat"},
-	)
-	e := NewEngine(r, nil)
+	var failPrimary atomic.Bool
+	primary := &fakeADKModel{
+		name: "qwen-plus",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				if failPrimary.Load() {
+					return nil, errors.New("503 unavailable")
+				}
+				return []*model.LLMResponse{{Content: genai.NewContentFromText("from-primary", genai.RoleModel), TurnComplete: true}}, nil
+			},
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return nil, errors.New("503 unavailable")
+			},
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return nil, errors.New("503 unavailable")
+			},
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{{Content: genai.NewContentFromText("recovered-primary", genai.RoleModel), TurnComplete: true}}, nil
+			},
+		},
+	}
+	fast := &fakeADKModel{name: "qwen-turbo"}
+	fallback := &fakeADKModel{
+		name: "deepseek-chat",
+		steps: []fakeADKStep{
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{{Content: genai.NewContentFromText("from-fallback-1", genai.RoleModel), TurnComplete: true}}, nil
+			},
+			func(_ *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				return []*model.LLMResponse{{Content: genai.NewContentFromText("from-fallback-2", genai.RoleModel), TurnComplete: true}}, nil
+			},
+		},
+	}
 
-	if slot, llm := e.resolveActiveSlot(); slot != SlotPrimary || llm.Name() != "qwen-plus" {
-		t.Fatalf("resolveActiveSlot() = (%q, %q), want (primary, qwen-plus)", slot, llm.Name())
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	r, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+		Primary:        primary,
+		Fast:           fast,
+		Fallback:       fallback,
+		RetryBaseDelay: time.Millisecond,
+		Cooldown:       30 * time.Second,
+		Now:            func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewResilientRouter: %v", err)
+	}
+
+	if r.ActiveSlot() != "primary" || r.ActiveModelName() != "qwen-plus" {
+		t.Fatalf("initial active = (%q, %q), want (primary, qwen-plus)", r.ActiveSlot(), r.ActiveModelName())
 	}
 	if r.FastModel().Name() != "qwen-turbo" {
 		t.Fatalf("FastModel() = %q, want qwen-turbo", r.FastModel().Name())
@@ -103,36 +142,51 @@ func TestResilientRouterCircuitBreakerAndSlots(t *testing.T) {
 		t.Fatalf("FallbackModel() = %q, want deepseek-chat", r.FallbackModel().Name())
 	}
 
-	// Single failure keeps circuit closed.
-	r.RecordPrimaryFailure(errors.New("503 unavailable"))
-	if slot, _ := e.resolveActiveSlot(); slot != SlotPrimary {
+	req := &model.LLMRequest{Contents: []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}}
+	runOnce := func() string {
+		for resp, gErr := range r.GenerateContent(t.Context(), req, false) {
+			if gErr != nil {
+				t.Fatalf("unexpected error: %v", gErr)
+			}
+			if resp != nil && resp.Content != nil && len(resp.Content.Parts) > 0 {
+				return resp.Content.Parts[0].Text
+			}
+		}
+		return ""
+	}
+
+	if got := runOnce(); got != "from-primary" {
+		t.Fatalf("initial run = %q", got)
+	}
+
+	// Single 503 failure fails over but keeps circuit closed.
+	failPrimary.Store(true)
+	if got := runOnce(); got != "from-fallback-1" {
+		t.Fatalf("1st failure failover = %q", got)
+	}
+	if slot := r.ActiveSlot(); slot != "primary" {
 		t.Fatalf("circuit should remain closed after 1 failure, got slot=%q", slot)
 	}
 
-	// Second failure opens circuit and fails over to fallback model.
-	r.RecordPrimaryFailure(errors.New("503 unavailable"))
-	if slot, llm := e.resolveActiveSlot(); slot != SlotFallback || llm.Name() != "deepseek-chat" {
-		t.Fatalf("circuit open should route to fallback, got (%q, %q)", slot, llm.Name())
+	// Second failure opens circuit and switches ActiveSlot to fallback.
+	if got := runOnce(); got != "from-fallback-2" {
+		t.Fatalf("2nd failure failover = %q", got)
 	}
-
-	// Fast slot is unaffected by primary circuit breaker.
+	if slot, name := r.ActiveSlot(), r.ActiveModelName(); slot != "fallback" || name != "deepseek-chat" {
+		t.Fatalf("circuit open should route to fallback, got (%q, %q)", slot, name)
+	}
 	if r.FastModel().Name() != "qwen-turbo" {
 		t.Fatalf("fast slot should stay independent, got %q", r.FastModel().Name())
 	}
 
-	// Success resets circuit breaker back to primary.
-	r.RecordPrimarySuccess()
-	if slot, llm := e.resolveActiveSlot(); slot != SlotPrimary || llm.Name() != "qwen-plus" {
-		t.Fatalf("RecordPrimarySuccess should restore primary, got (%q, %q)", slot, llm.Name())
+	// After cooldown and primary recovery, breaker closes back to primary.
+	now = now.Add(31 * time.Second)
+	failPrimary.Store(false)
+	if got := runOnce(); got != "recovered-primary" {
+		t.Fatalf("recovery run = %q", got)
 	}
-
-	// Without fallback configured, defaults still resolve cleanly even after failures.
-	noFallback := mustTestRouter(t, &fakeADKModel{name: "gpt-4o-mini"}, nil, nil)
-	noFallbackEngine := NewEngine(noFallback, nil)
-	noFallback.RecordPrimaryFailure(errors.New("503"))
-	noFallback.RecordPrimaryFailure(errors.New("503"))
-	if slot, llm := noFallbackEngine.resolveActiveSlot(); slot != SlotPrimary || llm.Name() != "gpt-4o-mini" {
-		t.Fatalf("no-fallback router = (%q, %q), want (primary, gpt-4o-mini)", slot, llm.Name())
+	if slot, name := r.ActiveSlot(), r.ActiveModelName(); slot != "primary" || name != "qwen-plus" {
+		t.Fatalf("recovery should restore primary, got (%q, %q)", slot, name)
 	}
 }
 
@@ -753,14 +807,12 @@ func TestResilientRouterMultiProviderSelection(t *testing.T) {
 }
 
 func TestEncodeToolOutputTruncation(t *testing.T) {
+	// encodeToolOutput preserves non-error payloads without duplicate 4000-rune truncation;
+	// GuardrailPlugin enforces the single 4000-rune truncation + redaction pass in Engine runs.
 	huge := strings.Repeat("订单明细信息", 1200) // 7200 runes > maxToolOutputRunes (4000)
 	out, isErr := encodeToolOutput(huge, nil)
-	if isErr {
-		t.Fatalf("unexpected isErr=true")
-	}
-	raw, _ := json.Marshal(out)
-	if !strings.Contains(string(raw), "[truncated: original 7200 chars]") {
-		t.Fatalf("expected truncation marker in huge string output, got len=%d", len(raw))
+	if isErr || out["result"] != huge {
+		t.Fatalf("expected non-error map normalization without double truncation, got isErr=%v", isErr)
 	}
 
 	hugeErr := errors.New(strings.Repeat("upstream error ", 80))
@@ -796,9 +848,15 @@ func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
 			},
 		}
 		fallback := &fakeADKModel{name: "fallback-m"}
-		router := mustTestRouter(t, primary, nil, fallback)
+		router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+			Primary:        primary,
+			Fallback:       fallback,
+			RetryBaseDelay: time.Millisecond,
+		})
+		if err != nil {
+			t.Fatalf("NewResilientRouter: %v", err)
+		}
 		engine := NewEngine(router, nil)
-		engine.retryBaseDelay = time.Millisecond
 
 		var out string
 		for ev, err := range engine.RunStream(t.Context(), RunInput{
@@ -833,9 +891,14 @@ func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
 				},
 			},
 		}
-		router := mustTestRouter(t, primary, nil, nil)
+		router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{
+			Primary:        primary,
+			RetryBaseDelay: time.Millisecond,
+		})
+		if err != nil {
+			t.Fatalf("NewResilientRouter: %v", err)
+		}
 		engine := NewEngine(router, nil)
-		engine.retryBaseDelay = time.Millisecond
 
 		var gotErr error
 		for _, err := range engine.RunStream(t.Context(), RunInput{

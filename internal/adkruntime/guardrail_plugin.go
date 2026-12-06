@@ -55,7 +55,6 @@ type GuardrailConfig struct {
 	MaxToolOutputChars          int
 	Redact                      RedactFunc
 	ReadOnlyTools               map[string]bool
-	ForbiddenTools              map[string]bool
 	EnableToolSpotlighting      bool
 	MaxNumericParamCaps         map[string]float64
 	OnInjectionBlocked          func(ctx agent.InvocationContext, text string, stage int)
@@ -70,15 +69,24 @@ var defaultForbiddenToolNames = map[string]bool{
 }
 
 var defaultReadOnlyToolNames = map[string]bool{
-	"query_order":         true,
-	"query_shipping":      true,
-	"load_skill":          true,
-	"list_skills":         true,
-	"load_skill_resource": true,
-	"search_tools":        true,
-	"search_knowledge":    true,
-	"read_document":       true,
-	"load_memory":         true,
+	"query_order":                 true,
+	"query_shipping":              true,
+	"list_buyer_orders":           true,
+	"query_product_catalog":       true,
+	"query_invoice":               true,
+	"present_after_sales_options": true,
+	"search_knowledge":            true,
+	"read_document":               true,
+	"load_memory":                 true,
+	"load_skill":                  true,
+	"list_skills":                 true,
+	"load_skill_resource":         true,
+	"search_tools":                true,
+}
+
+// IsDefaultReadOnlyTool reports whether name is one of Vera's built-in read-only tools.
+func IsDefaultReadOnlyTool(name string) bool {
+	return defaultReadOnlyToolNames[strings.TrimSpace(name)]
 }
 
 var internalFramedTools = map[string]bool{
@@ -323,11 +331,6 @@ func NewGuardrailPlugin(cfg GuardrailConfig) (*plugin.Plugin, error) {
 		readOnly[k] = v
 	}
 	forbidden := maps.Clone(defaultForbiddenToolNames)
-	for k, v := range cfg.ForbiddenTools {
-		if v {
-			forbidden[strings.ToLower(strings.TrimSpace(k))] = true
-		}
-	}
 	numericCaps := make(map[string]float64, len(cfg.MaxNumericParamCaps))
 	for k, v := range cfg.MaxNumericParamCaps {
 		normKey := strings.ToLower(strings.TrimSpace(k))
@@ -356,6 +359,9 @@ func NewGuardrailPlugin(cfg GuardrailConfig) (*plugin.Plugin, error) {
 	})
 }
 
+// onEvent returns a shallow copy of ev so adk/v2@v2.9.0's runner.fromPlugin updates the copy's
+// Actions.Compaction instead of mutating the shared *session.Event concurrently with Flow.Run's
+// IsFinalResponse read on Partial events (which bypass workflow's processed handshake).
 func (g *guardrailState) onEvent(_ agent.InvocationContext, ev *session.Event) (*session.Event, error) {
 	if ev == nil {
 		return nil, nil

@@ -25,6 +25,7 @@ type Tool struct {
 	ReadOnly         bool
 	RequiresApproval bool
 	Execute          func(ctx context.Context, args json.RawMessage) (any, error)
+	adkTool          tool.Tool
 }
 
 // Name returns the tool's identifier.
@@ -54,7 +55,7 @@ func MustNewTool[T any, R any](name, description string, fn func(context.Context
 	if err != nil {
 		panic(fmt.Sprintf("assistant: marshal tool schema for %q: %v", trimmedName, err))
 	}
-	return Tool{
+	t := Tool{
 		NameValue:        trimmedName,
 		DescriptionValue: description,
 		JSONSchema:       rawSchema,
@@ -72,6 +73,12 @@ func MustNewTool[T any, R any](name, description string, fn func(context.Context
 			return fn(ctx, in)
 		},
 	}
+	adapted, err := ToADKTool(t)
+	if err != nil {
+		panic(fmt.Sprintf("assistant: invalid ADK tool adapter for %q: %v", trimmedName, err))
+	}
+	t.adkTool = adapted
+	return t
 }
 
 // ContextProvider dynamically injects a context block (e.g. RAG policies, visitor activities)
@@ -79,47 +86,32 @@ func MustNewTool[T any, R any](name, description string, fn func(context.Context
 type ContextProvider func(ctx context.Context, userQuery string) (string, error)
 
 func isReadOnlyTool(name string) bool {
-	return name == "list_buyer_orders" || name == "query_product_catalog" || name == "query_order" || name == "query_shipping" || name == "query_invoice" || name == "load_memory" ||
-		name == "search_knowledge" || name == "read_document" ||
-		name == "load_skill" || name == "list_skills" || name == "load_skill_resource"
+	return adkruntime.IsDefaultReadOnlyTool(name)
 }
 
-// encodeToolOutput normalizes, redacts, and truncates tool outputs into ADK map[string]any payloads.
+// encodeToolOutput normalizes tool results into ADK map[string]any payloads (capping Go error text at
+// maxToolErrorRunes with secret redaction). Non-error map redaction and maxToolOutputRunes truncation
+// are enforced in one pass by GuardrailPlugin's AfterToolCallback.
 func encodeToolOutput(res any, toolErr error) (map[string]any, bool) {
 	if toolErr != nil {
 		msg := truncateToolText(redact.Redact(toolErr.Error()), maxToolErrorRunes)
 		return map[string]any{"error": msg}, true
 	}
 	if s, ok := res.(string); ok {
-		return map[string]any{"result": truncateToolText(redact.Redact(s), maxToolOutputRunes)}, false
+		return map[string]any{"result": s}, false
 	}
 	if m, ok := res.(map[string]any); ok {
-		redacted := redact.RedactMap(m)
-		raw, err := json.Marshal(redacted)
-		if err == nil && len([]rune(string(raw))) > maxToolOutputRunes {
-			return map[string]any{
-				"truncated": true,
-				"result":    truncateToolText(string(raw), maxToolOutputRunes),
-			}, false
-		}
-		return redacted, false
+		return m, false
 	}
 	raw, err := json.Marshal(res)
 	if err != nil {
-		return map[string]any{"result": truncateToolText(redact.Redact(fmt.Sprint(res)), maxToolOutputRunes)}, false
-	}
-	redactedStr := redact.Redact(string(raw))
-	if len([]rune(redactedStr)) > maxToolOutputRunes {
-		return map[string]any{
-			"truncated": true,
-			"result":    truncateToolText(redactedStr, maxToolOutputRunes),
-		}, false
+		return map[string]any{"result": fmt.Sprint(res)}, false
 	}
 	var obj map[string]any
-	if err := json.Unmarshal([]byte(redactedStr), &obj); err == nil && obj != nil {
+	if err := json.Unmarshal(raw, &obj); err == nil && obj != nil {
 		return obj, false
 	}
-	return map[string]any{"result": redactedStr}, false
+	return map[string]any{"result": string(raw)}, false
 }
 
 // truncateToolText caps oversized tool outputs and error strings while preserving both
@@ -128,8 +120,11 @@ func truncateToolText(s string, maxRunes int) string {
 	return adkruntime.TruncateToolOutput(s, maxRunes)
 }
 
-// ToADKTool adapts a Vera Tool into a native ADK tool.Tool.
+// ToADKTool adapts a Vera Tool into a native ADK tool.Tool, reusing any pre-adapted instance.
 func ToADKTool(t Tool) (tool.Tool, error) {
+	if t.adkTool != nil {
+		return t.adkTool, nil
+	}
 	return adkruntime.NewToolAdapter(adkruntime.ToolSpec{
 		Name:             t.Name(),
 		Description:      t.Description(),

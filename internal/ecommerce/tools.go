@@ -264,7 +264,7 @@ func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntim
 					Message: fmt.Sprintf("An after-sales request (%s) for order %s was already submitted in this turn; do not call both create_return and create_refund for the same order.", prevTool, ord.OrderID),
 				}, nil
 			}
-			kind, action, summary = classifyApprovalTierWithMode(ord, toolName, reason, refundMode, parcelID, itemCount)
+			kind, action, summary = classifyApprovalTierWithLimit(ord, toolName, reason, refundMode, parcelID, itemCount, tc.RefundAutoLimitCNY)
 		}
 
 		rec, err := approvals.RequestApproval(
@@ -350,20 +350,28 @@ func checkWritePreconditions(ecom Provider, buyerExternalID, orderID, toolName s
 }
 
 func classifyApprovalTier(ord Order, toolName, reason string) (ledger.ApprovalKind, adkruntime.ApprovalAction, string) {
-	return classifyApprovalTierWithMode(ord, toolName, reason, "", "", 0)
+	return classifyApprovalTierWithLimit(ord, toolName, reason, "", "", 0, 0)
 }
 
 func classifyApprovalTierWithMode(ord Order, toolName, reason, refundMode, parcelID string, itemCount int) (ledger.ApprovalKind, adkruntime.ApprovalAction, string) {
+	return classifyApprovalTierWithLimit(ord, toolName, reason, refundMode, parcelID, itemCount, 0)
+}
+
+func classifyApprovalTierWithLimit(ord Order, toolName, reason, refundMode, parcelID string, itemCount int, autoLimitCNY float64) (ledger.ApprovalKind, adkruntime.ApprovalAction, string) {
 	_ = toolName
+	limit := autoLimitCNY
+	if limit <= 0 {
+		limit = ledger.AutonomousRefundLimitCNY
+	}
 	paidVal := ActualPaidCNY(ord)
 	if strings.EqualFold(strings.TrimSpace(refundMode), "partial") {
 		paidVal, _ = ComputeRefundBreakdown(ord, refundMode, parcelID, itemCount)
 	}
-	if paidVal > ledger.AutonomousRefundLimitCNY {
+	if paidVal > limit {
 		return ledger.KindApproval,
 			adkruntime.ApprovalActionPendingApproval,
 			fmt.Sprintf("超限额人工审批（>¥%.0f）：订单 %s（%s，实付计 ¥%.2f，原因：%s）",
-				ledger.AutonomousRefundLimitCNY, ord.OrderID, ord.ItemName, paidVal, reason)
+				limit, ord.OrderID, ord.ItemName, paidVal, reason)
 	}
 	return ledger.KindConfirmation,
 		adkruntime.ApprovalActionConfirm,
