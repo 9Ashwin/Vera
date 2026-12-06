@@ -203,7 +203,7 @@ export const deskOpsApi = {
 
   updateSettings: (
     token: string,
-    payload: Omit<WorkspaceSettings, 'workspace_id' | 'has_api_key' | 'updated_at'> & {
+    payload: Omit<WorkspaceSettings, 'workspace_id' | 'has_api_key' | 'updated_at' | 'embedding_model'> & {
       llm_api_key?: string
       mcp_servers: MCPServerConfig[]
     },
@@ -227,13 +227,13 @@ export const deskOpsApi = {
       },
     ),
 
-  testToolServer: (token: string, endpoint: string) =>
-    requestJSON<{ ok: boolean; latency_ms: number; status_code?: number; message: string }>(
+  testToolServer: (token: string, endpoint: string, authHeader?: string) =>
+    requestJSON<{ ok: boolean; mcp?: boolean; tool_count?: number; tools?: string[]; latency_ms: number; status_code?: number; message: string }>(
       '/api/v1/desk/settings/test-tool',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ endpoint }),
+        body: JSON.stringify({ endpoint, auth_header: authHeader }),
       },
     ),
 

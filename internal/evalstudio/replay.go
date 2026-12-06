@@ -103,6 +103,7 @@ func (s *Service) ReplayConversation(ctx context.Context, workspaceID uuid.UUID,
 	var (
 		allowedTools  []string
 		kbCategories  []string
+		skillSlugs    []string
 		profileSlug   = strings.TrimSpace(req.CandidateProfileSlug)
 		profilePrompt string
 	)
@@ -115,6 +116,7 @@ func (s *Service) ReplayConversation(ctx context.Context, workspaceID uuid.UUID,
 					matched = true
 					_ = json.Unmarshal(prof.AllowedTools, &allowedTools)
 					_ = json.Unmarshal(prof.KbCategories, &kbCategories)
+					_ = json.Unmarshal(prof.SkillSlugs, &skillSlugs)
 					profilePrompt = prof.SystemPrompt
 					break
 				}
@@ -126,14 +128,14 @@ func (s *Service) ReplayConversation(ctx context.Context, workspaceID uuid.UUID,
 	}
 
 	req.CandidatePrompt = mergeReplayInstructions(profilePrompt, req.CandidatePrompt)
-	return s.replayOverMessages(ctx, workspaceID, uuid.UUID(conv.VisitorID.Bytes), buyerExtID, allowedTools, kbCategories, msgs, req)
+	return s.replayOverMessages(ctx, workspaceID, uuid.UUID(conv.VisitorID.Bytes), buyerExtID, allowedTools, kbCategories, skillSlugs, msgs, req)
 }
 
 func (s *Service) replayOverMessages(
 	ctx context.Context,
 	workspaceID, visitorID uuid.UUID,
 	buyerExternalID string,
-	allowedTools, kbCategories []string,
+	allowedTools, kbCategories, skillSlugs []string,
 	msgs []sqlc.Message,
 	req ReplayRequest,
 ) (ReplayResponse, error) {
@@ -204,6 +206,7 @@ func (s *Service) replayOverMessages(
 			UserMessage:      pair.visitorText,
 			AllowedTools:     allowedTools,
 			KBCategories:     kbCategories,
+			SkillSlugs:       skillSlugs,
 			AgentProfileSlug: strings.TrimSpace(req.CandidateProfileSlug),
 			Instructions:     strings.TrimSpace(req.CandidatePrompt),
 			IsEval:           true,

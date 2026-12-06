@@ -5,6 +5,12 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/9Ashwin/vera/internal/adkruntime"
+	rootskills "github.com/9Ashwin/vera/skills"
+	"github.com/google/uuid"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 )
 
 func TestCollectContextBlocksParallelPreservesOrderAndCancelsOnError(t *testing.T) {
@@ -48,5 +54,51 @@ func TestCollectContextBlocksParallelPreservesOrderAndCancelsOnError(t *testing.
 	case <-canceled:
 	case <-time.After(time.Second):
 		t.Fatal("expected sibling context provider to be canceled on error")
+	}
+}
+
+func TestPrepareExecutionInputs_SkillFilteringAndMCPCleanup(t *testing.T) {
+	t.Parallel()
+
+	wsID := uuid.New()
+	cleaned := false
+	eng := NewEngine(nil, nil)
+	eng.Configure(EngineOptions{
+		SkillSourceFactory: func(_ uuid.UUID) skill.Source {
+			return adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{
+				EmbeddedFS: rootskills.FS,
+			})
+		},
+		MCPToolsetsProvider: func(_ context.Context, gotWS uuid.UUID) ([]tool.Toolset, func(), error) {
+			if gotWS != wsID {
+				t.Fatalf("unexpected workspaceID %s", gotWS)
+			}
+			ts := adkruntime.NewStaticToolset("mock_mcp", nil)
+			return []tool.Toolset{ts}, func() { cleaned = true }, nil
+		},
+	})
+
+	prep, err := eng.prepareExecutionInputs(context.Background(), RunInput{
+		WorkspaceID: wsID,
+		SkillSlugs:  []string{"return-refund"},
+		UserMessage: "想退货",
+	})
+	if err != nil {
+		t.Fatalf("prepareExecutionInputs error: %v", err)
+	}
+	if len(prep.mcpToolsets) != 1 || prep.cleanup == nil {
+		t.Fatalf("expected 1 MCP toolset + cleanup fn, got %d / %v", len(prep.mcpToolsets), prep.cleanup != nil)
+	}
+	prep.cleanup()
+	if !cleaned {
+		t.Fatalf("expected MCP cleanup closure to run")
+	}
+
+	fms, err := prep.skillSrc.ListFrontmatters(context.Background())
+	if err != nil {
+		t.Fatalf("ListFrontmatters error: %v", err)
+	}
+	if len(fms) != 1 || fms[0].Name != "return-refund" {
+		t.Fatalf("expected skill source filtered to [return-refund], got %+v", fms)
 	}
 }

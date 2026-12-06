@@ -4,7 +4,7 @@ import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { formatSkillGroupLabel, formatToolLabel } from '@/lib/labels'
 import { Switch, TagsInput, cn } from '@vera/ui'
-import type { AgentProfile, SkillGroup, ToolDescriptor } from '@/lib/types'
+import type { AgentProfile, SkillGroup, ToolDescriptor, WorkspaceSkill } from '@/lib/types'
 
 interface AgentProfilesPanelProps {
   token: string
@@ -18,6 +18,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
   const [profiles, setProfiles] = useState<AgentProfile[]>([])
   const [toolCatalog, setToolCatalog] = useState<ToolDescriptor[]>([])
   const [skillGroups, setSkillGroups] = useState<SkillGroup[]>([])
+  const [workspaceSkills, setWorkspaceSkills] = useState<WorkspaceSkill[]>([])
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -34,6 +35,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
     'create_return',
     'escalate_to_human',
   ])
+  const [skillSlugs, setSkillSlugs] = useState<string[]>([])
   const [handoffTriggers, setHandoffTriggers] = useState<string[]>([])
   const [maxTurns, setMaxTurns] = useState(12)
   const [isDefault, setIsDefault] = useState(false)
@@ -42,13 +44,15 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
   const refresh = useCallback(async () => {
     if (!token) return
     try {
-      const [res, groups] = await Promise.all([
+      const [res, groups, wsSkills] = await Promise.all([
         deskApi.listAgentProfiles(token),
         deskApi.listSkillGroups(token).catch(() => [] as SkillGroup[]),
+        deskApi.listWorkspaceSkills(token).catch(() => [] as WorkspaceSkill[]),
       ])
       setProfiles(res.profiles ?? [])
       setToolCatalog(res.tool_catalog ?? [])
       setSkillGroups(groups)
+      setWorkspaceSkills(wsSkills.filter((sk) => sk.enabled))
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : t('settings.saveFailed'))
     }
@@ -65,6 +69,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
     setSkillGroupSlug(skillGroups[0]?.slug ?? 'general')
     setSystemPrompt('')
     setAllowedTools(toolCatalog.map((tc) => tc.name))
+    setSkillSlugs([])
     setHandoffTriggers([])
     setMaxTurns(10)
     setIsDefault(false)
@@ -79,6 +84,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
     setSkillGroupSlug(p.skill_group_slug || 'general')
     setSystemPrompt(p.system_prompt)
     setAllowedTools(p.allowed_tools ?? [])
+    setSkillSlugs(p.skill_slugs ?? [])
     setHandoffTriggers(p.handoff_triggers ?? [])
     setMaxTurns(p.max_turns_before_handoff || 12)
     setIsDefault(p.is_default)
@@ -89,6 +95,12 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
   const toggleTool = (toolName: string) => {
     setAllowedTools((prev) =>
       prev.includes(toolName) ? prev.filter((item) => item !== toolName) : [...prev, toolName],
+    )
+  }
+
+  const toggleSkill = (slugVal: string) => {
+    setSkillSlugs((prev) =>
+      prev.includes(slugVal) ? prev.filter((item) => item !== slugVal) : [...prev, slugVal],
     )
   }
 
@@ -105,7 +117,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
         system_prompt: systemPrompt.trim(),
         allowed_tools: allowedTools,
         kb_categories: [],
-        skill_slugs: [],
+        skill_slugs: skillSlugs,
         handoff_triggers: handoffTriggers,
         max_turns_before_handoff: maxTurns,
         is_default: isDefault,
@@ -286,6 +298,49 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
             </div>
           </div>
 
+          {workspaceSkills.length > 0 && (
+            <div>
+              <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+                <label className="font-medium text-[var(--foreground)]/85">{t('agents.skills')}</label>
+                <span className="text-[11px] text-[var(--muted-foreground)]">{t('agents.skillsHint')}</span>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {workspaceSkills.map((sk) => {
+                  const checked = skillSlugs.includes(sk.slug)
+                  return (
+                    <label
+                      key={sk.id}
+                      className={cn(
+                        'flex cursor-pointer items-start gap-2 rounded-xl border bg-[var(--card)] p-2.5 transition-colors',
+                        checked ? 'border-[var(--primary)]/60 bg-[var(--secondary)]/60' : 'border-[var(--border)] opacity-80',
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleSkill(sk.slug)}
+                        className="mt-0.5 rounded border-[var(--input)]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-[var(--foreground)]">{sk.name}</span>
+                          <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--muted-foreground)]">
+                            {sk.slug}
+                          </span>
+                        </div>
+                        {sk.description && (
+                          <div className="mt-0.5 line-clamp-2 text-[11px] text-[var(--muted-foreground)]">
+                            {sk.description}
+                          </div>
+                        )}
+                      </div>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
           <div>
             <label className="mb-1 block font-medium text-[var(--foreground)]/85">{t('agents.handoffTriggers')}</label>
             <TagsInput
@@ -377,6 +432,11 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                 <span className="rounded-md bg-[var(--secondary)] px-2 py-0.5 ring-1 ring-[var(--border)]">
                   {t('agents.turnsBadge', { count: p.max_turns_before_handoff })}
                 </span>
+                {(p.skill_slugs ?? []).length > 0 && (
+                  <span className="rounded-md bg-[var(--secondary)] px-2 py-0.5 ring-1 ring-[var(--border)]">
+                    {t('agents.skillsCount', { count: p.skill_slugs.length })}
+                  </span>
+                )}
                 {p.handoff_triggers.length > 0 && (
                   <span className="rounded-md bg-amber-50/70 px-2 py-0.5 text-amber-800 ring-1 ring-amber-200/60">
                     {t('agents.triggersCount', { count: p.handoff_triggers.length })}:{' '}

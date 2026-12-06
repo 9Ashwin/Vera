@@ -79,3 +79,7 @@ UPDATE semantic_cache_entries
 SET hit_count = hit_count + 1,
     updated_at = NOW()
 WHERE id = $1;
+
+-- name: DeleteExpiredSemanticCache :execrows
+DELETE FROM semantic_cache_entries
+WHERE expires_at <= NOW();

@@ -174,7 +174,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			SystemPrompt:          cat.DefaultConcierge.Prompt,
 			AllowedTools:          []string{"query_product_catalog", "list_buyer_orders", "search_knowledge", "read_document", "query_order", "query_shipping", "query_invoice", "present_after_sales_options", "load_memory", "create_refund", "create_return", "request_invoice", "red_flush_invoice", "escalate_to_human"},
 			KBCategories:          []string{},
-			SkillSlugs:            []string{"return-refund", "shipping-issue", "invoice"},
+			SkillSlugs:            []string{},
 			HandoffTriggers:       generalTriggers,
 			MaxTurnsBeforeHandoff: 12,
 			IsDefault:             true,
@@ -339,8 +339,13 @@ func (s *Service) UpsertAgentProfile(ctx context.Context, workspaceID uuid.UUID,
 	if in.KBCategories == nil {
 		in.KBCategories = []string{}
 	}
-	if in.SkillSlugs == nil {
-		in.SkillSlugs = []string{}
+	sanitizedSkills := make([]string, 0, len(in.SkillSlugs))
+	for _, rawSlug := range in.SkillSlugs {
+		slug := strings.ToLower(strings.TrimSpace(rawSlug))
+		if slug == "" {
+			continue
+		}
+		sanitizedSkills = appendUnique(sanitizedSkills, slug)
 	}
 	if in.HandoffTriggers == nil {
 		in.HandoffTriggers = []string{}
@@ -348,7 +353,7 @@ func (s *Service) UpsertAgentProfile(ctx context.Context, workspaceID uuid.UUID,
 
 	toolsJSON, _ := json.Marshal(sanitizedTools)
 	kbJSON, _ := json.Marshal(in.KBCategories)
-	skillsJSON, _ := json.Marshal(in.SkillSlugs)
+	skillsJSON, _ := json.Marshal(sanitizedSkills)
 	trigJSON, _ := json.Marshal(in.HandoffTriggers)
 
 	row, err := s.q.UpsertAgentProfile(ctx, sqlc.UpsertAgentProfileParams{

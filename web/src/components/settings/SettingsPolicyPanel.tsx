@@ -213,6 +213,20 @@ export function SettingsPolicyPanel({
               </p>
             )}
           </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
+              {t('settings.embeddingModel')}
+            </label>
+            <input
+              readOnly
+              disabled
+              value={settings.embedding_model || '-'}
+              className="w-full cursor-not-allowed rounded-lg border border-[var(--border)] bg-[var(--secondary)]/60 px-3 py-2 font-mono text-xs text-[var(--muted-foreground)]"
+            />
+            <p className="mt-1 text-[11px] text-[var(--muted-foreground)]">
+              {t('settings.embeddingModelReadonlyHint')}
+            </p>
+          </div>
         </div>
       </section>
 

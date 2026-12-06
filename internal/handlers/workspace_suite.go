@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/attachments"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -264,10 +265,24 @@ func (h *WorkspaceSuiteHandler) TestModelConnection(w http.ResponseWriter, r *ht
 
 func (h *WorkspaceSuiteHandler) TestToolServer(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Endpoint string `json:"endpoint"`
+		Endpoint   string `json:"endpoint"`
+		AuthHeader string `json:"auth_header,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "请求格式无效"))
+		return
+	}
+	if latency, tools, err := adkruntime.ProbeMCPServer(
+		r.Context(), req.Endpoint, req.AuthHeader, h.settingsSvc.OutboundPolicy(),
+	); err == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":         true,
+			"mcp":        true,
+			"tool_count": len(tools),
+			"tools":      tools,
+			"latency_ms": latency,
+			"message":    fmt.Sprintf("MCP 连接成功（发现 %d 个工具，%dms）", len(tools), latency),
+		})
 		return
 	}
 	latency, statusCode, err := h.settingsSvc.TestExternalEndpoint(r.Context(), req.Endpoint)

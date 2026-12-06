@@ -63,7 +63,7 @@ export function SettingsToolsPanel({
 
   const handleTestTool = async (tool: MCPServerConfig) => {
     if (!token) return
-    const res = await deskApi.testToolServer(token, tool.endpoint)
+    const res = await deskApi.testToolServer(token, tool.endpoint, tool.auth_header)
     setToolProbeMap((prev) => ({ ...prev, [tool.id]: { ok: res.ok, message: res.message } }))
   }
 

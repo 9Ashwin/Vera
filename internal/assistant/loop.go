@@ -77,6 +77,9 @@ func (e *Engine) executeWithModel(
 	if prepErr != nil {
 		return execResult{}, prepErr
 	}
+	if prep.cleanup != nil {
+		defer prep.cleanup()
+	}
 	if drainCustom != nil && !drainCustom() {
 		return execResult{}, nil
 	}
@@ -170,6 +173,7 @@ func (e *Engine) executeWithModel(
 		WorkspaceAPITools:   prep.wsAPITools,
 		EnableMemoryTool:    true,
 		EnableToolSearch:    len(prep.wsAPITools) > 0,
+		Toolsets:            prep.mcpToolsets,
 		ApprovalGate:        e.approvalGate,
 		AfterToolCallbacks:  []llmagent.AfterToolCallback{verifiedOrderRecorder},
 	})

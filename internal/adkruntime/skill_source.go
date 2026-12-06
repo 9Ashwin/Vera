@@ -436,6 +436,111 @@ func (s *OverlaySkillSource) LoadResource(ctx context.Context, name, resourcePat
 	return s.base.LoadResource(ctx, name, resourcePath)
 }
 
+// FilteredSkillSource wraps a base skill.Source and exposes only skills whose normalized
+// slug appears in allowedSlugs. Non-allowed slugs return skill.ErrSkillNotFound.
+type FilteredSkillSource struct {
+	base    skill.Source
+	allowed map[string]bool
+}
+
+var _ skill.Source = (*FilteredSkillSource)(nil)
+
+// NewFilteredSkillSource restricts base to allowedSlugs.
+// When base is nil or allowedSlugs contains no valid non-empty slugs, base is returned unchanged.
+func NewFilteredSkillSource(base skill.Source, allowedSlugs []string) skill.Source {
+	if base == nil || len(allowedSlugs) == 0 {
+		return base
+	}
+	allowed := make(map[string]bool, len(allowedSlugs))
+	for _, raw := range allowedSlugs {
+		slug := strings.ToLower(strings.TrimSpace(raw))
+		if slug == "" || ValidateSkillName(slug) != nil {
+			continue
+		}
+		allowed[slug] = true
+	}
+	if len(allowed) == 0 {
+		return base
+	}
+	return &FilteredSkillSource{
+		base:    base,
+		allowed: allowed,
+	}
+}
+
+func (s *FilteredSkillSource) isAllowed(name string) bool {
+	return s.allowed[strings.ToLower(strings.TrimSpace(name))]
+}
+
+// ListFrontmatters returns only allowlisted skill frontmatters from base.
+func (s *FilteredSkillSource) ListFrontmatters(ctx context.Context) ([]*skill.Frontmatter, error) {
+	all, err := s.base.ListFrontmatters(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*skill.Frontmatter, 0, len(all))
+	for _, fm := range all {
+		if fm != nil && s.isAllowed(fm.Name) {
+			out = append(out, cloneFrontmatter(fm))
+		}
+	}
+	return out, nil
+}
+
+// LoadFrontmatter returns the frontmatter for name if allowlisted, otherwise skill.ErrSkillNotFound.
+func (s *FilteredSkillSource) LoadFrontmatter(ctx context.Context, name string) (*skill.Frontmatter, error) {
+	if err := ValidateSkillName(name); err != nil {
+		return nil, err
+	}
+	if !s.isAllowed(name) {
+		return nil, fmt.Errorf("%w: %q", skill.ErrSkillNotFound, name)
+	}
+	return s.base.LoadFrontmatter(ctx, name)
+}
+
+// LoadInstructions returns markdown instructions for name if allowlisted, otherwise skill.ErrSkillNotFound.
+func (s *FilteredSkillSource) LoadInstructions(ctx context.Context, name string) (string, error) {
+	if err := ValidateSkillName(name); err != nil {
+		return "", err
+	}
+	if !s.isAllowed(name) {
+		return "", fmt.Errorf("%w: %q", skill.ErrSkillNotFound, name)
+	}
+	return s.base.LoadInstructions(ctx, name)
+}
+
+// ListResources returns skill resources for name if allowlisted, otherwise skill.ErrSkillNotFound.
+func (s *FilteredSkillSource) ListResources(ctx context.Context, name, subpath string) ([]string, error) {
+	if err := ValidateSkillName(name); err != nil {
+		return nil, err
+	}
+	if _, err := ValidateSkillResourcePath(subpath); err != nil {
+		return nil, err
+	}
+	if !s.isAllowed(name) {
+		return nil, fmt.Errorf("%w: %q", skill.ErrSkillNotFound, name)
+	}
+	return s.base.ListResources(ctx, name, subpath)
+}
+
+// LoadResource opens a skill resource for name if allowlisted, otherwise skill.ErrSkillNotFound.
+func (s *FilteredSkillSource) LoadResource(ctx context.Context, name, resourcePath string) (io.ReadCloser, error) {
+	if err := ValidateSkillName(name); err != nil {
+		return nil, err
+	}
+	cleanedPath, err := ValidateSkillResourcePath(resourcePath)
+	if err != nil {
+		return nil, err
+	}
+	if cleanedPath == "" || cleanedPath == "SKILL.md" {
+		return nil, fmt.Errorf("%w: %q", skill.ErrInvalidResourcePath, resourcePath)
+	}
+	if !s.isAllowed(name) {
+		return nil, fmt.Errorf("%w: %q", skill.ErrSkillNotFound, name)
+	}
+	return s.base.LoadResource(ctx, name, resourcePath)
+}
+
 func (s *MergedSkillSource) loadCatalog(ctx context.Context) (map[string]resolvedSkill, error) {
 	catalog := make(map[string]resolvedSkill)
 

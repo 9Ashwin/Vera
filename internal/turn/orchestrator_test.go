@@ -10,6 +10,7 @@ import (
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handoff"
+	"github.com/9Ashwin/vera/internal/opspro"
 	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -17,6 +18,7 @@ import (
 
 type fakeConvStore struct {
 	conv           sqlc.Conversation
+	msgs           []sqlc.Message
 	getErr         error
 	appendErr      error
 	appendedCount  int
@@ -31,6 +33,10 @@ func (f *fakeConvStore) Get(_ context.Context, _, _ uuid.UUID) (sqlc.Conversatio
 		return sqlc.Conversation{}, f.getErr
 	}
 	return f.conv, nil
+}
+
+func (f *fakeConvStore) ListMessages(_ context.Context, _, _ uuid.UUID) ([]sqlc.Message, error) {
+	return f.msgs, nil
 }
 
 func (f *fakeConvStore) AppendMessage(_ context.Context, _, _ uuid.UUID, _, _, content string, metadata map[string]any) (sqlc.Message, error) {
@@ -250,5 +256,114 @@ func TestOrchestrator_StreamingTurn(t *testing.T) {
 	}
 	if len(events) != 4 {
 		t.Fatalf("expected 4 streamed AG-UI events, got %d", len(events))
+	}
+}
+
+func TestCountAITurnsSinceResetAndMaxTurnsGuard(t *testing.T) {
+	t0 := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	ts := func(min int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: t0.Add(time.Duration(min) * time.Minute), Valid: true}
+	}
+
+	// Multiple visitor messages without assistant replies do not count as AI turns.
+	msgs := []sqlc.Message{
+		{Role: "visitor", CreatedAt: ts(1)},
+		{Role: "visitor", CreatedAt: ts(2)},
+		{Role: "assistant", CreatedAt: ts(3)},
+		{Role: "visitor", CreatedAt: ts(4)},
+		{Role: "assistant", CreatedAt: ts(5)},
+	}
+	if got := countAITurnsSinceReset(msgs, pgtype.Timestamptz{}); got != 2 {
+		t.Fatalf("expected 2 AI turns, got %d", got)
+	}
+
+	// Operator message resets AI turn counter.
+	msgsWithOp := append(msgs,
+		sqlc.Message{Role: "operator", CreatedAt: ts(6)},
+		sqlc.Message{Role: "assistant", CreatedAt: ts(7)},
+	)
+	if got := countAITurnsSinceReset(msgsWithOp, pgtype.Timestamptz{}); got != 1 {
+		t.Fatalf("expected counter reset after operator reply, got %d", got)
+	}
+
+	// context_cleared_at watermark ignores earlier assistant turns.
+	if got := countAITurnsSinceReset(msgs, ts(3)); got != 1 {
+		t.Fatalf("expected 1 AI turn after context_cleared_at=t+3m, got %d", got)
+	}
+
+	// System context_cleared / resolved events also reset counter.
+	msgsWithSysReset := append(msgs,
+		sqlc.Message{Role: "system", Metadata: []byte(`{"event":"resolved"}`), CreatedAt: ts(6)},
+		sqlc.Message{Role: "assistant", CreatedAt: ts(7)},
+	)
+	if got := countAITurnsSinceReset(msgsWithSysReset, pgtype.Timestamptz{}); got != 1 {
+		t.Fatalf("expected counter reset after system resolved event, got %d", got)
+	}
+}
+
+func TestOrchestrator_EscalateBeforeModelMaxTurnsCheck(t *testing.T) {
+	wsID, convID, visitorID := uuid.New(), uuid.New(), uuid.New()
+	t0 := time.Now().Add(-10 * time.Minute).UTC()
+	convSvc := &fakeConvStore{
+		conv: sqlc.Conversation{
+			Status:           string(conversation.StatusAIHandling),
+			ContextClearedAt: pgtype.Timestamptz{Time: t0, Valid: true},
+		},
+		msgs: []sqlc.Message{
+			{Role: "assistant", CreatedAt: pgtype.Timestamptz{Time: t0.Add(-2 * time.Minute), Valid: true}},
+			{Role: "assistant", CreatedAt: pgtype.Timestamptz{Time: t0.Add(1 * time.Minute), Valid: true}},
+			{Role: "assistant", CreatedAt: pgtype.Timestamptz{Time: t0.Add(2 * time.Minute), Valid: true}},
+		},
+	}
+	handoffSvc := &fakeHandoffEscalator{}
+	engine := &fakeStreamEngine{}
+	orch := New(Dependencies{
+		ConvSvc:    convSvc,
+		HandoffSvc: handoffSvc,
+		Engine:     engine,
+	})
+
+	activeProfile := &opspro.AgentProfile{
+		Slug:                  "vip-concierge",
+		MaxTurnsBeforeHandoff: 2,
+		SkillSlugs:            []string{"return-refund", "invoice"},
+	}
+	// Verify countAITurnsSinceReset sees 2 turns post-context_cleared_at >= MaxTurnsBeforeHandoff (2).
+	if turns := countAITurnsSinceReset(convSvc.msgs, convSvc.conv.ContextClearedAt); turns != 2 {
+		t.Fatalf("expected 2 post-watermark turns, got %d", turns)
+	}
+
+	var events []assistant.AGUIEvent
+	res, err := orch.escalateBeforeModel(
+		t.Context(),
+		Request{
+			WorkspaceID:     wsID,
+			ConversationID:  convID,
+			VisitorID:       visitorID,
+			BuyerExternalID: "buyer-vip",
+			Content:         "为什么还没处理",
+		},
+		Result{RunID: "run-max"},
+		"run-max",
+		convID.String(),
+		"agent_profile_max_turns_exceeded",
+		"next",
+		[]string{"agent_profile_max_turns_guardrail"},
+		map[string]any{
+			"agent_profile_slug":       activeProfile.Slug,
+			"max_turns_before_handoff": activeProfile.MaxTurnsBeforeHandoff,
+		},
+		func(evt assistant.AGUIEvent) {
+			events = append(events, evt)
+		},
+	)
+	if err != nil {
+		t.Fatalf("escalateBeforeModel error: %v", err)
+	}
+	if !res.HandoffCreated || res.HandoffReason != "agent_profile_max_turns_exceeded" {
+		t.Fatalf("unexpected escalation result: %+v", res)
+	}
+	if handoffSvc.calls != 1 || engine.calls != 0 || len(events) != 2 {
+		t.Fatalf("expected 1 handoff, 0 engine calls, 2 events; got h=%d e=%d ev=%d", handoffSvc.calls, engine.calls, len(events))
 	}
 }

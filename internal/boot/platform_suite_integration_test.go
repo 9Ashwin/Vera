@@ -167,7 +167,6 @@ func TestPlatformSuiteEndToEndIntegration(t *testing.T) {
 		SystemPrompt:           origDTO.SystemPrompt + "\nStrict check enabled.",
 		PrimaryModel:           origDTO.PrimaryModel,
 		VisionModel:            origDTO.VisionModel,
-		EmbeddingModel:         origDTO.EmbeddingModel,
 		LLMBaseURL:             origDTO.LLMBaseURL,
 		WidgetEnabled:          origDTO.WidgetEnabled,
 		WidgetPosition:         origDTO.WidgetPosition,
@@ -199,7 +198,6 @@ func TestPlatformSuiteEndToEndIntegration(t *testing.T) {
 		SystemPrompt:       updatedDTO.SystemPrompt,
 		PrimaryModel:       origDTO.PrimaryModel,
 		VisionModel:        origDTO.VisionModel,
-		EmbeddingModel:     origDTO.EmbeddingModel,
 		LLMBaseURL:         origDTO.LLMBaseURL,
 		WidgetEnabled:      origDTO.WidgetEnabled,
 		WidgetPosition:     origDTO.WidgetPosition,
@@ -350,6 +348,31 @@ func TestPlatformSuiteEndToEndIntegration(t *testing.T) {
 	}
 	if llmCalls.Load() != callsAfterCold+1 {
 		t.Fatalf("expected cache miss after kb_generation bump (1 LLM call), got delta=%d", llmCalls.Load()-callsAfterCold)
+	}
+
+	// Verify expired semantic_cache_entries row is purged while active row stays intact.
+	expiredHash := "expired-cache-hash-" + uuid.NewString()[:8]
+	freshHash := "fresh-cache-hash-" + uuid.NewString()[:8]
+	_, err = app.Pool.Exec(t.Context(), `
+		INSERT INTO semantic_cache_entries (
+			workspace_id, profile_slug, kb_generation, query_hash, query_text,
+			response_text, citations, expires_at
+		) VALUES
+			($1, 'cache-test-profile', $2, $3, 'q-expired', 'expired', '[]'::jsonb, NOW() - INTERVAL '10 minutes'),
+			($1, 'cache-test-profile', $2, $4, 'q-fresh', 'fresh', '[]'::jsonb, NOW() + INTERVAL '2 hours')
+	`, wsPG, updatedDTO.KBGeneration, expiredHash, freshHash)
+	if err != nil {
+		t.Fatalf("insert test semantic cache rows: %v", err)
+	}
+	deletedCache, err := app.Queries.DeleteExpiredSemanticCache(t.Context())
+	if err != nil || deletedCache < 1 {
+		t.Fatalf("expected DeleteExpiredSemanticCache >= 1, got %d err=%v", deletedCache, err)
+	}
+	var expiredRemaining, freshRemaining int
+	_ = app.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM semantic_cache_entries WHERE workspace_id = $1 AND query_hash = $2`, wsPG, expiredHash).Scan(&expiredRemaining)
+	_ = app.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM semantic_cache_entries WHERE workspace_id = $1 AND query_hash = $2`, wsPG, freshHash).Scan(&freshRemaining)
+	if expiredRemaining != 0 || freshRemaining != 1 {
+		t.Fatalf("expected expired=0 fresh=1 after DeleteExpiredSemanticCache, got expired=%d fresh=%d", expiredRemaining, freshRemaining)
 	}
 
 	// --- 4. CSAT Lifecycle Persistence & Metrics Cost/Cache/CSAT Summary ---

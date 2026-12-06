@@ -48,13 +48,14 @@ func TestAgentProfiles_CRUD_ToolWhitelistAndHandoffTrigger(t *testing.T) {
 		t.Fatalf("expected 400 rejecting unsupported tool run_shell, got %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 4. Create a custom VIP profile with custom handoff trigger & read-only tools
+	// 4. Create a custom VIP profile with custom handoff trigger, skill_slugs & read-only tools
 	goodBody, _ := json.Marshal(map[string]any{
 		"slug":                     "vip-concierge",
 		"name":                     "VIP Specialist",
 		"skill_group_slug":         "vip",
 		"system_prompt":            "Handle VIP orders carefully.",
 		"allowed_tools":            []string{"query_order", "query_shipping", "escalate_to_human"},
+		"skill_slugs":              []string{"Return-Refund", "invoice"},
 		"handoff_triggers":         []string{"vip-escalation-code-999"},
 		"max_turns_before_handoff": 6,
 	})
@@ -64,6 +65,9 @@ func TestAgentProfiles_CRUD_ToolWhitelistAndHandoffTrigger(t *testing.T) {
 	app.Handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("upsert agent profile failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"return-refund"`) {
+		t.Fatalf("expected normalized skill_slugs in profile response, got %s", rec.Body.String())
 	}
 
 	// 5. Upsert an editable Workspace SOP Skill

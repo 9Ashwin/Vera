@@ -131,7 +131,7 @@ func (e *Engine) GenerateAssist(ctx context.Context, in AssistInput) AssistSugge
 					inTokens = int(usage.PromptTokenCount)
 					outTokens = int(usage.CandidatesTokenCount)
 				}
-				raw := cleanJSONFence(resText)
+				raw := adkruntime.ExtractJSONObject(resText)
 				if raw != "" {
 					var parsed struct {
 						Summary            string                    `json:"summary"`
@@ -244,23 +244,4 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
-}
-
-func cleanJSONFence(raw string) string {
-	s := strings.TrimSpace(raw)
-	if strings.HasPrefix(s, "```") {
-		if idx := strings.IndexByte(s, '\n'); idx >= 0 {
-			s = s[idx+1:]
-		}
-		if end := strings.LastIndex(s, "```"); end >= 0 {
-			s = s[:end]
-		}
-	}
-	s = strings.TrimSpace(s)
-	start := strings.IndexByte(s, '{')
-	end := strings.LastIndexByte(s, '}')
-	if start >= 0 && end > start {
-		return s[start : end+1]
-	}
-	return s
 }

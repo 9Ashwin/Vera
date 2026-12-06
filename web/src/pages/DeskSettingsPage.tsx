@@ -142,7 +142,6 @@ export function DeskSettingsPage() {
         system_prompt: settings.system_prompt,
         primary_model: settings.primary_model,
         vision_model: settings.vision_model,
-        embedding_model: settings.embedding_model,
         llm_base_url: settings.llm_base_url,
         llm_api_key: apiKeyInput.trim() || undefined,
         widget_enabled: settings.widget_enabled,

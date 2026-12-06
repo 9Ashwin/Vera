@@ -18,6 +18,8 @@ type preparedExecutionInputs struct {
 	contextBlocks []string
 	skillSrc      skill.Source
 	wsAPITools    []tool.Tool
+	mcpToolsets   []tool.Toolset
+	cleanup       func()
 }
 
 // collectContextBlocksParallel evaluates all non-nil ContextProviders concurrently while
@@ -75,6 +77,9 @@ func (e *Engine) buildTurnSkillSource(input RunInput) skill.Source {
 	if e.skillSourceFactory != nil && input.WorkspaceID != uuid.Nil {
 		skillSrc = e.skillSourceFactory(input.WorkspaceID)
 	}
+	if len(input.SkillSlugs) > 0 && skillSrc != nil {
+		skillSrc = adkruntime.NewFilteredSkillSource(skillSrc, input.SkillSlugs)
+	}
 	mergedSkillOverrides := e.replaySkillOverrides
 	if len(input.SkillOverrides) > 0 {
 		mergedSkillOverrides = input.SkillOverrides
@@ -108,10 +113,12 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 		contextBlocks []string
 		ctxProvErr    error
 		wsAPITools    []tool.Tool
+		mcpToolsets   []tool.Toolset
+		mcpCleanup    func()
 		wg            sync.WaitGroup
 	)
 
-	wg.Add(2)
+	wg.Add(3)
 	go func() {
 		defer wg.Done()
 		contextBlocks, ctxProvErr = collectContextBlocksParallel(prepCtx, allCtxProvs, input.UserMessage)
@@ -128,9 +135,25 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 			wsAPITools = loadedTools
 		}
 	}()
+	go func() {
+		defer wg.Done()
+		if e.mcpToolsetsProvider != nil && input.WorkspaceID != uuid.Nil {
+			loadedSets, cleanupFn, mErr := e.mcpToolsetsProvider(prepCtx, input.WorkspaceID)
+			if mErr != nil {
+				slog.WarnContext(prepCtx, "load external mcp toolsets failed",
+					"workspace_id", input.WorkspaceID.String(), "error", mErr)
+				return
+			}
+			mcpToolsets = loadedSets
+			mcpCleanup = cleanupFn
+		}
+	}()
 	wg.Wait()
 
 	if ctxProvErr != nil {
+		if mcpCleanup != nil {
+			mcpCleanup()
+		}
 		telemetry.FinishChildObservation(prepSpan, "", ctxProvErr)
 		return preparedExecutionInputs{}, ctxProvErr
 	}
@@ -143,12 +166,14 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 		contextBlocks = append(contextBlocks, "[Candidate Official Knowledge Base Context]\n"+extraKB)
 	}
 
-	telemetry.FinishChildObservation(prepSpan, fmt.Sprintf("ctx_blocks=%d ws_tools=%d",
-		len(contextBlocks), len(wsAPITools)), nil)
+	telemetry.FinishChildObservation(prepSpan, fmt.Sprintf("ctx_blocks=%d ws_tools=%d mcp_sets=%d",
+		len(contextBlocks), len(wsAPITools), len(mcpToolsets)), nil)
 
 	return preparedExecutionInputs{
 		contextBlocks: contextBlocks,
 		skillSrc:      skillSrc,
 		wsAPITools:    wsAPITools,
+		mcpToolsets:   mcpToolsets,
+		cleanup:       mcpCleanup,
 	}, nil
 }

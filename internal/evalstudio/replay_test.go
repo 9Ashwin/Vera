@@ -93,7 +93,7 @@ func TestSafeMockReplay_InterceptsWriteToolsWithoutSideEffects(t *testing.T) {
 		{Role: "assistant", Content: "Old unhelpful reply."},
 	}
 
-	resp, err := svc.replayOverMessages(context.Background(), wsID, uuid.New(), "buyer-sim", nil, nil, msgs, ReplayRequest{
+	resp, err := svc.replayOverMessages(context.Background(), wsID, uuid.New(), "buyer-sim", nil, nil, nil, msgs, ReplayRequest{
 		ConversationID:  convID,
 		CandidatePrompt: "Always check order first and create refund cleanly.",
 	})
@@ -188,7 +188,7 @@ func TestCloneForReplay_PreservesProvidersAndOmitsApprovalGate(t *testing.T) {
 		{Role: "assistant", Content: "Old reply."},
 	}
 
-	resp, err := svc.replayOverMessages(context.Background(), uuid.New(), uuid.New(), "buyer-clone", nil, nil, msgs, ReplayRequest{
+	resp, err := svc.replayOverMessages(context.Background(), uuid.New(), uuid.New(), "buyer-clone", nil, nil, nil, msgs, ReplayRequest{
 		ConversationID:  uuid.New(),
 		CandidatePrompt: "Simulate write tools safely.",
 	})
@@ -258,7 +258,7 @@ func TestSafeMockReplay_FaultInjectionModes(t *testing.T) {
 		{Role: "visitor", Content: "Please refund ORD-SIM-100"},
 		{Role: "assistant", Content: "Old"},
 	}
-	resp, err := svc.replayOverMessages(context.Background(), uuid.New(), uuid.New(), "buyer-sim", nil, nil, msgs, ReplayRequest{
+	resp, err := svc.replayOverMessages(context.Background(), uuid.New(), uuid.New(), "buyer-sim", nil, nil, nil, msgs, ReplayRequest{
 		ConversationID: uuid.New(),
 		FaultInjection: "tool_timeout_uncertain",
 	})

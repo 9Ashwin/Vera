@@ -64,6 +64,7 @@
     }
   },
   "handoff": {
-    "profile_trigger_next_step": "访客消息命中智能体定义的自动转人工触发词，请坐席结合核验上下文优先介入处理。"
+    "profile_trigger_next_step": "访客消息命中智能体定义的自动转人工触发词，请坐席结合核验上下文优先介入处理。",
+    "max_turns_next_step": "当前会话 AI 对话轮次已达该智能体上限，已自动转接人工坐席介入跟进。"
   }
 }

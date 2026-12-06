@@ -14,8 +14,8 @@ func TestCatalogParity(t *testing.T) {
 		if c.AgentProfile.DefaultConcierge.Name == "" || c.AgentProfile.AfterSales.Name == "" || c.AgentProfile.VIPConcierge.Name == "" {
 			t.Fatalf("locale %s missing agent_profile templates", loc)
 		}
-		if c.Handoff.ProfileTriggerNextStep == "" {
-			t.Fatalf("locale %s missing handoff.profile_trigger_next_step", loc)
+		if c.Handoff.ProfileTriggerNextStep == "" || c.Handoff.MaxTurnsNextStep == "" {
+			t.Fatalf("locale %s missing handoff next step templates", loc)
 		}
 	}
 	if LocaleForWorkspace("global-flagship") != LocaleEN {

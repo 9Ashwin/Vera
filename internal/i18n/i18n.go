@@ -61,6 +61,7 @@ type Catalog struct {
 	} `json:"agent_profile"`
 	Handoff struct {
 		ProfileTriggerNextStep string `json:"profile_trigger_next_step"`
+		MaxTurnsNextStep       string `json:"max_turns_next_step"`
 	} `json:"handoff"`
 }
 

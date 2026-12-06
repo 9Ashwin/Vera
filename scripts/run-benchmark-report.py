@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""Reproducible Real-LLM Eval Studio Benchmark & Memory Ablation Runner for Vera v2.1+.
+"""Reproducible Real-LLM Eval Studio Benchmark Runner for Vera v2.2+.
 
 Executes strictly against a running Vera API instance backed by real LLM credentials:
   1. Records active non-secret model runtime configuration (/api/v1/desk/models/catalog, /settings)
   2. default (ZH) workspace:
-     - 34-case `电商全链路回归评测集` A/B comparison: memory_mode="off" vs "on"
-     - 3-scenario VitaBench-2.0 counterfactual Memory Ablation (/api/v1/desk/evals/memory-ablation)
-     - 16-case `Meituan SOP-Maze 客服流程与风控质检集 (16)` (memory_mode="on")
+     - 34-case `电商全链路回归评测集`
+     - 16-case `Meituan SOP-Maze 客服流程与风控质检集 (16)`
   3. global-flagship (EN) workspace:
-     - 20-case `Global E-Commerce After-Sales Suite` (memory_mode="on")
-     - 15-case `Sierra tau-bench Retail Policy & Tool-State Suite (15)` (memory_mode="on")
+     - 20-case `Global E-Commerce After-Sales Suite`
+     - 15-case `Sierra tau-bench Retail Policy & Tool-State Suite (15)`
 
-Outputs structured JSON with per-suite KPIs, A/B deltas, counterfactual verdicts,
-and failure breakdowns. Zero API keys or secrets are ever read or emitted.
+Outputs structured JSON with per-suite KPIs and failure breakdowns.
+Zero API keys or secrets are ever read or emitted.
 """
 
 from __future__ import annotations
@@ -87,12 +86,11 @@ def run_suite(
     token: str,
     dataset: dict[str, Any],
     candidate_name: str,
-    memory_mode: str,
     timeout: int,
 ) -> dict[str, Any]:
     ds_id = dataset["id"]
     ds_name = dataset["name"]
-    log(f"-> Running [{ds_name}] candidate={candidate_name} memory_mode={memory_mode} ...")
+    log(f"-> Running [{ds_name}] candidate={candidate_name} ...")
     t0 = time.monotonic()
     detail = req_json(
         api_url,
@@ -101,7 +99,6 @@ def run_suite(
         {
             "dataset_id": ds_id,
             "candidate_name": candidate_name,
-            "memory_mode": memory_mode,
             "judge_enabled": True,
             "trials": 1,
         },
@@ -127,7 +124,6 @@ def run_suite(
     return {
         "dataset_id": ds_id,
         "dataset_name": ds_name,
-        "memory_mode": memory_mode,
         "elapsed_seconds": elapsed_s,
         "pass_rate_pct": pass_rate,
         "run": run,
@@ -150,9 +146,9 @@ def extract_safe_model_info(api_url: str, token: str) -> dict[str, Any]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run Vera real-LLM Eval Studio benchmark & memory ablation")
+    parser = argparse.ArgumentParser(description="Run Vera real-LLM Eval Studio flagship benchmark")
     parser.add_argument("--api-url", default=os.environ.get("VERA_API_URL", "http://127.0.0.1:8088"), help="Vera API base URL")
-    parser.add_argument("--out", default=".local/benchmark-v2.1.json", help="Output JSON report path")
+    parser.add_argument("--out", default=".local/benchmark-v2.2.json", help="Output JSON report path")
     parser.add_argument("--timeout", type=int, default=900, help="Per-suite HTTP timeout in seconds")
     args = parser.parse_args()
 
@@ -193,51 +189,13 @@ def main() -> int:
     ds_en_aftersales = find_dataset(en_datasets, "Global E-Commerce After-Sales Suite")
     ds_en_taubench = find_dataset(en_datasets, "Sierra tau-bench Retail Policy & Tool-State Suite (15)")
 
-    # 1. ZH 34-case A/B memory ablation: off vs on
-    run_zh_off = run_suite(api_url, zh_tok, ds_zh_aftersales, "v2.1-memory-off", "off", args.timeout)
-    run_zh_on = run_suite(api_url, zh_tok, ds_zh_aftersales, "v2.1-memory-on", "on", args.timeout)
+    # 1. ZH flagship suites
+    run_zh_aftersales = run_suite(api_url, zh_tok, ds_zh_aftersales, "v2.2-zh-aftersales", args.timeout)
+    run_zh_sop = run_suite(api_url, zh_tok, ds_zh_sop, "v2.2-sop-maze", args.timeout)
 
-    run_a_id = run_zh_off["run"]["id"]
-    run_b_id = run_zh_on["run"]["id"]
-    log(f"-> Comparing memory_mode off ({run_a_id}) vs on ({run_b_id}) ...")
-    ab_compare = req_json(
-        api_url,
-        "GET",
-        f"/api/v1/desk/evals/compare?run_a={run_a_id}&run_b={run_b_id}",
-        token=zh_tok,
-        timeout=args.timeout,
-    )
-    log(
-        f"   Compare delta: avg_score={ab_compare.get('avg_score_delta'):+.2f} "
-        f"pass_rate={ab_compare.get('pass_rate_delta'):+.2f} "
-        f"improved={ab_compare.get('improved_count')} "
-        f"regressed={ab_compare.get('regressed_count')} "
-        f"unchanged={ab_compare.get('unchanged_count')}"
-    )
-
-    # 2. VitaBench-2.0 3-scenario counterfactual memory ablation
-    log("-> Running 3-scenario counterfactual memory ablation ...")
-    ablation = req_json(
-        api_url,
-        "POST",
-        "/api/v1/desk/evals/memory-ablation",
-        {},
-        token=zh_tok,
-        timeout=args.timeout,
-    )
-    log(
-        f"   Ablation: null={float(ablation.get('null_pass_rate') or 0) * 100:.1f}% "
-        f"memory={float(ablation.get('memory_pass_rate') or 0) * 100:.1f}% "
-        f"delta={float(ablation.get('pass_rate_delta') or 0) * 100:+.1f}% "
-        f"override_safe={ablation.get('override_safe')} "
-        f"reuse_gain={ablation.get('reuse_gain')} "
-        f"isolation_safe={ablation.get('isolation_safe')}"
-    )
-
-    # 3. Remaining flagship ZH & EN suites (memory_mode="on")
-    run_zh_sop = run_suite(api_url, zh_tok, ds_zh_sop, "v2.1-sop-maze", "on", args.timeout)
-    run_en_aftersales = run_suite(api_url, en_tok, ds_en_aftersales, "v2.1-en-aftersales", "on", args.timeout)
-    run_en_taubench = run_suite(api_url, en_tok, ds_en_taubench, "v2.1-taubench-retail", "on", args.timeout)
+    # 2. EN flagship suites
+    run_en_aftersales = run_suite(api_url, en_tok, ds_en_aftersales, "v2.2-en-aftersales", args.timeout)
+    run_en_taubench = run_suite(api_url, en_tok, ds_en_taubench, "v2.2-taubench-retail", args.timeout)
 
     report = {
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -246,24 +204,11 @@ def main() -> int:
         "otlp_target": zh_ds_res.get("otlp_target"),
         "model_runtime": model_info,
         "suites": {
-            "ecommerce_aftersales_zh_memory_off": run_zh_off,
-            "ecommerce_aftersales_zh_memory_on": run_zh_on,
+            "ecommerce_aftersales_zh": run_zh_aftersales,
             "opensource_meituan_sop_maze_zh": run_zh_sop,
             "ecommerce_aftersales_en": run_en_aftersales,
             "opensource_taubench_retail_en": run_en_taubench,
         },
-        "memory_ab_compare": {
-            "avg_score_delta": ab_compare.get("avg_score_delta"),
-            "pass_rate_delta": ab_compare.get("pass_rate_delta"),
-            "improved_count": ab_compare.get("improved_count"),
-            "regressed_count": ab_compare.get("regressed_count"),
-            "unchanged_count": ab_compare.get("unchanged_count"),
-            "ab_stats": ab_compare.get("ab_stats"),
-            "wow_metrics_a": ab_compare.get("wow_metrics_a"),
-            "wow_metrics_b": ab_compare.get("wow_metrics_b"),
-            "changed_cases": [c for c in (ab_compare.get("cases") or []) if c.get("status") != "unchanged"],
-        },
-        "memory_counterfactual_ablation": ablation,
     }
 
     out_path = Path(args.out)

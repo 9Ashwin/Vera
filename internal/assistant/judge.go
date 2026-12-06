@@ -113,7 +113,7 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 		return JudgeRubric{}, false
 	}
 
-	raw := cleanJSONFence(resText)
+	raw := adkruntime.ExtractJSONObject(resText)
 	if raw == "" {
 		return JudgeRubric{}, false
 	}
@@ -198,7 +198,7 @@ func (e *Engine) JudgeBinaryRubric(ctx context.Context, in JudgeInput, checks []
 			telemetry.FinishChildObservation(span, "", runErr)
 			continue
 		}
-		raw := cleanJSONFence(resText)
+		raw := adkruntime.ExtractJSONObject(resText)
 		if raw == "" {
 			telemetry.FinishChildObservation(span, "", nil)
 			continue

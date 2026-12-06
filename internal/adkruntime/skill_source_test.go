@@ -2,9 +2,11 @@ package adkruntime
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	rootskills "github.com/9Ashwin/vera/skills"
+	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 )
 
 func TestOverlaySkillSource_PrecedencePassThroughAndSecurity(t *testing.T) {
@@ -72,5 +74,48 @@ description: Patched SOP requiring order check before refund.
 
 	if _, err := overlay.LoadResource(ctx, "return-refund", "scripts/evil.sh"); err == nil {
 		t.Fatalf("expected executable script resource to be rejected")
+	}
+}
+
+func TestFilteredSkillSource(t *testing.T) {
+	ctx := context.Background()
+	base := NewMergedSkillSource(MergedSkillSourceConfig{
+		EmbeddedFS: rootskills.FS,
+	})
+
+	// Empty list passes base through untouched.
+	unfiltered := NewFilteredSkillSource(base, nil)
+	if unfiltered != base {
+		t.Fatalf("expected empty allowlist to return base unchanged")
+	}
+
+	filtered := NewFilteredSkillSource(base, []string{" Return-Refund ", "invoice", "../evil"})
+	fms, err := filtered.ListFrontmatters(ctx)
+	if err != nil {
+		t.Fatalf("ListFrontmatters failed: %v", err)
+	}
+	if len(fms) != 2 {
+		t.Fatalf("expected 2 allowlisted skills, got %d (%+v)", len(fms), fms)
+	}
+	for _, fm := range fms {
+		if fm.Name == "shipping-issue" {
+			t.Fatalf("unexpected non-allowlisted skill shipping-issue in ListFrontmatters")
+		}
+	}
+
+	if _, err := filtered.LoadInstructions(ctx, "return-refund"); err != nil {
+		t.Fatalf("expected allowlisted return-refund instructions, got %v", err)
+	}
+	if _, err := filtered.LoadInstructions(ctx, "shipping-issue"); !errors.Is(err, skill.ErrSkillNotFound) {
+		t.Fatalf("expected ErrSkillNotFound for disallowed shipping-issue, got %v", err)
+	}
+	if _, err := filtered.LoadFrontmatter(ctx, "shipping-issue"); !errors.Is(err, skill.ErrSkillNotFound) {
+		t.Fatalf("expected ErrSkillNotFound on LoadFrontmatter for disallowed skill, got %v", err)
+	}
+	if _, err := filtered.ListResources(ctx, "shipping-issue", ""); !errors.Is(err, skill.ErrSkillNotFound) {
+		t.Fatalf("expected ErrSkillNotFound on ListResources for disallowed skill, got %v", err)
+	}
+	if _, err := filtered.LoadResource(ctx, "shipping-issue", "policy.md"); !errors.Is(err, skill.ErrSkillNotFound) {
+		t.Fatalf("expected ErrSkillNotFound on LoadResource for disallowed skill, got %v", err)
 	}
 }

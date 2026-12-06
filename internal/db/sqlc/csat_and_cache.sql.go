@@ -13,6 +13,19 @@ import (
 	"github.com/pgvector/pgvector-go"
 )
 
+const deleteExpiredSemanticCache = `-- name: DeleteExpiredSemanticCache :execrows
+DELETE FROM semantic_cache_entries
+WHERE expires_at <= NOW()
+`
+
+func (q *Queries) DeleteExpiredSemanticCache(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSemanticCache)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getCSATSurveyByConversation = `-- name: GetCSATSurveyByConversation :one
 SELECT id, workspace_id, conversation_id, visitor_id, status, score, comment, invited_at, submitted_at
 FROM csat_surveys

@@ -568,19 +568,9 @@ func TestFileLineBudgets(t *testing.T) {
 		defaultMaxWebLines = 800
 	)
 
-	// Ratchet-only legacy Go files (no new exemptions allowed; shrink-only).
-	legacyGoLineBudgets := map[string]int{
-		"internal/adkruntime/guardrail_plugin.go": 780,
-		"internal/adkruntime/session_service.go":  957,
-		"internal/assistant/engine.go":            1119,
-		"internal/auth/service.go":                818,
-		"internal/boot/boot.go":                   887,
-		"internal/channel/feishu.go":              1112,
-		"internal/channel/im_manager.go":          964,
-		"internal/evalstudio/rsi.go":              938,
-	}
-
-	// All Web TS/TSX files are strictly bounded by defaultMaxWebLines (800 lines).
+	// All Go & Web source files are strictly bounded by defaultMaxGoLines (750 lines)
+	// and defaultMaxWebLines (800 lines).
+	legacyGoLineBudgets := map[string]int{}
 	legacyWebLineBudgets := map[string]int{}
 
 	root := repoRoot(t)

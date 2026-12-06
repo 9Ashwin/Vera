@@ -79,7 +79,6 @@ type UpdateInput struct {
 	SystemPrompt           string                        `json:"system_prompt"`
 	PrimaryModel           string                        `json:"primary_model"`
 	VisionModel            string                        `json:"vision_model"`
-	EmbeddingModel         string                        `json:"embedding_model"`
 	LLMBaseURL             string                        `json:"llm_base_url"`
 	LLMAPIKey              string                        `json:"llm_api_key"`
 	WidgetEnabled          bool                          `json:"widget_enabled"`
@@ -117,6 +116,11 @@ func NewService(queries *sqlc.Queries, authSvc *auth.Service, cfg config.Config)
 		outboundPolicy: policy,
 		httpClient:     netguard.NewHTTPClient(policy, 10*time.Second),
 	}
+}
+
+// OutboundPolicy returns the SSRF outbound URL/IP policy configured for this deployment.
+func (s *Service) OutboundPolicy() netguard.Policy {
+	return s.outboundPolicy
 }
 
 // EnsureDefaults idempotently creates default settings and default channels for workspaceID.
@@ -368,7 +372,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 		SystemPrompt:           strings.TrimSpace(in.SystemPrompt),
 		PrimaryModel:           strings.TrimSpace(in.PrimaryModel),
 		VisionModel:            strings.TrimSpace(in.VisionModel),
-		EmbeddingModel:         strings.TrimSpace(in.EmbeddingModel),
+		EmbeddingModel:         s.cfg.LLMEmbedModel,
 		LlmBaseUrl:             strings.TrimSpace(in.LLMBaseURL),
 		LlmApiKey:              strings.TrimSpace(in.LLMAPIKey),
 		WidgetEnabled:          in.WidgetEnabled,
@@ -607,7 +611,7 @@ func (s *Service) toDTO(row sqlc.WorkspaceSetting) WorkspaceSettingsDTO {
 		SystemPrompt:           row.SystemPrompt,
 		PrimaryModel:           cmp.Or(row.PrimaryModel, s.cfg.LLMPrimaryModel),
 		VisionModel:            cmp.Or(row.VisionModel, s.cfg.LLMVisionModel),
-		EmbeddingModel:         cmp.Or(row.EmbeddingModel, s.cfg.LLMEmbedModel),
+		EmbeddingModel:         s.cfg.LLMEmbedModel,
 		LLMBaseURL:             cmp.Or(row.LlmBaseUrl, s.cfg.LLMBaseURL),
 		HasAPIKey:              row.LlmApiKey != "" || s.cfg.LLMAPIKey != "",
 		WidgetEnabled:          row.WidgetEnabled,

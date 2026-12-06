@@ -64,6 +64,7 @@
     }
   },
   "handoff": {
-    "profile_trigger_next_step": "Conversation matched an Agent Profile escalation trigger. Review verified context and take over promptly."
+    "profile_trigger_next_step": "Conversation matched an Agent Profile escalation trigger. Review verified context and take over promptly.",
+    "max_turns_next_step": "Conversation reached the Agent Profile maximum AI turn limit and has been escalated to a human specialist."
   }
 }

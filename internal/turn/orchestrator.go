@@ -3,6 +3,7 @@ package turn
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"iter"
 	"maps"
@@ -20,11 +21,13 @@ import (
 	"github.com/9Ashwin/vera/internal/settings"
 	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // ConversationStore is the narrow persistence contract required to load conversation state and append messages.
 type ConversationStore interface {
 	Get(ctx context.Context, workspaceID, convID uuid.UUID) (sqlc.Conversation, error)
+	ListMessages(ctx context.Context, workspaceID, convID uuid.UUID) ([]sqlc.Message, error)
 	AppendMessage(ctx context.Context, workspaceID, convID uuid.UUID, role, senderType, content string, metadata map[string]any) (sqlc.Message, error)
 }
 
@@ -123,11 +126,17 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 	convStatus := strings.TrimSpace(req.ConversationStatus)
 	activeADKSessionID := strings.TrimSpace(req.ActiveADKSessionID)
 	skillGroup := strings.TrimSpace(req.SkillGroupSlug)
+	var (
+		convLoaded       bool
+		contextClearedAt pgtype.Timestamptz
+	)
 	if (convStatus == "" || activeADKSessionID == "") && o.deps.ConvSvc != nil && req.ConversationID != uuid.Nil {
 		conv, err := o.deps.ConvSvc.Get(ctx, req.WorkspaceID, req.ConversationID)
 		if err != nil {
 			return Result{RunID: runID}, err
 		}
+		convLoaded = true
+		contextClearedAt = conv.ContextClearedAt
 		if convStatus == "" {
 			convStatus = conv.Status
 		}
@@ -249,7 +258,6 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 	if o.deps.HandoffSvc != nil {
 		triggerMatched, hitProfileTrigger := opspro.MatchesHandoffTrigger(activeProfile, req.Content)
 		if handoff.IsExplicitHumanRequest(req.Content) || hitProfileTrigger {
-			o.CancelActiveRun(ctx, req.ConversationID, "handoff_requested")
 			reason := "visitor_requested_human"
 			nextStep := "访客主动要求人工服务，请坐席立即接待。"
 			actions := []string{"explicit_human_request_guardrail"}
@@ -258,35 +266,36 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 				nextStep = i18n.Get(i18n.LocaleZH).Handoff.ProfileTriggerNextStep
 				actions = []string{"agent_profile_handoff_trigger"}
 			}
-			if len(req.HandoffActions) > 0 {
-				actions = req.HandoffActions
+			return o.escalateBeforeModel(ctx, req, res, runID, convIDStr, reason, nextStep, actions, nil, emit)
+		}
+		if activeProfile != nil && activeProfile.MaxTurnsBeforeHandoff > 0 && o.deps.ConvSvc != nil && req.ConversationID != uuid.Nil {
+			if !convLoaded {
+				if conv, cErr := o.deps.ConvSvc.Get(ctx, req.WorkspaceID, req.ConversationID); cErr == nil {
+					contextClearedAt = conv.ContextClearedAt
+				}
 			}
-			entities := map[string]any{"buyer_external_id": req.BuyerExternalID}
-			maps.Copy(entities, req.HandoffEntitiesExtras)
-
-			pkg, hErr := o.deps.HandoffSvc.Escalate(ctx, handoff.EscalateInput{
-				WorkspaceID:       req.WorkspaceID,
-				ConversationID:    req.ConversationID,
-				Reason:            reason,
-				Intent:            req.Content,
-				VerifiedEntities:  entities,
-				ActionsTaken:      actions,
-				SuggestedNextStep: nextStep,
-			})
-			if hErr != nil {
-				emit(assistant.NewRunErrorEvent(runID, hErr.Error()))
-				return res, hErr
+			if msgs, lErr := o.deps.ConvSvc.ListMessages(ctx, req.WorkspaceID, req.ConversationID); lErr == nil {
+				aiTurns := countAITurnsSinceReset(msgs, contextClearedAt)
+				if aiTurns >= activeProfile.MaxTurnsBeforeHandoff {
+					extra := map[string]any{
+						"ai_turns_elapsed":         aiTurns,
+						"max_turns_before_handoff": activeProfile.MaxTurnsBeforeHandoff,
+						"agent_profile_slug":       activeProfile.Slug,
+					}
+					return o.escalateBeforeModel(
+						ctx,
+						req,
+						res,
+						runID,
+						convIDStr,
+						"agent_profile_max_turns_exceeded",
+						i18n.Get(i18n.LocaleZH).Handoff.MaxTurnsNextStep,
+						[]string{"agent_profile_max_turns_guardrail"},
+						extra,
+						emit,
+					)
+				}
 			}
-			res.HandoffCreated = true
-			res.HandoffReason = pkg.Reason
-			emit(assistant.NewCustomEvent("HANDOFF_CREATED", map[string]any{
-				"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
-				"reason":              pkg.Reason,
-				"intent":              pkg.Intent,
-				"suggested_next_step": pkg.SuggestedNextStep,
-			}))
-			emit(assistant.NewRunFinishedEvent(convIDStr, runID, nil))
-			return res, nil
 		}
 	}
 
@@ -346,6 +355,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 	}
 	var allowedTools []string
 	var kbCategories []string
+	var skillSlugs []string
 	var profileSlug string
 	if activeProfile != nil {
 		if strings.TrimSpace(activeProfile.SystemPrompt) != "" {
@@ -359,6 +369,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 			allowedTools = activeProfile.AllowedTools
 		}
 		kbCategories = activeProfile.KBCategories
+		skillSlugs = activeProfile.SkillSlugs
 		profileSlug = activeProfile.Slug
 	}
 	if extra := strings.TrimSpace(req.ExtraInstructions); extra != "" {
@@ -391,6 +402,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 			Instructions:                   customInstructions,
 			AllowedTools:                   allowedTools,
 			KBCategories:                   kbCategories,
+			SkillSlugs:                     skillSlugs,
 			AgentProfileSlug:               profileSlug,
 			CoalescePendingVisitorMessages: coalescePending,
 		}) {
@@ -497,4 +509,79 @@ func acquireConvLockWithPreempt(ctx context.Context, broker *realtime.Broker, co
 		}
 	}
 	return false, nil
+}
+
+func (o *Orchestrator) escalateBeforeModel(
+	ctx context.Context,
+	req Request,
+	res Result,
+	runID, convIDStr, reason, nextStep string,
+	defaultActions []string,
+	extraEntities map[string]any,
+	emit func(assistant.AGUIEvent),
+) (Result, error) {
+	o.CancelActiveRun(ctx, req.ConversationID, "handoff_requested")
+	actions := defaultActions
+	if len(req.HandoffActions) > 0 {
+		actions = req.HandoffActions
+	}
+	entities := map[string]any{"buyer_external_id": req.BuyerExternalID}
+	maps.Copy(entities, req.HandoffEntitiesExtras)
+	maps.Copy(entities, extraEntities)
+
+	pkg, hErr := o.deps.HandoffSvc.Escalate(ctx, handoff.EscalateInput{
+		WorkspaceID:       req.WorkspaceID,
+		ConversationID:    req.ConversationID,
+		Reason:            reason,
+		Intent:            req.Content,
+		VerifiedEntities:  entities,
+		ActionsTaken:      actions,
+		SuggestedNextStep: nextStep,
+	})
+	if hErr != nil {
+		emit(assistant.NewRunErrorEvent(runID, hErr.Error()))
+		return res, hErr
+	}
+	res.HandoffCreated = true
+	res.HandoffReason = pkg.Reason
+	emit(assistant.NewCustomEvent("HANDOFF_CREATED", map[string]any{
+		"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
+		"reason":              pkg.Reason,
+		"intent":              pkg.Intent,
+		"suggested_next_step": pkg.SuggestedNextStep,
+	}))
+	emit(assistant.NewRunFinishedEvent(convIDStr, runID, nil))
+	return res, nil
+}
+
+func countAITurnsSinceReset(msgs []sqlc.Message, contextClearedAt pgtype.Timestamptz) int {
+	turns := 0
+	for _, m := range msgs {
+		if contextClearedAt.Valid && m.CreatedAt.Valid && !m.CreatedAt.Time.After(contextClearedAt.Time) {
+			continue
+		}
+		switch m.Role {
+		case "operator":
+			turns = 0
+		case "system":
+			if isTurnResetSystemEvent(m.Metadata) {
+				turns = 0
+			}
+		case "assistant":
+			turns++
+		}
+	}
+	return turns
+}
+
+func isTurnResetSystemEvent(rawMeta []byte) bool {
+	if len(rawMeta) == 0 {
+		return false
+	}
+	var meta map[string]any
+	if json.Unmarshal(rawMeta, &meta) != nil {
+		return false
+	}
+	ev, _ := meta["event"].(string)
+	return ev == "context_cleared" || ev == "resolved"
 }
