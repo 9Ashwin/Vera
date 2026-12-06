@@ -21,11 +21,11 @@
   </p>
 </div>
 
-<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera 2.0 — 69s 1080p Product Walkthrough" width="100%" /></a></p>
+<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera — 88s 1080p Product Walkthrough" width="100%" /></a></p>
 
 <p align="center">
-  <sub>▲ <strong>69s Live Full-Stack Walkthrough (1080p with audio)</strong>: Vera 2.0 ADK-Go v2 native runtime · Live order &amp; logistics tool verification · Two-tier refund guardrails · Human handoff &amp; internal-note isolation · ADK Runtime &amp; Channels Control Plane<br/>
-  ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>Docs HD Player</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.0.0/vera-promo-v2.mp4"><strong>Download 1080p MP4</strong></a></sub>
+  <sub>▲ <strong>88s Real-Storefront Walkthrough (1080p with audio)</strong>: Split-parcel tracking · One-tap e-invoice confirmation · High-value refund interception &amp; human approval · Zero-context-loss agent desk with 60s audited PII unmasking · Plain-language SOP &amp; pre-launch QA<br/>
+  ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>Docs HD Player</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.1.0/vera-promo.mp4"><strong>Download 1080p MP4</strong></a></sub>
 </p>
 
 > **Why "Vera"?** — From Latin ***vera*** (*true, verified, faithful*). In customer support, sounding fluent is not enough: every answer must stay grounded in **verified store policies and real-time order state**, and every monetary action must pass through a **deterministic approval &amp; idempotency ledger** with seamless human handoff when judgment is required.

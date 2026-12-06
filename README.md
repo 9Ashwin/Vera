@@ -21,11 +21,11 @@
   </p>
 </div>
 
-<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera 2.0 — 69s 1080p Product Walkthrough" width="100%" /></a></p>
+<p align="center"><a href="https://9ashwin.github.io/Vera/#promo-video"><img src="./docs-site/public/media/vera-promo-poster.jpg" alt="Vera — 88s 1080p Product Walkthrough" width="100%" /></a></p>
 
 <p align="center">
-  <sub>▲ <strong>69 秒全链路实录演示（1080p 有声）</strong>：Vera 2.0 ADK-Go v2 原生运行时 · 实时订单与物流工具溯源 · 两级退款确认护栏 · 人工接管与内部备注隔离 · ADK 运行时与渠道出站控制台<br/>
-  ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>文档站高清播放 (Docs HD Player)</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.0.0/vera-promo-v2.mp4"><strong>下载 1080p MP4 (Download 1080p MP4)</strong></a></sub>
+  <sub>▲ <strong>88 秒产品实拍演示（1080p 有声）</strong>：拆单双包裹实时追踪 · 电子普票自助确认 · 大额退款拦截与人工审批放行 · 坐席零断层接管与 60s 脱敏审计 · 运营自配服务流程与上线前质检<br/>
+  ▶ <a href="https://9ashwin.github.io/Vera/#promo-video"><strong>文档站高清播放 (Docs HD Player)</strong></a> · ⬇ <a href="https://github.com/9Ashwin/Vera/releases/download/v2.1.0/vera-promo.mp4"><strong>下载 1080p MP4 (Download 1080p MP4)</strong></a></sub>
 </p>
 
 > 为什么叫 Vera？ — 源自拉丁语 *vera*，意为「真实、经核验、可信赖」。在交易型客服场景中，回复“说得通顺”远远不够：每一条答复都必须建立在经核验的官方政策与实时订单事实之上，每一笔退款/退货等资金写操作都必须经过确定性两级审批与幂等账本约束，复杂异常则无缝移交人工坐席处理。

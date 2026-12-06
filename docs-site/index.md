@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Vera
   text: 开源的 AI 智能客服与售后工作台框架
-  tagline: Vera 2.0 基于 ADK-Go v2 原生运行时、PostgreSQL (ParadeDB / pgvector)、Redis 与 React 19，把混合 RAG 知识库、订单核验、两级退款审批、全渠道可靠触达与人工协同整合在同一套开放画布工作台中
+  tagline: Vera 基于 ADK-Go v2 原生运行时、PostgreSQL (ParadeDB / pgvector)、Redis 与 React 19，把混合 RAG 知识库、订单核验、两级退款审批、全渠道可靠触达与人工协同整合在同一套开放画布工作台中
   actions:
     - theme: brand
       text: 5 分钟快速开始
@@ -33,15 +33,15 @@ features:
 
 <script setup>
 import { withBase } from 'vitepress'
-const videoSrc = 'https://github.com/9Ashwin/Vera/releases/download/v2.0.0/vera-promo-v2.mp4'
+const videoSrc = 'https://github.com/9Ashwin/Vera/releases/download/v2.1.0/vera-promo.mp4'
 const posterSrc = withBase('/media/vera-promo-poster.jpg')
 </script>
 
 <div id="promo-video" class="vera-video-showcase">
   <div class="vera-video-head">
-    <span class="vera-video-badge">VERA 2.0 · 1080P LIVE DEMO</span>
-    <h2>69 秒实录：Vera 2.0 ADK 原生运行时与全链路售后演示</h2>
-    <p>涵盖真实订单与顺丰物流工具核验、政策溯源与两级退款确认护栏、三栏坐席一键接管与内部备注隔离、/desk/runtime 多模型熔断与渠道出站死信重试，以及在线 SOP 与 22 项评测门禁。</p>
+    <span class="vera-video-badge">VERA · 1080P PRODUCT WALKTHROUGH</span>
+    <h2>88 秒实拍：看 Vera 如何把电商售后直接办妥</h2>
+    <p>从商店自助查询多包裹拆单物流与一键开具电子普票，到大额退款自动拦截转人工审批、坐席一屏零断层接管与 60 秒隐私脱敏审计，再到运营自主调整售后流程与上线前模拟质检，完整呈现真实售后闭环。</p>
   </div>
   <div class="vera-video-frame">
     <video
