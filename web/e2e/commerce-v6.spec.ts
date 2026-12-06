@@ -37,6 +37,21 @@ test.describe('Milestone 006: Realistic Commerce Operations & Audited CRM PII', 
 
     await expect(page.getByText('SF500010001').first()).toBeVisible({ timeout: 20_000 })
     await expect(page.getByText('JD500010002').first()).toBeVisible()
+    // Ensure live indicator settles (onComplete finished) and the scrollable feed remains pinned to bottom.
+    await expect(page.getByText(/正在查询订单与政策|Checking orders & policy/)).toHaveCount(0, {
+      timeout: 10_000,
+    })
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const feed = document.querySelector('div.topbar-scroll-fade.overflow-y-auto')
+            if (!feed || feed.scrollHeight <= feed.clientHeight) return 0
+            return feed.scrollHeight - feed.scrollTop - feed.clientHeight
+          }),
+        { timeout: 3000 },
+      )
+      .toBeLessThanOrEqual(4)
 
     collector.assertZeroErrors()
   })
@@ -181,6 +196,21 @@ test.describe('Milestone 006: Realistic Commerce Operations & Audited CRM PII', 
     await expect(page.getByText(/林晓雨/).first()).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('SF500010001').first()).toBeVisible({ timeout: 20_000 })
     await expect(page.getByText('JD500010002').first()).toBeVisible()
+    // Ensure live indicator settles (onComplete finished) and the scrollable feed remains pinned to bottom.
+    await expect(page.getByText(/正在查询订单与政策|Checking orders & policy/)).toHaveCount(0, {
+      timeout: 10_000,
+    })
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const feed = document.querySelector('div.topbar-scroll-fade.overflow-y-auto')
+            if (!feed || feed.scrollHeight <= feed.clientHeight) return 0
+            return feed.scrollHeight - feed.scrollTop - feed.clientHeight
+          }),
+        { timeout: 3000 },
+      )
+      .toBeLessThanOrEqual(4)
 
     collector.assertZeroErrors()
   })

@@ -84,7 +84,9 @@ export function useVisitorConversation({
 
   const scrollToBottom = useCallback(() => {
     requestAnimationFrame(() => {
-      feedRef.current?.scrollTo({ top: feedRef.current.scrollHeight, behavior: 'smooth' })
+      if (feedRef.current) {
+        feedRef.current.scrollTop = feedRef.current.scrollHeight
+      }
     })
   }, [])
 
@@ -97,12 +99,7 @@ export function useVisitorConversation({
       ])
       setActiveConv(detail.conversation)
       const nextMsgs = detail.messages ?? []
-      setMessages((prev) => {
-        if (!silent || nextMsgs.length !== prev.length) {
-          scrollToBottom()
-        }
-        return nextMsgs
-      })
+      setMessages(nextMsgs)
       setApprovals(apps)
       if (csat) {
         setCsatSubmitted(Boolean(csat.submitted))
@@ -132,7 +129,7 @@ export function useVisitorConversation({
         setQueueStatus(null)
       }
     },
-    [scrollToBottom],
+    [],
   )
 
   const applyVisitorSession = useCallback(
@@ -369,7 +366,6 @@ export function useVisitorConversation({
             uploadedAtts,
             signal,
           ),
-        onDelta: () => scrollToBottom(),
         onHandoffCreated: (payload) => {
           setActiveConv((prev) =>
             prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
@@ -380,10 +376,13 @@ export function useVisitorConversation({
         onRunError: (msg) => setNotice(msg),
         onError: (err) => setNotice(err instanceof Error ? err.message : t('visitor.sendFailedNotice')),
         onComplete: async () => {
-          await loadConversation(activeTok, targetConv.id)
-          revokePendingLocalImages(localImages)
-          if (!embedMode) {
-            await onSyncOrdersRef.current(activeTok)
+          try {
+            await loadConversation(activeTok, targetConv.id)
+          } finally {
+            revokePendingLocalImages(localImages)
+            if (!embedMode) {
+              void onSyncOrdersRef.current(activeTok)
+            }
           }
         },
       })

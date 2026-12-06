@@ -182,9 +182,14 @@ export function useTurnStream() {
         }
       } finally {
         if (streamAbortRef.current === ac) {
-          streamAbortRef.current = null
-          clearLiveState()
-          await opts.onComplete?.({ text: accumulated.trim(), aborted, errored })
+          try {
+            await opts.onComplete?.({ text: accumulated.trim(), aborted, errored })
+          } finally {
+            if (streamAbortRef.current === ac) {
+              streamAbortRef.current = null
+              clearLiveState()
+            }
+          }
         }
       }
     },

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   Check,
@@ -88,6 +88,48 @@ export function VisitorMessageFeed({
 }: VisitorMessageFeedProps) {
   const { locale, t } = useI18n()
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const pinnedToBottomRef = useRef(true)
+  const prevMsgCountRef = useRef(messages.length)
+  const prevSendingRef = useRef(sending)
+
+  useLayoutEffect(() => {
+    const appendedVisitor =
+      messages.length > prevMsgCountRef.current &&
+      messages[messages.length - 1]?.role === 'visitor'
+    const startedSending = sending && !prevSendingRef.current
+    if (appendedVisitor || startedSending) {
+      pinnedToBottomRef.current = true
+    }
+    prevMsgCountRef.current = messages.length
+    prevSendingRef.current = sending
+
+    if (pinnedToBottomRef.current && feedRef.current) {
+      feedRef.current.scrollTop = feedRef.current.scrollHeight
+    }
+  }, [
+    archivedSegments,
+    feedRef,
+    liveCards,
+    liveSteps,
+    messages,
+    sending,
+    streamingReasoning,
+    streamingText,
+    visibleApprovals,
+  ])
+
+  useEffect(() => {
+    const contentEl = contentRef.current
+    if (!contentEl || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (pinnedToBottomRef.current && feedRef.current) {
+        feedRef.current.scrollTop = feedRef.current.scrollHeight
+      }
+    })
+    observer.observe(contentEl)
+    return () => observer.disconnect()
+  }, [feedRef])
   const hasCjk = (s?: string) => Boolean(s && /[\u4e00-\u9fff]/.test(s))
   const welcomeText =
     locale === 'en'
@@ -323,8 +365,17 @@ export function VisitorMessageFeed({
   }
 
   return (
-    <div ref={feedRef} className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto">
+    <div
+      ref={feedRef}
+      onScroll={(e) => {
+        const el = e.currentTarget
+        const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+        pinnedToBottomRef.current = distFromBottom <= 80
+      }}
+      className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto"
+    >
       <div
+        ref={contentRef}
         className={cn(
           'mx-auto w-full pb-8 pt-6',
           embedMode ? 'px-4' : 'max-w-[46rem] px-4 sm:px-6 sm:pt-8',

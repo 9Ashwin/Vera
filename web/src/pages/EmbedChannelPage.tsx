@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { Send, Sparkles, UserCheck } from 'lucide-react'
 import { embedPublicApi } from '@/lib/api'
@@ -87,9 +87,9 @@ export function EmbedChannelPage() {
     },
   )
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, streamingText])
+  useLayoutEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'auto' })
+  }, [messages, streamingText, streamingReasoning, liveSteps, liveCards, sending])
 
   const createFreshSession = useCallback(
     async (tok: string, cfg: EmbedChannelPublicConfig | null) => {
