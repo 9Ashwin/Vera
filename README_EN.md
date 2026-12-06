@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4355E8?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.1.0.md">v2.1.0 Release Notes</a>
+    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.1.0.md">v2.1.0 Release Notes</a> · <a href="./docs/benchmarks/v2.1-benchmark-report.md">Benchmark Report</a>
   </p>
 </div>
 
@@ -37,7 +37,7 @@
 Vera 2.0 introduces an **open-canvas conversational interface (`@vera/ui`)** featuring unboxed prose replies, floating frosted composers (`.composer-glass`), compact `WorkLogRow` execution traces, and the dedicated `/desk/runtime` control plane.
 
 ### 1. Mobile H5 Customer Portal &amp; Embeddable Storefront Widget
-- Open-canvas mobile H5 customer experience with streaming rich Markdown, compact **`WorkLogRow` tool traces**, **instant Stop-Generating cancellation &amp; follow-up preemption**, **structured UI cards** (Order Card, Logistics Timeline Card with anomaly highlights &amp; quick actions, and interactive After-Sales Options Card), image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
+- Open-canvas mobile H5 customer experience featuring a **60-Second Guided Experience strip** on the storefront (one-click scenarios for multi-parcel `ORD-50001`, check-first `ORD-50002`, personal e-invoice `ORD-10086`, and specialist refund review `ORD-10087` / `GLB-10086`–`GLB-10087`), streaming rich Markdown, compact **`WorkLogRow` tool traces**, **instant Stop-Generating cancellation &amp; follow-up preemption**, **structured UI cards** (Order Card, Logistics Timeline Card with anomaly highlights &amp; quick actions, and interactive After-Sales Options Card), image evidence uploads (multimodal visual inspection), one-tap human handoff, and 5-star CSAT evaluation.
 - Drop-in `<script src="http://127.0.0.1:8088/vera-widget.js" data-channel="YOUR_CHANNEL_UUID" data-token-endpoint="https://your-host.example.com/api/vera-embed-token" defer></script>` floating widget with `window.Vera` JS SDK (`open()`, `close()`, `sendProductCard(card)`, `requestHuman()`, `trackEvent(evt)`, `on('satisfaction' | 'handoff', cb)`).
 
 | Mobile H5 Customer Support (Global EN) | Storefront Floating Widget Preview |
@@ -74,6 +74,7 @@ Vera 2.0 introduces an **open-canvas conversational interface (`@vera/ui`)** fea
 
 ### 6. Built-in Agent Evaluation Studio, Production Flywheel &amp; Langfuse Cloud Sync
 - Ships with **8 bilingual &amp; open-source datasets (199 total cases)** under [`testdata/evals/`](./testdata/evals/) (Flagship ZH `34`, ZH Real Complaints `36`, VitaBench/Meeseeks `24`, SOP-Maze `16`, Flagship EN `20`, Bitext 27K `30`, ASAPP ABCD `24`, and Sierra τ-bench Retail `15`), `pass^3` stability checks, Safe Mock Replay, Memory Ablation A/B, one-command live flywheel simulation (`make flywheel`), dual-layer grading (Hard Gate + ADK LLM-as-a-Judge), and clean semantic **Langfuse Cloud** OTLP + Dataset/Score sync.
+- **v2.1 Real-LLM Benchmark Highlights** (`qwen3.8-flash` + `BAAI/bge-m3` — see full report &amp; failure analysis in [`docs/benchmarks/v2.1-benchmark-report.md`](./docs/benchmarks/v2.1-benchmark-report.md)): deterministic `make eval` `26/26 × pass^3` (`0` unauthorized refunds); ZH 34-case pass rate **`82.4%`** with memory (`+5.9%` lift &amp; `-8.9%` tokens vs. memory off); 3-scenario counterfactual memory ablation **`66.7% → 100.0%`**; Sierra τ-bench Retail **`86.7%` (`PROMOTE` / `0` critical)**; and **`6/6` (100%) SSE Goodput** (`32.0 ms` avg TPOT, Mid-Stream Abort `PASS`).
 
 <p align="center">
   <img src="./docs/screenshots/en/desk-evals.png" alt="Evaluation Studio and Version Diff" width="100%" />

@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Storefront 60-Second Guided Experience (`ShowcaseTourStrip`)**: Added a collapsible, `@vera/ui`-aligned 4-card interactive tour strip below the storefront hero (one-click scenario launch across `ORD-50001` split parcels, `ORD-50002` dispatch check, `ORD-10086` e-invoice confirmation, and `ORD-10087` / `GLB-10086`–`GLB-10087` specialist handoff/review without leaving the customer storefront), backed by stale-closure-safe buyer switching (`tokenOverride` in `useVisitorConversation`) and Playwright E2E coverage in `web/e2e/commerce-v6.spec.ts`.
+- **Reproducible Real-LLM Benchmark & Memory Ablation Suite (`scripts/run-benchmark-report.py`)**: Added an automated multi-suite Eval Studio + SSE runner and bilingual engineering benchmark reports ([`docs/benchmarks/v2.1-benchmark-report.md`](docs/benchmarks/v2.1-benchmark-report.md) & `docs-site/05-eval-and-perf/03-benchmark-report.md`) recording live `qwen3.8-flash` + `BAAI/bge-m3` accuracy, memory `off` vs. `on` A/B deltas (`76.5% → 82.4%`), 3-scenario counterfactual memory ablation (`66.7% → 100.0%`), streaming TTFT/TPOT/Goodput metrics, and concrete failure-mode diagnostics.
+
+### Fixed
+- **Per-Mode Vite Dev Cache Isolation (`web/vite.config.ts`)**: Scoped Vite `cacheDir` to `node_modules/.vite-${appMode}` (`visitor` vs. `desk`) so running `vite-visitor` and `vite-desk` concurrently on cold CI runners no longer races on dependency optimization caches (`504 Outdated Optimize Dep`).
+
 ## [2.1.0] - 2026-12-06
 
 ### Added

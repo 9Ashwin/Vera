@@ -4,16 +4,20 @@ import { useI18n } from '@/i18n'
 import { storefrontApi } from '@/lib/storefrontApi'
 import type { StorefrontCatalogItem, StorefrontCustomer, StorefrontOrder } from '@/lib/storefrontTypes'
 import { cn } from '@/components/ui'
+import { type ShowcaseScenarioInput, ShowcaseTourStrip } from '@/components/storefront/ShowcaseTourStrip'
 
 interface StorefrontShopViewProps {
+  workspaceSlug?: string
   items: StorefrontCatalogItem[]
   loading: boolean
   isAuthenticatedCustomer: boolean
   visitorToken: string
   customer?: StorefrontCustomer
   defaultRecipient: string
+  launchingShowcase?: boolean
   onRequireAuth: () => void
   onAskPreSales: (item?: StorefrontCatalogItem) => void
+  onRunShowcaseScenario?: (scenario: ShowcaseScenarioInput) => Promise<void> | void
   onAskProductQuestion?: (item: StorefrontCatalogItem, prompt: string) => void
   onTrackProductView?: (item: StorefrontCatalogItem) => void
   onOpenPolicies?: () => void
@@ -24,14 +28,17 @@ interface StorefrontShopViewProps {
 }
 
 export function StorefrontShopView({
+  workspaceSlug = 'default',
   items,
   loading,
   isAuthenticatedCustomer,
   visitorToken,
   customer,
   defaultRecipient,
+  launchingShowcase = false,
   onRequireAuth,
   onAskPreSales,
+  onRunShowcaseScenario,
   onAskProductQuestion,
   onTrackProductView,
   onOpenPolicies,
@@ -142,6 +149,14 @@ export function StorefrontShopView({
           </button>
         </div>
       </section>
+
+      {onRunShowcaseScenario && (
+        <ShowcaseTourStrip
+          workspaceSlug={workspaceSlug}
+          launching={launchingShowcase}
+          onRunScenario={onRunShowcaseScenario}
+        />
+      )}
 
       {/* Filter Bar + Catalog Grid */}
       <section className="mx-auto max-w-6xl px-4 py-8 sm:px-8 sm:py-10">

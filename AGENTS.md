@@ -32,7 +32,7 @@ make dev-visitor   # Mobile H5 & embed widget frontend on :5173
 make dev-desk      # Operator Desk console on :5174
 make build         # Build versioned Go binaries + dist-visitor + dist-desk
 make test          # go vet ./... && go test -race ./... (includes internal/arch AST guards)
-make eval          # 22-scenario deterministic agent trajectory eval suite
+make eval          # 26-scenario (E01-E26) deterministic agent trajectory eval suite
 make release       # Package cross-platform release tarballs + SHA256SUMS.txt
 ```
 
@@ -85,7 +85,7 @@ For any change affecting API behavior, UI, or localization:
 | Safe Agent Profile allowlist (rejects shell/code tools) & deterministic handoff | `TestAgentProfiles_CRUD_ToolWhitelistAndHandoffTrigger` (`make test`) |
 | Redis resumable SSE stream buffer (`Last-Event-ID` & `/stream/resume`) | `TestBroker_StreamBuffer_AppendAndOffsetResume` (`make test`) + `web/e2e/visitor-portal.spec.ts` |
 | End-to-end browser flows (Customer Portal & Operator Desk) | `cd web && pnpm test:e2e` ([`web/e2e/`](web/e2e/)) |
-| Transactional safety, IDOR block, approval gates & anti-hallucination | `make test` + `make eval` (22 trajectory scenarios) |
+| Transactional safety, IDOR block, approval gates & anti-hallucination | `make test` + `make eval` (26 trajectory scenarios, `E01`–`E26`) |
 | Decoupled builds & version metadata injection | `make build` (`bin/vera --version`, `bin/sample-commerce --version`, `dist-visitor`, `dist-desk`) |
 
 ## Verification Checklist Before Pushing
@@ -93,6 +93,6 @@ For any change affecting API behavior, UI, or localization:
 1. `make sqlc` (if any SQL migration or query changed)
 2. `make lint` (`golangci-lint`, `check-sqlc-guard.sh`, `pnpm lint`, `pnpm check:i18n`, `pnpm typecheck`)
 3. `make test` (`go vet ./...` + `go test -race ./...`)
-4. `make eval` (all 22 trajectory scenarios pass, 0 unauthorized refunds)
+4. `make eval` (all 26 trajectory scenarios `E01`–`E26` pass, 0 unauthorized refunds)
 5. `make build` (pure Go binaries + `dist-visitor` + `dist-desk`)
 6. Real browser verification in both EN and ZH modes with zero console/page errors.

@@ -24,6 +24,7 @@ import type { Conversation, DemoBuyer, OrderCard, PublicWidgetConfig } from '@/l
 import { StorefrontAuthModal } from '@/components/storefront/StorefrontAuthModal'
 import { StorefrontOrdersView } from '@/components/storefront/StorefrontOrdersView'
 import { StorefrontPolicyModal } from '@/components/storefront/StorefrontPolicyModal'
+import { type ShowcaseScenarioInput } from '@/components/storefront/ShowcaseTourStrip'
 import { StorefrontShopView } from '@/components/storefront/StorefrontShopView'
 import { WeComKFModal } from '@/components/storefront/WeComKFModal'
 import { VisitorComposer } from '@/components/visitor/VisitorComposer'
@@ -44,6 +45,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const [widgetOpen, setWidgetOpen] = useState(false)
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [policyModalOpen, setPolicyModalOpen] = useState(false)
+  const [launchingShowcase, setLaunchingShowcase] = useState(false)
   const [wecomModal, setWecomModal] = useState<{ open: boolean; contextText?: string }>({ open: false })
 
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -161,6 +163,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         )
       }
       await conv.applyVisitorSession(issued.token, issued.visitor, !embedMode)
+      return { token: issued.token, visitor: issued.visitor }
     },
     [conv, embedMode, sf, workspaceSlug],
   )
@@ -249,6 +252,33 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       void conv.handleSend(prompt, card, targetConv)
     }
   }
+
+  const handleRunShowcaseScenario = useCallback(
+    async (scenario: ShowcaseScenarioInput) => {
+      if (launchingShowcase) return
+      setLaunchingShowcase(true)
+      try {
+        setWidgetOpen(true)
+        let activeTok = conv.token
+        if (sf.sessionMode !== 'demo' || selectedBuyerExt !== scenario.buyerExternalId) {
+          const matchedBuyer = buyers.find((b) => b.external_id === scenario.buyerExternalId)
+          const issued = await switchBuyer(
+            scenario.buyerExternalId,
+            matchedBuyer?.display_name || scenario.buyerDisplayName,
+          )
+          activeTok = issued.token
+        }
+        if (!activeTok) return
+        const created = await conv.handleNewConversation(activeTok)
+        if (created) {
+          await conv.handleSend(scenario.prompt, undefined, created, activeTok)
+        }
+      } finally {
+        setLaunchingShowcase(false)
+      }
+    },
+    [buyers, conv, launchingShowcase, selectedBuyerExt, sf.sessionMode, switchBuyer],
+  )
 
   const handleAskPreSales = (prod?: StorefrontCatalogItem) => {
     if (prod) {
@@ -476,7 +506,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onSelectConversation={(convId) => conv.loadConversation(conv.token, convId)}
         buyers={buyers}
         selectedBuyerExt={selectedBuyerExt}
-        onSwitchBuyer={switchBuyer}
+        onSwitchBuyer={async (ext, name) => {
+          await switchBuyer(ext, name)
+        }}
         downModalMsgId={conv.downModalMsgId}
         onCloseDownModal={() => conv.setDownModalMsgId(null)}
         downTags={conv.downTags}
@@ -522,14 +554,17 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onOpenWeComKF={() => setWecomModal({ open: true })}
         shopView={
           <StorefrontShopView
+            workspaceSlug={workspaceSlug}
             items={sf.catalog}
             loading={sf.loadingCatalog}
             isAuthenticatedCustomer={sf.sessionMode !== 'guest'}
             visitorToken={conv.token}
             customer={sf.customer}
             defaultRecipient={accountDisplayLabel}
+            launchingShowcase={launchingShowcase}
             onRequireAuth={() => setAuthModalOpen(true)}
             onAskPreSales={handleAskPreSales}
+            onRunShowcaseScenario={handleRunShowcaseScenario}
             onAskProductQuestion={(_prod, prompt) => {
               void launchWidgetMessage(prompt)
             }}
@@ -585,7 +620,9 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onAuthenticated={handleCustomerAuthenticated}
         onAddressUpdated={handleAddressUpdated}
         onLogout={handleLogout}
-        onSwitchDemoBuyer={switchBuyer}
+        onSwitchDemoBuyer={async (ext, name) => {
+          await switchBuyer(ext, name)
+        }}
       />
 
       <StorefrontPolicyModal

@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/Langfuse-OTLP_%2B_Datasets_%2B_Scores-4355E8?style=flat-square" alt="Langfuse" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.1.0.md">v2.1.0 发布说明</a>
+    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.1.0.md">v2.1.0 发布说明</a> · <a href="./docs/benchmarks/v2.1-benchmark-report.md">Benchmark 评测报告</a>
   </p>
 </div>
 
@@ -37,7 +37,7 @@
 Vera 2.0 全面升级为 **开放画布对话界面（`@vera/ui`）**，采用无框流式正文、悬浮毛玻璃输入框（`.composer-glass`）、紧凑工具核验轨（`WorkLogRow`）与全新 `/desk/runtime` 运行时控制面。
 
 ### 1. 手机版 H5 客户端与官网悬浮挂件
-- 原生移动端开放画布 H5 客服交互体验，提供流式 Markdown 富文本回复、**极简 `WorkLogRow` 工具核验轨迹**、**在途回复即时停止生成与追问抢占**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
+- 原生移动端开放画布 H5 客服交互体验，商店首页内置 **60 秒自助服务快捷体验导览**（免配置一键实测拆单物流 `ORD-50001`、未出库先核验 `ORD-50002`、电子发票与高额退货专员复核），提供流式 Markdown 富文本回复、**极简 `WorkLogRow` 工具核验轨迹**、**在途回复即时停止生成与追问抢占**、**结构化 UI 卡片**（订单卡、物流异常时间线卡、可选售后方案卡 + 一键动作协议）、**商品破损/面单照片上传与视觉识别**、一键转人工排队提示与 5 星满意度评价。
 - 提供一行嵌入脚本 `<script src="http://127.0.0.1:8088/vera-widget.js" data-channel="YOUR_CHANNEL_UUID" data-token-endpoint="https://your-host.example.com/api/vera-embed-token" defer></script>`，支持 `window.Vera.open()` / `sendProductCard(card)` / `requestHuman()` / `trackEvent(evt)` 等标准前端集成方法。
 
 | 手机 H5 客服咨询页 | 第三方商城内嵌悬浮挂件演示 |
@@ -74,6 +74,7 @@ Vera 2.0 全面升级为 **开放画布对话界面（`@vera/ui`）**，采用�
 
 ### 6. 服务质量评测工作台、生产飞轮与 Langfuse 全链路闭环
 - 内置 **8 套 / 199 题**脱敏双语与开源基准评测语料 [`testdata/evals/`](./testdata/evals/)（中文 34 题 + 中文投诉 36 题 + VitaBench/Meeseeks 24 题 + SOP-Maze 16 题 + 英文 20 题 + Bitext 30 题 + ASAPP ABCD 24 题 + τ-bench Retail 15 题），支持 **`pass^3` 稳定性验证**、Safe Mock Replay 安全回放、记忆消融 A/B、一键模拟生产飞轮（`make flywheel`），并经单一全局 OTel Provider 向 **Langfuse Cloud** 同步语义链路与评分。
+- **v2.1 真实在线模型实测基准**（`qwen3.8-flash` + `BAAI/bge-m3`，详情见 [`docs/benchmarks/v2.1-benchmark-report.md`](./docs/benchmarks/v2.1-benchmark-report.md)）：`make eval` 26 场景 `pass^3` **26/26（0 越权退款）**；中文 34 题开启受控记忆通过率 **`82.4%`**（较无记忆 **`+5.9%`**、Token **`-8.9%`**）、反事实 3 维度消融 **`66.7% → 100.0%`**；Sierra τ-bench Retail **`86.7%`（`PROMOTE` / `0` 红线）**；SSE 3 并发 **`6/6` Goodput `100%`**（avg TPOT `32.0 ms`，Mid-Stream Abort `PASS`）。
 
 <p align="center">
   <img src="./docs/screenshots/desk-evals.png" alt="服务质量评测与版本对比" width="100%" />

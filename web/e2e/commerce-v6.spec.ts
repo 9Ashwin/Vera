@@ -167,4 +167,21 @@ test.describe('Milestone 006: Realistic Commerce Operations & Audited CRM PII', 
 
     collector.assertZeroErrors()
   })
+
+  test('launches 60s guided showcase scenario from fresh guest storefront and streams split-parcel card', async ({
+    page,
+  }) => {
+    const collector = attachErrorCollector(page)
+
+    await page.goto(`${VISITOR_URL}/?lang=zh`, { waitUntil: 'networkidle' })
+    const showcaseCard = page.locator('[data-testid="showcase-card-01"]')
+    await expect(showcaseCard).toBeVisible()
+    await showcaseCard.click()
+
+    await expect(page.getByText(/林晓雨/).first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('SF500010001').first()).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText('JD500010002').first()).toBeVisible()
+
+    collector.assertZeroErrors()
+  })
 })

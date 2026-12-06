@@ -63,6 +63,7 @@ export default withMermaid({
         items: [
           { text: 'Eval Studio、开源数据集与 Langfuse 飞轮', link: '/05-eval-and-perf/01-eval-studio' },
           { text: '流式 TTFT 观测与 SSE 并发压测', link: '/05-eval-and-perf/02-performance-benchmark' },
+          { text: 'v2.1 真实模型评测与消融报告', link: '/05-eval-and-perf/03-benchmark-report' },
         ],
       },
       {

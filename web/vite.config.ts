@@ -7,6 +7,7 @@ const apiTarget = process.env.VITE_API_TARGET || 'http://127.0.0.1:8088'
 const appMode = process.env.VITE_APP_MODE || 'all'
 
 export default defineConfig({
+  cacheDir: `node_modules/.vite-${appMode}`,
   plugins: [react(), tailwindcss()],
   build: {
     rollupOptions:

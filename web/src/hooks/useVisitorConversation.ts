@@ -214,25 +214,30 @@ export function useVisitorConversation({
     return () => window.clearInterval(timer)
   }, [token, activeConv?.id, activeConv?.status, approvals, loadConversation])
 
-  const handleNewConversation = useCallback(async () => {
-    if (!token) return undefined
-    const created = await visitorApi.createConversation(token, embedMode ? 'web_widget' : 'web')
-    setConversations((prev) => [created, ...prev])
-    setActiveConv(created)
-    setMessages([])
-    setApprovals([])
-    clearPendingImages()
-    setActedCardActions({})
-    setCsatSubmitted(false)
-    return created
-  }, [clearPendingImages, embedMode, token])
+  const handleNewConversation = useCallback(
+    async (tokenOverride?: string) => {
+      const activeTok = tokenOverride || token
+      if (!activeTok) return undefined
+      const created = await visitorApi.createConversation(activeTok, embedMode ? 'web_widget' : 'web')
+      setConversations((prev) => [created, ...prev])
+      setActiveConv(created)
+      setMessages([])
+      setApprovals([])
+      clearPendingImages()
+      setActedCardActions({})
+      setCsatSubmitted(false)
+      return created
+    },
+    [clearPendingImages, embedMode, token],
+  )
 
   const handleSend = useCallback(
-    async (textOverride?: string, cardOverride?: OrderCard, convOverride?: Conversation) => {
+    async (textOverride?: string, cardOverride?: OrderCard, convOverride?: Conversation, tokenOverride?: string) => {
+      const activeTok = tokenOverride || token
       const targetConv = convOverride ?? activeConv
       const text = (textOverride ?? input).trim()
       const localImages = textOverride === undefined ? pendingImages : []
-      if ((!text && !cardOverride && localImages.length === 0) || !token || !targetConv) return
+      if ((!text && !cardOverride && localImages.length === 0) || !activeTok || !targetConv) return
 
       const content =
         text ||
@@ -271,7 +276,7 @@ export function useVisitorConversation({
       if (localImages.length > 0) {
         try {
           uploadedAtts = await Promise.all(
-            localImages.map((img) => visitorApi.uploadAttachment(token, img.file, targetConv.id)),
+            localImages.map((img) => visitorApi.uploadAttachment(activeTok, img.file, targetConv.id)),
           )
         } catch (err: unknown) {
           setMessages((prev) => prev.filter((m) => m.id !== tempId))
@@ -287,7 +292,7 @@ export function useVisitorConversation({
       await stream.startTurn({
         transport: (onEvent, signal) =>
           visitorApi.streamMessage(
-            token,
+            activeTok,
             targetConv.id,
             content,
             onEvent,
@@ -310,10 +315,10 @@ export function useVisitorConversation({
         onAborted: () => setNotice(t('visitor.stoppedNotice')),
         onError: (err) => setNotice(err instanceof Error ? err.message : t('visitor.sendFailedNotice')),
         onComplete: async () => {
-          await loadConversation(token, targetConv.id)
+          await loadConversation(activeTok, targetConv.id)
           revokePendingLocalImages(localImages)
           if (!embedMode) {
-            await onSyncOrdersRef.current(token)
+            await onSyncOrdersRef.current(activeTok)
           }
         },
       })
