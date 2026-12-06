@@ -8,7 +8,7 @@
 | `make sqlc` | 重新生成类型安全 Go 数据访问层（`internal/db/sqlc` 与 `examples/sample-commerce/sqlc`） |
 | `make lint` | 运行 `golangci-lint` + `check-sqlc-guard.sh` + ESLint + i18n 双语校验 + `tsc` |
 | `make test` | 运行 `go vet ./... && go test -race ./...`（含 `internal/arch` AST 架构与安全守卫） |
-| `make eval` | 运行离线 22 场景轨迹与 `pass^3` 一致性门禁 |
+| `make eval` | 运行离线 26 场景（`E01`–`E26`）轨迹与 `pass^3` 一致性门禁 |
 | `make bench` | 运行异步 SSE 流式 TTFT / TPOT / Goodput 并发压测 |
 | `make seed-demo` | 幂等写入中英文演示体验数据包（仅空库生效） |
 | `make import-datasets` | 从 HuggingFace / GitHub 重新生成 Bitext & `τ-bench` 评测集 |

@@ -1,35 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
-import { RefreshCw, Search, ShieldAlert } from 'lucide-react'
+import { RefreshCw, ShieldAlert } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { RuntimeAdkTab } from '@/components/runtime/RuntimeAdkTab'
+import { RuntimeModelsTab } from '@/components/runtime/RuntimeModelsTab'
 import { RuntimeOutboxTab, type OutboxFilter } from '@/components/runtime/RuntimeOutboxTab'
 import type {
   A2AAgentCard,
   ADKAppInfoResponse,
   ChannelOutboxItem,
   ModelCatalogResponse,
-  ModelCatalogSpec,
   Principal,
-  RouterTierStatus,
 } from '@/lib/types'
 import {
   Button,
   EmptyState,
   FloatingToast,
   PageHeader,
-  SearchInput,
-  SegmentedControl,
-  StatusDot,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeaderCell,
-  TableRow,
   UnderlineTabs,
-  type StatusTone,
 } from '@vera/ui'
 import { cn } from '@/components/ui'
 
@@ -39,34 +28,6 @@ interface DeskContext {
 }
 
 type RuntimeTab = 'models' | 'outbox' | 'adk'
-
-const PROVIDER_DISPLAY: Record<string, string> = {
-  openai: 'OpenAI',
-  anthropic: 'Anthropic',
-  gemini: 'Gemini',
-  deepseek: 'DeepSeek',
-  qwen: 'Qwen',
-  glm: 'GLM',
-}
-
-const PROVIDER_ORDER = ['openai', 'anthropic', 'gemini', 'deepseek', 'qwen', 'glm']
-
-function formatProviderName(provider: string): string {
-  const key = provider.trim().toLowerCase()
-  return PROVIDER_DISPLAY[key] ?? (provider || '-')
-}
-
-function formatTokenCount(count?: number): string {
-  if (!count || count <= 0) return '-'
-  if (count >= 1_000_000) {
-    const val = count / 1_000_000
-    return `${val % 1 === 0 ? val.toFixed(0) : val.toFixed(2).replace(/0$/, '')}M`
-  }
-  if (count >= 1_000) {
-    return `${Math.round(count / 1_000)}K`
-  }
-  return String(count)
-}
 
 function parseRuntimeTab(raw: string | null): RuntimeTab {
   if (raw === 'outbox' || raw === 'adk') return raw
@@ -86,8 +47,6 @@ export function DeskRuntimePage() {
   // Models & routing state
   const [catalog, setCatalog] = useState<ModelCatalogResponse | null>(null)
   const [catalogError, setCatalogError] = useState<string | null>(null)
-  const [providerFilter, setProviderFilter] = useState<string>('all')
-  const [modelQuery, setModelQuery] = useState('')
 
   // Channel outbox state
   const [outboxItems, setOutboxItems] = useState<ChannelOutboxItem[]>([])
@@ -197,90 +156,6 @@ export function DeskRuntimePage() {
       })
     } finally {
       setRetryingId(null)
-    }
-  }
-
-  const providerTabs = useMemo(() => {
-    const known = new Set(catalog?.providers ?? PROVIDER_ORDER)
-    const ordered = [
-      ...PROVIDER_ORDER.filter((p) => known.has(p)),
-      ...[...known].filter((p) => !PROVIDER_ORDER.includes(p)).sort(),
-    ]
-    return [
-      { id: 'all', label: t('common.all') },
-      ...ordered.map((p) => ({ id: p, label: formatProviderName(p) })),
-    ]
-  }, [catalog?.providers, t])
-
-  const filteredModels = useMemo(() => {
-    const list = catalog?.models ?? []
-    const q = modelQuery.trim().toLowerCase()
-    return list.filter((spec) => {
-      if (providerFilter !== 'all' && spec.provider !== providerFilter) return false
-      if (!q) return true
-      return (
-        spec.model_id.toLowerCase().includes(q) ||
-        spec.display_name.toLowerCase().includes(q) ||
-        spec.provider.toLowerCase().includes(q)
-      )
-    })
-  }, [catalog?.models, providerFilter, modelQuery])
-
-  const renderBreakerStatus = (
-    tierStatus: RouterTierStatus | null | undefined,
-    configured: boolean,
-  ): { tone: StatusTone; label: string } => {
-    if (!configured) {
-      return { tone: 'neutral', label: t('runtime.models.unconfigured') }
-    }
-    if (!tierStatus) {
-      return { tone: 'neutral', label: t('runtime.models.stateIdle') }
-    }
-    switch (tierStatus.state) {
-      case 'closed':
-        return { tone: 'success', label: t('runtime.models.stateClosed') }
-      case 'half_open':
-        return { tone: 'warning', label: t('runtime.models.stateHalfOpen') }
-      case 'open':
-        return { tone: 'danger', label: t('runtime.models.stateOpen') }
-      default:
-        return { tone: 'neutral', label: tierStatus.state }
-    }
-  }
-
-  const renderRoleTitle = (role: string) => {
-    switch (role) {
-      case 'primary':
-        return t('runtime.models.rolePrimary')
-      case 'fast':
-        return t('runtime.models.roleFast')
-      case 'fallback':
-        return t('runtime.models.roleFallback')
-      default:
-        return role
-    }
-  }
-
-  const formatCapabilities = (spec: ModelCatalogSpec) => {
-    const caps: string[] = []
-    if (spec.supports_tools) caps.push(t('runtime.models.capTools'))
-    if (spec.supports_streaming) caps.push(t('runtime.models.capStreaming'))
-    if (spec.supports_vision) caps.push(t('runtime.models.capVision'))
-    if (spec.supports_thinking) caps.push(t('runtime.models.capThinking'))
-    if (spec.supports_json_schema) caps.push(t('runtime.models.capJson'))
-    return caps.join(', ') || '-'
-  }
-
-  const formatCostTier = (tier: string) => {
-    switch (tier) {
-      case 'low':
-        return t('runtime.models.costLow')
-      case 'medium':
-        return t('runtime.models.costMedium')
-      case 'high':
-        return t('runtime.models.costHigh')
-      default:
-        return tier || '-'
     }
   }
 
@@ -395,211 +270,7 @@ export function DeskRuntimePage() {
         <div className="mx-auto max-w-[1160px] space-y-8">
           {/* TAB 1: Model Catalog & Routing */}
           {activeTab === 'models' && (
-            <>
-              {catalogError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-[var(--error-foreground)]"
-                >
-                  {catalogError}
-                </div>
-              )}
-
-              <section className="space-y-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                    {t('runtime.models.tiersHeading')}
-                  </h2>
-                  {catalog?.active_provider && (
-                    <span className="text-[13px] text-[var(--muted-foreground)]">
-                      {t('runtime.models.activeProviderLabel', {
-                        provider: formatProviderName(catalog.active_provider),
-                      })}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] lg:grid-cols-3 lg:divide-x lg:divide-y-0">
-                  {(catalog?.slots ?? []).map((slot) => {
-                    const tierStatus: RouterTierStatus | null | undefined =
-                      slot.role === 'primary'
-                        ? catalog?.router_status?.primary
-                        : slot.role === 'fast'
-                          ? catalog?.router_status?.fast
-                          : slot.role === 'fallback'
-                            ? catalog?.router_status?.fallback
-                            : null
-                    const configured = Boolean(slot.model_id)
-                    const breaker = renderBreakerStatus(tierStatus, configured)
-                    const isActiveRoute =
-                      configured &&
-                      Boolean(catalog?.router_status?.active_model) &&
-                      catalog?.router_status?.active_model === slot.model_id &&
-                      (slot.role === 'primary' ||
-                        (slot.role === 'fallback' &&
-                          catalog?.router_status?.primary?.state === 'open'))
-
-                    return (
-                      <div
-                        key={slot.role}
-                        className="flex flex-col justify-between bg-[var(--card)] p-5"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[13px] font-medium text-[var(--muted-foreground)]">
-                              {renderRoleTitle(slot.role)}
-                            </span>
-                            <StatusDot
-                              tone={breaker.tone}
-                              label={breaker.label}
-                              className="text-[12.5px] font-medium text-[var(--muted-foreground)]"
-                            />
-                          </div>
-
-                          <div className="mt-3">
-                            <div className="truncate text-[15px] font-semibold text-[var(--foreground)]">
-                              {slot.spec?.display_name ||
-                                slot.model_id ||
-                                t('runtime.models.unconfigured')}
-                            </div>
-                            <div className="mt-0.5 flex items-center gap-2 text-[13px] text-[var(--muted-foreground)]">
-                              <span className="truncate">
-                                {slot.model_id || t('common.none')}
-                              </span>
-                              {isActiveRoute && (
-                                <span className="shrink-0 font-medium text-[var(--primary)]">
-                                  · {t('runtime.models.activeRouteLabel')}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <dl className="mt-4 divide-y divide-[var(--border)] border-t border-[var(--border)] text-[13px]">
-                          <div className="flex items-center justify-between py-2">
-                            <dt className="text-[var(--muted-foreground)]">{t('runtime.models.fieldProvider')}</dt>
-                            <dd className="font-medium text-[var(--foreground)]">
-                              {slot.spec?.provider
-                                ? formatProviderName(slot.spec.provider)
-                                : configured
-                                  ? formatProviderName(catalog?.active_provider ?? '')
-                                  : '-'}
-                            </dd>
-                          </div>
-                          <div className="flex items-center justify-between py-2">
-                            <dt className="text-[var(--muted-foreground)]">{t('runtime.models.fieldContext')}</dt>
-                            <dd className="font-medium text-[var(--foreground)] tabular-nums">
-                              {slot.spec
-                                ? `${formatTokenCount(slot.spec.context_window)} / ${formatTokenCount(slot.spec.max_output_tokens)}`
-                                : configured
-                                  ? t('runtime.models.customSpec')
-                                  : '-'}
-                            </dd>
-                          </div>
-                          <div className="flex items-center justify-between py-2">
-                            <dt className="text-[var(--muted-foreground)]">{t('runtime.models.fieldFailures')}</dt>
-                            <dd
-                              className={cn(
-                                'font-medium tabular-nums',
-                                (tierStatus?.consecutive_failures ?? 0) > 0
-                                  ? 'text-[var(--error-foreground)]'
-                                  : 'text-[var(--foreground)]',
-                              )}
-                            >
-                              {tierStatus?.consecutive_failures ?? 0}
-                            </dd>
-                          </div>
-                          {tierStatus?.last_error && (
-                            <div className="py-2">
-                              <dt className="text-[var(--muted-foreground)]">{t('runtime.models.fieldLastError')}</dt>
-                              <dd className="mt-0.5 truncate text-[var(--error-foreground)]" title={tierStatus.last_error}>
-                                {tierStatus.last_error}
-                              </dd>
-                            </div>
-                          )}
-                        </dl>
-                      </div>
-                    )
-                  })}
-                </div>
-              </section>
-
-              <section className="space-y-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-[18px] font-semibold tracking-[-0.02em] text-[var(--foreground)]">
-                    {t('runtime.models.catalogHeading')}
-                  </h2>
-                  <span className="text-[13px] text-[var(--muted-foreground)] tabular-nums">
-                    {t('runtime.models.catalogCount', { count: filteredModels.length })}
-                  </span>
-                </div>
-
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="overflow-x-auto pb-0.5">
-                    <SegmentedControl
-                      items={providerTabs}
-                      value={providerFilter}
-                      onChange={setProviderFilter}
-                    />
-                  </div>
-                  <SearchInput
-                    value={modelQuery}
-                    onChange={setModelQuery}
-                    placeholder={t('runtime.models.searchPlaceholder')}
-                    icon={<Search className="h-4 w-4" />}
-                    className="w-full sm:w-72"
-                  />
-                </div>
-
-                {filteredModels.length === 0 ? (
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--card)]">
-                    <EmptyState message={t('runtime.models.emptyFiltered')} />
-                  </div>
-                ) : (
-                  <Table>
-                    <TableHead>
-                      <tr>
-                        <TableHeaderCell>{t('runtime.models.colModel')}</TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.models.colProvider')}</TableHeaderCell>
-                        <TableHeaderCell className="text-right">
-                          {t('runtime.models.colContext')}
-                        </TableHeaderCell>
-                        <TableHeaderCell className="text-right">
-                          {t('runtime.models.colMaxOutput')}
-                        </TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.models.colCapabilities')}</TableHeaderCell>
-                        <TableHeaderCell>{t('runtime.models.colCostTier')}</TableHeaderCell>
-                      </tr>
-                    </TableHead>
-                    <TableBody>
-                      {filteredModels.map((spec) => (
-                        <TableRow key={`${spec.provider}:${spec.model_id}`}>
-                          <TableCell>
-                            <div className="font-medium text-[var(--foreground)]">{spec.display_name}</div>
-                            <div className="text-[12px] text-[var(--muted-foreground)]">{spec.model_id}</div>
-                          </TableCell>
-                          <TableCell className="text-[var(--muted-foreground)]">
-                            {formatProviderName(spec.provider)}
-                          </TableCell>
-                          <TableCell className="text-right font-medium text-[var(--foreground)] tabular-nums">
-                            {formatTokenCount(spec.context_window)}
-                          </TableCell>
-                          <TableCell className="text-right text-[var(--muted-foreground)] tabular-nums">
-                            {formatTokenCount(spec.max_output_tokens)}
-                          </TableCell>
-                          <TableCell className="text-[var(--muted-foreground)]">
-                            {formatCapabilities(spec)}
-                          </TableCell>
-                          <TableCell className="text-[var(--muted-foreground)]">
-                            {formatCostTier(spec.cost_tier)}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-              </section>
-            </>
+            <RuntimeModelsTab token={token} catalog={catalog} catalogError={catalogError} />
           )}
 
           {/* TAB 2: Channel Outbox & Delivery */}

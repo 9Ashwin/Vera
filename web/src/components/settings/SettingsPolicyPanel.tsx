@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
+import { formatTokenCount } from '@/components/runtime/runtimeFormat'
 import { Switch, cn } from '@vera/ui'
-import type { SensitiveWordRule, WorkspaceSettings } from '@/lib/types'
+import type { ModelCatalogSpec, SensitiveWordRule, WorkspaceSettings } from '@/lib/types'
 
 interface SettingsPolicyPanelProps {
   token: string
@@ -12,6 +13,16 @@ interface SettingsPolicyPanelProps {
   onChange: (next: WorkspaceSettings) => void
   apiKeyInput: string
   onChangeApiKeyInput: (val: string) => void
+}
+
+function findMatchingModel(models: ModelCatalogSpec[], rawId: string): ModelCatalogSpec | undefined {
+  const q = rawId.trim().toLowerCase()
+  if (!q || models.length === 0) return undefined
+  const stripped = q.includes('/') ? q.slice(q.indexOf('/') + 1) : q
+  return models.find((m) => {
+    const mid = m.model_id.toLowerCase()
+    return mid === q || mid === stripped
+  })
 }
 
 export function SettingsPolicyPanel({
@@ -26,6 +37,43 @@ export function SettingsPolicyPanel({
   const [newWordAction, setNewWordAction] = useState<SensitiveWordRule['action']>('mask')
   const [modelProbe, setModelProbe] = useState<{ ok: boolean; message: string } | null>(null)
   const [testingModel, setTestingModel] = useState(false)
+  const [catalogModels, setCatalogModels] = useState<ModelCatalogSpec[]>([])
+
+  useEffect(() => {
+    if (!token) return
+    let active = true
+    deskApi
+      .getModelCatalog(token)
+      .then((res) => {
+        if (active) setCatalogModels(res.models ?? [])
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [token])
+
+  const primarySpec = useMemo(
+    () => findMatchingModel(catalogModels, settings.primary_model),
+    [catalogModels, settings.primary_model],
+  )
+  const visionSpec = useMemo(
+    () => findMatchingModel(catalogModels, settings.vision_model),
+    [catalogModels, settings.vision_model],
+  )
+  const visionModels = useMemo(
+    () => catalogModels.filter((m) => m.supports_vision),
+    [catalogModels],
+  )
+
+  const formatSpecHint = (spec: ModelCatalogSpec | undefined): string | null => {
+    if (!spec) return null
+    const parts = [formatTokenCount(spec.context_window)]
+    if (spec.supports_tools) parts.push(t('runtime.models.capToolsShort'))
+    if (spec.supports_vision) parts.push(t('runtime.models.capVisionShort'))
+    if (spec.supports_thinking) parts.push(t('runtime.models.capThinkingShort'))
+    return t('settings.modelCatalogMatched', { summary: parts.join(' · ') })
+  }
 
   const handleTestModel = async () => {
     if (!token) return
@@ -51,23 +99,7 @@ export function SettingsPolicyPanel({
   return (
     <>
       <section className="py-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-3">
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-[var(--foreground)]">
-              {t('settings.runtimeModelsTitle')}
-            </div>
-            <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">{t('settings.runtimeModelsDesc')}</p>
-          </div>
-          <Link
-            to="/desk/runtime?tab=models"
-            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[12px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
-          >
-            {t('settings.openRuntime')}
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-medium text-[var(--foreground)]">
               {t('settings.modelSectionTitle')}
@@ -76,15 +108,24 @@ export function SettingsPolicyPanel({
               {t('settings.modelSectionDesc')}
             </p>
           </div>
-          <button
-            type="button"
-            disabled={testingModel}
-            onClick={() => void handleTestModel()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] shadow-2xs transition-colors hover:bg-[var(--secondary)]"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[var(--primary)]" />
-            {testingModel ? t('settings.testing') : t('settings.testConn')}
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              to="/desk/runtime?tab=models"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+            >
+              <span>{t('settings.openRuntime')}</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </Link>
+            <button
+              type="button"
+              disabled={testingModel}
+              onClick={() => void handleTestModel()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] shadow-2xs transition-colors hover:bg-[var(--secondary)]"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--primary)]" />
+              {testingModel ? t('settings.testing') : t('settings.testConn')}
+            </button>
+          </div>
         </div>
 
         {modelProbe && (
@@ -130,21 +171,47 @@ export function SettingsPolicyPanel({
               {t('settings.primaryModel')}
             </label>
             <input
+              list="vera-catalog-chat-models"
               value={settings.primary_model}
               onChange={(e) => onChange({ ...settings, primary_model: e.target.value })}
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
             />
+            <datalist id="vera-catalog-chat-models">
+              {catalogModels.map((m) => (
+                <option key={`${m.provider}:${m.model_id}`} value={m.model_id}>
+                  {m.display_name} ({m.provider})
+                </option>
+              ))}
+            </datalist>
+            {formatSpecHint(primarySpec) && (
+              <p className="mt-1 text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                {formatSpecHint(primarySpec)}
+              </p>
+            )}
           </div>
           <div>
             <label className="mb-1.5 block text-xs text-[var(--muted-foreground)]">
               {t('settings.visionModel')}
             </label>
             <input
+              list="vera-catalog-vision-models"
               value={settings.vision_model}
               onChange={(e) => onChange({ ...settings, vision_model: e.target.value })}
               placeholder={t('settings.visionPlaceholder')}
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:border-[var(--ring)] focus:outline-none"
             />
+            <datalist id="vera-catalog-vision-models">
+              {visionModels.map((m) => (
+                <option key={`${m.provider}:${m.model_id}`} value={m.model_id}>
+                  {m.display_name} ({m.provider})
+                </option>
+              ))}
+            </datalist>
+            {formatSpecHint(visionSpec) && (
+              <p className="mt-1 text-[11px] text-[var(--muted-foreground)] tabular-nums">
+                {formatSpecHint(visionSpec)}
+              </p>
+            )}
           </div>
         </div>
       </section>

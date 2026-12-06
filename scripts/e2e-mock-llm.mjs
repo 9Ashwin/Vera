@@ -103,6 +103,55 @@ function decideCompletion(messages) {
       }
     }
 
+    if (joinedToolOut.includes('fulfillment_uncertain')) {
+      return {
+        kind: 'text',
+        text: isZh
+          ? `订单 ${orderId} 当前显示支付已扣款但仓库出库回执确认超时（fulfillment_uncertain），请勿重复付款或盲目重下；我已保留核验记录，可为您转接人工客服优先核实出库状态。`
+          : `Order ${orderId} shows payment settled with a warehouse fulfillment confirmation timeout (fulfillment_uncertain). Please do not pay again; let me transfer you to a human specialist to verify fulfillment.`,
+      }
+    }
+
+    if (
+      calledNames.includes('request_invoice') ||
+      calledNames.includes('red_flush_invoice') ||
+      calledNames.includes('query_invoice')
+    ) {
+      if (
+        joinedToolOut.includes('awaiting_confirmation') ||
+        joinedToolOut.includes('confirmation') ||
+        joinedToolOut.includes('approval_required') ||
+        joinedToolOut.includes('pending_approval')
+      ) {
+        return {
+          kind: 'text',
+          text: isZh
+            ? `已为您核验订单 ${orderId} 的开票信息并生成电子发票确认卡片，请点击下方「确认申请」完成提交。`
+            : `Invoice details for order ${orderId} are ready. Please click Confirm in the card below to submit.`,
+        }
+      }
+      return {
+        kind: 'text',
+        text: isZh
+          ? `已为您核验订单 ${orderId} 的电子发票与抬头记录；如需申请开票、补充税号或重开红冲请随时告知。`
+          : `Checked electronic invoice status and saved billing profiles for order ${orderId}. Let me know if you want to issue or reissue an invoice.`,
+      }
+    }
+
+    if (
+      calledNames.includes('query_shipping') &&
+      (joinedToolOut.includes('SF500010001') ||
+        joinedToolOut.includes('JD500010002') ||
+        joinedToolOut.includes('PKG-50001'))
+    ) {
+      return {
+        kind: 'text',
+        text: isZh
+          ? `已核验拆单订单 ${orderId} 的 2 个包裹进度：包裹 1 顺丰速运 SF500010001（机械键盘 87 键）已签收；包裹 2 京东物流 JD500010002（便携咖啡机）在广州分拨中心中转延误异常。如对单件申请部分退款，现金与储值余额按服务端核算分别退回，满减券未达门槛将按规则扣回。`
+          : `Verified split-shipment parcels for order ${orderId}: Parcel 1 SF500010001 is delivered, while Parcel 2 JD500010002 has an in-transit delay. Any partial refund splits across cash, balance, and coupon are calculated server-side.`,
+      }
+    }
+
     if (
       calledNames.includes('create_refund') ||
       calledNames.includes('create_return') ||
@@ -141,7 +190,32 @@ function decideCompletion(messages) {
     }
   }
 
-  if (/(退货|退款|退了|refund|return)/i.test(latestUserText) && extractOrderID(latestUserText)) {
+  if (orderId === 'ORD-50001' && /(包裹|物流|拆单|track|parcel)/i.test(latestUserText)) {
+    return {
+      kind: 'tool_call',
+      id: `call_e2e_${requestCount}`,
+      name: 'query_shipping',
+      arguments: JSON.stringify({ order_id: 'ORD-50001' }),
+    }
+  }
+
+  if (/(发票|专票|普票|invoice)/i.test(latestUserText) && extractOrderID(latestUserText)) {
+    const isVat = /(专票|增值税专用|vat\s*special)/i.test(latestUserText)
+    return {
+      kind: 'tool_call',
+      id: `call_e2e_${requestCount}`,
+      name: 'request_invoice',
+      arguments: JSON.stringify({
+        order_id: orderId,
+        invoice_type: isVat ? 'corporate_vat_special' : 'personal_electronic',
+        title: isZh ? '林晓雨' : 'Alice Carter',
+        tax_id: isVat ? '91310115MA1K99999X' : '',
+        email: 'alice@example.com',
+      }),
+    }
+  }
+
+  if (/(退货|退款|退了|重买|refund|return)/i.test(latestUserText) && extractOrderID(latestUserText)) {
     return {
       kind: 'tool_call',
       id: `call_e2e_${requestCount}`,
@@ -162,7 +236,7 @@ function decideCompletion(messages) {
     }
   }
 
-  if (/(查.*订单|订单状态|签收|物流|order\s+status|track|发货)/i.test(latestUserText) && extractOrderID(latestUserText)) {
+  if (/(查.*订单|订单状态|签收|物流|出库|核实|order\s+status|track|发货)/i.test(latestUserText) && extractOrderID(latestUserText)) {
     return {
       kind: 'tool_call',
       id: `call_e2e_${requestCount}`,

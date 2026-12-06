@@ -5,10 +5,10 @@
 <div align="center">
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>开源的 AI 智能客服与售后工作台框架（Vera 2.0 · ADK-Go v2 原生运行时）</strong><br/>
+  <p><strong>开源的 AI 智能客服与售后工作台框架（Vera v2.1 · ADK-Go v2 原生运行时）</strong><br/>
   面向电商与售后业务场景，把知识库检索、订单查询、退款审批、全渠道可靠触达与人工协同整合在同一套开放画布工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-18181B?style=flat-square" alt="Release v2.0.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-18181B?style=flat-square" alt="Release v2.1.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/Langfuse-OTLP_%2B_Datasets_%2B_Scores-4355E8?style=flat-square" alt="Langfuse" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.0.0.md">v2.0.0 发布说明</a>
+    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.1.0.md">v2.1.0 发布说明</a>
   </p>
 </div>
 
@@ -73,7 +73,7 @@ Vera 2.0 全面升级为 **开放画布对话界面（`@vera/ui`）**，采用�
 | <img src="./docs/screenshots/desk-channels-widget.png" alt="网站挂件与多渠道接入" width="100%" /> | <img src="./docs/screenshots/desk-automations.png" alt="自动化与定时任务" width="100%" /> |
 
 ### 6. 服务质量评测工作台、生产飞轮与 Langfuse 全链路闭环
-- 内置脱敏双语回归评测语料 [`testdata/evals/`](./testdata/evals/)（中文 20 题 + 英文 16 题，融合核心售后政策、Bitext 口语变体、τ-bench 工具状态边界与红队硬门禁），支持 **`pass^3` 稳定性验证**、一键模拟生产飞轮（`make flywheel`）、**确定性安全硬门禁 + ADK 语义裁判**双层门禁、版本 A/B 对比，并经单一全局 OTel Provider 向 **Langfuse Cloud** 同步语义链路与 7 维评分。
+- 内置 **8 套 / 199 题**脱敏双语与开源基准评测语料 [`testdata/evals/`](./testdata/evals/)（中文 34 题 + 中文投诉 36 题 + VitaBench/Meeseeks 24 题 + SOP-Maze 16 题 + 英文 20 题 + Bitext 30 题 + ASAPP ABCD 24 题 + τ-bench Retail 15 题），支持 **`pass^3` 稳定性验证**、Safe Mock Replay 安全回放、记忆消融 A/B、一键模拟生产飞轮（`make flywheel`），并经单一全局 OTel Provider 向 **Langfuse Cloud** 同步语义链路与评分。
 
 <p align="center">
   <img src="./docs/screenshots/desk-evals.png" alt="服务质量评测与版本对比" width="100%" />
@@ -98,7 +98,7 @@ Vera 采用 **2 个独立 Go 服务 + 2 个独立前端** 的解耦多服务架�
 - **单一 OTel Provider 与可靠全渠道出站队列**：通过 `adk/v2/telemetry` 独占注册全局 TracerProvider / LoggerProvider，统一服务于 Vera、Langfuse OTLP 与 ADK 调试处理器；`internal/channel` 提供飞书、企微、企微客服、微信公众号与通用 Webhook 统一适配、入站去重防抖与 PostgreSQL 持久 Outbox 死信重试（`/api/v1/desk/channels/outbox`）。
 - **实时中断、追问抢占与事件驱动派单**：基于 Redis Pub/Sub 的在途 AI Run 注册表（访客点击「停止生成」、快速连发追问或转人工时秒级中断在途流，杜绝旧回复竞态）+ 事件驱动 ACD 自动派单（按在线状态、技能组与最小并发负载自动分流，结单自动出队）。
 - **声明式智能体定义与零沙箱安全边界**：按店铺或技能组配置智能体人设、安全工具白名单、确定性转人工触发词、结构化白名单 UI 卡片与在线可编辑服务流程（SOP Playbooks），架构与 AST 测试层面彻底禁止向 C 端客服引入代码/Shell 执行沙箱。
-- **线上质检 + 离线评测双闭环与双旗舰多租户**：会话解决后自动执行 4 维智能质检（含承诺兑现检测）+ 22 题离线回归评测与 Langfuse 联动；默认预置 `Vera 旗舰店`（中文）与 `Vera Global Store`（全英文）双工作空间，一键切换店铺并同步语言与隔离数据。
+- **在线质检 + 离线评测双闭环与双旗舰多租户**：会话解决后自动执行 CARE 盲测质检（含承诺兑现检测）+ **26 场景（`E01`–`E26`）× `pass^3` 轨迹门禁**与 199 题评测集；默认预置 `Vera 旗舰店`（中文）与 `Vera Global Store`（全英文）双工作空间，支持 006 真实电商账务/多包裹/电子发票与坐席 CRM PII 默认脱敏+审计解密。
 
 ---
 
@@ -152,6 +152,6 @@ make build
 # 运行 Go 静态检查、AST 架构边界守卫与竞态测试
 make test
 
-# 运行离线 22 场景智能体轨迹回归测试
+# 运行离线 26 场景（E01–E26）智能体轨迹回归测试
 make eval
 ```

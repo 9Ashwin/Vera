@@ -69,7 +69,7 @@ Vera API 服务默认监听 `:8088`，业务路由挂载在 `/api/v1` 前缀下�
 | **审批与幂等账本** | `/api/v1/visitor/approvals/{id}/decide`、`/api/v1/desk/approvals/*` | 访客限额内自确认与坐席超限审批，关联 `tool_executions` 账本 |
 | **知识库与检索** | `/api/v1/desk/knowledge`、`/upload`、`/import-url`、`/search`、`/reindex` | 多格式上传、SSRF 安全网页 URL 抓取入库、结构化 FAQ、分块微调、版本回滚与混合检索调试 |
 | **自动化与营业时间** | `/api/v1/desk/settings`、`GET / POST /api/v1/desk/automations` | 营业时间配置与非工作时段离线建单兜底、定时巡检任务与声明式 `Event → Conditions → Actions` 事件规则 |
-| **工单与评测** | `/api/v1/desk/tickets/*`、`/api/v1/desk/evals/*`、`/api/v1/desk/metrics` | SLA 工单协同、91 题多语回归评测、A/B 对比与 TTFT / Auto-QA 指标 |
+| **工单与评测** | `/api/v1/desk/tickets/*`、`/api/v1/desk/evals/*`、`/api/v1/desk/metrics` | SLA 工单协同、199 题多语回归评测、Safe Mock Replay、A/B 对比与 TTFT / Auto-QA 指标 |
 
 ## 3. AG-UI SSE 事件帧格式
 

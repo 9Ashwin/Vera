@@ -195,6 +195,52 @@ func buildTerminalFollowup(en bool, status string, approvalVal, handoffVal map[s
 		kind, _ := approvalVal["kind"].(string)
 		toolName, _ := approvalVal["tool_name"].(string)
 		amount, _ := approvalVal["amount_cny"].(float64)
+
+		if toolName == "request_invoice" || toolName == "red_flush_invoice" {
+			if en {
+				var b strings.Builder
+				if orderID != "" {
+					fmt.Fprintf(&b, "I have verified order **%s**", orderID)
+					if itemName != "" {
+						fmt.Fprintf(&b, " (%s", itemName)
+						if amount > 0 {
+							fmt.Fprintf(&b, ", ¥%.2f", amount)
+						}
+						b.WriteString(")")
+					}
+					b.WriteString(". ")
+				}
+				if kind == "approval" {
+					b.WriteString("This invoice request requires specialist review (e.g. corporate VAT special invoice or >30-day window) and has been submitted for **human approval**. Once approved, it will be issued to your billing email.")
+				} else if toolName == "red_flush_invoice" {
+					b.WriteString("Your electronic invoice red-flush & reissue request is ready. Please click **Confirm** on the action card below to void the prior invoice and issue the updated one.")
+				} else {
+					b.WriteString("Your electronic invoice request is ready. Please click **Confirm** on the action card below to issue it to your billing email.")
+				}
+				return b.String()
+			}
+			var b strings.Builder
+			if orderID != "" {
+				fmt.Fprintf(&b, "已核验订单 **%s**", orderID)
+				if itemName != "" {
+					fmt.Fprintf(&b, "（%s", itemName)
+					if amount > 0 {
+						fmt.Fprintf(&b, "，金额 ¥%.2f", amount)
+					}
+					b.WriteString("）")
+				}
+				b.WriteString("。")
+			}
+			if kind == "approval" {
+				b.WriteString("该笔发票申请（如增值税专用发票或超 30 天补开）需由**人工坐席复核审批**，审核通过后将为您开具并发送至预留邮箱。")
+			} else if toolName == "red_flush_invoice" {
+				b.WriteString("已为您核验原发票并生成红冲重开确认单，请点击下方「确认申请」卡片完成原票冲红并重开电子发票。")
+			} else {
+				b.WriteString("已为您核验开票条件并生成电子发票确认单，请点击下方「确认申请」卡片完成开具，电子发票将发送至您的预留邮箱。")
+			}
+			return b.String()
+		}
+
 		actionEN, actionZH := "refund", "退款"
 		if toolName == "create_return" {
 			actionEN, actionZH = "return", "退货"

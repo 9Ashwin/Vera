@@ -35,6 +35,6 @@ Vera 2.0 新增专属运维控制面 `/desk/runtime`，一屏观测 **ADK-Go v2 
 
 ## 5. 服务质量评测（Eval Studio）
 
-内置 91 题多语回归集，支持 Markdown 渲染实测回复、确定性硬门禁判定、ADK 语义裁判 4 维评语、同集版本 A/B Diff 与单一全局 OTel Provider 驱动的 Langfuse Cloud 全链路同步：
+内置 8 套共 199 题多语回归集，支持实验功能折叠下的 Safe Mock Replay 与 RSI 演进、Markdown 渲染实测回复、确定性硬门禁判定、ADK 语义裁判评语、版本 A/B Diff 与单一全局 OTel Provider 驱动的 Langfuse Cloud 全链路同步：
 
 ![Eval Studio 评测中心](/screenshots/desk-evals.png)

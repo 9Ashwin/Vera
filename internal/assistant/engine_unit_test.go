@@ -521,6 +521,36 @@ func TestBuildTerminalFollowup(t *testing.T) {
 	if got := buildTerminalFollowup(false, "resolved", nil, nil, nil); got != "" {
 		t.Fatalf("unexpected followup for resolved status: %q", got)
 	}
+
+	zhInvConfirm := buildTerminalFollowup(false, "awaiting_approval", map[string]any{
+		"order_id":   "ORD-10086",
+		"item_name":  "无线降噪耳机 Pro",
+		"kind":       "confirmation",
+		"tool_name":  "request_invoice",
+		"amount_cny": 199.0,
+	}, nil, nil)
+	if strings.Contains(zhInvConfirm, "退款") || !strings.Contains(zhInvConfirm, "电子发票确认单") {
+		t.Fatalf("unexpected zh request_invoice followup: %s", zhInvConfirm)
+	}
+
+	enInvApproval := buildTerminalFollowup(true, "awaiting_approval", map[string]any{
+		"order_id":   "GLB-10086",
+		"kind":       "approval",
+		"tool_name":  "request_invoice",
+		"amount_cny": 199.0,
+	}, nil, nil)
+	if strings.Contains(enInvApproval, "refund") || !strings.Contains(enInvApproval, "human approval") {
+		t.Fatalf("unexpected en invoice approval followup: %s", enInvApproval)
+	}
+
+	zhRedFlush := buildTerminalFollowup(false, "awaiting_approval", map[string]any{
+		"order_id":  "ORD-10086",
+		"kind":      "confirmation",
+		"tool_name": "red_flush_invoice",
+	}, nil, nil)
+	if strings.Contains(zhRedFlush, "退款") || !strings.Contains(zhRedFlush, "红冲重开") {
+		t.Fatalf("unexpected zh red_flush_invoice followup: %s", zhRedFlush)
+	}
 }
 
 func TestToolSummariesCompactionAndSSE(t *testing.T) {

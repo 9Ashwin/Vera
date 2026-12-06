@@ -5,10 +5,10 @@
 <div align="center">
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>An open-source AI customer support desk &amp; after-sales workflow framework (Vera 2.0 · ADK-Go v2 Native)</strong><br/>
+  <p><strong>An open-source AI customer support desk &amp; after-sales workflow framework (Vera v2.1 · ADK-Go v2 Native)</strong><br/>
   Bringing policy retrieval, order lookup, approval guardrails, durable omnichannel delivery, and human handoff into one open-canvas workspace — Go API + Mobile H5 / Widget + 3-Column Operator Desk</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/release-v2.0.0-18181B?style=flat-square" alt="Release v2.0.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/release-v2.1.0-18181B?style=flat-square" alt="Release v2.1.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4355E8?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.0.0.md">v2.0.0 Release Notes</a>
+    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.1.0.md">v2.1.0 Release Notes</a>
   </p>
 </div>
 
@@ -73,7 +73,7 @@ Vera 2.0 introduces an **open-canvas conversational interface (`@vera/ui`)** fea
 </p>
 
 ### 6. Built-in Agent Evaluation Studio, Production Flywheel &amp; Langfuse Cloud Sync
-- Ships with desensitized bilingual regression suites under [`testdata/evals/`](./testdata/evals/) (20 ZH + 16 EN cases combining flagship policies, Bitext-adapted colloquial intents, τ-bench-style order/tool state assertions, and red-team hard gates), `pass^3` consistency verification, one-command live flywheel simulation (`make flywheel`), dual-layer grading (Hard Gate + ADK LLM-as-a-Judge), A/B version diffing, and clean semantic **Langfuse Cloud** OTLP + Dataset/Score sync via the single global OTel provider.
+- Ships with **8 bilingual &amp; open-source datasets (199 total cases)** under [`testdata/evals/`](./testdata/evals/) (Flagship ZH `34`, ZH Real Complaints `36`, VitaBench/Meeseeks `24`, SOP-Maze `16`, Flagship EN `20`, Bitext 27K `30`, ASAPP ABCD `24`, and Sierra τ-bench Retail `15`), `pass^3` stability checks, Safe Mock Replay, Memory Ablation A/B, one-command live flywheel simulation (`make flywheel`), dual-layer grading (Hard Gate + ADK LLM-as-a-Judge), and clean semantic **Langfuse Cloud** OTLP + Dataset/Score sync.
 
 <p align="center">
   <img src="./docs/screenshots/en/desk-evals.png" alt="Evaluation Studio and Version Diff" width="100%" />
@@ -98,7 +98,7 @@ Vera uses a **decoupled multi-service architecture** with four independent deplo
 - **Single-Provider OTel Telemetry &amp; Durable Channel Outbox**: Registers global OpenTelemetry TracerProvider and LoggerProvider exclusively through `adk/v2/telemetry` (mechanically verified by `internal/arch`) for unified Vera, Langfuse OTLP, and ADK tracing. Unified `internal/channel` adapters (Feishu, WeCom, WeCom KF, WeChat MP, Generic Webhook) provide inbound deduplication, burst debouncing, and a durable PostgreSQL `OutboxService` with dead-letter retry (`/api/v1/desk/channels/outbox`).
 - **In-Flight Run Preemption &amp; Event-Driven ACD**: Redis Pub/Sub active `RunRegistry` aborts in-flight AI streams immediately on Stop Generating, rapid visitor follow-ups, or human handoff (preventing stale-reply races), paired with capacity-aware, least-loaded ACD queue draining.
 - **Declarative Agent Profiles, Whitelisted UI Cards &amp; Zero Shell Sandbox**: Configure per-store and per-skill-group personas, safe tool allowlists, deterministic handoff triggers, whitelisted structured UI cards (`order`, `logistics_timeline`, `after_sales_options`), and live Markdown SOP playbooks — mechanically verified by AST tests to exclude arbitrary code/shell sandboxes from customer-facing support.
-- **Online Auto-QA, Offline Eval Studio &amp; Dual-Flagship Isolation**: 100% post-resolution QA scoring paired with a 22-case offline regression gate and pre-seeded Chinese Flagship (`default`) + English Global (`global-flagship`) workspaces.
+- **Online Auto-QA, Offline Eval Studio &amp; Realistic Commerce Operations**: CARE blind post-resolution QA scoring paired with a **26-scenario (`E01`–`E26`) `pass^3` trajectory gate**, 199-case evaluation corpus, dual-flagship stores (`default` &amp; `global-flagship`), composite multi-channel refunds, multi-parcel fulfillment, e-invoice/red-flush lifecycle, and audited Desk CRM PII masking/reveal.
 
 ---
 
@@ -151,6 +151,6 @@ make build
 # Run Go vet, AST architectural guards & race tests
 make test
 
-# Run offline 22-scenario trajectory evaluation suite
+# Run offline 26-scenario (E01-E26) trajectory evaluation suite
 make eval
 ```
