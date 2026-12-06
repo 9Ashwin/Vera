@@ -17,6 +17,11 @@ import {
   pendingToOptimisticAttachments,
   revokePendingLocalImages,
 } from '@/lib/imageFiles'
+import {
+  appendArchivedSegment,
+  selectPriorResolvedConversations,
+  type ArchivedConversationSegment,
+} from '@/lib/visitorThread'
 
 interface UseVisitorConversationOptions {
   embedMode: boolean
@@ -33,12 +38,11 @@ export function useVisitorConversation({
 }: UseVisitorConversationOptions) {
   const [token, setToken] = useState('')
   const [visitor, setVisitor] = useState<Principal | null>(null)
-  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [archivedSegments, setArchivedSegments] = useState<ArchivedConversationSegment[]>([])
   const [activeConv, setActiveConv] = useState<Conversation | null>(null)
   const [liveOperatorName, setLiveOperatorName] = useState('')
   const [queueStatus, setQueueStatus] = useState<VisitorQueueStatus | null>(null)
   const [leavingMsg, setLeavingMsg] = useState(false)
-  const [clearingContext, setClearingContext] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([])
   const [proactive, setProactive] = useState<ProactivePromptsResponse | null>(null)
@@ -66,6 +70,11 @@ export function useVisitorConversation({
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
 
   const feedRef = useRef<HTMLDivElement>(null)
+  const sessionEpochRef = useRef(0)
+  const messagesRef = useRef<ChatMessage[]>([])
+  useEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
   const onSyncOrdersRef = useRef(onSyncOrders)
   useEffect(() => {
     onSyncOrdersRef.current = onSyncOrders
@@ -128,10 +137,13 @@ export function useVisitorConversation({
 
   const applyVisitorSession = useCallback(
     async (tok: string, vis: Principal, loadOrders = false) => {
+      sessionEpochRef.current += 1
+      const epoch = sessionEpochRef.current
       // Clear stale conversation/SSE state synchronously before async fetch so EventSource
       // closes immediately and never connects to a prior guest/buyer ID using the new token.
       setActiveConv(null)
-      setConversations([])
+      setArchivedSegments([])
+      messagesRef.current = []
       setMessages([])
       setApprovals([])
       setQueueStatus(null)
@@ -145,16 +157,40 @@ export function useVisitorConversation({
         visitorApi.listConversations(tok),
         visitorApi.getProactivePrompts(tok).catch(() => null),
       ])
+      if (sessionEpochRef.current !== epoch) return
       setProactive(pro)
       if (convs.length > 0) {
-        setConversations(convs)
-        await loadConversation(tok, convs[0].id)
+        const prior = selectPriorResolvedConversations(convs)
+        const [, loadedSegments] = await Promise.all([
+          loadConversation(tok, convs[0].id),
+          Promise.all(
+            prior.map(async (c): Promise<ArchivedConversationSegment | null> => {
+              try {
+                const detail = await visitorApi.getMessages(tok, c.id)
+                const msgs = detail.messages ?? []
+                if (msgs.length === 0) return null
+                return {
+                  id: c.id,
+                  endedAt: detail.conversation?.updated_at ?? c.updated_at,
+                  messages: msgs,
+                }
+              } catch {
+                return null
+              }
+            }),
+          ),
+        ])
+        if (sessionEpochRef.current === epoch) {
+          setArchivedSegments(
+            loadedSegments.filter((s): s is ArchivedConversationSegment => s !== null),
+          )
+        }
       } else {
         const created = await visitorApi.createConversation(tok, embedMode ? 'web_widget' : 'web')
-        setConversations([created])
+        if (sessionEpochRef.current !== epoch) return
         await loadConversation(tok, created.id)
       }
-      if (loadOrders && !embedMode) {
+      if (loadOrders && !embedMode && sessionEpochRef.current === epoch) {
         await onSyncOrdersRef.current(tok)
       }
     },
@@ -214,30 +250,63 @@ export function useVisitorConversation({
     return () => window.clearInterval(timer)
   }, [token, activeConv?.id, activeConv?.status, approvals, loadConversation])
 
-  const handleNewConversation = useCallback(
+  const startFreshConversation = useCallback(
     async (tokenOverride?: string) => {
       const activeTok = tokenOverride || token
       if (!activeTok) return undefined
+      sessionEpochRef.current += 1
+      stream.reset()
       const created = await visitorApi.createConversation(activeTok, embedMode ? 'web_widget' : 'web')
-      setConversations((prev) => [created, ...prev])
+      setArchivedSegments([])
       setActiveConv(created)
+      messagesRef.current = []
       setMessages([])
       setApprovals([])
       clearPendingImages()
       setActedCardActions({})
       setCsatSubmitted(false)
+      setLiveOperatorName('')
+      setQueueStatus(null)
       return created
     },
-    [clearPendingImages, embedMode, token],
+    [clearPendingImages, embedMode, stream, token],
+  )
+
+  const ensureOpenConversation = useCallback(
+    async (activeTok: string, targetConv: Conversation): Promise<Conversation> => {
+      if (targetConv.status !== 'resolved') return targetConv
+      const prevMessages = messagesRef.current
+      setArchivedSegments((prev) => appendArchivedSegment(prev, targetConv, prevMessages))
+      const created = await visitorApi.createConversation(activeTok, embedMode ? 'web_widget' : 'web')
+      setActiveConv(created)
+      messagesRef.current = []
+      setMessages([])
+      setApprovals([])
+      setActedCardActions({})
+      setCsatSubmitted(false)
+      setLiveOperatorName('')
+      setQueueStatus(null)
+      return created
+    },
+    [embedMode],
   )
 
   const handleSend = useCallback(
     async (textOverride?: string, cardOverride?: OrderCard, convOverride?: Conversation, tokenOverride?: string) => {
       const activeTok = tokenOverride || token
-      const targetConv = convOverride ?? activeConv
+      let targetConv = convOverride ?? activeConv
       const text = (textOverride ?? input).trim()
       const localImages = textOverride === undefined ? pendingImages : []
       if ((!text && !cardOverride && localImages.length === 0) || !activeTok || !targetConv) return
+
+      if (!convOverride && targetConv.status === 'resolved') {
+        try {
+          targetConv = await ensureOpenConversation(activeTok, targetConv)
+        } catch {
+          setNotice(t('visitor.sendFailedNotice'))
+          return
+        }
+      }
 
       const content =
         text ||
@@ -254,7 +323,7 @@ export function useVisitorConversation({
       }
       setNotice(null)
 
-      const tempId = `temp-${Date.now()}`
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
       const optimisticAtts =
         localImages.length > 0 ? pendingToOptimisticAttachments(localImages) : []
       const optimisticMsg: ChatMessage = {
@@ -308,11 +377,7 @@ export function useVisitorConversation({
           postToHost('handoff', payload)
         },
         onRoutedToOperator: () => setNotice(t('visitor.routedToOperatorNotice')),
-        onRunCanceled: (reason) => {
-          if (reason !== 'superseded_by_new_message') setNotice(t('visitor.stoppedNotice'))
-        },
         onRunError: (msg) => setNotice(msg),
-        onAborted: () => setNotice(t('visitor.stoppedNotice')),
         onError: (err) => setNotice(err instanceof Error ? err.message : t('visitor.sendFailedNotice')),
         onComplete: async () => {
           await loadConversation(activeTok, targetConv.id)
@@ -326,6 +391,7 @@ export function useVisitorConversation({
     [
       activeConv,
       embedMode,
+      ensureOpenConversation,
       input,
       loadConversation,
       pendingImages,
@@ -339,26 +405,32 @@ export function useVisitorConversation({
     ],
   )
 
-  const handleStopGenerating = useCallback(async () => {
-    if (!token || !activeConv) return
-    await stream.abort(() => visitorApi.cancelRun(token, activeConv.id, 'visitor_stopped').then(() => undefined))
-  }, [activeConv, stream, token])
-
   const handleDirectHandoff = useCallback(async () => {
     if (!token || !activeConv) return
     await stream.abort()
+    let targetConv = activeConv
+    if (targetConv.status === 'resolved') {
+      try {
+        targetConv = await ensureOpenConversation(token, targetConv)
+      } catch (err: unknown) {
+        setNotice(err instanceof Error ? err.message : t('visitor.requestHumanFailed'))
+        return
+      }
+    }
     try {
-      await visitorApi.requestHumanHandoff(token, activeConv.id, t('visitor.requestHumanReason'))
+      await visitorApi.requestHumanHandoff(token, targetConv.id, t('visitor.requestHumanReason'))
       setActiveConv((prev) =>
-        prev ? { ...prev, status: 'human_handling', assigned_operator_id: undefined } : prev,
+        prev && prev.id === targetConv.id
+          ? { ...prev, status: 'human_handling', assigned_operator_id: undefined }
+          : prev,
       )
       setNotice(null)
-      postToHost('handoff', { conversation_id: activeConv.id })
-      await loadConversation(token, activeConv.id)
+      postToHost('handoff', { conversation_id: targetConv.id })
+      await loadConversation(token, targetConv.id)
     } catch (err: unknown) {
       setNotice(err instanceof Error ? err.message : t('visitor.requestHumanFailed'))
     }
-  }, [activeConv, loadConversation, postToHost, stream, t, token])
+  }, [activeConv, ensureOpenConversation, loadConversation, postToHost, stream, t, token])
 
   const handleLeaveOfflineMessage = async () => {
     if (!token || !activeConv || leavingMsg) return
@@ -371,21 +443,6 @@ export function useVisitorConversation({
       setNotice(err instanceof Error ? err.message : t('visitor.offlineMessageFailed'))
     } finally {
       setLeavingMsg(false)
-    }
-  }
-
-  const handleClearContext = async () => {
-    if (!token || !activeConv || clearingContext) return
-    setClearingContext(true)
-    setNotice(null)
-    try {
-      await visitorApi.clearContext(token, activeConv.id)
-      setNotice(t('visitor.clearContextSuccess'))
-      await loadConversation(token, activeConv.id)
-    } catch (err: unknown) {
-      setNotice(err instanceof Error ? err.message : t('visitor.clearContextFailed'))
-    } finally {
-      setClearingContext(false)
     }
   }
 
@@ -485,12 +542,11 @@ export function useVisitorConversation({
     feedRef,
     token,
     visitor,
-    conversations,
+    archivedSegments,
     activeConv,
     liveOperatorName,
     queueStatus,
     leavingMsg,
-    clearingContext,
     messages,
     approvals,
     proactive,
@@ -529,12 +585,10 @@ export function useVisitorConversation({
     setLightboxUrl,
     loadConversation,
     applyVisitorSession,
-    handleNewConversation,
+    startFreshConversation,
     handleSend,
-    handleStopGenerating,
     handleDirectHandoff,
     handleLeaveOfflineMessage,
-    handleClearContext,
     handleConfirmApproval,
     handleSubmitCSAT,
     handleThumb,

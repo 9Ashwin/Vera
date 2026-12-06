@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import type { StarterPromptItem } from '@/lib/visitorPrompts'
+import type { ArchivedConversationSegment } from '@/lib/visitorThread'
 import type {
   ApprovalRecord,
   ChatMessage,
@@ -35,8 +36,10 @@ interface VisitorMessageFeedProps {
   widgetCfg: PublicWidgetConfig | null
   proactive: ProactivePromptsResponse | null
   starterPrompts: StarterPromptItem[]
+  archivedSegments?: ArchivedConversationSegment[]
   messages: ChatMessage[]
   conversationResolved?: boolean
+  csatSubmitted?: boolean
   sending: boolean
   decidingApprovalId?: string | null
   actedCardActions?: Record<string, string>
@@ -50,6 +53,7 @@ interface VisitorMessageFeedProps {
   onCardAction?: (cardKey: string, action: { action_uri?: string; prompt: string }) => void
   onDirectHandoff: () => Promise<void>
   onThumb: (msgId: string, rating: 'up' | 'down') => Promise<void>
+  onOpenCsat?: () => void
   onConfirmApproval: (approvalId: string, approve: boolean) => Promise<void>
   onOpenLightbox: (url: string) => void
 }
@@ -61,8 +65,10 @@ export function VisitorMessageFeed({
   widgetCfg,
   proactive,
   starterPrompts,
+  archivedSegments = [],
   messages,
   conversationResolved = false,
+  csatSubmitted = false,
   sending,
   decidingApprovalId = null,
   actedCardActions = {},
@@ -76,6 +82,7 @@ export function VisitorMessageFeed({
   onCardAction,
   onDirectHandoff,
   onThumb,
+  onOpenCsat,
   onConfirmApproval,
   onOpenLightbox,
 }: VisitorMessageFeedProps) {
@@ -99,6 +106,220 @@ export function VisitorMessageFeed({
     } catch {
       // ignore
     }
+  }
+
+  const renderMessage = (
+    m: ChatMessage,
+    msgIdx: number,
+    turnList: ChatMessage[],
+    archived: boolean,
+  ) => {
+    const isVisitor = m.role === 'visitor'
+    const isSystem = m.role === 'system'
+    if (isSystem) {
+      if (m.metadata?.event === 'context_cleared') {
+        return (
+          <div key={m.id} className="flex items-center gap-3 py-1">
+            <div className="h-px flex-1 bg-[var(--border)]" />
+            <span className="text-[11px] text-[var(--muted-foreground)]">
+              {t('wb.contextClearedDivider')}
+            </span>
+            <div className="h-px flex-1 bg-[var(--border)]" />
+          </div>
+        )
+      }
+      return (
+        <div key={m.id} className="py-1 text-center text-[11.5px] text-[var(--muted-foreground)]">
+          {m.content}
+        </div>
+      )
+    }
+
+    const meta = m.metadata ?? {}
+    const msgAttachments = (meta.attachments ?? []) as UploadedAttachment[]
+    const cards: RichCard[] = []
+    if (meta.card) cards.push(meta.card)
+    if (Array.isArray(meta.cards)) cards.push(...meta.cards)
+
+    if (isVisitor) {
+      return (
+        <div key={m.id} className="group/msg flex flex-col items-end">
+          <div className="max-w-[82%] rounded-2xl bg-[var(--message-surface)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--message-foreground)] sm:max-w-[72%]">
+            {msgAttachments.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {msgAttachments.map((att) => (
+                  <button
+                    key={att.id}
+                    type="button"
+                    onClick={() => onOpenLightbox(att.url)}
+                    className="group relative cursor-pointer overflow-hidden rounded-xl border border-[var(--border)]"
+                  >
+                    <img
+                      src={att.url}
+                      alt={att.filename}
+                      className="h-24 w-24 object-cover transition-transform duration-150 group-hover:scale-105"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="whitespace-pre-wrap">{m.content}</div>
+            {cards.length > 0 && (
+              <div className="mt-2.5 space-y-2">
+                {cards.map((c, idx) => (
+                  <StructuredCard
+                    key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                    card={c}
+                    compact={embedMode}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="mt-1 px-1 text-[10.5px] text-[var(--muted-foreground)] opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 tabular-nums">
+            {formatTime(m.created_at)}
+          </div>
+        </div>
+      )
+    }
+
+    const isOperator = m.role === 'operator'
+    return (
+      <div
+        key={m.id}
+        className={cn(
+          'group/msg flex flex-col items-start',
+          isOperator && 'border-l-2 border-[var(--primary)] pl-3.5',
+        )}
+      >
+        {isOperator && (
+          <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--primary)]">
+            <span>
+              {t('visitor.senderOperator', {
+                name: String(meta.operator_name ?? t('visitor.senderOperatorFallback')),
+              })}
+            </span>
+          </div>
+        )}
+
+        <div className="w-full min-w-0 text-[14px] leading-[1.7] text-[var(--foreground)]">
+          {(meta.reasoning || (meta.tool_steps && meta.tool_steps.length > 0)) && (
+            <WorkLogRow
+              reasoning={meta.reasoning}
+              toolSteps={meta.tool_steps ?? []}
+              hideInternal
+            />
+          )}
+
+          {msgAttachments.length > 0 && (
+            <div className="mb-2.5 flex flex-wrap gap-2">
+              {msgAttachments.map((att) => (
+                <button
+                  key={att.id}
+                  type="button"
+                  onClick={() => onOpenLightbox(att.url)}
+                  className="group relative cursor-pointer overflow-hidden rounded-xl border border-[var(--border)]"
+                >
+                  <img
+                    src={att.url}
+                    alt={att.filename}
+                    className="h-24 w-24 object-cover transition-transform duration-150 group-hover:scale-105"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {m.content.trim() !== '' && <MarkdownBody content={m.content} />}
+
+          {cards.length > 0 && (
+            <div className="mt-3 max-w-[34rem] space-y-2">
+              {cards.map((c, idx) => {
+                const hasLaterVisitorTurn = turnList
+                  .slice(msgIdx + 1)
+                  .some((later) => later.role === 'visitor')
+                const cardKey = `${m.id}:${idx}`
+                const selectedAction = actedCardActions[cardKey]
+                const cardLocked = archived
+                  ? true
+                  : Boolean(conversationResolved || sending || hasLaterVisitorTurn || selectedAction)
+                return (
+                  <StructuredCard
+                    key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
+                    card={c}
+                    compact={embedMode}
+                    locked={cardLocked}
+                    selectedActionPrompt={selectedAction}
+                    lockedLabel={
+                      selectedAction
+                        ? t('visitor.cardActionSubmitted')
+                        : t('visitor.cardActionSettled')
+                    }
+                    onAction={(act) => {
+                      onCardAction?.(cardKey, act)
+                      if (act.action_uri?.startsWith('action://handoff/')) {
+                        void onDirectHandoff()
+                      } else {
+                        void onSend(act.prompt)
+                      }
+                    }}
+                  />
+                )
+              })}
+            </div>
+          )}
+
+          {!m.id.startsWith('temp-') && (
+            <div className="mt-1.5 flex items-center gap-0.5 text-[var(--muted-foreground)] opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 focus-within:opacity-100">
+              <button
+                type="button"
+                onClick={() => void handleCopy(m.id, m.content)}
+                className="cursor-pointer rounded-md p-1 transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
+                title={t('visitor.copyReplyTitle')}
+                aria-label={t('visitor.copyReplyTitle')}
+              >
+                {copiedId === m.id ? (
+                  <Check className="h-3.5 w-3.5 text-[var(--success)]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {!archived && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void onThumb(m.id, 'up')}
+                    className={cn(
+                      'cursor-pointer rounded-md p-1 transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
+                      feedbackMap[m.id] === 'up' && 'text-[var(--primary)]',
+                    )}
+                    title={t('visitor.helpfulTitle')}
+                    aria-label={t('visitor.helpfulTitle')}
+                  >
+                    <ThumbsUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onThumb(m.id, 'down')}
+                    className={cn(
+                      'cursor-pointer rounded-md p-1 transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
+                      feedbackMap[m.id] === 'down' && 'text-[var(--error-foreground)]',
+                    )}
+                    title={t('visitor.notHelpfulTitle')}
+                    aria-label={t('visitor.notHelpfulTitle')}
+                  >
+                    <ThumbsDown className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+              <span className="ml-1 text-[10.5px] opacity-75 tabular-nums">
+                {formatTime(m.created_at)}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -153,211 +374,24 @@ export function VisitorMessageFeed({
             </div>
           </section>
 
-          {/* Messages — Open-Canvas Assistant Prose + Quiet Neutral Visitor Turns */}
-          {messages.map((m, msgIdx) => {
-            const isVisitor = m.role === 'visitor'
-            const isSystem = m.role === 'system'
-            if (isSystem) {
-              if (m.metadata?.event === 'context_cleared') {
-                return (
-                  <div key={m.id} className="flex items-center gap-3 py-1">
-                    <div className="h-px flex-1 bg-[var(--border)]" />
-                    <span className="text-[11px] text-[var(--muted-foreground)]">
-                      {t('wb.contextClearedDivider')}
-                    </span>
-                    <div className="h-px flex-1 bg-[var(--border)]" />
-                  </div>
-                )
-              }
-              return (
-                <div key={m.id} className="py-1 text-center text-[11.5px] text-[var(--muted-foreground)]">
-                  {m.content}
-                </div>
-              )
-            }
-
-            const meta = m.metadata ?? {}
-            const msgAttachments = (meta.attachments ?? []) as UploadedAttachment[]
-            const cards: RichCard[] = []
-            if (meta.card) cards.push(meta.card)
-            if (Array.isArray(meta.cards)) cards.push(...meta.cards)
-
-            if (isVisitor) {
-              return (
-                <div key={m.id} className="group/msg flex flex-col items-end">
-                  <div className="max-w-[82%] rounded-2xl bg-[var(--message-surface)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--message-foreground)] sm:max-w-[72%]">
-                    {msgAttachments.length > 0 && (
-                      <div className="mb-2 flex flex-wrap gap-2">
-                        {msgAttachments.map((att) => (
-                          <button
-                            key={att.id}
-                            type="button"
-                            onClick={() => onOpenLightbox(att.url)}
-                            className="group relative cursor-pointer overflow-hidden rounded-xl border border-[var(--border)]"
-                          >
-                            <img
-                              src={att.url}
-                              alt={att.filename}
-                              className="h-24 w-24 object-cover transition-transform duration-150 group-hover:scale-105"
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="whitespace-pre-wrap">{m.content}</div>
-                    {cards.length > 0 && (
-                      <div className="mt-2.5 space-y-2">
-                        {cards.map((c, idx) => (
-                          <StructuredCard
-                            key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
-                            card={c}
-                            compact={embedMode}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                  <div className="mt-1 px-1 text-[10.5px] text-[var(--muted-foreground)] opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 tabular-nums">
-                    {formatTime(m.created_at)}
-                  </div>
-                </div>
-              )
-            }
-
-            const isOperator = m.role === 'operator'
-            return (
-              <div
-                key={m.id}
-                className={cn(
-                  'group/msg flex flex-col items-start',
-                  isOperator && 'border-l-2 border-[var(--primary)] pl-3.5',
-                )}
-              >
-                {isOperator && (
-                  <div className="mb-1 flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--primary)]">
-                    <span>
-                      {t('visitor.senderOperator', {
-                        name: String(meta.operator_name ?? t('visitor.senderOperatorFallback')),
-                      })}
-                    </span>
-                  </div>
-                )}
-
-                <div className="w-full min-w-0 text-[14px] leading-[1.7] text-[var(--foreground)]">
-                  {(meta.reasoning || (meta.tool_steps && meta.tool_steps.length > 0)) && (
-                    <WorkLogRow
-                      reasoning={meta.reasoning}
-                      toolSteps={meta.tool_steps ?? []}
-                      hideInternal
-                    />
-                  )}
-
-                  {msgAttachments.length > 0 && (
-                    <div className="mb-2.5 flex flex-wrap gap-2">
-                      {msgAttachments.map((att) => (
-                        <button
-                          key={att.id}
-                          type="button"
-                          onClick={() => onOpenLightbox(att.url)}
-                          className="group relative cursor-pointer overflow-hidden rounded-xl border border-[var(--border)]"
-                        >
-                          <img
-                            src={att.url}
-                            alt={att.filename}
-                            className="h-24 w-24 object-cover transition-transform duration-150 group-hover:scale-105"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {m.content.trim() !== '' && <MarkdownBody content={m.content} />}
-
-                  {cards.length > 0 && (
-                    <div className="mt-3 max-w-[34rem] space-y-2">
-                      {cards.map((c, idx) => {
-                        const hasLaterVisitorTurn = messages
-                          .slice(msgIdx + 1)
-                          .some((later) => later.role === 'visitor')
-                        const cardKey = `${m.id}:${idx}`
-                        const selectedAction = actedCardActions[cardKey]
-                        const cardLocked = Boolean(
-                          conversationResolved || sending || hasLaterVisitorTurn || selectedAction,
-                        )
-                        return (
-                          <StructuredCard
-                            key={`${c.type ?? 'order'}-${c.order_id}-${idx}`}
-                            card={c}
-                            compact={embedMode}
-                            locked={cardLocked}
-                            selectedActionPrompt={selectedAction}
-                            lockedLabel={
-                              selectedAction
-                                ? t('visitor.cardActionSubmitted')
-                                : t('visitor.cardActionSettled')
-                            }
-                            onAction={(act) => {
-                              onCardAction?.(cardKey, act)
-                              if (act.action_uri?.startsWith('action://handoff/')) {
-                                void onDirectHandoff()
-                              } else {
-                                void onSend(act.prompt)
-                              }
-                            }}
-                          />
-                        )
-                      })}
-                    </div>
-                  )}
-
-                  {!m.id.startsWith('temp-') && (
-                    <div className="mt-1.5 flex items-center gap-0.5 text-[var(--muted-foreground)] opacity-0 transition-opacity duration-150 group-hover/msg:opacity-100 focus-within:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopy(m.id, m.content)}
-                        className="cursor-pointer rounded-md p-1 transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-                        title={t('visitor.copyReplyTitle')}
-                        aria-label={t('visitor.copyReplyTitle')}
-                      >
-                        {copiedId === m.id ? (
-                          <Check className="h-3.5 w-3.5 text-[var(--success)]" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void onThumb(m.id, 'up')}
-                        className={cn(
-                          'cursor-pointer rounded-md p-1 transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
-                          feedbackMap[m.id] === 'up' && 'text-[var(--primary)]',
-                        )}
-                        title={t('visitor.helpfulTitle')}
-                        aria-label={t('visitor.helpfulTitle')}
-                      >
-                        <ThumbsUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void onThumb(m.id, 'down')}
-                        className={cn(
-                          'cursor-pointer rounded-md p-1 transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
-                          feedbackMap[m.id] === 'down' && 'text-[var(--error-foreground)]',
-                        )}
-                        title={t('visitor.notHelpfulTitle')}
-                        aria-label={t('visitor.notHelpfulTitle')}
-                      >
-                        <ThumbsDown className="h-3.5 w-3.5" />
-                      </button>
-                      <span className="ml-1 text-[10.5px] opacity-75 tabular-nums">
-                        {formatTime(m.created_at)}
-                      </span>
-                    </div>
-                  )}
-                </div>
+          {/* Prior Resolved Sessions — Archived Continuous History */}
+          {archivedSegments.map((seg) => (
+            <div key={seg.id} className="space-y-6">
+              {seg.messages.map((m, msgIdx) =>
+                renderMessage(m, msgIdx, seg.messages, true),
+              )}
+              <div className="flex items-center gap-3 py-2" data-testid="archived-session-divider">
+                <div className="h-px flex-1 bg-[var(--border)]" />
+                <span className="text-[11.5px] font-medium text-[var(--muted-foreground)]">
+                  {t('visitor.sessionEndedDivider')}
+                </span>
+                <div className="h-px flex-1 bg-[var(--border)]" />
               </div>
-            )
-          })}
+            </div>
+          ))}
+
+          {/* Messages — Open-Canvas Assistant Prose + Quiet Neutral Visitor Turns */}
+          {messages.map((m, msgIdx) => renderMessage(m, msgIdx, messages, false))}
 
           {/* Live Streaming Open-Canvas Assistant Turn */}
           {sending && (
@@ -504,6 +538,34 @@ export function VisitorMessageFeed({
               </div>
             )
           })}
+
+          {/* Inline Resolved Session Divider */}
+          {conversationResolved && !sending && (
+            <div className="pt-2" data-testid="resolved-session-divider">
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-[var(--border)]" />
+                <span className="flex items-center gap-2 text-[11.5px] font-medium text-[var(--muted-foreground)]">
+                  <span>{t('visitor.sessionEndedDivider')}</span>
+                  {!csatSubmitted && onOpenCsat && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <button
+                        type="button"
+                        onClick={onOpenCsat}
+                        className="cursor-pointer font-medium text-[var(--primary)] transition-colors hover:underline"
+                      >
+                        {t('visitor.rateSessionLink')}
+                      </button>
+                    </>
+                  )}
+                </span>
+                <div className="h-px flex-1 bg-[var(--border)]" />
+              </div>
+              <p className="mt-1.5 text-center text-[11px] text-[var(--muted-foreground)]">
+                {t('visitor.continueAfterResolvedHint')}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>

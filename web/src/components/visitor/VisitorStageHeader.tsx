@@ -1,9 +1,7 @@
 import {
   CheckCircle2,
   Clock,
-  Eraser,
   Headphones,
-  History,
   Package,
   Star,
   X,
@@ -22,18 +20,13 @@ interface VisitorStageHeaderProps {
   liveOperatorName: string
   statusDotClass: string
   statusText: string
-  clearingContext: boolean
   queueStatus: VisitorQueueStatus | null
   leavingMsg: boolean
-  csatSubmitted: boolean
   notice: string | null
-  onOpenHistory: () => void
   onOpenOrderPicker: () => void
   onDirectHandoff: () => Promise<void>
-  onClearContext: () => Promise<void>
   onOpenCsat: () => void
   onLeaveOfflineMessage: () => Promise<void>
-  onNewConversation: () => Promise<void>
   onDismissNotice: () => void
   onCloseWidget?: () => void
 }
@@ -47,18 +40,13 @@ export function VisitorStageHeader({
   liveOperatorName,
   statusDotClass,
   statusText,
-  clearingContext,
   queueStatus,
   leavingMsg,
-  csatSubmitted,
   notice,
-  onOpenHistory,
   onOpenOrderPicker,
   onDirectHandoff,
-  onClearContext,
   onOpenCsat,
   onLeaveOfflineMessage,
-  onNewConversation,
   onDismissNotice,
   onCloseWidget,
 }: VisitorStageHeaderProps) {
@@ -79,16 +67,6 @@ export function VisitorStageHeader({
         )}
       >
         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-          {!compactHeader && (
-            <button
-              type="button"
-              onClick={onOpenHistory}
-              aria-label={t('visitor.openMenuAria')}
-              className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] lg:hidden"
-            >
-              <History className="h-4 w-4" />
-            </button>
-          )}
           {compactHeader ? (
             <img src="/icons/vera-icon.png" alt="Vera" className="h-7 w-7 shrink-0 object-contain" />
           ) : (
@@ -156,17 +134,6 @@ export function VisitorStageHeader({
 
           <button
             type="button"
-            disabled={clearingContext || !activeConv}
-            onClick={() => void onClearContext()}
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-40"
-            title={t('visitor.clearContext')}
-            aria-label={t('visitor.clearContext')}
-          >
-            <Eraser className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
             onClick={onOpenCsat}
             className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             title={t('visitor.rateBtnTitle')}
@@ -174,18 +141,6 @@ export function VisitorStageHeader({
           >
             <Star className="h-3.5 w-3.5" />
           </button>
-
-          {(embedMode || floatingWidget) && (
-            <button
-              type="button"
-              onClick={onOpenHistory}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-              title={t('visitor.historyBtnTitle')}
-              aria-label={t('visitor.historyBtnTitle')}
-            >
-              <History className="h-3.5 w-3.5" />
-            </button>
-          )}
 
           {floatingWidget && onCloseWidget && (
             <button
@@ -242,34 +197,6 @@ export function VisitorStageHeader({
               {leavingMsg ? t('visitor.leavingOfflineBtn') : t('visitor.leaveOfflineBtn')}
             </button>
           )}
-        </div>
-      )}
-
-      {/* Resolved Banner */}
-      {activeConv?.status === 'resolved' && (
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--secondary)] px-4 py-2 text-[12.5px] text-[var(--muted-foreground)] sm:px-6">
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--success)]" />
-            {t('visitor.resolvedBanner')}
-          </span>
-          <div className="flex shrink-0 items-center gap-3">
-            {!csatSubmitted && (
-              <button
-                type="button"
-                onClick={onOpenCsat}
-                className="cursor-pointer font-medium text-[var(--primary)] transition-colors hover:underline"
-              >
-                {t('visitor.rateSessionLink')}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => void onNewConversation()}
-              className="cursor-pointer rounded-lg bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105"
-            >
-              {t('visitor.newChat')}
-            </button>
-          </div>
         </div>
       )}
 

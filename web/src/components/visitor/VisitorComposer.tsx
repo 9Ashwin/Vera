@@ -1,4 +1,4 @@
-import { ArrowUp, Camera, Package, Square } from 'lucide-react'
+import { ArrowUp, Camera, Package } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import type { PendingLocalImage } from '@/lib/imageFiles'
 import { useComposerMediaActions } from '@/hooks/useComposerMediaActions'
@@ -13,9 +13,7 @@ interface VisitorComposerProps {
   onAddImages: (files: File[]) => void
   onRemoveImage: (id: string) => void
   onPreviewImage?: (url: string) => void
-  sending: boolean
   onSend: () => Promise<void>
-  onStopGenerating: () => Promise<void>
   onOpenOrderPicker: () => void
   onNotice: (msg: string | null) => void
   storeDisplayLabel: string
@@ -32,9 +30,7 @@ export function VisitorComposer({
   onAddImages,
   onRemoveImage,
   onPreviewImage,
-  sending,
   onSend,
-  onStopGenerating,
   onOpenOrderPicker,
   onNotice,
   storeDisplayLabel,
@@ -126,27 +122,15 @@ export function VisitorComposer({
               </button>
             </div>
 
-            {sending && !input.trim() && pendingImages.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => void onStopGenerating()}
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--destructive)] text-white shadow-xs transition-[filter,transform] hover:brightness-105 active:scale-[0.95]"
-                title={t('visitor.stopGenerating')}
-                aria-label={t('visitor.stopGenerating')}
-              >
-                <Square className="h-3 w-3 fill-current" />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={!input.trim() && pendingImages.length === 0}
-                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xs inset-shadow-[0_1px_rgb(255_255_255/16%)] transition-[filter,transform] hover:brightness-105 active:scale-[0.95] disabled:opacity-30"
-                title={t('visitor.sendTitle')}
-                aria-label={t('visitor.sendTitle')}
-              >
-                <ArrowUp className="h-4 w-4" />
-              </button>
-            )}
+            <button
+              type="submit"
+              disabled={!input.trim() && pendingImages.length === 0}
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xs inset-shadow-[0_1px_rgb(255_255_255/16%)] transition-[filter,transform] hover:brightness-105 active:scale-[0.95] disabled:opacity-30"
+              title={t('visitor.sendTitle')}
+              aria-label={t('visitor.sendTitle')}
+            >
+              <ArrowUp className="h-4 w-4" />
+            </button>
           </div>
         </form>
 

@@ -1,16 +1,12 @@
 import { useMemo } from 'react'
-import { Clock, Headphones, MessageSquarePlus, Star, X } from 'lucide-react'
+import { Clock, Star, X } from 'lucide-react'
 import { useI18n } from '@/i18n'
-import { getDeskPortalUrl } from '@/lib/portal'
 import { localizeOrderTabLabel, type ServiceHoursHint } from '@/lib/commerceTypes'
-import type { Conversation, DemoBuyer, OrderCard } from '@/lib/types'
+import type { OrderCard } from '@/lib/types'
 import { OrderCard as OrderCardView } from '@/components/OrderCard'
-import { cn, formatTime } from '@/components/ui'
+import { cn } from '@/components/ui'
 
 interface VisitorModalsProps {
-  token: string
-  embedMode: boolean
-  workspaceSlug: string
   orderPickerOpen: boolean
   onCloseOrderPicker: () => void
   orderTab: string
@@ -30,15 +26,6 @@ interface VisitorModalsProps {
   csatComment: string
   onChangeCsatComment: (val: string) => void
   onSubmitCsat: () => Promise<void>
-  historyOpen: boolean
-  onCloseHistory: () => void
-  conversations: Conversation[]
-  activeConvId?: string
-  onNewConversation: () => Promise<void>
-  onSelectConversation: (convId: string) => Promise<void>
-  buyers: DemoBuyer[]
-  selectedBuyerExt: string
-  onSwitchBuyer: (externalId: string, displayName: string) => Promise<void>
   downModalMsgId: string | null
   onCloseDownModal: () => void
   downTags: string[]
@@ -51,9 +38,6 @@ interface VisitorModalsProps {
 }
 
 export function VisitorModals({
-  token,
-  embedMode,
-  workspaceSlug,
   orderPickerOpen,
   onCloseOrderPicker,
   orderTab,
@@ -73,15 +57,6 @@ export function VisitorModals({
   csatComment,
   onChangeCsatComment,
   onSubmitCsat,
-  historyOpen,
-  onCloseHistory,
-  conversations,
-  activeConvId,
-  onNewConversation,
-  onSelectConversation,
-  buyers,
-  selectedBuyerExt,
-  onSwitchBuyer,
   downModalMsgId,
   onCloseDownModal,
   downTags,
@@ -321,111 +296,6 @@ export function VisitorModals({
                   {t('visitor.rateSubmit')}
                 </button>
               </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Drawer / Sheet: Conversation History (Mobile & Embed Mode) */}
-      {historyOpen && (
-        <div
-          className="vera-backdrop absolute inset-0 z-30 flex justify-start"
-          onClick={onCloseHistory}
-        >
-          <div
-            className="vera-drawer-left flex h-full w-[min(280px,84%)] flex-col border-r border-[var(--sidebar-border)] bg-[var(--sidebar)] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex h-[52px] items-center justify-between border-b border-[var(--sidebar-border)] px-4">
-              <span className="text-[13.5px] font-semibold text-[var(--foreground)]">
-                {t('visitor.historyTitle')}
-              </span>
-              <button
-                type="button"
-                onClick={onCloseHistory}
-                className="cursor-pointer rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-                aria-label={t('visitor.closeMenuAria')}
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="p-2.5">
-              <button
-                type="button"
-                onClick={() => void onNewConversation()}
-                className="flex h-8.5 w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--primary)] px-3 text-[13px] font-medium text-[var(--primary-foreground)] shadow-2xs transition-[filter] hover:brightness-105"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5" />
-                {t('visitor.newChat')}
-              </button>
-            </div>
-
-            <div className="flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-4">
-              {conversations.map((c) => {
-                const isActive = activeConvId === c.id
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      onCloseHistory()
-                      if (token) void onSelectConversation(c.id)
-                    }}
-                    className={cn(
-                      'flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 text-left text-[13px] transition-colors',
-                      isActive
-                        ? 'bg-[var(--sidebar-row-selected)] font-medium text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]/70'
-                        : 'text-[var(--sidebar-muted-foreground)] hover:bg-[var(--sidebar-row-hover)] hover:text-[var(--foreground)]',
-                    )}
-                  >
-                    <span className="flex min-w-0 items-center gap-2">
-                      {isActive && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--primary)]" />}
-                      <span className="truncate">{t('visitor.historySession', { id: c.id.slice(0, 8) })}</span>
-                    </span>
-                    <span className="shrink-0 text-[11px] text-[var(--muted-foreground)] tabular-nums">
-                      {formatTime(c.updated_at)}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-
-            {!embedMode && (
-              <div className="space-y-2.5 border-t border-[var(--sidebar-border)] p-3">
-                {buyers.length > 0 && (
-                  <div>
-                    <label className="mb-1 block text-[11.5px] font-medium text-[var(--muted-foreground)]">
-                      {t('visitor.demoBuyer')}
-                    </label>
-                    <select
-                      aria-label={t('visitor.demoBuyerAria')}
-                      value={selectedBuyerExt}
-                      onChange={(e) => {
-                        const found = buyers.find((b) => b.external_id === e.target.value)
-                        if (found) {
-                          onCloseHistory()
-                          void onSwitchBuyer(found.external_id, found.display_name)
-                        }
-                      }}
-                      className="h-8 w-full rounded-lg border border-[var(--input)] bg-[var(--card)] px-2.5 text-[12.5px] text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"
-                    >
-                      {buyers.map((b) => (
-                        <option key={b.external_id} value={b.external_id}>
-                          {b.display_name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <a
-                  href={getDeskPortalUrl(locale, workspaceSlug)}
-                  className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--input)] bg-[var(--card)] px-3 text-[12.5px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--accent)]"
-                >
-                  <Headphones className="h-3.5 w-3.5" />
-                  {t('nav.switchToDesk')}
-                </a>
-              </div>
             )}
           </div>
         </div>

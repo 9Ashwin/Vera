@@ -48,7 +48,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const [launchingShowcase, setLaunchingShowcase] = useState(false)
   const [wecomModal, setWecomModal] = useState<{ open: boolean; contextText?: string }>({ open: false })
 
-  const [historyOpen, setHistoryOpen] = useState(false)
   const [orderPickerOpen, setOrderPickerOpen] = useState(false)
   const [orderTab, setOrderTab] = useState('all')
   const [orderList, setOrderList] = useState<OrderCard[]>([])
@@ -244,13 +243,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
   const launchWidgetMessage = async (prompt: string, card?: OrderCard) => {
     if (!conv.token) return
     setWidgetOpen(true)
-    let targetConv = conv.activeConv
-    if (!targetConv || targetConv.status === 'resolved') {
-      targetConv = (await conv.handleNewConversation()) ?? null
-    }
-    if (targetConv) {
-      void conv.handleSend(prompt, card, targetConv)
-    }
+    void conv.handleSend(prompt, card)
   }
 
   const handleRunShowcaseScenario = useCallback(
@@ -269,7 +262,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
           activeTok = issued.token
         }
         if (!activeTok) return
-        const created = await conv.handleNewConversation(activeTok)
+        const created = await conv.startFreshConversation(activeTok)
         if (created) {
           await conv.handleSend(scenario.prompt, undefined, created, activeTok)
         }
@@ -409,20 +402,13 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         liveOperatorName={conv.liveOperatorName}
         statusDotClass={conv.statusDotClass}
         statusText={conv.statusText}
-        clearingContext={conv.clearingContext}
         queueStatus={conv.queueStatus}
         leavingMsg={conv.leavingMsg}
-        csatSubmitted={conv.csatSubmitted}
         notice={conv.notice}
-        onOpenHistory={() => setHistoryOpen(true)}
         onOpenOrderPicker={() => void openOrderPicker('all')}
         onDirectHandoff={conv.handleDirectHandoff}
-        onClearContext={conv.handleClearContext}
         onOpenCsat={() => conv.setCsatOpen(true)}
         onLeaveOfflineMessage={conv.handleLeaveOfflineMessage}
-        onNewConversation={async () => {
-          await conv.handleNewConversation()
-        }}
         onDismissNotice={() => conv.setNotice(null)}
         onCloseWidget={() => setWidgetOpen(false)}
       />
@@ -434,8 +420,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         widgetCfg={widgetCfg}
         proactive={conv.proactive}
         starterPrompts={starterPrompts}
+        archivedSegments={conv.archivedSegments}
         messages={conv.messages}
         conversationResolved={conv.activeConv?.status === 'resolved'}
+        csatSubmitted={conv.csatSubmitted}
         sending={conv.stream.sending}
         decidingApprovalId={conv.decidingApprovalId}
         actedCardActions={conv.actedCardActions}
@@ -449,6 +437,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onCardAction={(cardKey, act) => conv.markCardActed(cardKey, act.prompt || act.action_uri || 'acted')}
         onDirectHandoff={conv.handleDirectHandoff}
         onThumb={conv.handleThumb}
+        onOpenCsat={() => conv.setCsatOpen(true)}
         onConfirmApproval={conv.handleConfirmApproval}
         onOpenLightbox={conv.setLightboxUrl}
       />
@@ -461,9 +450,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onAddImages={conv.addPendingImages}
         onRemoveImage={conv.removePendingImage}
         onPreviewImage={conv.setLightboxUrl}
-        sending={conv.stream.sending}
         onSend={() => conv.handleSend()}
-        onStopGenerating={conv.handleStopGenerating}
         onOpenOrderPicker={() => void openOrderPicker('all')}
         onNotice={conv.setNotice}
         storeDisplayLabel={storeDisplayLabel}
@@ -473,9 +460,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       />
 
       <VisitorModals
-        token={conv.token}
-        embedMode={isCompactStage}
-        workspaceSlug={workspaceSlug}
         orderPickerOpen={orderPickerOpen}
         onCloseOrderPicker={() => setOrderPickerOpen(false)}
         orderTab={orderTab}
@@ -495,20 +479,6 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         csatComment={conv.csatComment}
         onChangeCsatComment={conv.setCsatComment}
         onSubmitCsat={conv.handleSubmitCSAT}
-        historyOpen={historyOpen}
-        onCloseHistory={() => setHistoryOpen(false)}
-        conversations={conv.conversations}
-        activeConvId={conv.activeConv?.id}
-        onNewConversation={async () => {
-          await conv.handleNewConversation()
-          setHistoryOpen(false)
-        }}
-        onSelectConversation={(convId) => conv.loadConversation(conv.token, convId)}
-        buyers={buyers}
-        selectedBuyerExt={selectedBuyerExt}
-        onSwitchBuyer={async (ext, name) => {
-          await switchBuyer(ext, name)
-        }}
         downModalMsgId={conv.downModalMsgId}
         onCloseDownModal={() => conv.setDownModalMsgId(null)}
         downTags={conv.downTags}
