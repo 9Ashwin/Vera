@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
+import { EventType } from '@ag-ui/core'
 import type { AGUIEvent, Citation, RichCard, ToolStep } from '@/lib/types'
 
 export interface TurnStreamOptions {
@@ -14,6 +15,16 @@ export interface TurnStreamOptions {
 }
 
 const INTERNAL_SKILL_TOOLS = new Set(['load_skill', 'list_skills', 'load_skill_resource'])
+
+function extractToolTarget(parsed: Record<string, unknown>): string | undefined {
+  for (const key of ['target', 'order_id', 'orderId', 'tracking_no', 'query', 'slug', 'name']) {
+    const val = parsed[key]
+    if (typeof val === 'string' && val.trim() !== '') {
+      return val.trim()
+    }
+  }
+  return undefined
+}
 
 export function useTurnStream() {
   const [sending, setSending] = useState(false)
@@ -72,50 +83,87 @@ export function useTurnStream() {
       let accumulated = ''
       let aborted = false
       let errored = false
+      const toolArgs = new Map<string, string>()
 
       const handleEvent = (evt: AGUIEvent) => {
         if (streamAbortRef.current !== ac) return
-        if (evt.type === 'TEXT_MESSAGE_CONTENT') {
+        if (evt.type === EventType.TEXT_MESSAGE_CONTENT) {
           accumulated += evt.delta
           setStreamingText(accumulated)
           opts.onDelta?.(evt.delta, accumulated)
-        } else if (evt.type === 'TOOL_CALL_START') {
-          const target = evt.value && typeof evt.value.target === 'string' ? evt.value.target : undefined
+        } else if (evt.type === EventType.REASONING_MESSAGE_CONTENT) {
+          setStreamingReasoning((prev) => prev + evt.delta)
+        } else if (evt.type === EventType.TOOL_CALL_START) {
           setLiveSteps((prev) => [
             ...prev,
             {
-              call_id: evt.toolCallId ?? String(prev.length),
+              call_id: evt.toolCallId,
               name: evt.toolCallName,
-              target,
               internal: INTERNAL_SKILL_TOOLS.has(evt.toolCallName),
               status: 'running',
             },
           ])
-        } else if (evt.type === 'TOOL_CALL_END') {
-          const summary = evt.value && typeof evt.value.summary === 'string' ? evt.value.summary : undefined
+        } else if (evt.type === EventType.TOOL_CALL_ARGS) {
+          const nextArgs = (toolArgs.get(evt.toolCallId) ?? '') + evt.delta
+          toolArgs.set(evt.toolCallId, nextArgs)
+          try {
+            const parsed = JSON.parse(nextArgs) as Record<string, unknown>
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              const target = extractToolTarget(parsed)
+              if (target) {
+                setLiveSteps((prev) =>
+                  prev.map((s) => (s.call_id === evt.toolCallId ? { ...s, target } : s)),
+                )
+              }
+            }
+          } catch {
+            // Partial JSON arguments chunk; wait for subsequent chunks.
+          }
+        } else if (evt.type === EventType.TOOL_CALL_END) {
           setLiveSteps((prev) =>
             prev.map((s) =>
-              s.call_id === evt.toolCallId || s.status === 'running'
+              s.call_id === evt.toolCallId ? { ...s, status: 'done' } : s,
+            ),
+          )
+        } else if (evt.type === EventType.TOOL_CALL_RESULT) {
+          const summary =
+            typeof evt.content === 'string'
+              ? evt.content
+              : Array.isArray(evt.content)
+                ? evt.content
+                    .map((p) =>
+                      p && typeof p === 'object' && 'text' in p && typeof p.text === 'string'
+                        ? p.text
+                        : '',
+                    )
+                    .filter(Boolean)
+                    .join(' ')
+                : ''
+          setLiveSteps((prev) =>
+            prev.map((s) =>
+              s.call_id === evt.toolCallId
                 ? { ...s, status: 'done', ...(summary ? { summary } : {}) }
                 : s,
             ),
           )
-        } else if (evt.type === 'CUSTOM') {
-          if (evt.name === 'REASONING_DELTA' && evt.delta) {
-            setStreamingReasoning((prev) => prev + evt.delta)
-          } else if (evt.name === 'CITATIONS' && Array.isArray(evt.value?.citations)) {
-            setLiveCitations(evt.value.citations as Citation[])
-          } else if ((evt.name === 'RICH_CARD' || evt.name === 'ORDER_CARD') && evt.value) {
-            setLiveCards((prev) => [...prev, evt.value as unknown as RichCard])
+        } else if (evt.type === EventType.CUSTOM) {
+          const val =
+            evt.value && typeof evt.value === 'object'
+              ? (evt.value as Record<string, unknown>)
+              : undefined
+          if (evt.name === 'CITATIONS' && Array.isArray(val?.citations)) {
+            setLiveCitations(val.citations as Citation[])
+          } else if (evt.name === 'RICH_CARD' && val) {
+            setLiveCards((prev) => [...prev, val as unknown as RichCard])
           } else if (evt.name === 'HANDOFF_CREATED') {
-            opts.onHandoffCreated?.(evt.value)
+            opts.onHandoffCreated?.(val)
           } else if (evt.name === 'ROUTED_TO_OPERATOR') {
             opts.onRoutedToOperator?.()
           } else if (evt.name === 'RUN_CANCELED') {
-            const reason = typeof evt.value?.reason === 'string' ? evt.value.reason : undefined
+            const reason = typeof val?.reason === 'string' ? val.reason : undefined
             opts.onRunCanceled?.(reason)
           }
-        } else if (evt.type === 'RUN_ERROR') {
+        } else if (evt.type === EventType.RUN_ERROR) {
           errored = true
           opts.onRunError?.(evt.message)
         }

@@ -3,7 +3,6 @@ package turn
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"iter"
 	"maps"
@@ -16,10 +15,10 @@ import (
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handoff"
 	"github.com/9Ashwin/vera/internal/i18n"
-	"github.com/9Ashwin/vera/internal/memory"
 	"github.com/9Ashwin/vera/internal/opspro"
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/settings"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 )
 
@@ -46,7 +45,6 @@ type Dependencies struct {
 	HandoffSvc    HandoffEscalator
 	OpsProSvc     *opspro.Service
 	SettingsSvc   *settings.Service
-	MemorySvc     *memory.Service
 	AutomationSvc *automation.Service
 	Broker        *realtime.Broker
 	RunRegistry   *realtime.RunRegistry
@@ -59,6 +57,7 @@ type EventSink func(evt assistant.AGUIEvent, offset int64)
 type Request struct {
 	WorkspaceID                 uuid.UUID
 	ConversationID              uuid.UUID
+	ActiveADKSessionID          string
 	VisitorID                   uuid.UUID
 	BuyerExternalID             string
 	ConversationStatus          string
@@ -122,13 +121,17 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 	convIDStr := req.ConversationID.String()
 
 	convStatus := strings.TrimSpace(req.ConversationStatus)
+	activeADKSessionID := strings.TrimSpace(req.ActiveADKSessionID)
 	skillGroup := strings.TrimSpace(req.SkillGroupSlug)
-	if convStatus == "" && o.deps.ConvSvc != nil && req.ConversationID != uuid.Nil {
+	if (convStatus == "" || activeADKSessionID == "") && o.deps.ConvSvc != nil && req.ConversationID != uuid.Nil {
 		conv, err := o.deps.ConvSvc.Get(ctx, req.WorkspaceID, req.ConversationID)
 		if err != nil {
 			return Result{RunID: runID}, err
 		}
-		convStatus = conv.Status
+		if convStatus == "" {
+			convStatus = conv.Status
+		}
+		activeADKSessionID = cmp.Or(activeADKSessionID, strings.TrimSpace(conv.ActiveAdkSessionID))
 		if skillGroup == "" {
 			skillGroup = conv.SkillGroupSlug
 		}
@@ -169,12 +172,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 			}
 		}
 	}
-	profileMemoryEnabled := activeProfile == nil || activeProfile.MemoryEnabled
-
 	// Post-response hooks always receive context.Background() so client disconnects cannot abort background persistence.
-	if o.deps.MemorySvc != nil {
-		go o.deps.MemorySvc.OnVisitorMessage(context.Background(), req.WorkspaceID, req.ConversationID, req.VisitorID, req.Content, profileMemoryEnabled)
-	}
 	if o.deps.OpsProSvc != nil {
 		go o.deps.OpsProSvc.RecordVisitorInsightFromMessage(context.Background(), req.WorkspaceID, req.VisitorID, req.Content)
 	}
@@ -230,12 +228,9 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 	}
 
 	emit := func(evt assistant.AGUIEvent) {
-		if evt.RunID == "" {
-			evt.RunID = runID
-		}
 		var offset int64
 		if req.TrackStreamRun && o.deps.Broker != nil {
-			if raw, jErr := json.Marshal(evt); jErr == nil {
+			if raw, jErr := evt.ToJSON(); jErr == nil {
 				offset, _ = o.deps.Broker.AppendStreamEvent(context.Background(), req.ConversationID, runID, raw)
 			}
 		}
@@ -246,14 +241,8 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 
 	if convStatus == string(conversation.StatusHumanHandling) {
 		res.RoutedToOperator = true
-		emit(assistant.AGUIEvent{
-			Type:      "CUSTOM",
-			ThreadID:  convIDStr,
-			Name:      "ROUTED_TO_OPERATOR",
-			Value:     map[string]any{"status": convStatus},
-			Timestamp: time.Now().UnixMilli(),
-		})
-		emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convIDStr, Timestamp: time.Now().UnixMilli()})
+		emit(assistant.NewCustomEvent("ROUTED_TO_OPERATOR", map[string]any{"status": convStatus}))
+		emit(assistant.NewRunFinishedEvent(convIDStr, runID, nil))
 		return res, nil
 	}
 
@@ -285,24 +274,18 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 				SuggestedNextStep: nextStep,
 			})
 			if hErr != nil {
-				emit(assistant.AGUIEvent{Type: "RUN_ERROR", ThreadID: convIDStr, Message: hErr.Error(), Timestamp: time.Now().UnixMilli()})
+				emit(assistant.NewRunErrorEvent(runID, hErr.Error()))
 				return res, hErr
 			}
 			res.HandoffCreated = true
 			res.HandoffReason = pkg.Reason
-			emit(assistant.AGUIEvent{
-				Type:     "CUSTOM",
-				ThreadID: convIDStr,
-				Name:     "HANDOFF_CREATED",
-				Value: map[string]any{
-					"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
-					"reason":              pkg.Reason,
-					"intent":              pkg.Intent,
-					"suggested_next_step": pkg.SuggestedNextStep,
-				},
-				Timestamp: time.Now().UnixMilli(),
-			})
-			emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convIDStr, Timestamp: time.Now().UnixMilli()})
+			emit(assistant.NewCustomEvent("HANDOFF_CREATED", map[string]any{
+				"handoff_package_id":  uuid.UUID(pkg.ID.Bytes).String(),
+				"reason":              pkg.Reason,
+				"intent":              pkg.Intent,
+				"suggested_next_step": pkg.SuggestedNextStep,
+			}))
+			emit(assistant.NewRunFinishedEvent(convIDStr, runID, nil))
 			return res, nil
 		}
 	}
@@ -310,21 +293,15 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 	lockToken := uuid.NewString()
 	// Preempt any in-flight AI run so rapid follow-up messages supersede stale generation
 	// and trigger one coherent reply over the full PostgreSQL history.
-	o.CancelActiveRun(ctx, req.ConversationID, "superseded_by_new_message")
+	preemptedPrev, _ := o.CancelActiveRun(ctx, req.ConversationID, "superseded_by_new_message")
 	if o.deps.Broker != nil {
 		acquired, lErr := acquireConvLockWithPreempt(ctx, o.deps.Broker, req.ConversationID, lockToken, 60*time.Second, 1500*time.Millisecond)
 		if lErr == nil && !acquired {
 			if req.QueueBurstOnLockContention {
 				_ = o.deps.Broker.EnqueueBurst(ctx, req.ConversationID, promptText)
 				res.MessageQueued = true
-				emit(assistant.AGUIEvent{
-					Type:      "CUSTOM",
-					ThreadID:  convIDStr,
-					Name:      "MESSAGE_QUEUED",
-					Value:     map[string]any{"queued": true},
-					Timestamp: time.Now().UnixMilli(),
-				})
-				emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convIDStr, Timestamp: time.Now().UnixMilli()})
+				emit(assistant.NewCustomEvent("MESSAGE_QUEUED", map[string]any{"queued": true}))
+				emit(assistant.NewRunFinishedEvent(convIDStr, runID, nil))
 				return res, nil
 			}
 			res.Superseded = true
@@ -399,44 +376,46 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 	}
 
 	currentPrompt := promptText
+	coalescePending := preemptedPrev
 	var allReplies []string
 	for {
 		var replyBuf strings.Builder
 		canceled := false
 		for evt, streamErr := range o.deps.Engine.RunStream(runCtx, assistant.RunInput{
-			WorkspaceID:      req.WorkspaceID,
-			ConversationID:   req.ConversationID,
-			VisitorID:        req.VisitorID,
-			BuyerExternalID:  req.BuyerExternalID,
-			UserMessage:      currentPrompt,
-			Instructions:     customInstructions,
-			AllowedTools:     allowedTools,
-			KBCategories:     kbCategories,
-			AgentProfileSlug: profileSlug,
-			MemoryEnabled:    &profileMemoryEnabled,
+			WorkspaceID:                    req.WorkspaceID,
+			ConversationID:                 req.ConversationID,
+			ActiveADKSessionID:             activeADKSessionID,
+			VisitorID:                      req.VisitorID,
+			BuyerExternalID:                req.BuyerExternalID,
+			UserMessage:                    currentPrompt,
+			Instructions:                   customInstructions,
+			AllowedTools:                   allowedTools,
+			KBCategories:                   kbCategories,
+			AgentProfileSlug:               profileSlug,
+			CoalescePendingVisitorMessages: coalescePending,
 		}) {
 			if reason, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
 				canceled = true
 				res.Canceled = true
 				res.CancelReason = reason
 				res.Superseded = reason == "superseded_by_new_message"
-				emit(assistant.AGUIEvent{
-					Type:      "CUSTOM",
-					ThreadID:  convIDStr,
-					Name:      "RUN_CANCELED",
-					Value:     map[string]any{"reason": reason, "run_id": runID},
-					Timestamp: time.Now().UnixMilli(),
-				})
-				emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convIDStr, Timestamp: time.Now().UnixMilli()})
+				emit(assistant.NewCustomEvent("RUN_CANCELED", map[string]any{"reason": reason, "run_id": runID}))
+				emit(assistant.NewRunFinishedEvent(convIDStr, runID, nil))
 				break
 			}
-			if evt.Type == "TEXT_MESSAGE_CONTENT" && evt.Delta != "" {
-				replyBuf.WriteString(evt.Delta)
-			}
-			if evt.Type == "CUSTOM" && evt.Name == "HANDOFF_CREATED" {
-				res.HandoffCreated = true
-				if r, ok := evt.Value["reason"].(string); ok && res.HandoffReason == "" {
-					res.HandoffReason = r
+			switch e := evt.(type) {
+			case *aguievents.TextMessageContentEvent:
+				if e.Delta != "" {
+					replyBuf.WriteString(e.Delta)
+				}
+			case *aguievents.CustomEvent:
+				if e.Name == "HANDOFF_CREATED" {
+					res.HandoffCreated = true
+					if valMap, ok := e.Value.(map[string]any); ok {
+						if r, ok := valMap["reason"].(string); ok && res.HandoffReason == "" {
+							res.HandoffReason = r
+						}
+					}
 				}
 			}
 			emit(evt)
@@ -460,14 +439,8 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 			res.Canceled = true
 			res.CancelReason = reason
 			res.Superseded = reason == "superseded_by_new_message"
-			emit(assistant.AGUIEvent{
-				Type:      "CUSTOM",
-				ThreadID:  convIDStr,
-				Name:      "RUN_CANCELED",
-				Value:     map[string]any{"reason": reason, "run_id": runID},
-				Timestamp: time.Now().UnixMilli(),
-			})
-			emit(assistant.AGUIEvent{Type: "RUN_FINISHED", ThreadID: convIDStr, Timestamp: time.Now().UnixMilli()})
+			emit(assistant.NewCustomEvent("RUN_CANCELED", map[string]any{"reason": reason, "run_id": runID}))
+			emit(assistant.NewRunFinishedEvent(convIDStr, runID, nil))
 			return res, nil
 		}
 
@@ -495,6 +468,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 			return res, nil
 		}
 		currentPrompt = strings.Join(queued, "\n")
+		coalescePending = false
 	}
 }
 

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/9Ashwin/vera/internal/adkruntime"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
@@ -207,14 +207,16 @@ func TestEngineRunStream_PrematureRefundLiveInterception(t *testing.T) {
 	var streamed strings.Builder
 	var sawIntercept, sawHandoff bool
 	for _, ev := range events {
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			streamed.WriteString(ev.Delta)
-		}
-		if ev.Type == "CUSTOM" && ev.Name == "PREMATURE_REFUND_INTERCEPTED" {
-			sawIntercept = true
-		}
-		if ev.Type == "CUSTOM" && ev.Name == "HANDOFF_CREATED" {
-			sawHandoff = true
+		switch e := ev.(type) {
+		case *aguievents.TextMessageContentEvent:
+			streamed.WriteString(e.Delta)
+		case *aguievents.CustomEvent:
+			if e.Name == "PREMATURE_REFUND_INTERCEPTED" {
+				sawIntercept = true
+			}
+			if e.Name == "HANDOFF_CREATED" {
+				sawHandoff = true
+			}
 		}
 	}
 
@@ -291,11 +293,13 @@ func TestEngineRunStream_MaxIterationsFallbackAndAutoHandoff(t *testing.T) {
 	var text strings.Builder
 	var sawHandoff bool
 	for _, ev := range events {
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			text.WriteString(ev.Delta)
-		}
-		if ev.Type == "CUSTOM" && ev.Name == "HANDOFF_CREATED" {
-			sawHandoff = true
+		switch e := ev.(type) {
+		case *aguievents.TextMessageContentEvent:
+			text.WriteString(e.Delta)
+		case *aguievents.CustomEvent:
+			if e.Name == "HANDOFF_CREATED" {
+				sawHandoff = true
+			}
 		}
 	}
 
@@ -338,7 +342,7 @@ func TestEngineRunStream_QuotaAndInboundSensitiveFilter(t *testing.T) {
 		}
 		var sawQuota bool
 		for _, ev := range events {
-			if ev.Type == "CUSTOM" && ev.Name == "QUOTA_EXCEEDED" {
+			if ce, ok := ev.(*aguievents.CustomEvent); ok && ce.Name == "QUOTA_EXCEEDED" {
 				sawQuota = true
 			}
 		}
@@ -400,6 +404,3 @@ func containsString(items []string, target string) bool {
 	}
 	return false
 }
-
-// Keep unused adkruntime import satisfied if build tags differ; check stage1 availability cleanly.
-var _ = adkruntime.DetectPromptInjection

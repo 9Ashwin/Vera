@@ -72,10 +72,10 @@ var defaultPolicies = []seedPolicy{
 		docKind:         DocKindRule,
 		entityAliases:   []string{"电子发票", "专票", "红冲", "重开发票", "抬头", "税号"},
 		applicableScope: "签收后 30 天内电子普通发票开具、红冲重开及企业专票审批",
-		linkedTools:     []string{"query_order", "query_invoice", "request_invoice", "red_flush_invoice", "search_visitor_memory"},
+		linkedTools:     []string{"query_order", "query_invoice", "request_invoice", "red_flush_invoice", "load_memory"},
 		ownerName:       "税务与财务支持组",
 		content: `## 电子普通发票与红冲重开
-- 订单部分或全部签收后 **30 天内**，可先调用 query_invoice 与 search_visitor_memory 核对已有发票及常用抬头/税号，预填确认后通过 request_invoice 自助申请电子普通发票。
+- 订单部分或全部签收后 **30 天内**，可先调用 query_invoice 与 load_memory 核对已有发票及常用抬头/税号，预填确认后通过 request_invoice 自助申请电子普通发票。
 - 如已开具电子发票需要修改抬头或税号，严禁重复新开，必须通过 red_flush_invoice 对原发票进行**红冲作废并重开**。
 
 ## 增值税专用发票与超期规则
@@ -242,10 +242,10 @@ func (s *Service) SeedEnglishGlobalPolicies(ctx context.Context, workspaceID uui
 			category: "Invoices & Billing",
 			docKind:  DocKindRule,
 			scope:    "E-invoice issuance, red-flush reissue within 30 days, and corporate VAT approval",
-			tools:    []string{"query_order", "query_invoice", "request_invoice", "red_flush_invoice", "search_visitor_memory"},
+			tools:    []string{"query_order", "query_invoice", "request_invoice", "red_flush_invoice", "load_memory"},
 			content: `# Electronic Invoice & Warranty Guide
 
-1. **Issuance & Saved Profile Prefill**: Within **30 days** of delivery, always check query_invoice and search_visitor_memory first to prefill verified billing titles/tax IDs before confirming with request_invoice.
+1. **Issuance & Saved Profile Prefill**: Within **30 days** of delivery, always check query_invoice and load_memory first to prefill verified billing titles/tax IDs before confirming with request_invoice.
 2. **Red-Flush Reissue**: To update a title or tax ID on an already-issued invoice, invoke red_flush_invoice (void original and reissue) after Confirmation—never issue duplicate invoices.
 3. **Corporate VAT Special**: Special VAT invoices or requests beyond 30 days require specialist Approval. Electronics carry a standard 12-month manufacturer warranty.`,
 		},

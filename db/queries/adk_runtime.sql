@@ -10,6 +10,11 @@ INSERT INTO adk_sessions (app_name, user_id, session_id, conversation_id, state,
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING app_name, user_id, session_id, conversation_id, state, created_at, updated_at;
 
+-- name: EnsureADKSession :exec
+INSERT INTO adk_sessions (app_name, user_id, session_id, conversation_id, state, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (app_name, user_id, session_id) DO NOTHING;
+
 -- name: GetADKSession :one
 SELECT app_name, user_id, session_id, conversation_id, state, created_at, updated_at
 FROM adk_sessions

@@ -74,12 +74,12 @@ func MustNewTool[T any, R any](name, description string, fn func(context.Context
 	}
 }
 
-// ContextProvider dynamically injects a context block (e.g. RAG policies, visitor memory)
+// ContextProvider dynamically injects a context block (e.g. RAG policies, visitor activities)
 // before the model starts a turn. Returning an empty string omits the block.
 type ContextProvider func(ctx context.Context, userQuery string) (string, error)
 
 func isReadOnlyTool(name string) bool {
-	return name == "list_buyer_orders" || name == "query_product_catalog" || name == "query_order" || name == "query_shipping" || name == "query_invoice" || name == "search_visitor_memory" ||
+	return name == "list_buyer_orders" || name == "query_product_catalog" || name == "query_order" || name == "query_shipping" || name == "query_invoice" || name == "load_memory" ||
 		name == "search_knowledge" || name == "read_document" ||
 		name == "load_skill" || name == "list_skills" || name == "load_skill_resource"
 }

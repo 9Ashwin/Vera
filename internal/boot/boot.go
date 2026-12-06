@@ -28,7 +28,6 @@ import (
 	"github.com/9Ashwin/vera/internal/handoff"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/ledger"
-	"github.com/9Ashwin/vera/internal/memory"
 	"github.com/9Ashwin/vera/internal/opspro"
 	"github.com/9Ashwin/vera/internal/provision"
 	"github.com/9Ashwin/vera/internal/realtime"
@@ -84,7 +83,6 @@ type App struct {
 	FallbackService     *fallback.Service
 	EvalStudioService   *evalstudio.Service
 	AttachmentService   *attachments.Service
-	MemoryService       *memory.Service
 	SettingsService     *settings.Service
 	AutomationService   *automation.Service
 	OpsProService       *opspro.Service
@@ -105,7 +103,6 @@ type App struct {
 	IMManager           *channel.IMManager
 	stopSandboxReaper   context.CancelFunc
 	stopOutboxWorker    context.CancelFunc
-	stopMemoryWorker    context.CancelFunc
 	Handler             http.Handler
 }
 
@@ -202,24 +199,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	attachSvc := attachments.NewService(queries, cfg.UploadDir, attachments.VisionConfig{
 		BaseURL: cfg.LLMBaseURL, APIKey: cfg.LLMAPIKey, Model: cfg.LLMVisionModel, DisableThinking: cfg.LLMDisableThinking,
 	})
-	memorySvc := memory.NewService(queries)
-	memorySvc.SetPool(pool)
-	memorySvc.SetEmbedder(embedder)
-	memorySvc.SetLogger(logger)
 	settingsSvc := settings.NewService(queries, authSvc, cfg)
-	memorySvc.SetSettingsReader(func(sCtx context.Context, wsID uuid.UUID) (memory.WorkspaceMemoryConfig, error) {
-		dto, sErr := settingsSvc.Get(sCtx, wsID)
-		if sErr != nil {
-			return memory.WorkspaceMemoryConfig{}, sErr
-		}
-		return memory.WorkspaceMemoryConfig{
-			Mode:                dto.MemoryMode,
-			ExtractDelaySeconds: dto.MemoryExtractDelaySeconds,
-			VectorRecall:        dto.MemoryVectorRecall,
-			Instructions:        dto.MemoryInstructions,
-		}, nil
-	})
-	memorySvc.SetAuditRecorder(authSvc.RecordAudit)
 
 	approvalSvc := ledger.NewApprovalService(queries, ledgerSvc, convSvc, authSvc, buildCommerceApprovalExecutor(commerceProv))
 	approvalSvc.SetBroker(broker)
@@ -241,12 +221,12 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	pgSessionSvc := adkruntime.NewPGSessionService(pool)
 	pgArtifactSvc := adkruntime.NewPGArtifactService(pool)
 	pgMemorySvc := adkruntime.NewPGMemoryService(pool)
+	handoffSvc.SetADKSessionService(pgSessionSvc)
 	resilientRouter, err := adkruntime.NewRouterFromAppConfig(ctx, cfg, opt.LLMHTTPClient)
 	if err != nil {
 		cleanupOnErr()
 		return nil, fmt.Errorf("init ADK resilient router: %w", err)
 	}
-	memorySvc.SetRouter(resilientRouter)
 
 	defaultWSID := authSvc.DefaultWorkspaceID()
 	workspaceSkillProvider := adkruntime.WorkspaceSkillProviderFunc(func(sCtx context.Context, rawWSID string) ([]adkruntime.SkillRecord, error) {
@@ -273,9 +253,10 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 
 	engine := assistant.NewEngine(resilientRouter, convSvc)
 	engine.Configure(assistant.EngineOptions{
-		FenceService:    fenceSvc,
-		CompactionStore: assistant.NewPGCompactionStore(queries),
-		Observer:        assistant.NewPGRunObserver(queries),
+		FenceService:      fenceSvc,
+		ADKSessionService: pgSessionSvc,
+		ADKMemoryService:  pgMemorySvc,
+		Observer:          assistant.NewPGRunObserver(queries),
 		FallbackHandler: func(fbCtx context.Context, in assistant.RunInput, cause error) (assistant.FallbackResult, error) {
 			res, evalErr := fallbackSvc.Evaluate(fbCtx, in.WorkspaceID, in.UserMessage)
 			if evalErr != nil {
@@ -370,9 +351,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	handoff.RegisterTool(engine, handoffSvc)
 	knowledge.RegisterTools(engine, knowledgeSvc)
 	_ = knowledge.RegisterProviders(engine, knowledgeSvc, defaultWSID)
-	engine.RegisterContextProvider(memorySvc.NewContextProvider())
 	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
-	memorySvc.RegisterTool(engine)
 
 	// Build ADK REST + AppInfo + A2A surface BEFORE initializing telemetry so ADK REST's
 	// SpanProcessor & LogProcessor are attached to Vera's single global OTel TracerProvider & LoggerProvider.
@@ -411,13 +390,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	defaultWSAPITools, _ := opsProSvc.BuildWorkspaceADKTools(ctx, defaultWSID)
 
 	rootADKAgent, err := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
-		Name:              "vera_support_agent",
+		Name:              adkruntime.SupportAgentName,
 		Description:       "Vera e-commerce customer support agent powered by ADK-Go v2",
 		Model:             resilientRouter,
 		SystemPrompt:      assistant.DefaultSystemPrompt(),
 		Tools:             adkTools,
 		SkillSource:       skillSource,
 		WorkspaceAPITools: defaultWSAPITools,
+		EnableMemoryTool:  true,
 		EnableToolSearch:  len(defaultWSAPITools) > 0,
 		ApprovalGate:      engine.ApprovalGate(),
 	})
@@ -508,7 +488,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	}))
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	automationSvc.SetTicketService(ticketSvc)
-	wireCAREQualityLoop(opsProSvc, automationSvc, evalStudioSvc, memorySvc)
+	wireCAREQualityLoop(opsProSvc, automationSvc)
 	provisioner := provision.New(provision.Dependencies{
 		Settings:   settingsSvc,
 		Knowledge:  knowledgeSvc,
@@ -552,7 +532,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 			}
 		},
 		func(wsID, convID uuid.UUID) {
-			handleConversationResolved(opsProSvc, memorySvc, wsID, convID)
+			handleConversationResolved(opsProSvc, wsID, convID)
 		},
 	)
 	handoffSvc.SetSlotFreedHook(func(wsID uuid.UUID) {
@@ -578,7 +558,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		HandoffSvc:    handoffSvc,
 		OpsProSvc:     opsProSvc,
 		SettingsSvc:   settingsSvc,
-		MemorySvc:     memorySvc,
 		AutomationSvc: automationSvc,
 		Broker:        broker,
 		RunRegistry:   runRegistry,
@@ -596,7 +575,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	deskOpsHandler.SetSettingsService(settingsSvc)
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
 	workspaceSuiteHandler := handlers.NewWorkspaceSuiteHandler(
-		queries, authSvc, attachSvc, settingsSvc, memorySvc, automationSvc,
+		queries, authSvc, attachSvc, settingsSvc, automationSvc,
 		provisioner, convSvc, cfg.VisitorAppURL,
 	)
 	workspaceSuiteHandler.ConfigureChannels(channelReg, dedupStore, outboxSvc)
@@ -655,9 +634,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	outboxCtx, stopOutbox := context.WithCancel(context.Background())
 	outboxSvc.StartWorker(outboxCtx, 2*time.Second)
 
-	memCtx, stopMemoryWorker := context.WithCancel(context.Background())
-	memorySvc.StartWorker(memCtx, 5*time.Second)
-
 	approvalSvc.StartSweeper(context.Background(), time.Minute)
 
 	reaperCtx, stopReaper := context.WithCancel(context.Background())
@@ -698,7 +674,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		FallbackService:     fallbackSvc,
 		EvalStudioService:   evalStudioSvc,
 		AttachmentService:   attachSvc,
-		MemoryService:       memorySvc,
 		SettingsService:     settingsSvc,
 		AutomationService:   automationSvc,
 		OpsProService:       opsProSvc,
@@ -719,7 +694,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		IMManager:           imManager,
 		stopSandboxReaper:   stopReaper,
 		stopOutboxWorker:    stopOutbox,
-		stopMemoryWorker:    stopMemoryWorker,
 		Handler:             router,
 	}
 	authHandler.SetSandboxSeeder(func(sCtx context.Context, wsID uuid.UUID, locale string) error {
@@ -834,12 +808,6 @@ func (a *App) Close(ctx context.Context) error {
 	}
 	if a.OutboxService != nil {
 		a.OutboxService.Wait()
-	}
-	if a.stopMemoryWorker != nil {
-		a.stopMemoryWorker()
-	}
-	if a.MemoryService != nil {
-		a.MemoryService.StopWorker()
 	}
 	if a.stopSandboxReaper != nil {
 		a.stopSandboxReaper()

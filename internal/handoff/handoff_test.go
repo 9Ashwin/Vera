@@ -62,7 +62,7 @@ func TestSendOperatorReplyValidation(t *testing.T) {
 		WorkspaceID: uuid.New(),
 		SubjectID:   uuid.New(),
 		Role:        auth.RoleOperator,
-	}, uuid.New(), "   \n\t  ", "public")
+	}, uuid.New(), "   \n\t  ")
 	if err == nil {
 		t.Fatalf("expected error for blank operator reply")
 	}
@@ -84,11 +84,11 @@ func TestSendOperatorReplyValidation(t *testing.T) {
 		WorkspaceID: uuid.New(),
 		SubjectID:   uuid.New(),
 		Role:        auth.RoleOperator,
-	}, uuid.New(), "   ", "public", []ReplyAttachment{att})
+	}, uuid.New(), "   ", []ReplyAttachment{att})
 	if appErr2, ok2 := errors.AsType[*apperror.Error](imgErr); ok2 && appErr2.Code == "empty_message" {
 		t.Fatalf("expected image-only operator reply to pass empty_message validation, got %v", imgErr)
 	}
-	meta := buildOperatorReplyMetadata("public", "Alice", []ReplyAttachment{att})
+	meta := buildOperatorReplyMetadata("Alice", []ReplyAttachment{att})
 	gotAtts, _ := meta["attachments"].([]ReplyAttachment)
 	if len(gotAtts) != 1 || gotAtts[0].Filename != "voucher.png" {
 		t.Fatalf("expected metadata attachments preserved, got %+v", meta)

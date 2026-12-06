@@ -15,6 +15,7 @@ import (
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handoff"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -224,8 +225,8 @@ func (a *IMAdapter) RunStream(ctx context.Context, req channel.IMTurnRequest, on
 		HandoffActions: []string{"im_explicit_human_handoff"},
 		DebounceMs:     req.DebounceMs,
 	}, func(evt assistant.AGUIEvent, _ int64) {
-		if evt.Type == "TEXT_MESSAGE_CONTENT" && evt.Delta != "" && onDelta != nil {
-			onDelta(evt.Delta)
+		if tc, ok := evt.(*aguievents.TextMessageContentEvent); ok && tc.Delta != "" && onDelta != nil {
+			onDelta(tc.Delta)
 		}
 	})
 

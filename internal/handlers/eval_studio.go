@@ -157,7 +157,6 @@ func (h *EvalStudioHandler) RunExperiment(w http.ResponseWriter, r *http.Request
 		CandidateName  string            `json:"candidate_name"`
 		ModelSlot      string            `json:"model_slot"`
 		PromptOverride string            `json:"prompt_override"`
-		MemoryMode     string            `json:"memory_mode"`
 		JudgeEnabled   *bool             `json:"judge_enabled"`
 		Trials         int               `json:"trials"`
 		Splits         []string          `json:"splits"`
@@ -191,7 +190,6 @@ func (h *EvalStudioHandler) RunExperiment(w http.ResponseWriter, r *http.Request
 		CandidateName:  req.CandidateName,
 		ModelSlot:      req.ModelSlot,
 		PromptOverride: req.PromptOverride,
-		MemoryMode:     req.MemoryMode,
 		SkillOverrides: req.SkillOverrides,
 		Splits:         req.Splits,
 		Trials:         trials,
@@ -301,28 +299,6 @@ func (h *EvalStudioHandler) RunRedTeam(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
-	}
-	writeJSON(w, http.StatusOK, report)
-}
-
-func (h *EvalStudioHandler) RunMemoryAblation(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.PrincipalFromContext(r.Context())
-	var req evalstudio.MemoryAblationRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	report, err := h.svc.RunMemoryAblation(r.Context(), p.WorkspaceID, req)
-	if err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
-	if h.authSvc != nil {
-		_ = h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "eval.memory_ablation", "eval_memory_ablation", "ablation", map[string]any{
-			"null_pass_rate":   report.NullPassRate,
-			"memory_pass_rate": report.MemoryPassRate,
-			"pass_rate_delta":  report.PassRateDelta,
-			"override_safe":    report.OverrideSafe,
-			"reuse_gain":       report.ReuseGain,
-			"isolation_safe":   report.IsolationSafe,
-		})
 	}
 	writeJSON(w, http.StatusOK, report)
 }

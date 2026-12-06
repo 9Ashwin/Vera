@@ -183,19 +183,18 @@ type APIToolTestResult struct {
 // Skill Group Routing & Queue Position, Offline Leave-Message, and No-Code HTTP API Tool Groups.
 // All database queries execute through sqlc-generated typed methods.
 type Service struct {
-	q                      *sqlc.Queries
-	convSvc                *conversation.Service
-	knowledgeSvc           *knowledge.Service
-	ticketSvc              *ticket.Service
-	authSvc                *auth.Service
-	broker                 *realtime.Broker
-	fenceSvc               *runtimefence.Service
-	imDispatcher           func(ctx context.Context, evt IMDispatchEvent)
-	blindAuditor           func(ctx context.Context, in BlindAuditInput) (BlindAuditVerdict, bool)
-	onConversationResolved func(ctx context.Context, workspaceID, convID uuid.UUID)
-	tp                     *telemetry.Provider
-	outboundPolicy         netguard.Policy
-	httpClient             *http.Client
+	q              *sqlc.Queries
+	convSvc        *conversation.Service
+	knowledgeSvc   *knowledge.Service
+	ticketSvc      *ticket.Service
+	authSvc        *auth.Service
+	broker         *realtime.Broker
+	fenceSvc       *runtimefence.Service
+	imDispatcher   func(ctx context.Context, evt IMDispatchEvent)
+	blindAuditor   func(ctx context.Context, in BlindAuditInput) (BlindAuditVerdict, bool)
+	tp             *telemetry.Provider
+	outboundPolicy netguard.Policy
+	httpClient     *http.Client
 }
 
 // SetTelemetry attaches the telemetry provider for pushing Auto-QA evaluation scores to Langfuse.
@@ -228,11 +227,6 @@ func (s *Service) SetFenceService(svc *runtimefence.Service) {
 // SetIMDispatcher attaches an optional callback invoked when handoff assignments or fallbacks notify IM employees.
 func (s *Service) SetIMDispatcher(fn func(ctx context.Context, evt IMDispatchEvent)) {
 	s.imDispatcher = fn
-}
-
-// SetOnConversationResolved attaches an optional callback invoked when a macro resolves a conversation.
-func (s *Service) SetOnConversationResolved(fn func(ctx context.Context, workspaceID, convID uuid.UUID)) {
-	s.onConversationResolved = fn
 }
 
 func NewService(

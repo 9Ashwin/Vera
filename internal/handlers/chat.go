@@ -144,16 +144,7 @@ func (h *ChatHandler) ListVisitorMessages(w http.ResponseWriter, r *http.Request
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	visible := make([]any, 0, len(allMsgs))
-	for _, m := range allMsgs {
-		var meta map[string]any
-		_ = json.Unmarshal(m.Metadata, &meta)
-		if meta["visibility"] == "internal" {
-			continue
-		}
-		visible = append(visible, m)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"conversation": conv, "messages": visible})
+	writeJSON(w, http.StatusOK, map[string]any{"conversation": conv, "messages": allMsgs})
 }
 
 // RequestHumanHandoff allows a visitor (or embed SDK) to directly request human agent handoff without waiting for LLM.
@@ -356,7 +347,6 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 	var preparePrompt func(ctx context.Context, emit func(assistant.AGUIEvent)) (string, error)
 	if len(req.Attachments) > 0 {
 		attsCopy := slices.Clone(req.Attachments)
-		convIDStr := convID.String()
 		wsID := p.WorkspaceID
 		baseContent := req.Content
 		preparePrompt = func(runCtx context.Context, emit func(assistant.AGUIEvent)) (string, error) {
@@ -390,14 +380,13 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			}
 
 			const visionCallID = "vision-inspect"
-			emit(assistant.AGUIEvent{
-				Type:         "TOOL_CALL_START",
-				ThreadID:     convIDStr,
-				ToolCallID:   visionCallID,
-				ToolCallName: "analyze_image",
-				Value:        map[string]any{"target": fmt.Sprintf("%d 张图片", len(pendingIdxs))},
-				Timestamp:    time.Now().UnixMilli(),
-			})
+			emit(assistant.NewToolCallStartEvent(visionCallID, "analyze_image", ""))
+			if argsRaw, mErr := json.Marshal(map[string]any{
+				"count":  len(pendingIdxs),
+				"target": fmt.Sprintf("%d 张图片", len(pendingIdxs)),
+			}); mErr == nil {
+				emit(assistant.NewToolCallArgsEvent(visionCallID, string(argsRaw)))
+			}
 
 			aCtx, cancel := context.WithTimeout(runCtx, 15*time.Second)
 			var wg sync.WaitGroup
@@ -412,14 +401,8 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			wg.Wait()
 			cancel()
 
-			emit(assistant.AGUIEvent{
-				Type:         "TOOL_CALL_END",
-				ThreadID:     convIDStr,
-				ToolCallID:   visionCallID,
-				ToolCallName: "analyze_image",
-				Value:        map[string]any{"summary": "已完成图片凭证核验"},
-				Timestamp:    time.Now().UnixMilli(),
-			})
+			emit(assistant.NewToolCallEndEvent(visionCallID))
+			emit(assistant.NewToolCallResultEvent(visionCallID+":result", visionCallID, "已完成图片凭证核验"))
 			return buildAttachmentPrompt(baseContent, attsCopy), nil
 		}
 	}
@@ -428,6 +411,7 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 	res, err := h.turnOrch.Execute(r.Context(), turn.Request{
 		WorkspaceID:                p.WorkspaceID,
 		ConversationID:             convID,
+		ActiveADKSessionID:         conv.ActiveAdkSessionID,
 		VisitorID:                  p.SubjectID,
 		BuyerExternalID:            p.ExternalID,
 		ConversationStatus:         conv.Status,
@@ -446,14 +430,8 @@ func (h *ChatHandler) SendVisitorMessage(w http.ResponseWriter, r *http.Request)
 			w.Header().Set("X-Vera-Run-ID", runID)
 		},
 	}, func(evt assistant.AGUIEvent, offset int64) {
-		if frame, mErr := evt.MarshalSSE(); mErr == nil {
-			if offset > 0 {
-				_, _ = fmt.Fprintf(w, "id: %d\n", offset)
-			}
-			_, _ = w.Write(frame)
-			if flusher != nil {
-				flusher.Flush()
-			}
+		if wErr := assistant.WriteAGUISSE(r.Context(), w, evt, offset); wErr == nil && flusher != nil {
+			flusher.Flush()
 		}
 	})
 	if err != nil && !res.VisitorMessagePersisted {

@@ -14,10 +14,12 @@ import (
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/openai/openai-go/v3"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
 
@@ -365,8 +367,8 @@ func TestADKMultiStepLoopToolReplayAndFailover(t *testing.T) {
 			t.Fatalf("unexpected RunStream error: %v", err)
 		}
 		events = append(events, ev)
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			text.WriteString(ev.Delta)
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+			text.WriteString(tc.Delta)
 		}
 	}
 
@@ -382,7 +384,7 @@ func TestADKMultiStepLoopToolReplayAndFailover(t *testing.T) {
 
 	seenTypes := map[string]bool{}
 	for _, ev := range events {
-		seenTypes[ev.Type] = true
+		seenTypes[string(ev.Type())] = true
 	}
 	for _, want := range []string{"RUN_STARTED", "TOOL_CALL_START", "TOOL_CALL_END", "TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", "RUN_FINISHED"} {
 		if !seenTypes[want] {
@@ -456,8 +458,8 @@ func TestADKLoopEarlyTerminationOnApprovalMiddleware(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			text.WriteString(ev.Delta)
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+			text.WriteString(tc.Delta)
 		}
 	}
 
@@ -588,24 +590,24 @@ func TestToolSummariesCompactionAndSSE(t *testing.T) {
 		t.Fatalf("compactToolSteps should strip internal dedup key")
 	}
 
-	rawSSE, err := (AGUIEvent{
-		Type:      "TEXT_MESSAGE_CONTENT",
-		ThreadID:  "thread-1",
-		Delta:     "hello",
-		Timestamp: 1700000000,
-	}).MarshalSSE()
+	rawSSE, err := MarshalAGUISSE(NewTextMessageContentEvent("msg-1", "hello"))
 	if err != nil {
-		t.Fatalf("MarshalSSE: %v", err)
+		t.Fatalf("MarshalAGUISSE: %v", err)
 	}
 	s := string(rawSSE)
-	if !strings.HasPrefix(s, "data: ") || !strings.HasSuffix(s, "\n\n") {
+	if !strings.HasPrefix(s, "id: ") || !strings.Contains(s, "\ndata: ") || !strings.HasSuffix(s, "\n\n") {
 		t.Fatalf("malformed SSE frame: %q", s)
 	}
-	var decoded AGUIEvent
-	if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimPrefix(s, "data: "), "\n\n")), &decoded); err != nil {
-		t.Fatalf("unmarshal SSE payload: %v", err)
+	_, dataPart, ok := strings.Cut(s, "data: ")
+	if !ok {
+		t.Fatalf("missing data prefix in %q", s)
 	}
-	if decoded.Type != "TEXT_MESSAGE_CONTENT" || decoded.Delta != "hello" {
+	decoded, err := DecodeAGUIEvent([]byte(strings.TrimSuffix(dataPart, "\n\n")))
+	if err != nil {
+		t.Fatalf("DecodeAGUIEvent: %v", err)
+	}
+	tc, ok := decoded.(*aguievents.TextMessageContentEvent)
+	if !ok || tc.Delta != "hello" {
 		t.Fatalf("unexpected decoded SSE event: %+v", decoded)
 	}
 }
@@ -634,34 +636,23 @@ func (s *fakeConversationStore) AppendMessage(_ context.Context, _, _ uuid.UUID,
 }
 
 func TestEngineRunStreamMultiTurnHistoryAndPersistence(t *testing.T) {
-	longChinese := strings.Repeat("售后政策咨询", 40) // 240 runes -> must truncate safely without splitting UTF-8
 	store := &fakeConversationStore{}
-	for i := range 22 {
-		role := "visitor"
-		content := "历史问题"
-		if i == 0 {
-			content = longChinese
-		}
-		if i%2 == 1 {
-			role = "assistant"
-			content = "历史回复"
-		}
-		store.messages = append(store.messages, sqlc.Message{Role: role, Content: content})
-	}
-	// Trailing current visitor message (as persisted by ChatHandler before calling RunStream).
-	store.messages = append(store.messages, sqlc.Message{Role: "visitor", Content: "请继续跟进我的退货"})
+	convID := uuid.New()
 
+	var secondTurnReqContents int
 	primary := &fakeADKModel{
 		name: "primary-m",
 		steps: []fakeADKStep{
 			func(req *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
-				if len(req.Contents) == 0 || len(req.Contents[0].Parts) == 0 {
-					t.Fatalf("expected compacted summary content first, got %+v", req.Contents)
-				}
-				summaryText := req.Contents[0].Parts[0].Text
-				if !strings.Contains(summaryText, "[Earlier conversation summary]") || !strings.Contains(summaryText, "...") {
-					t.Fatalf("expected truncated summary block, got %q", summaryText)
-				}
+				return []*model.LLMResponse{
+					{
+						Content:      genai.NewContentFromText("已记录您的退货订单 ORD-7788。", genai.RoleModel),
+						TurnComplete: true,
+					},
+				}, nil
+			},
+			func(req *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				secondTurnReqContents = len(req.Contents)
 				return []*model.LLMResponse{
 					{
 						Content: genai.NewContentFromText("好的，已结合您的历史记录继续跟进退货申请。", genai.RoleModel),
@@ -682,26 +673,47 @@ func TestEngineRunStreamMultiTurnHistoryAndPersistence(t *testing.T) {
 
 	router := mustTestRouter(t, primary, nil, nil)
 	engine := NewEngine(router, store)
+	engine.Configure(EngineOptions{
+		ADKSessionService: session.InMemoryService(),
+	})
+
+	wsID := uuid.New()
+	for _, err := range engine.RunStream(t.Context(), RunInput{
+		WorkspaceID:        wsID,
+		ConversationID:     convID,
+		ActiveADKSessionID: convID.String(),
+		BuyerExternalID:    "buyer-multiturn",
+		UserMessage:        "我的退货订单是 ORD-7788",
+	}) {
+		if err != nil {
+			t.Fatalf("turn 1 stream error: %v", err)
+		}
+	}
 
 	var finalText strings.Builder
 	for ev, err := range engine.RunStream(t.Context(), RunInput{
-		WorkspaceID:    uuid.New(),
-		ConversationID: uuid.New(),
-		UserMessage:    "请继续跟进我的退货",
+		WorkspaceID:        wsID,
+		ConversationID:     convID,
+		ActiveADKSessionID: convID.String(),
+		BuyerExternalID:    "buyer-multiturn",
+		UserMessage:        "请继续跟进我的退货",
 	}) {
 		if err != nil {
 			t.Fatalf("unexpected stream error: %v", err)
 		}
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			finalText.WriteString(ev.Delta)
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+			finalText.WriteString(tc.Delta)
 		}
 	}
 
+	if secondTurnReqContents < 3 {
+		t.Fatalf("expected turn 2 LLM request to include persistent ADK session history (>=3 contents), got %d", secondTurnReqContents)
+	}
 	if finalText.String() != "好的，已结合您的历史记录继续跟进退货申请。" {
 		t.Fatalf("unexpected assistant text: %q", finalText.String())
 	}
-	if len(store.appended) != 1 || store.appended[0].Role != "assistant" || store.appended[0].Content != finalText.String() {
-		t.Fatalf("expected assistant reply persisted via ConversationStore, got %+v", store.appended)
+	if len(store.appended) != 2 || store.appended[1].Role != "assistant" || store.appended[1].Content != finalText.String() {
+		t.Fatalf("expected assistant replies persisted via ConversationStore, got %+v", store.appended)
 	}
 }
 
@@ -795,8 +807,8 @@ func TestTransientAPIErrorRetryAndNonRetryableAuthError(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error after transient retry: %v", err)
 			}
-			if ev.Type == "TEXT_MESSAGE_CONTENT" {
-				out += ev.Delta
+			if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+				out += tc.Delta
 			}
 		}
 		if calls != 2 || out != "重试后成功回复" {
@@ -873,8 +885,8 @@ func TestEmptyModelResponseTriggersFallback(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			out += ev.Delta
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+			out += tc.Delta
 		}
 	}
 	if out != "备用模型已正常回复" {
@@ -909,9 +921,9 @@ func TestTextLoopSentinelHaltsRepetition(t *testing.T) {
 		if err != nil {
 			t.Fatalf("RunStream unexpected error: %v", err)
 		}
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
 			contentEvents++
-			out.WriteString(ev.Delta)
+			out.WriteString(tc.Delta)
 		}
 	}
 	if contentEvents != 5 || strings.Count(out.String(), phrase) != 5 {
@@ -1004,11 +1016,11 @@ func TestParallelReadOnlyToolBatchPreservesOrder(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if ev.Type == "TOOL_CALL_END" {
-			endOrder = append(endOrder, ev.ToolCallID)
-		}
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			finalText.WriteString(ev.Delta)
+		switch e := ev.(type) {
+		case *aguievents.ToolCallEndEvent:
+			endOrder = append(endOrder, e.ToolCallID)
+		case *aguievents.TextMessageContentEvent:
+			finalText.WriteString(e.Delta)
 		}
 	}
 	if len(endOrder) != 2 || endOrder[0] != "c-order" || endOrder[1] != "c-ship" {
@@ -1016,5 +1028,50 @@ func TestParallelReadOnlyToolBatchPreservesOrder(t *testing.T) {
 	}
 	if finalText.String() != "订单与物流已并行查清" {
 		t.Fatalf("finalText = %q", finalText.String())
+	}
+}
+
+func TestLoadConversationWindowCoalescesPendingVisitorMessages(t *testing.T) {
+	t.Parallel()
+
+	wsID := uuid.New()
+	convID := uuid.New()
+	store := &fakeConversationStore{
+		messages: []sqlc.Message{
+			{Role: "visitor", Content: "早期问题"},
+			{Role: "system", Content: "context cleared"},
+			{Role: "visitor", Content: "P0"},
+			{Role: "visitor", Content: "P1"},
+			{Role: "visitor", Content: "P2"},
+			{Role: "visitor", Content: "P3"},
+			{Role: "visitor", Content: "P4"},
+			{Role: "visitor", Content: "P4"}, // duplicate
+			{Role: "visitor", Content: "P5"},
+			{Role: "visitor", Content: "P6"}, // current message
+		},
+	}
+	engine := NewEngine(nil, store)
+
+	// 1. coalescePending=false preserves curMsg verbatim.
+	effNoCoalesce, latest, recent := engine.loadConversationWindow(t.Context(), wsID, convID, "P6", false)
+	if effNoCoalesce != "P6" {
+		t.Fatalf("coalescePending=false eff = %q, want %q", effNoCoalesce, "P6")
+	}
+	if latest != "P5" || len(recent) != 3 {
+		t.Fatalf("unexpected recent queries: latest=%q recent=%v", latest, recent)
+	}
+
+	// 2. coalescePending=true merges trailing visitor messages chronologically after system boundary,
+	// deduplicates, avoids duplicating curMsg (including substring match), and caps prior entries at 5.
+	effCoalesce, _, _ := engine.loadConversationWindow(t.Context(), wsID, convID, "P6", true)
+	want := "P1\nP2\nP3\nP4\nP5\nP6"
+	if effCoalesce != want {
+		t.Fatalf("coalescePending=true eff = %q, want %q", effCoalesce, want)
+	}
+
+	// 3. Substring already present in attachment-enriched curMsg is not duplicated.
+	effSub, _, _ := engine.loadConversationWindow(t.Context(), wsID, convID, "P6\n\n【图片解析】详情", true)
+	if effSub != "P1\nP2\nP3\nP4\nP5\nP6\n\n【图片解析】详情" {
+		t.Fatalf("coalescePending substring dedup eff = %q", effSub)
 	}
 }

@@ -195,7 +195,6 @@ func TestNoShellOrCodeExecutionInSupportCore(t *testing.T) {
 		"internal/ecommerce",
 		"internal/handoff",
 		"internal/knowledge",
-		"internal/memory",
 		"internal/netguard",
 		"internal/opspro",
 		"internal/channel",
@@ -574,13 +573,11 @@ func TestFileLineBudgets(t *testing.T) {
 		"internal/adkruntime/guardrail_plugin.go": 780,
 		"internal/adkruntime/session_service.go":  957,
 		"internal/assistant/engine.go":            1119,
-		"internal/assistant/loop.go":              875,
 		"internal/auth/service.go":                818,
 		"internal/boot/boot.go":                   887,
 		"internal/channel/feishu.go":              1112,
 		"internal/channel/im_manager.go":          964,
 		"internal/evalstudio/rsi.go":              938,
-		"internal/memory/service.go":              897,
 	}
 
 	// Ratchet-only legacy Web TS/TSX files (zero exemption for decomposed pages).

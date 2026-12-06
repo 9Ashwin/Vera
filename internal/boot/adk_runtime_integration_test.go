@@ -335,8 +335,7 @@ func TestADKSurfaceA2ACatalogOutboxFenceAndRedaction(t *testing.T) {
 		}
 
 		replyRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+autoConvID.String()+"/reply", map[string]any{
-			"content":    "Operator auto-claim takeover reply",
-			"visibility": "public",
+			"content": "Operator auto-claim takeover reply",
 		}, deskHdr)
 		if replyRec.Code != http.StatusCreated {
 			t.Fatalf("operator auto-claim reply failed: %d %s", replyRec.Code, replyRec.Body.String())

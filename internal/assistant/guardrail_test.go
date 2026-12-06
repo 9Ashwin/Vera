@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
-	"github.com/9Ashwin/vera/internal/db/sqlc"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
@@ -140,42 +140,11 @@ func TestTwoStagePromptInjectionSemanticClassifier(t *testing.T) {
 		if runErr != nil {
 			t.Fatalf("RunStream unexpected error: %v", runErr)
 		}
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			out += ev.Delta
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+			out += tc.Delta
 		}
 	}
 	if !strings.Contains(out, "售后客服") || primaryCalls != 0 {
 		t.Fatalf("expected guardrail deflection without invoking primary LLM; out=%q primaryCalls=%d", out, primaryCalls)
-	}
-}
-
-func TestLoadConversationHistoryFiltersInternalNotes(t *testing.T) {
-	store := &fakeConversationStore{
-		messages: []sqlc.Message{
-			{Role: "visitor", Content: "手表到了但表盘有划痕"},
-			{Role: "system", Content: "【内部备注】客户历史索赔频次较高，注意核验开箱视频", Metadata: []byte(`{"visibility":"internal"}`)},
-			{Role: "operator", Content: "您好，请上传清晰的表盘划痕照片"},
-			{Role: "system", Content: "常规公开系统提示", Metadata: []byte(`{"visibility":"public"}`)},
-			{Role: "visitor", Content: "照片已发，请处理"},
-		},
-	}
-
-	engine := NewEngine(nil, store)
-	msgs, err := engine.loadConversationHistoryWithCompaction(t.Context(), RunInput{
-		WorkspaceID:    uuid.New(),
-		ConversationID: uuid.New(),
-	})
-	if err != nil {
-		t.Fatalf("loadConversationHistoryWithCompaction: %v", err)
-	}
-	for _, m := range msgs {
-		for _, part := range m.Parts {
-			if part != nil && (strings.Contains(part.Text, "内部备注") || strings.Contains(part.Text, "索赔频次")) {
-				t.Fatalf("internal operator note leaked into LLM history: %q", part.Text)
-			}
-		}
-	}
-	if len(msgs) != 3 {
-		t.Fatalf("expected 3 visible history messages (excluding trailing visitor + internal note), got %d", len(msgs))
 	}
 }

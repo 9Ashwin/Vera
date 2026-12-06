@@ -23,7 +23,7 @@ import (
 type MacroAction struct {
 	Type  string            `json:"type"`            // assign_skill_group | add_tag | send_reply | create_ticket | resolve_conversation | return_to_ai
 	Value string            `json:"value,omitempty"` // skill slug, tag name, reply text, or ticket title
-	Meta  map[string]string `json:"meta,omitempty"`  // optional category/priority/visibility/description
+	Meta  map[string]string `json:"meta,omitempty"`  // optional category/priority/description
 }
 
 // DeskMacro represents a workspace-scoped reusable action sequence executable in one click from Desk.
@@ -109,7 +109,7 @@ func (s *Service) EnsureDefaultMacros(ctx context.Context, workspaceID uuid.UUID
 				{Type: "assign_skill_group", Value: "after_sales"},
 				{Type: "add_tag", Value: "damaged-claim"},
 				{Type: "create_ticket", Value: "商品破损理赔加急核查", Meta: map[string]string{"category": "refund", "priority": "urgent"}},
-				{Type: "send_reply", Value: "非常抱歉让您收到破损商品！我已为您升级售后专员加急建单处理，核实照片凭证后将优先安排补发或全额退款。", Meta: map[string]string{"visibility": "public"}},
+				{Type: "send_reply", Value: "非常抱歉让您收到破损商品！我已为您升级售后专员加急建单处理，核实照片凭证后将优先安排补发或全额退款。"},
 			},
 		},
 		{
@@ -119,7 +119,7 @@ func (s *Service) EnsureDefaultMacros(ctx context.Context, workspaceID uuid.UUID
 			Actions: []MacroAction{
 				{Type: "assign_skill_group", Value: "after_sales"},
 				{Type: "add_tag", Value: "shipping-trace"},
-				{Type: "send_reply", Value: "您好，我已为您登记物流异常催派并联系承运网点优先核实轨迹，有最新进展会第一时间同步您。", Meta: map[string]string{"visibility": "public"}},
+				{Type: "send_reply", Value: "您好，我已为您登记物流异常催派并联系承运网点优先核实轨迹，有最新进展会第一时间同步您。"},
 			},
 		},
 		{
@@ -128,7 +128,7 @@ func (s *Service) EnsureDefaultMacros(ctx context.Context, workspaceID uuid.UUID
 			Description: "打「已解决」标签 + 发送结单致谢 + 标记会话已解决",
 			Actions: []MacroAction{
 				{Type: "add_tag", Value: "resolved"},
-				{Type: "send_reply", Value: "很高兴为您解决本次问题！如后续还有任何需要协助的地方，欢迎随时再次联系我们，祝您生活愉快。", Meta: map[string]string{"visibility": "public"}},
+				{Type: "send_reply", Value: "很高兴为您解决本次问题！如后续还有任何需要协助的地方，欢迎随时再次联系我们，祝您生活愉快。"},
 				{Type: "resolve_conversation"},
 			},
 		},
@@ -144,7 +144,7 @@ func (s *Service) EnsureDefaultMacros(ctx context.Context, workspaceID uuid.UUID
 					{Type: "assign_skill_group", Value: "after_sales"},
 					{Type: "add_tag", Value: "damaged-claim"},
 					{Type: "create_ticket", Value: "Urgent damaged parcel claim review", Meta: map[string]string{"category": "refund", "priority": "urgent"}},
-					{Type: "send_reply", Value: "I sincerely apologize for the damaged parcel. I have routed your case to our after-sales specialists and opened a priority claim ticket so we can arrange a replacement or full refund promptly.", Meta: map[string]string{"visibility": "public"}},
+					{Type: "send_reply", Value: "I sincerely apologize for the damaged parcel. I have routed your case to our after-sales specialists and opened a priority claim ticket so we can arrange a replacement or full refund promptly."},
 				},
 			},
 			{
@@ -154,7 +154,7 @@ func (s *Service) EnsureDefaultMacros(ctx context.Context, workspaceID uuid.UUID
 				Actions: []MacroAction{
 					{Type: "assign_skill_group", Value: "after_sales"},
 					{Type: "add_tag", Value: "shipping-trace"},
-					{Type: "send_reply", Value: "I have opened a priority carrier trace for your shipment and tagged your conversation for proactive follow-up. We will update you as soon as the depot responds.", Meta: map[string]string{"visibility": "public"}},
+					{Type: "send_reply", Value: "I have opened a priority carrier trace for your shipment and tagged your conversation for proactive follow-up. We will update you as soon as the depot responds."},
 				},
 			},
 			{
@@ -163,7 +163,7 @@ func (s *Service) EnsureDefaultMacros(ctx context.Context, workspaceID uuid.UUID
 				Description: "Tag resolved + send closing note + mark conversation resolved",
 				Actions: []MacroAction{
 					{Type: "add_tag", Value: "resolved"},
-					{Type: "send_reply", Value: "I'm glad we could resolve this for you! Please reach out anytime if there is anything else we can help with.", Meta: map[string]string{"visibility": "public"}},
+					{Type: "send_reply", Value: "I'm glad we could resolve this for you! Please reach out anytime if there is anything else we can help with."},
 					{Type: "resolve_conversation"},
 				},
 			},
@@ -289,19 +289,14 @@ func (s *Service) ExecuteMacro(ctx context.Context, actor auth.Principal, convID
 			if content == "" {
 				continue
 			}
-			vis := "public"
-			if action.Meta != nil && strings.TrimSpace(action.Meta["visibility"]) == "internal" {
-				vis = "internal"
-			}
 			meta := map[string]any{
-				"visibility": vis,
 				"macro_slug": macro.Slug,
 			}
 			msg, err := s.convSvc.AppendMessage(ctx, actor.WorkspaceID, convID, "operator", actor.SubjectID.String(), content, meta)
 			if err != nil {
 				return MacroExecutionResult{}, err
 			}
-			if s.broker != nil && vis == "public" {
+			if s.broker != nil {
 				_ = s.broker.PublishConversation(ctx, convID, realtime.Event{
 					Type: "OPERATOR_MESSAGE",
 					Payload: map[string]any{
@@ -312,7 +307,7 @@ func (s *Service) ExecuteMacro(ctx context.Context, actor auth.Principal, convID
 					},
 				})
 			}
-			res.ExecutedSteps = append(res.ExecutedSteps, "send_reply:"+vis)
+			res.ExecutedSteps = append(res.ExecutedSteps, "send_reply")
 
 		case "create_ticket":
 			if s.ticketSvc == nil {
@@ -358,13 +353,6 @@ func (s *Service) ExecuteMacro(ctx context.Context, actor auth.Principal, convID
 					Type:    "STATUS_CHANGED",
 					Payload: map[string]any{"status": string(conversation.StatusResolved)},
 				})
-			}
-			if s.onConversationResolved != nil {
-				go func(wsID, cID uuid.UUID) {
-					rCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-					defer cancel()
-					s.onConversationResolved(rCtx, wsID, cID)
-				}(actor.WorkspaceID, convID)
 			}
 			res.ExecutedSteps = append(res.ExecutedSteps, "resolve_conversation")
 

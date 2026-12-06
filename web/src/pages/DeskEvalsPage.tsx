@@ -28,7 +28,6 @@ import { EvalRsiPanel } from '@/components/evals/EvalRsiPanel'
 import { EvalReplayPanel } from '@/components/evals/EvalReplayPanel'
 import { EvalComparePanel } from '@/components/evals/EvalComparePanel'
 import { AddEvalCaseModal, RunEvalModal } from '@/components/evals/EvalModals'
-import type { EvalMemoryMode } from '@/lib/evalMemoryAblation'
 
 interface DeskContext {
   token: string
@@ -81,7 +80,6 @@ export function DeskEvalsPage() {
   const [runModalOpen, setRunModalOpen] = useState(false)
   const [candName, setCandName] = useState('baseline-v1')
   const [promptOverride, setPromptOverride] = useState('')
-  const [memoryMode, setMemoryMode] = useState<EvalMemoryMode>('default')
   const [judgeEnabled, setJudgeEnabled] = useState(true)
 
   const [caseModalOpen, setCaseModalOpen] = useState(false)
@@ -150,7 +148,6 @@ export function DeskEvalsPage() {
         dataset_id: activeDatasetId,
         candidate_name: candName.trim() || `candidate-${Date.now()}`,
         prompt_override: promptOverride.trim(),
-        memory_mode: memoryMode === 'default' ? undefined : memoryMode,
         judge_enabled: judgeEnabled,
         trials: trialsCount,
       })
@@ -659,14 +656,12 @@ export function DeskEvalsPage() {
         open={runModalOpen}
         candName={candName}
         promptOverride={promptOverride}
-        memoryMode={memoryMode}
         trialsCount={trialsCount}
         judgeEnabled={judgeEnabled}
         running={running}
         onClose={() => setRunModalOpen(false)}
         onCandNameChange={setCandName}
         onPromptOverrideChange={setPromptOverride}
-        onMemoryModeChange={setMemoryMode}
         onTrialsCountChange={setTrialsCount}
         onJudgeEnabledChange={setJudgeEnabled}
         onSubmit={() => void handleRunExperiment()}

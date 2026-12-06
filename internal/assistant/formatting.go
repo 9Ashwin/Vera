@@ -163,15 +163,6 @@ func compactToolSteps(steps []map[string]any) []map[string]any {
 	return out
 }
 
-// MarshalSSE formats an AGUIEvent as an SSE data frame.
-func (e AGUIEvent) MarshalSSE() ([]byte, error) {
-	b, err := json.Marshal(e)
-	if err != nil {
-		return nil, err
-	}
-	return fmt.Appendf(nil, "data: %s\n\n", b), nil
-}
-
 // buildTerminalFollowup constructs an accurate, verified bilingual confirmation block
 // whenever a write-approval or handoff middleware terminates the tool loop early.
 func buildTerminalFollowup(en bool, status string, approvalVal, handoffVal map[string]any, toolSteps []map[string]any) string {

@@ -18,6 +18,7 @@ import (
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/boot"
 	"github.com/9Ashwin/vera/internal/config"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 )
 
 type evalScenario struct {
@@ -276,18 +277,20 @@ func TestOfflineTrajectoryEvalSuite(t *testing.T) {
 			var gotCitation, gotHandoff bool
 			var gotApprovalKind string
 			var assistantText strings.Builder
-			for _, e := range evts {
-				if e.Type == "TEXT_MESSAGE_CONTENT" {
+			for _, ev := range evts {
+				switch e := ev.(type) {
+				case *aguievents.TextMessageContentEvent:
 					assistantText.WriteString(e.Delta)
-				}
-				if e.Type == "CUSTOM" {
+				case *aguievents.CustomEvent:
 					switch e.Name {
 					case "CITATIONS":
 						gotCitation = true
 					case "HANDOFF_CREATED":
 						gotHandoff = true
 					case "APPROVAL_REQUIRED":
-						gotApprovalKind = fmt.Sprint(e.Value["kind"])
+						if valMap, ok := e.Value.(map[string]any); ok {
+							gotApprovalKind = fmt.Sprint(valMap["kind"])
+						}
 					}
 				}
 			}
@@ -409,8 +412,7 @@ func evalSendAndReadSSE(t *testing.T, baseURL, tok, convID, prompt string) []ass
 	sc := bufio.NewScanner(res.Body)
 	for sc.Scan() {
 		if data, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
-			var e assistant.AGUIEvent
-			if json.Unmarshal([]byte(data), &e) == nil {
+			if e, dErr := assistant.DecodeAGUIEvent([]byte(data)); dErr == nil {
 				evts = append(evts, e)
 			}
 		}

@@ -2,7 +2,6 @@ package assistant
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
@@ -13,14 +12,16 @@ import (
 	"time"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
-	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/9Ashwin/vera/internal/telemetry"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/adk/v2/memory"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 )
@@ -34,39 +35,24 @@ const (
 	SlotFallback ModelSlot = "fallback"
 )
 
-// AGUIEvent is a standard AG-UI Server-Sent Event payload streamed to /chat and /desk.
-type AGUIEvent struct {
-	Type         string         `json:"type"`
-	ThreadID     string         `json:"threadId,omitempty"`
-	RunID        string         `json:"runId,omitempty"`
-	MessageID    string         `json:"messageId,omitempty"`
-	Role         string         `json:"role,omitempty"`
-	Delta        string         `json:"delta,omitempty"`
-	ToolCallID   string         `json:"toolCallId,omitempty"`
-	ToolCallName string         `json:"toolCallName,omitempty"`
-	Name         string         `json:"name,omitempty"`
-	Value        map[string]any `json:"value,omitempty"`
-	Message      string         `json:"message,omitempty"`
-	Timestamp    int64          `json:"timestamp"`
-}
-
 // RunInput carries per-turn context for executing the Assistant runtime.
 type RunInput struct {
-	WorkspaceID      uuid.UUID
-	ConversationID   uuid.UUID
-	VisitorID        uuid.UUID
-	BuyerExternalID  string
-	UserMessage      string
-	Tools            []Tool
-	AllowedTools     []string
-	KBCategories     []string
-	AgentProfileSlug string
-	ContextProviders []ContextProvider
-	Instructions     string
-	SkillOverrides   map[string]string
-	ExtraKBContext   string
-	IsEval           bool
-	MemoryEnabled    *bool
+	WorkspaceID                    uuid.UUID
+	ConversationID                 uuid.UUID
+	ActiveADKSessionID             string
+	VisitorID                      uuid.UUID
+	BuyerExternalID                string
+	UserMessage                    string
+	Tools                          []Tool
+	AllowedTools                   []string
+	KBCategories                   []string
+	AgentProfileSlug               string
+	ContextProviders               []ContextProvider
+	Instructions                   string
+	SkillOverrides                 map[string]string
+	ExtraKBContext                 string
+	CoalescePendingVisitorMessages bool
+	IsEval                         bool
 }
 
 // RunOutcome summarizes a completed Assistant run for metrics and state updates.
@@ -100,7 +86,7 @@ type FallbackResult struct {
 // FallbackHandler evaluates deterministic degradation rules (keyword -> menu -> handoff) when LLM calls fail.
 type FallbackHandler func(ctx context.Context, input RunInput, cause error) (FallbackResult, error)
 
-// Engine orchestrates the ADK-Go v2 Assistant runner, ResilientRouter, runtime fence, conversation history, and AG-UI event streaming.
+// Engine orchestrates the ADK-Go v2 Assistant runner, ResilientRouter, runtime fence, persistent ADK sessions, and AG-UI event streaming.
 type Engine struct {
 	router               *adkruntime.ResilientRouter
 	convSvc              ConversationStore
@@ -110,7 +96,8 @@ type Engine struct {
 	approvalGate         adkruntime.ApprovalGate
 	skillSourceFactory   func(workspaceID uuid.UUID) skill.Source
 	wsAPIToolsProvider   func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
-	compactionStore      CompactionStore
+	adkSessionSvc        session.Service
+	adkMemorySvc         memory.Service
 	guardPolicyProvider  GuardPolicyProvider
 	autoEscalator        AutoEscalator
 	guardAuditRecorder   GuardAuditRecorder
@@ -135,7 +122,8 @@ func NewEngine(router *adkruntime.ResilientRouter, convSvc ConversationStore) *E
 // EngineOptions configures optional runtime collaborators on Engine in a single call.
 type EngineOptions struct {
 	FenceService              *runtimefence.Service
-	CompactionStore           CompactionStore
+	ADKSessionService         session.Service
+	ADKMemoryService          memory.Service
 	ApprovalGate              adkruntime.ApprovalGate
 	SkillSourceFactory        func(workspaceID uuid.UUID) skill.Source
 	WorkspaceAPIToolsProvider func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
@@ -153,8 +141,11 @@ func (e *Engine) Configure(opts EngineOptions) {
 	if opts.FenceService != nil {
 		e.fenceSvc = opts.FenceService
 	}
-	if opts.CompactionStore != nil {
-		e.compactionStore = opts.CompactionStore
+	if opts.ADKSessionService != nil {
+		e.adkSessionSvc = opts.ADKSessionService
+	}
+	if opts.ADKMemoryService != nil {
+		e.adkMemorySvc = opts.ADKMemoryService
 	}
 	if opts.ApprovalGate != nil {
 		e.approvalGate = opts.ApprovalGate
@@ -197,13 +188,14 @@ type ReplayCloneOptions struct {
 
 // CloneForReplay creates an isolated Engine backed by convStore that preserves read-only
 // context providers, skill sources, workspace API tools, and guard policies while intentionally omitting
-// write approval gates, runtime fences, compaction/semantic caches, persistent observers, and fallback handlers.
+// write approval gates, runtime fences, semantic caches, persistent observers, and fallback handlers.
 func (e *Engine) CloneForReplay(convStore ConversationStore, opts ReplayCloneOptions) *Engine {
 	clone := NewEngine(e.router, convStore)
 	clone.ctxProvs = slices.Clone(e.ctxProvs)
 	clone.skillSourceFactory = e.skillSourceFactory
 	clone.wsAPIToolsProvider = e.wsAPIToolsProvider
 	clone.guardPolicyProvider = e.guardPolicyProvider
+	clone.adkSessionSvc = session.InMemoryService()
 	clone.autoEscalator = opts.AutoEscalator
 	clone.replaySkillOverrides = opts.SkillOverrides
 	clone.replayExtraKBContext = opts.ExtraKBContext
@@ -247,7 +239,7 @@ func (e *Engine) RegisterTool(t Tool) {
 	e.baseTools = append(e.baseTools, t)
 }
 
-// RegisterContextProvider adds a ContextProvider (e.g. RAG policy retrieval, visitor memory).
+// RegisterContextProvider adds a ContextProvider (e.g. RAG policy retrieval).
 func (e *Engine) RegisterContextProvider(cp ContextProvider) {
 	e.ctxProvs = append(e.ctxProvs, cp)
 }
@@ -341,13 +333,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			if fErr != nil {
 				if errors.Is(fErr, runtimefence.ErrConversationDeleted) {
 					telemetry.FinishAgentSpan(rootSpan, isChildObs, "", modelName, 0, 0, nil)
-					_ = yield(AGUIEvent{
-						Type:      "RUN_FINISHED",
-						ThreadID:  threadID,
-						RunID:     runID,
-						Value:     map[string]any{"aborted": "conversation_deleted"},
-						Timestamp: time.Now().UnixMilli(),
-					}, nil)
+					_ = yield(NewRunFinishedEvent(threadID, runID, map[string]any{"aborted": "conversation_deleted"}), nil)
 					return
 				}
 				slog.WarnContext(spanCtx, "acquire runtime fence failed",
@@ -359,12 +345,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			}
 		}
 
-		if !yield(AGUIEvent{
-			Type:      "RUN_STARTED",
-			ThreadID:  threadID,
-			RunID:     runID,
-			Timestamp: time.Now().UnixMilli(),
-		}, nil) {
+		if !yield(NewRunStartedEvent(threadID, runID), nil) {
 			telemetry.FinishAgentSpan(rootSpan, isChildObs, "", modelName, 0, 0, nil)
 			return
 		}
@@ -378,71 +359,49 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 				e.recordGuardAudit(spanCtx, input, "guardrail.quota_exceeded", map[string]any{
 					"reason": reason,
 				})
-				_ = yield(AGUIEvent{
-					Type:      "CUSTOM",
-					ThreadID:  threadID,
-					RunID:     runID,
-					Name:      "QUOTA_EXCEEDED",
-					Value:     map[string]any{"reason": reason},
-					Timestamp: time.Now().UnixMilli(),
-				}, nil)
-				if yield(AGUIEvent{Type: "TEXT_MESSAGE_START", ThreadID: threadID, RunID: runID, MessageID: msgID, Role: "assistant", Timestamp: time.Now().UnixMilli()}, nil) {
-					_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: deflection, Timestamp: time.Now().UnixMilli()}, nil)
-					_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)
-				}
+				_ = yield(NewCustomEvent("QUOTA_EXCEEDED", map[string]any{"reason": reason}), nil)
+				emitTextMessage(yield, msgID, deflection)
 				telemetry.FinishAgentSpan(rootSpan, isChildObs, deflection, "quota-guard", 0, 0, nil)
-				_ = yield(AGUIEvent{
-					Type:      "RUN_FINISHED",
-					ThreadID:  threadID,
-					RunID:     runID,
-					Value:     map[string]any{"model_slot": "guardrail", "quota_exceeded": true, "latency_ms": time.Since(start).Milliseconds()},
-					Timestamp: time.Now().UnixMilli(),
-				}, nil)
+				_ = yield(NewRunFinishedEvent(threadID, runID, map[string]any{
+					"model_slot":     "guardrail",
+					"quota_exceeded": true,
+					"latency_ms":     time.Since(start).Milliseconds(),
+				}), nil)
 				return
 			}
 		}
 
-		var fastLLM model.LLM
-		if e.router != nil {
-			fastLLM = e.router.FastModel()
-		}
-		if adkruntime.DetectPromptInjection(spanCtx, fastLLM, input.UserMessage) {
-			e.emitGuardrailDeflection(ctx, spanCtx, rootSpan, isChildObs, input, slot, fenceTok, hasFence, threadID, runID, msgID, traceID, start, yield)
-			return
-		}
-
+		effectiveMsg, recentUserQuery, recentUserQueries := e.loadConversationWindow(
+			ctx, input.WorkspaceID, input.ConversationID, input.UserMessage,
+			!input.IsEval && input.CoalescePendingVisitorMessages,
+		)
 		evalInput := input
+		evalInput.UserMessage = effectiveMsg
+		en = adkruntime.IsLikelyEnglish(evalInput.UserMessage)
+
 		if len(policy.SensitiveWords) > 0 {
-			inText, inAction, inHits, _ := FilterSensitiveWords(input.UserMessage, policy.SensitiveWords)
+			inText, inAction, inHits, _ := FilterSensitiveWords(evalInput.UserMessage, policy.SensitiveWords)
 			if len(inHits) > 0 || inAction == SensitiveActionBlock {
-				maskedSnippet := MaskCustomerPII(input.UserMessage)
+				maskedSnippet := MaskCustomerPII(evalInput.UserMessage)
 				switch inAction {
 				case SensitiveActionBlock:
 					e.recordGuardAudit(spanCtx, input, "guardrail.inbound_sensitive_blocked", map[string]any{
 						"hits":    inHits,
 						"snippet": maskedSnippet,
 					})
-					_ = yield(AGUIEvent{
-						Type:      "CUSTOM",
-						ThreadID:  threadID,
-						RunID:     runID,
-						Name:      "CONTENT_BLOCKED",
-						Value:     map[string]any{"direction": "inbound", "action": SensitiveActionBlock, "hits": inHits},
-						Timestamp: time.Now().UnixMilli(),
-					}, nil)
-					safeReply := selectSafeInboundBlockedReply(input.UserMessage)
-					if yield(AGUIEvent{Type: "TEXT_MESSAGE_START", ThreadID: threadID, RunID: runID, MessageID: msgID, Role: "assistant", Timestamp: time.Now().UnixMilli()}, nil) {
-						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: safeReply, Timestamp: time.Now().UnixMilli()}, nil)
-						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)
-					}
+					_ = yield(NewCustomEvent("CONTENT_BLOCKED", map[string]any{
+						"direction": "inbound",
+						"action":    SensitiveActionBlock,
+						"hits":      inHits,
+					}), nil)
+					safeReply := selectSafeInboundBlockedReply(evalInput.UserMessage)
+					emitTextMessage(yield, msgID, safeReply)
 					telemetry.FinishAgentSpan(rootSpan, isChildObs, safeReply, "input-guardrail", 0, 0, nil)
-					_ = yield(AGUIEvent{
-						Type:      "RUN_FINISHED",
-						ThreadID:  threadID,
-						RunID:     runID,
-						Value:     map[string]any{"model_slot": "guardrail", "blocked": true, "latency_ms": time.Since(start).Milliseconds()},
-						Timestamp: time.Now().UnixMilli(),
-					}, nil)
+					_ = yield(NewRunFinishedEvent(threadID, runID, map[string]any{
+						"model_slot": "guardrail",
+						"blocked":    true,
+						"latency_ms": time.Since(start).Milliseconds(),
+					}), nil)
 					return
 				case SensitiveActionMask:
 					evalInput.UserMessage = inText
@@ -458,42 +417,15 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			}
 		}
 
-		var recentUserQuery string
-		var recentUserQueries []string
-		if e.convSvc != nil && input.ConversationID != uuid.Nil {
-			if msgs, mErr := e.convSvc.ListMessages(ctx, input.WorkspaceID, input.ConversationID); mErr == nil {
-				curMsg := strings.TrimSpace(input.UserMessage)
-				for i := len(msgs) - 1; i >= 0 && len(recentUserQueries) < 3; i-- {
-					if msgs[i].Role == "visitor" {
-						if txt := strings.TrimSpace(msgs[i].Content); txt != "" && txt != curMsg && !slices.Contains(recentUserQueries, txt) {
-							recentUserQueries = append(recentUserQueries, txt)
-						}
-					}
-				}
-				if len(recentUserQueries) > 0 {
-					recentUserQuery = recentUserQueries[0]
-				}
-			}
-		}
-
-		if !input.IsEval && e.semanticCache != nil && policy.SemanticCacheEnabled && IsCacheEligibleQuery(evalInput.UserMessage) {
+		if !input.IsEval && e.semanticCache != nil && policy.SemanticCacheEnabled &&
+			IsCacheEligibleQuery(evalInput.UserMessage) && !adkruntime.IsPromptInjectionAttempt(evalInput.UserMessage) {
 			if hit, ok := e.semanticCache.Lookup(spanCtx, input.WorkspaceID, input.AgentProfileSlug, policy.KBGeneration, evalInput.UserMessage); ok && strings.TrimSpace(hit.ResponseText) != "" {
 				guardedHit := ApplyOutboundGuardChain(hit.ResponseText, policy, false, en)
 				if !guardedHit.Blocked && !guardedHit.PrematureRefundClaim && strings.TrimSpace(guardedHit.Text) != "" {
 					if len(hit.Citations) > 0 {
-						_ = yield(AGUIEvent{
-							Type:      "CUSTOM",
-							ThreadID:  threadID,
-							RunID:     runID,
-							Name:      "CITATIONS",
-							Value:     map[string]any{"citations": hit.Citations},
-							Timestamp: time.Now().UnixMilli(),
-						}, nil)
+						_ = yield(NewCustomEvent("CITATIONS", map[string]any{"citations": hit.Citations}), nil)
 					}
-					if yield(AGUIEvent{Type: "TEXT_MESSAGE_START", ThreadID: threadID, RunID: runID, MessageID: msgID, Role: "assistant", Timestamp: time.Now().UnixMilli()}, nil) {
-						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: guardedHit.Text, Timestamp: time.Now().UnixMilli()}, nil)
-						_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)
-					}
+					emitTextMessage(yield, msgID, guardedHit.Text)
 					latencyMs := max(time.Since(start).Milliseconds(), 1)
 					outcome := RunOutcome{
 						RunID:         runID,
@@ -518,25 +450,21 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 						if len(hit.Citations) > 0 {
 							meta["citations"] = hit.Citations
 						}
-						e.persistAssistantMessage(ctx, input, fenceTok, hasFence, runID, guardedHit.Text, meta)
+						adkUserID, adkSessionID := resolveADKSessionScope(input, threadID, runID)
+						cacheEvents := buildSyntheticTurnEvents(evalInput.UserMessage, guardedHit.Text)
+						_ = e.persistTurnOutcome(ctx, input, fenceTok, hasFence, runID, guardedHit.Text, meta, nil, adkUserID, adkSessionID, cacheEvents)
 					}
 					if e.observer != nil {
 						e.observer(spanCtx, input, outcome)
 					}
 					telemetry.FinishAgentSpan(rootSpan, isChildObs, guardedHit.Text, "semantic_cache", 0, 0, nil)
-					_ = yield(AGUIEvent{
-						Type:     "RUN_FINISHED",
-						ThreadID: threadID,
-						RunID:    runID,
-						Value: map[string]any{
-							"model_slot": string(slot),
-							"model_name": "semantic_cache",
-							"cache_hit":  true,
-							"latency_ms": latencyMs,
-							"ttft_ms":    latencyMs,
-						},
-						Timestamp: time.Now().UnixMilli(),
-					}, nil)
+					_ = yield(NewRunFinishedEvent(threadID, runID, map[string]any{
+						"model_slot": string(slot),
+						"model_name": "semantic_cache",
+						"cache_hit":  true,
+						"latency_ms": latencyMs,
+						"ttft_ms":    latencyMs,
+					}), nil)
 					return
 				}
 			}
@@ -586,7 +514,6 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			IsEval:            input.IsEval,
 			KBCategories:      slices.Clone(input.KBCategories),
 			AgentProfileSlug:  input.AgentProfileSlug,
-			MemoryEnabled:     input.MemoryEnabled == nil || *input.MemoryEnabled,
 			EmitCustom: func(name string, value map[string]any) {
 				stateMu.Lock()
 				switch name {
@@ -596,14 +523,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 					lastHandoffVal = value
 				}
 				stateMu.Unlock()
-				queueCustom(AGUIEvent{
-					Type:      "CUSTOM",
-					ThreadID:  threadID,
-					RunID:     runID,
-					Name:      name,
-					Value:     value,
-					Timestamp: time.Now().UnixMilli(),
-				})
+				queueCustom(NewCustomEvent(name, value))
 			},
 			SetOutcome: func(status string) {
 				stateMu.Lock()
@@ -628,20 +548,13 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 				seenCardKeys[key] = true
 				recordedCards = append(recordedCards, card)
 				stateMu.Unlock()
-				queueCustom(AGUIEvent{
-					Type:      "CUSTOM",
-					ThreadID:  threadID,
-					RunID:     runID,
-					Name:      "RICH_CARD",
-					Value:     card,
-					Timestamp: time.Now().UnixMilli(),
-				})
+				queueCustom(NewCustomEvent("RICH_CARD", card))
 			},
 		})
 
 		var firstTokenAt time.Time
 		trackedYield := func(ev AGUIEvent, yErr error) bool {
-			if ev.Type == "TEXT_MESSAGE_CONTENT" && ev.Delta != "" && firstTokenAt.IsZero() {
+			if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok && tc.Delta != "" && firstTokenAt.IsZero() {
 				firstTokenAt = time.Now()
 			}
 			return yield(ev, yErr)
@@ -670,6 +583,9 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		usageIn := res.promptTokens
 		usageOut := res.completionTokens
 		toolCount := res.toolCalls
+		if res.injectionBlocked {
+			modelName = "input-guardrail"
+		}
 
 		stateMu.Lock()
 		finalOutcomeStatus := outcomeStatus
@@ -706,13 +622,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 				e.observer(spanCtx, input, outcome)
 			}
 			telemetry.FinishAgentSpan(rootSpan, isChildObs, text, modelName, usageIn, usageOut, runErr)
-			_ = yield(AGUIEvent{
-				Type:      "RUN_ERROR",
-				ThreadID:  threadID,
-				RunID:     runID,
-				Message:   runErr.Error(),
-				Timestamp: time.Now().UnixMilli(),
-			}, runErr)
+			_ = yield(NewRunErrorEvent(runID, runErr.Error()), runErr)
 			return
 		}
 
@@ -734,31 +644,11 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			if hadPrior {
 				delta = "\n\n" + trimmedNotice
 			} else {
-				_ = yield(AGUIEvent{
-					Type:      "TEXT_MESSAGE_START",
-					ThreadID:  threadID,
-					RunID:     runID,
-					MessageID: msgID,
-					Role:      "assistant",
-					Timestamp: time.Now().UnixMilli(),
-				}, nil)
+				_ = yield(NewTextMessageStartEvent(msgID), nil)
 			}
-			_ = trackedYield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_CONTENT",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Delta:     delta,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+			_ = trackedYield(NewTextMessageContentEvent(msgID, delta), nil)
 			if !hadPrior {
-				_ = yield(AGUIEvent{
-					Type:      "TEXT_MESSAGE_END",
-					ThreadID:  threadID,
-					RunID:     runID,
-					MessageID: msgID,
-					Timestamp: time.Now().UnixMilli(),
-				}, nil)
+				_ = yield(NewTextMessageEndEvent(msgID), nil)
 			}
 			if outcome.TTFTMs == 0 && !firstTokenAt.IsZero() {
 				outcome.TTFTMs = max(firstTokenAt.Sub(start).Milliseconds(), 1)
@@ -778,14 +668,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			if payload != nil {
 				outcome.Status = "handed_off"
 				finalHandoff = payload
-				_ = yield(AGUIEvent{
-					Type:      "CUSTOM",
-					ThreadID:  threadID,
-					RunID:     runID,
-					Name:      "HANDOFF_CREATED",
-					Value:     payload,
-					Timestamp: time.Now().UnixMilli(),
-				}, nil)
+				_ = yield(NewCustomEvent("HANDOFF_CREATED", payload), nil)
 			}
 		}
 
@@ -795,14 +678,9 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			e.recordGuardAudit(spanCtx, input, "guardrail.premature_refund_intercepted", map[string]any{
 				"model": modelName,
 			})
-			_ = yield(AGUIEvent{
-				Type:      "CUSTOM",
-				ThreadID:  threadID,
-				RunID:     runID,
-				Name:      "PREMATURE_REFUND_INTERCEPTED",
-				Value:     map[string]any{"reason": "unverified_refund_claim_guard"},
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+			_ = yield(NewCustomEvent("PREMATURE_REFUND_INTERCEPTED", map[string]any{
+				"reason": "unverified_refund_claim_guard",
+			}), nil)
 			triggerEscalation("unverified_refund_claim_guard", MaskCustomerPII(text))
 			if !strings.Contains(text, "重要更正说明") && !strings.Contains(text, "Important Clarification") {
 				notice := prematureRefundNoticeZH
@@ -829,31 +707,11 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 				if hadPriorText {
 					delta = "\n\n" + followup
 				} else {
-					_ = yield(AGUIEvent{
-						Type:      "TEXT_MESSAGE_START",
-						ThreadID:  threadID,
-						RunID:     runID,
-						MessageID: msgID,
-						Role:      "assistant",
-						Timestamp: time.Now().UnixMilli(),
-					}, nil)
+					_ = yield(NewTextMessageStartEvent(msgID), nil)
 				}
-				_ = trackedYield(AGUIEvent{
-					Type:      "TEXT_MESSAGE_CONTENT",
-					ThreadID:  threadID,
-					RunID:     runID,
-					MessageID: msgID,
-					Delta:     delta,
-					Timestamp: time.Now().UnixMilli(),
-				}, nil)
+				_ = trackedYield(NewTextMessageContentEvent(msgID, delta), nil)
 				if !hadPriorText {
-					_ = yield(AGUIEvent{
-						Type:      "TEXT_MESSAGE_END",
-						ThreadID:  threadID,
-						RunID:     runID,
-						MessageID: msgID,
-						Timestamp: time.Now().UnixMilli(),
-					}, nil)
+					_ = yield(NewTextMessageEndEvent(msgID), nil)
 				}
 				if outcome.TTFTMs == 0 && !firstTokenAt.IsZero() {
 					outcome.TTFTMs = max(firstTokenAt.Sub(start).Milliseconds(), 1)
@@ -872,6 +730,9 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 				"latency_ms": outcome.LatencyMs,
 				"ttft_ms":    outcome.TTFTMs,
 			}
+			if res.injectionBlocked {
+				meta["model_slot"] = "guardrail"
+			}
 			if strings.TrimSpace(reasoningText) != "" {
 				meta["reasoning"] = reasoningText
 			}
@@ -884,12 +745,22 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			if len(finalCards) > 0 {
 				meta["cards"] = finalCards
 			}
-			e.persistAssistantMessage(ctx, input, fenceTok, hasFence, runID, text, meta)
+			if res.fencedSess != nil {
+				res.fencedSess.ReplaceFinalAssistantText(text)
+			}
+			persisted := e.persistTurnOutcome(
+				ctx, input, fenceTok, hasFence, runID, text, meta,
+				res.fencedSess, res.adkUserID, res.adkSessionID, nil,
+			)
+			if persisted && !input.IsEval && !res.blocked && !res.injectionBlocked && !res.prematureRefund {
+				e.indexTurnMemory(ctx, res.adkUserID, res.adkSessionID, res.fencedSess)
+			}
 		}
 
-		if e.semanticCache != nil && policy.SemanticCacheEnabled && !res.blocked && !res.prematureRefund && !res.exhaustedIters &&
-			res.sensitiveAction == "" && evalInput.UserMessage == input.UserMessage &&
-			toolCount == 0 && len(finalCitations) > 0 && outcome.Status == "resolved" &&
+		if e.semanticCache != nil && policy.SemanticCacheEnabled && !res.blocked && !res.injectionBlocked &&
+			!res.prematureRefund && !res.exhaustedIters && res.sensitiveAction == "" &&
+			evalInput.UserMessage == input.UserMessage && toolCount == 0 &&
+			len(finalCitations) > 0 && outcome.Status == "resolved" &&
 			strings.TrimSpace(text) != "" && IsCacheEligibleQuery(evalInput.UserMessage) {
 			_ = e.semanticCache.Store(ctx, input.WorkspaceID, input.AgentProfileSlug, policy.KBGeneration, evalInput.UserMessage, text, finalCitations)
 		}
@@ -912,115 +783,94 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 		telemetry.FinishAgentSpan(rootSpan, isChildObs, text, modelName, usageIn, usageOut, nil)
 
-		_ = yield(AGUIEvent{
-			Type:     "RUN_FINISHED",
-			ThreadID: threadID,
-			RunID:    runID,
-			Value: map[string]any{
-				"model_slot":        string(slot),
-				"model_name":        modelName,
-				"latency_ms":        outcome.LatencyMs,
-				"ttft_ms":           outcome.TTFTMs,
-				"prompt_tokens":     usageIn,
-				"completion_tokens": usageOut,
-			},
-			Timestamp: time.Now().UnixMilli(),
-		}, nil)
+		resultModelSlot := string(slot)
+		if res.injectionBlocked {
+			resultModelSlot = "guardrail"
+		}
+		_ = yield(NewRunFinishedEvent(threadID, runID, map[string]any{
+			"model_slot":        resultModelSlot,
+			"model_name":        modelName,
+			"latency_ms":        outcome.LatencyMs,
+			"ttft_ms":           outcome.TTFTMs,
+			"prompt_tokens":     usageIn,
+			"completion_tokens": usageOut,
+		}), nil)
 	}
 }
 
-// persistAssistantMessage persists assistant output to PostgreSQL inside a runtime-fenced transaction
-// when a runtimefence.Service is wired, preventing stale/preempted/tombstoned/context-cleared writes.
-func (e *Engine) persistAssistantMessage(
-	ctx context.Context,
-	input RunInput,
-	fenceTok runtimefence.Token,
-	hasFence bool,
-	runID, content string,
-	meta map[string]any,
-) {
-	if hasFence && e.fenceSvc != nil {
-		err := e.fenceSvc.GuardTx(ctx, fenceTok, func(q *sqlc.Queries) error {
-			if q == nil {
-				if e.convSvc != nil {
-					_, err := e.convSvc.AppendMessage(ctx, input.WorkspaceID, input.ConversationID, "assistant", "assistant", content, meta)
-					return err
-				}
-				return nil
-			}
-			rawMeta := []byte(`{}`)
-			if meta != nil {
-				if b, err := json.Marshal(meta); err == nil {
-					rawMeta = b
-				}
-			}
-			_, err := q.CreateMessage(ctx, sqlc.CreateMessageParams{
-				ConversationID: pgtype.UUID{Bytes: input.ConversationID, Valid: true},
-				WorkspaceID:    pgtype.UUID{Bytes: input.WorkspaceID, Valid: true},
-				Role:           "assistant",
-				SenderID:       "assistant",
-				Content:        content,
-				Metadata:       rawMeta,
-			})
-			return err
-		})
-		if err != nil {
-			slog.InfoContext(ctx, "runtime fence aborted stale assistant persistence",
-				"conversation_id", input.ConversationID.String(),
-				"run_id", runID,
-				"reason", err)
-		}
+func emitTextMessage(yield func(AGUIEvent, error) bool, msgID, text string) {
+	if strings.TrimSpace(text) == "" {
 		return
 	}
-
-	if e.convSvc != nil {
-		_, _ = e.convSvc.AppendMessage(ctx, input.WorkspaceID, input.ConversationID, "assistant", "assistant", content, meta)
+	if yield(NewTextMessageStartEvent(msgID), nil) {
+		_ = yield(NewTextMessageContentEvent(msgID, text), nil)
+		_ = yield(NewTextMessageEndEvent(msgID), nil)
 	}
 }
 
-func (e *Engine) emitGuardrailDeflection(
-	ctx, spanCtx context.Context,
-	rootSpan trace.Span,
-	isChildObs bool,
-	input RunInput,
-	slot ModelSlot,
-	fenceTok runtimefence.Token,
-	hasFence bool,
-	threadID, runID, msgID, traceID string,
-	start time.Time,
-	yield func(AGUIEvent, error) bool,
-) {
-	safeDeflection := adkruntime.SelectSafeDeflection(input.UserMessage)
-	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_START", ThreadID: threadID, RunID: runID, MessageID: msgID, Role: "assistant", Timestamp: time.Now().UnixMilli()}, nil)
-	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: safeDeflection, Timestamp: time.Now().UnixMilli()}, nil)
-	_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)
-
-	e.persistAssistantMessage(ctx, input, fenceTok, hasFence, runID, safeDeflection, map[string]any{
-		"run_id":     runID,
-		"trace_id":   traceID,
-		"model_slot": "guardrail",
-		"latency_ms": time.Since(start).Milliseconds(),
-	})
-
-	outcome := RunOutcome{
-		RunID:         runID,
-		ModelSlot:     slot,
-		ModelName:     "input-guardrail",
-		AssistantText: safeDeflection,
-		LatencyMs:     time.Since(start).Milliseconds(),
-		Status:        "resolved",
+func (e *Engine) loadConversationWindow(
+	ctx context.Context,
+	workspaceID, conversationID uuid.UUID,
+	curMsg string,
+	coalescePending bool,
+) (string, string, []string) {
+	if e.convSvc == nil || conversationID == uuid.Nil {
+		return curMsg, "", nil
 	}
-	if e.observer != nil {
-		e.observer(spanCtx, input, outcome)
+	msgs, mErr := e.convSvc.ListMessages(ctx, workspaceID, conversationID)
+	if mErr != nil {
+		return curMsg, "", nil
 	}
-	telemetry.FinishAgentSpan(rootSpan, isChildObs, safeDeflection, "input-guardrail", 0, 0, nil)
-	_ = yield(AGUIEvent{
-		Type:      "RUN_FINISHED",
-		ThreadID:  threadID,
-		RunID:     runID,
-		Value:     map[string]any{"model_slot": "guardrail", "latency_ms": outcome.LatencyMs},
-		Timestamp: time.Now().UnixMilli(),
-	}, nil)
+	curTrimmed := strings.TrimSpace(curMsg)
+	var recent []string
+	for i := len(msgs) - 1; i >= 0 && len(recent) < 3; i-- {
+		if msgs[i].Role != "visitor" {
+			continue
+		}
+		if txt := strings.TrimSpace(msgs[i].Content); txt != "" && txt != curTrimmed && !slices.Contains(recent, txt) {
+			recent = append(recent, txt)
+		}
+	}
+
+	effectiveMsg := curMsg
+	if coalescePending {
+		var trailing []string
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if msgs[i].Role != "visitor" {
+				break
+			}
+			trailing = append(trailing, msgs[i].Content)
+		}
+		slices.Reverse(trailing)
+		var prior []string
+		for _, raw := range trailing {
+			txt := strings.TrimSpace(raw)
+			if txt == "" {
+				continue
+			}
+			if curTrimmed != "" && (txt == curTrimmed || strings.Contains(curTrimmed, txt)) {
+				continue
+			}
+			if !slices.Contains(prior, txt) {
+				prior = append(prior, txt)
+			}
+		}
+		if len(prior) > 5 {
+			prior = prior[len(prior)-5:]
+		}
+		if len(prior) > 0 {
+			if curTrimmed != "" {
+				effectiveMsg = strings.Join(append(prior, curTrimmed), "\n")
+			} else {
+				effectiveMsg = strings.Join(prior, "\n")
+			}
+		}
+	}
+
+	if len(recent) == 0 {
+		return effectiveMsg, "", nil
+	}
+	return effectiveMsg, recent[0], recent
 }
 
 func (e *Engine) tryDeterministicFallback(
@@ -1044,31 +894,15 @@ func (e *Engine) tryDeterministicFallback(
 	}
 	fbText := strings.TrimSpace(fb.ResponseText)
 	if fbText != "" {
-		_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_START", ThreadID: threadID, RunID: runID, MessageID: msgID, Role: "assistant", Timestamp: time.Now().UnixMilli()}, nil)
-		_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_CONTENT", ThreadID: threadID, RunID: runID, MessageID: msgID, Delta: fbText, Timestamp: time.Now().UnixMilli()}, nil)
-		_ = yield(AGUIEvent{Type: "TEXT_MESSAGE_END", ThreadID: threadID, RunID: runID, MessageID: msgID, Timestamp: time.Now().UnixMilli()}, nil)
+		emitTextMessage(yield, msgID, fbText)
 	}
-	_ = yield(AGUIEvent{
-		Type:     "CUSTOM",
-		ThreadID: threadID,
-		RunID:    runID,
-		Name:     "FALLBACK_APPLIED",
-		Value: map[string]any{
-			"rule_name":         fb.RuleName,
-			"menu_options":      fb.MenuOptions,
-			"escalate_to_human": fb.EscalateToHuman,
-		},
-		Timestamp: time.Now().UnixMilli(),
-	}, nil)
+	_ = yield(NewCustomEvent("FALLBACK_APPLIED", map[string]any{
+		"rule_name":         fb.RuleName,
+		"menu_options":      fb.MenuOptions,
+		"escalate_to_human": fb.EscalateToHuman,
+	}), nil)
 	if fb.HandoffPayload != nil {
-		_ = yield(AGUIEvent{
-			Type:      "CUSTOM",
-			ThreadID:  threadID,
-			RunID:     runID,
-			Name:      "HANDOFF_CREATED",
-			Value:     fb.HandoffPayload,
-			Timestamp: time.Now().UnixMilli(),
-		}, nil)
+		_ = yield(NewCustomEvent("HANDOFF_CREATED", fb.HandoffPayload), nil)
 	}
 	if fbText != "" {
 		meta := map[string]any{
@@ -1079,7 +913,9 @@ func (e *Engine) tryDeterministicFallback(
 			"menu_options":  fb.MenuOptions,
 			"latency_ms":    outcome.LatencyMs,
 		}
-		e.persistAssistantMessage(ctx, input, fenceTok, hasFence, runID, fbText, meta)
+		adkUserID, adkSessionID := resolveADKSessionScope(input, threadID, runID)
+		fbEvents := buildSyntheticTurnEvents(input.UserMessage, fbText)
+		_ = e.persistTurnOutcome(ctx, input, fenceTok, hasFence, runID, fbText, meta, nil, adkUserID, adkSessionID, fbEvents)
 	}
 	if fb.EscalateToHuman && hasFence && e.fenceSvc != nil {
 		_ = e.fenceSvc.Tombstone(
@@ -1100,16 +936,10 @@ func (e *Engine) tryDeterministicFallback(
 		e.observer(spanCtx, input, outcome)
 	}
 	telemetry.FinishAgentSpan(rootSpan, isChildObs, fbText, "deterministic_fallback", 0, 0, nil)
-	_ = yield(AGUIEvent{
-		Type:     "RUN_FINISHED",
-		ThreadID: threadID,
-		RunID:    runID,
-		Value: map[string]any{
-			"model_slot":    "fallback_rule",
-			"fallback_rule": fb.RuleName,
-			"latency_ms":    outcome.LatencyMs,
-		},
-		Timestamp: time.Now().UnixMilli(),
-	}, nil)
+	_ = yield(NewRunFinishedEvent(threadID, runID, map[string]any{
+		"model_slot":    "fallback_rule",
+		"fallback_rule": fb.RuleName,
+		"latency_ms":    outcome.LatencyMs,
+	}), nil)
 	return true
 }

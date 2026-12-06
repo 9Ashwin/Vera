@@ -25,7 +25,7 @@ flowchart TD
 1. **显式上下文注入与渐进式 SOP 技能（`internal/knowledge/rag_context.go` + `internal/adkruntime/skill_source.go`）**：
    - 通过 `RegisterProviders` 注册混合 RAG `assistant.ContextProvider`；内嵌与工作空间可编辑 `SKILL.md` Playbooks 则统一经由 `MergedSkillSource` 接入 ADK 原生 `skilltoolset`（自动向模型声明轻量目录摘要并注册 `list_skills` / `load_skill` / `load_skill_resource`）。
    - 每轮仅在系统指令中附带轻量技能列表（`<available_skills>`）；仅当问题命中退换货、物流异常或开票等流程时，模型才按需调用 `load_skill` 拉取完整 SOP，显著节省上下文 Token。
-   - 结合 `internal/memory`（延迟合并 FastModel 蒸馏、常驻画像块 + 词法/`pgvector` RRF 混合召回、XML 数据防注入与 `search_visitor_memory` 只读按需检索，搭配 `conversation_compaction_checkpoints` 长对话摘要压缩），跨会话访客记忆按需精准注入而无需侵入核心模型循环。
+   - 结合 ADK 原生 `PGMemoryService`（`adk_memories` + 官方 `loadmemorytool` `load_memory` 按需检索，并经 `redact.Redact` 脱敏）与 `compaction.Config`（`compaction.NewLLMSummarizer` 尾留 10 条历史事件压缩），跨会话访客记忆按需精准注入而无需侵入核心模型循环。
 2. **双引擎中文 PDF、多格式文档与公网 URL 抓取解析**：
    - 支持上传 **PDF / DOCX / XLSX / CSV / Markdown / TXT**，并支持通过 `POST /api/v1/desk/knowledge/import-url` 直接抓取公网帮助中心或政策网页自动清洗转 Markdown 入库。
    - 网页抓取内置 **SSRF 防护**（仅允许 `http/https`，连接与重定向阶段均校验目标 IP，强制拦截回环、私网 RFC1918、CGNAT 与 `169.254.169.254` 等云元数据地址，限制 2MB 体积与 10s 超时）。

@@ -12,87 +12,12 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/skilltoolset/skill"
-	"google.golang.org/genai"
 )
 
 type preparedExecutionInputs struct {
-	historyContents []*genai.Content
-	contextBlocks   []string
-	skillSrc        skill.Source
-	wsAPITools      []tool.Tool
-}
-
-type sopMatchSpec struct {
-	slug     string
-	keywords []string
-}
-
-var sopMatchSpecs = []sopMatchSpec{
-	{
-		slug: "return-refund",
-		keywords: []string{
-			"退货", "退款", "退了", "退换", "不想要", "拒收", "质量问题", "破损", "坏了",
-			"少件", "漏发", "错发", "售后", "赔付", "补差价", "保价", "七天无理由",
-			"refund", "return", "damaged", "defective", "broken", "exchange", "warranty",
-		},
-	},
-	{
-		slug: "invoice",
-		keywords: []string{
-			"发票", "专票", "普票", "抬头", "税号", "开票", "重开",
-			"invoice", "vat", "tax id", "receipt", "billing",
-		},
-	},
-	{
-		slug: "shipping-issue",
-		keywords: []string{
-			"物流", "快递", "运单", "没收到", "未收到", "卡在", "停滞", "改地址",
-			"催发货", "还没发", "云仓", "合箱", "包邮", "shipping", "tracking", "carrier", "delivery",
-		},
-	},
-}
-
-func matchInlineSOPSlugs(userMessage string) []string {
-	lower := strings.ToLower(strings.TrimSpace(userMessage))
-	if lower == "" {
-		return nil
-	}
-	matched := make([]string, 0, 2)
-	for _, spec := range sopMatchSpecs {
-		for _, kw := range spec.keywords {
-			if strings.Contains(lower, kw) {
-				matched = append(matched, spec.slug)
-				break
-			}
-		}
-		if len(matched) >= 2 {
-			break
-		}
-	}
-	return matched
-}
-
-func buildInlineMatchedSOPBlock(ctx context.Context, skillSrc skill.Source, userMessage string) string {
-	if skillSrc == nil {
-		return ""
-	}
-	slugs := matchInlineSOPSlugs(userMessage)
-	if len(slugs) == 0 {
-		return ""
-	}
-	var sections []string
-	for _, slug := range slugs {
-		inst, err := skillSrc.LoadInstructions(ctx, slug)
-		if err != nil {
-			continue
-		}
-		trimmed := strings.TrimSpace(inst)
-		if trimmed == "" {
-			continue
-		}
-		sections = append(sections, fmt.Sprintf("[Preloaded Active Service SOP: %s — ALREADY LOADED, follow directly without calling load_skill again]\n%s", slug, trimmed))
-	}
-	return strings.Join(sections, "\n\n")
+	contextBlocks []string
+	skillSrc      skill.Source
+	wsAPITools    []tool.Tool
 }
 
 // collectContextBlocksParallel evaluates all non-nil ContextProviders concurrently while
@@ -180,27 +105,16 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 	skillSrc := e.buildTurnSkillSource(input)
 
 	var (
-		historyContents []*genai.Content
-		histErr         error
-		contextBlocks   []string
-		ctxProvErr      error
-		inlineSOP       string
-		wsAPITools      []tool.Tool
-		wg              sync.WaitGroup
+		contextBlocks []string
+		ctxProvErr    error
+		wsAPITools    []tool.Tool
+		wg            sync.WaitGroup
 	)
 
-	wg.Add(4)
-	go func() {
-		defer wg.Done()
-		historyContents, histErr = e.loadConversationHistoryWithCompaction(prepCtx, input)
-	}()
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		contextBlocks, ctxProvErr = collectContextBlocksParallel(prepCtx, allCtxProvs, input.UserMessage)
-	}()
-	go func() {
-		defer wg.Done()
-		inlineSOP = buildInlineMatchedSOPBlock(prepCtx, skillSrc, input.UserMessage)
 	}()
 	go func() {
 		defer wg.Done()
@@ -216,18 +130,11 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 	}()
 	wg.Wait()
 
-	if histErr != nil {
-		telemetry.FinishChildObservation(prepSpan, "", histErr)
-		return preparedExecutionInputs{}, histErr
-	}
 	if ctxProvErr != nil {
 		telemetry.FinishChildObservation(prepSpan, "", ctxProvErr)
 		return preparedExecutionInputs{}, ctxProvErr
 	}
 
-	if inlineSOP != "" {
-		contextBlocks = append(contextBlocks, inlineSOP)
-	}
 	extraKB := strings.TrimSpace(input.ExtraKBContext)
 	if extraKB == "" {
 		extraKB = strings.TrimSpace(e.replayExtraKBContext)
@@ -236,13 +143,12 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 		contextBlocks = append(contextBlocks, "[Candidate Official Knowledge Base Context]\n"+extraKB)
 	}
 
-	telemetry.FinishChildObservation(prepSpan, fmt.Sprintf("history=%d ctx_blocks=%d inline_sop=%v ws_tools=%d",
-		len(historyContents), len(contextBlocks), inlineSOP != "", len(wsAPITools)), nil)
+	telemetry.FinishChildObservation(prepSpan, fmt.Sprintf("ctx_blocks=%d ws_tools=%d",
+		len(contextBlocks), len(wsAPITools)), nil)
 
 	return preparedExecutionInputs{
-		historyContents: historyContents,
-		contextBlocks:   contextBlocks,
-		skillSrc:        skillSrc,
-		wsAPITools:      wsAPITools,
+		contextBlocks: contextBlocks,
+		skillSrc:      skillSrc,
+		wsAPITools:    wsAPITools,
 	}, nil
 }

@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import { Lock, Scissors } from 'lucide-react'
+import { Scissors } from 'lucide-react'
 import { useI18n } from '@/i18n'
 import { parseSessionSummaryNote } from '@/lib/sessionSummary'
 import type { ChatMessage, OperatorProfile, UploadedAttachment } from '@/lib/types'
@@ -88,7 +88,6 @@ export function WorkbenchTimeline({
             const prevMsg = idx > 0 ? messages[idx - 1] : undefined
             const showDayDivider = isDifferentDay(prevMsg?.created_at, m.created_at)
             const meta = (m.metadata ?? {}) as Record<string, unknown>
-            const isInternal = meta.visibility === 'internal'
             const latencyMs = typeof meta.latency_ms === 'number' ? meta.latency_ms : undefined
             const toolSteps = Array.isArray(meta.tool_steps)
               ? (meta.tool_steps as ToolStepMeta[])
@@ -101,21 +100,6 @@ export function WorkbenchTimeline({
             const dayDividerEl = showDayDivider ? (
               <TimelineDayDivider label={formatDayDividerLabel(m.created_at, locale)} />
             ) : null
-
-            if (isInternal) {
-              return (
-                <div key={m.id} className="space-y-4">
-                  {dayDividerEl}
-                  <div className="rounded-xl border border-[var(--warning)]/25 bg-[var(--warning-surface)] px-4 py-3 text-xs text-[var(--foreground)]">
-                    <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-[var(--warning-foreground)]">
-                      <Lock className="h-3 w-3" />
-                      {t('wb.internalNote')} · {formatTime(m.created_at)}
-                    </div>
-                    <div className="whitespace-pre-wrap leading-relaxed">{m.content}</div>
-                  </div>
-                </div>
-              )
-            }
 
             if (m.role === 'system') {
               if (meta.event === 'context_cleared') {

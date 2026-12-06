@@ -2,12 +2,15 @@ package assistant
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
 )
 
 type stubConvStore struct {
@@ -18,51 +21,107 @@ func (s *stubConvStore) ListMessages(_ context.Context, _, _ uuid.UUID) ([]sqlc.
 	return s.msgs, nil
 }
 
-func (s *stubConvStore) AppendMessage(_ context.Context, _, _ uuid.UUID, _, _, _ string, _ map[string]any) (sqlc.Message, error) {
-	return sqlc.Message{}, nil
+func (s *stubConvStore) AppendMessage(_ context.Context, _, _ uuid.UUID, role, _, content string, _ map[string]any) (sqlc.Message, error) {
+	msg := sqlc.Message{Role: role, Content: content}
+	s.msgs = append(s.msgs, msg)
+	return msg, nil
 }
 
-func mustMeta(m map[string]any) []byte {
-	b, _ := json.Marshal(m)
-	return b
-}
-
-func TestLoadConversationHistory_ContextClearBarrierAndInternalNotes(t *testing.T) {
+func TestLoadRecentUserQueriesAndSessionScope(t *testing.T) {
 	store := &stubConvStore{
 		msgs: []sqlc.Message{
-			{Role: "visitor", Content: "OLD-SECRET-TOPIC 帮我查旧订单"},
-			{Role: "assistant", Content: "OLD-REPLY 已查到旧订单"},
-			{Role: "system", Content: "上下文已重置", Metadata: mustMeta(map[string]any{"event": "context_cleared"})},
-			{Role: "visitor", Content: "NEW-TOPIC 请问发票怎么开？"},
-			{Role: "system", Content: "INTERNAL-SECRET 内部备注", Metadata: mustMeta(map[string]any{"visibility": "internal"})},
-			{Role: "assistant", Content: "NEW-REPLY 可以申请电子发票"},
+			{Role: "visitor", Content: "我想问一下退货运费险"},
+			{Role: "assistant", Content: "退货运费险在签收 7 天内生效。"},
+			{Role: "visitor", Content: "顺丰寄回也是赔付吗"},
 			{Role: "visitor", Content: "当前最新一轮提问"},
 		},
 	}
 
 	engine := NewEngine(nil, store)
-	got, err := engine.loadConversationHistoryWithCompaction(t.Context(), RunInput{
-		WorkspaceID:    uuid.New(),
-		ConversationID: uuid.New(),
-	})
-	if err != nil {
-		t.Fatalf("loadConversationHistoryWithCompaction failed: %v", err)
+	wsID, convID := uuid.New(), uuid.New()
+	_, latest, recent := engine.loadConversationWindow(t.Context(), wsID, convID, "当前最新一轮提问", false)
+	if latest != "顺丰寄回也是赔付吗" || len(recent) != 2 {
+		t.Fatalf("loadConversationWindow = (%q, %v), want 2 prior visitor queries", latest, recent)
 	}
-	if len(got) != 2 {
-		t.Fatalf("expected exactly 2 messages after barrier & internal note filter, got %d", len(got))
+
+	uid, sid := resolveADKSessionScope(RunInput{
+		WorkspaceID:        wsID,
+		ConversationID:     convID,
+		BuyerExternalID:    "buyer-1",
+		ActiveADKSessionID: "rotated-adk-sess",
+	}, convID.String(), "run-fallback")
+	if uid != wsID.String()+":buyer-1" || sid != "rotated-adk-sess" {
+		t.Fatalf("resolveADKSessionScope = (%q, %q)", uid, sid)
 	}
-	raw, err := json.Marshal(got)
-	if err != nil {
-		t.Fatalf("marshal history: %v", err)
+}
+
+func TestClearContextSessionRotationIsolatesHistory(t *testing.T) {
+	var seenHistoryLens []int
+	primary := &fakeADKModel{
+		name: "primary-m",
+		steps: []fakeADKStep{
+			func(req *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				seenHistoryLens = append(seenHistoryLens, len(req.Contents))
+				return []*model.LLMResponse{{
+					Content:      genai.NewContentFromText("已记录旧会话问题。", genai.RoleModel),
+					TurnComplete: true,
+				}}, nil
+			},
+			func(req *model.LLMRequest, _ bool) ([]*model.LLMResponse, error) {
+				seenHistoryLens = append(seenHistoryLens, len(req.Contents))
+				for _, c := range req.Contents {
+					for _, p := range c.Parts {
+						if p != nil && strings.Contains(p.Text, "OLD-SECRET-TOPIC") {
+							t.Fatalf("previous session leaked after ActiveADKSessionID rotation: %q", p.Text)
+						}
+					}
+				}
+				return []*model.LLMResponse{{
+					Content:      genai.NewContentFromText("全新会话为您服务。", genai.RoleModel),
+					TurnComplete: true,
+				}}, nil
+			},
+		},
 	}
-	joined := string(raw)
-	if strings.Contains(joined, "OLD-SECRET-TOPIC") || strings.Contains(joined, "OLD-REPLY") {
-		t.Fatalf("messages prior to context_cleared barrier leaked into history: %s", joined)
+
+	router := mustTestRouter(t, primary, nil, nil)
+	engine := NewEngine(router, &stubConvStore{})
+	engine.Configure(EngineOptions{ADKSessionService: session.InMemoryService()})
+
+	wsID, convID := uuid.New(), uuid.New()
+	for ev, err := range engine.RunStream(t.Context(), RunInput{
+		WorkspaceID:        wsID,
+		ConversationID:     convID,
+		ActiveADKSessionID: "sess-1",
+		BuyerExternalID:    "buyer-iso",
+		UserMessage:        "OLD-SECRET-TOPIC 帮我查旧订单",
+	}) {
+		if err != nil {
+			t.Fatalf("turn 1 RunStream failed: %v", err)
+		}
+		_ = ev
 	}
-	if strings.Contains(joined, "INTERNAL-SECRET") {
-		t.Fatalf("internal note leaked into history: %s", joined)
+
+	var rotatedOut string
+	for ev, err := range engine.RunStream(t.Context(), RunInput{
+		WorkspaceID:        wsID,
+		ConversationID:     convID,
+		ActiveADKSessionID: "sess-2",
+		BuyerExternalID:    "buyer-iso",
+		UserMessage:        "NEW-TOPIC 请问发票怎么开？",
+	}) {
+		if err != nil {
+			t.Fatalf("turn 2 RunStream failed: %v", err)
+		}
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+			rotatedOut += tc.Delta
+		}
 	}
-	if !strings.Contains(joined, "NEW-TOPIC") || !strings.Contains(joined, "NEW-REPLY") {
-		t.Fatalf("expected post-barrier messages preserved, got: %s", joined)
+
+	if len(seenHistoryLens) != 2 || seenHistoryLens[1] != 1 {
+		t.Fatalf("expected rotated ADK session to have clean 1-turn contents, got lens=%v", seenHistoryLens)
+	}
+	if !strings.Contains(rotatedOut, "全新会话") {
+		t.Fatalf("unexpected rotated reply: %q", rotatedOut)
 	}
 }

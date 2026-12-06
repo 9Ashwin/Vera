@@ -19,6 +19,7 @@ import (
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/adk/v2/model"
@@ -449,7 +450,7 @@ func TestScopedRAGContextProviderReadsTurnContext(t *testing.T) {
 		if sErr != nil {
 			t.Fatalf("RunStream error: %v", sErr)
 		}
-		if ev.Type == "CUSTOM" && ev.Name == "CITATIONS" {
+		if ce, ok := ev.(*aguievents.CustomEvent); ok && ce.Name == "CITATIONS" {
 			sawCitations = true
 		}
 	}

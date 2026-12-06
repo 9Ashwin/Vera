@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowUp, Camera, Lock, Zap } from 'lucide-react'
+import { ArrowUp, Camera, Zap } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import type { CannedResponseRecord } from '@/lib/types'
@@ -24,8 +24,6 @@ interface WorkbenchComposerProps {
   token: string
   composer: string
   onChangeComposer: (val: string) => void
-  visibility: 'public' | 'internal'
-  onChangeVisibility: (v: 'public' | 'internal') => void
   pendingImages: PendingLocalImage[]
   onAddImages: (files: File[]) => void
   onRemoveImage: (id: string) => void
@@ -39,8 +37,6 @@ export function WorkbenchComposer({
   token,
   composer,
   onChangeComposer,
-  visibility,
-  onChangeVisibility,
   pendingImages,
   onAddImages,
   onRemoveImage,
@@ -118,9 +114,7 @@ export function WorkbenchComposer({
           {...dragHandlers}
           className={cn(
             'relative rounded-2xl transition-[border-color,box-shadow]',
-            visibility === 'internal'
-              ? 'border border-[var(--warning)]/40 bg-[var(--warning-surface)]'
-              : 'composer-glass focus-within:border-[var(--ring)]/55 focus-within:ring-2 focus-within:ring-[var(--ring)]/18',
+            'composer-glass focus-within:border-[var(--ring)]/55 focus-within:ring-2 focus-within:ring-[var(--ring)]/18',
             dragActive && 'border-[var(--primary)] ring-2 ring-[var(--primary)]/25',
           )}
         >
@@ -178,43 +172,11 @@ export function WorkbenchComposer({
                 onReply()
               }
             }}
-            placeholder={
-              visibility === 'internal'
-                ? t('wb.notePlaceholder')
-                : t('wb.replyPlaceholder')
-            }
+            placeholder={t('wb.replyPlaceholder')}
             className="w-full resize-none bg-transparent px-4 pb-1 pt-3 text-[14px] leading-relaxed text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none"
           />
           <div className="flex items-center justify-between px-3 py-2">
             <div className="flex items-center gap-1">
-              <div className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--accent)] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => onChangeVisibility('public')}
-                  className={cn(
-                    'cursor-pointer rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors',
-                    visibility === 'public'
-                      ? 'bg-[var(--card)] text-[var(--foreground)] shadow-2xs'
-                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
-                  )}
-                >
-                  {t('wb.publicReply')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onChangeVisibility('internal')}
-                  className={cn(
-                    'inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors',
-                    visibility === 'internal'
-                      ? 'bg-[var(--warning)]/20 text-[var(--warning-foreground)]'
-                      : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
-                  )}
-                >
-                  <Lock className="h-3 w-3" />
-                  {t('wb.internalNote')}
-                </button>
-              </div>
-
               <button
                 type="button"
                 onClick={openFilePicker}
@@ -284,13 +246,11 @@ export function WorkbenchComposer({
                 type="button"
                 disabled={busy || (!composer.trim() && pendingImages.length === 0)}
                 onClick={onReply}
-                title={visibility === 'internal' ? t('wb.internalNote') : t('wb.publicReply')}
-                aria-label={visibility === 'internal' ? t('wb.internalNote') : t('wb.publicReply')}
+                title={t('wb.publicReply')}
+                aria-label={t('wb.publicReply')}
                 className={cn(
                   'flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-white shadow-xs transition-[filter,transform] active:scale-[0.95] disabled:opacity-30',
-                  visibility === 'internal'
-                    ? 'bg-amber-600 hover:brightness-105'
-                    : 'bg-[var(--primary)] inset-shadow-[0_1px_rgb(255_255_255/16%)] hover:brightness-105',
+                  'bg-[var(--primary)] inset-shadow-[0_1px_rgb(255_255_255/16%)] hover:brightness-105',
                 )}
               >
                 <ArrowUp className="h-4 w-4" />

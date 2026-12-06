@@ -18,7 +18,6 @@ import type {
   HandoffPackage,
   ToolExecutionRecord,
   VisitorInsightsBundle,
-  VisitorMemory,
 } from '@/lib/types'
 import { cn } from '@vera/ui'
 import { WorkbenchCRMTab } from '@/components/workbench/WorkbenchCRMTab'
@@ -42,13 +41,8 @@ interface WorkbenchDetailsDrawerProps {
   busy: boolean
   crm: CRMProfileResponse | null
   insights: VisitorInsightsBundle | null
-  memories: VisitorMemory[]
-  pendingMemories: VisitorMemory[]
-  visitorMemoryEnabled: boolean
-  onToggleVisitorMemoryEnabled: (checked: boolean) => Promise<void>
   handoffPkg: HandoffPackage | null
   toolTrace: ToolExecutionRecord[]
-  onRefreshDetail: (convId: string) => Promise<void>
 }
 
 export function WorkbenchDetailsDrawer({
@@ -70,13 +64,8 @@ export function WorkbenchDetailsDrawer({
   busy,
   crm,
   insights,
-  memories,
-  pendingMemories,
-  visitorMemoryEnabled,
-  onToggleVisitorMemoryEnabled,
   handoffPkg,
   toolTrace,
-  onRefreshDetail,
 }: WorkbenchDetailsDrawerProps) {
   const { locale, t } = useI18n()
   const [showTrace, setShowTrace] = useState(true)
@@ -294,11 +283,6 @@ export function WorkbenchDetailsDrawer({
               activeId={activeId}
               crm={crm as RichCRMProfileResponse | null}
               insights={insights}
-              memories={memories}
-              pendingMemories={pendingMemories}
-              visitorMemoryEnabled={visitorMemoryEnabled}
-              onToggleVisitorMemoryEnabled={onToggleVisitorMemoryEnabled}
-              onRefreshDetail={onRefreshDetail}
             />
           )}
 

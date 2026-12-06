@@ -78,7 +78,6 @@ export function buildSessionSummaryDraft({
     .find(
       (m) =>
         (m.role === 'operator' || m.role === 'assistant') &&
-        m.metadata?.visibility !== 'internal' &&
         m.content.trim() !== '',
     )?.content
   const defaultResolution =

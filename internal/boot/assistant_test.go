@@ -18,6 +18,7 @@ import (
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/boot"
 	"github.com/9Ashwin/vera/internal/config"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 )
 
 // newFakeOpenAIServer returns a deterministic OpenAI Chat Completions SSE server.
@@ -139,9 +140,9 @@ func TestConversationADKAssistantSSEAndModelFailover(t *testing.T) {
 	assertEventType(t, events1, "RUN_FINISHED")
 
 	var text1 strings.Builder
-	for _, e := range events1 {
-		if e.Type == "TEXT_MESSAGE_CONTENT" {
-			text1.WriteString(e.Delta)
+	for _, ev := range events1 {
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+			text1.WriteString(tc.Delta)
 		}
 	}
 	if !strings.Contains(text1.String(), "fallback-model") {
@@ -151,16 +152,16 @@ func TestConversationADKAssistantSSEAndModelFailover(t *testing.T) {
 	// Turn 2: primary succeeds and must see persisted PG history from Turn 1 (system + turn1 user + turn1 assistant + turn2 user >= 4).
 	events2 := sendMessageAndReadSSE(t, ts.URL, tok.Token, conv.ID, "继续查物流")
 	var text2 strings.Builder
-	for _, e := range events2 {
-		if e.Type == "TEXT_MESSAGE_CONTENT" {
-			text2.WriteString(e.Delta)
+	for _, ev := range events2 {
+		if tc, ok := ev.(*aguievents.TextMessageContentEvent); ok {
+			text2.WriteString(tc.Delta)
 		}
 	}
 	if !strings.Contains(text2.String(), "primary-model") {
 		t.Fatalf("expected turn 2 to use primary-model, got: %q", text2.String())
 	}
-	if !strings.Contains(text2.String(), "history_count=5") && !strings.Contains(text2.String(), "history_count=6") {
-		t.Fatalf("expected PG history + context providers to restore previous turn (history_count=5 or 6), got: %q", text2.String())
+	if !strings.Contains(text2.String(), "history_count=4") {
+		t.Fatalf("expected PG session history to restore previous turn (history_count=4), got: %q", text2.String())
 	}
 
 	// Verify persisted messages endpoint returns all 4 messages (2 visitor + 2 assistant).
@@ -207,8 +208,7 @@ func sendMessageAndReadSSE(t *testing.T, baseURL, visitorToken, convID, content 
 		if !ok {
 			continue
 		}
-		var evt assistant.AGUIEvent
-		if err := json.Unmarshal([]byte(data), &evt); err == nil {
+		if evt, dErr := assistant.DecodeAGUIEvent([]byte(data)); dErr == nil {
 			events = append(events, evt)
 		}
 	}
@@ -218,7 +218,7 @@ func sendMessageAndReadSSE(t *testing.T, baseURL, visitorToken, convID, content 
 func assertEventType(t *testing.T, events []assistant.AGUIEvent, want string) {
 	t.Helper()
 	for _, e := range events {
-		if e.Type == want {
+		if string(e.Type()) == want {
 			return
 		}
 	}

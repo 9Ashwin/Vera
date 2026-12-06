@@ -15,6 +15,7 @@ import (
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/boot"
 	"github.com/9Ashwin/vera/internal/config"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 )
 
@@ -134,8 +135,8 @@ func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
 	conv1 := createVisitorConv(t, ts.URL, aliceTok.Token)
 	evtsHit := sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv1, "请问退货运费险怎么赔？")
 	foundCitations := false
-	for _, e := range evtsHit {
-		if e.Type == "CUSTOM" && e.Name == "CITATIONS" {
+	for _, ev := range evtsHit {
+		if ce, ok := ev.(*aguievents.CustomEvent); ok && ce.Name == "CITATIONS" {
 			foundCitations = true
 		}
 	}
@@ -146,9 +147,9 @@ func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
 	// 4. Out-of-scope query triggers anti-hallucination guardrail in prompt (and no CITATIONS).
 	conv2 := createVisitorConv(t, ts.URL, aliceTok.Token)
 	evtsMiss := sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv2, "火星殖民地太空快递怎么寄")
-	for _, e := range evtsMiss {
-		if e.Type == "CUSTOM" && e.Name == "CITATIONS" {
-			t.Fatalf("did not expect CITATIONS for out-of-scope query, got %+v", e)
+	for _, ev := range evtsMiss {
+		if ce, ok := ev.(*aguievents.CustomEvent); ok && ce.Name == "CITATIONS" {
+			t.Fatalf("did not expect CITATIONS for out-of-scope query, got %+v", ev)
 		}
 	}
 

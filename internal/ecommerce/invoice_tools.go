@@ -121,7 +121,7 @@ func checkInvoiceGate(ecom Provider, buyerExternalID, toolName string, args map[
 
 	if strings.Contains(invType, "corporate") && taxID == "" {
 		return "", adkruntime.ApprovalActionDeny,
-			"corporate invoice requires tax_id (纳税人识别号); check query_invoice saved profiles or search_visitor_memory, or ask the buyer to provide it", true
+			"corporate invoice requires tax_id (纳税人识别号); check query_invoice saved profiles or load_memory, or ask the buyer to provide it", true
 	}
 
 	existing, _ := ecom.QueryInvoice(context.Background(), buyerExternalID, ord.OrderID)

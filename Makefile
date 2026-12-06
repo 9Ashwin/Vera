@@ -63,7 +63,7 @@ test-db-reset:
 	./scripts/test-db.sh reset
 
 test-unit:
-	VERA_SKIP_DOTENV=1 DISABLE_IM_CHANNELS=true go test -race ./internal/arch/... ./internal/assistant/... ./internal/auth/... ./internal/automation/... ./internal/channel/... ./internal/config/... ./internal/coord/... ./internal/ecommerce/... ./internal/embedchannel/... ./internal/embedpolicy/... ./internal/evalstudio/... ./internal/handoff/... ./internal/i18n/... ./internal/knowledge/... ./internal/ledger/... ./internal/memory/... ./internal/modelcatalog/... ./internal/netguard/... ./internal/opspro/... ./internal/provision/... ./internal/realtime/... ./internal/redact/... ./internal/runtimefence/... ./internal/settings/... ./internal/telemetry/... ./internal/turn/...
+	VERA_SKIP_DOTENV=1 DISABLE_IM_CHANNELS=true go test -race ./internal/arch/... ./internal/assistant/... ./internal/auth/... ./internal/automation/... ./internal/channel/... ./internal/config/... ./internal/coord/... ./internal/ecommerce/... ./internal/embedchannel/... ./internal/embedpolicy/... ./internal/evalstudio/... ./internal/handoff/... ./internal/i18n/... ./internal/knowledge/... ./internal/ledger/... ./internal/modelcatalog/... ./internal/netguard/... ./internal/opspro/... ./internal/provision/... ./internal/realtime/... ./internal/redact/... ./internal/runtimefence/... ./internal/settings/... ./internal/telemetry/... ./internal/turn/...
 
 test-web:
 	cd web && pnpm test

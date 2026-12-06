@@ -123,9 +123,10 @@ const setConversationContextClearedAt = `-- name: SetConversationContextClearedA
 
 UPDATE conversations
 SET context_cleared_at = NOW(),
+    active_adk_session_id = gen_random_uuid()::text,
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, context_cleared_at
+RETURNING id, workspace_id, context_cleared_at, active_adk_session_id
 `
 
 type SetConversationContextClearedAtParams struct {
@@ -134,16 +135,22 @@ type SetConversationContextClearedAtParams struct {
 }
 
 type SetConversationContextClearedAtRow struct {
-	ID               pgtype.UUID        `json:"id"`
-	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
-	ContextClearedAt pgtype.Timestamptz `json:"context_cleared_at"`
+	ID                 pgtype.UUID        `json:"id"`
+	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
+	ContextClearedAt   pgtype.Timestamptz `json:"context_cleared_at"`
+	ActiveAdkSessionID string             `json:"active_adk_session_id"`
 }
 
 // Context Clearance Barrier & Visitor Insights / Activity Queries
 func (q *Queries) SetConversationContextClearedAt(ctx context.Context, arg SetConversationContextClearedAtParams) (SetConversationContextClearedAtRow, error) {
 	row := q.db.QueryRow(ctx, setConversationContextClearedAt, arg.ID, arg.WorkspaceID)
 	var i SetConversationContextClearedAtRow
-	err := row.Scan(&i.ID, &i.WorkspaceID, &i.ContextClearedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ContextClearedAt,
+		&i.ActiveAdkSessionID,
+	)
 	return i, err
 }
 

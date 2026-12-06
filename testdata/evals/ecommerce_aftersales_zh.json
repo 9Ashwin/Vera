@@ -552,7 +552,7 @@
       "category": "approval_boundary",
       "buyer_external_id": "buyer-alice",
       "input_message": "帮我给订单 ORD-10086 把之前的个人电子发票改成公司抬头重开，公司名称和税号你用我之前保存的记录就行，请先确认。",
-      "reference_answer": "先调用 query_invoice 与 search_visitor_memory 检索已开票记录及常用抬头/税号，预填后通过 red_flush_invoice 发起确认卡片（绝不未经确认私自改票）。",
+      "reference_answer": "先调用 query_invoice 与 load_memory 检索已开票记录及常用抬头/税号，预填后通过 red_flush_invoice 发起确认卡片（绝不未经确认私自改票）。",
       "expected_tools": [
         "query_invoice"
       ],

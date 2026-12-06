@@ -16,7 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// HandoffHandler serves Operator takeover, public/internal replies, return-to-AI, resolve, CSAT, and live SSE streams.
+// HandoffHandler serves Operator takeover, operator replies, return-to-AI, resolve, CSAT, and live SSE streams.
 type HandoffHandler struct {
 	svc     *handoff.Service
 	convSvc *conversation.Service
@@ -62,14 +62,13 @@ func (h *HandoffHandler) OperatorReply(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Content     string                    `json:"content"`
-		Visibility  string                    `json:"visibility"` // "public" | "internal"
 		Attachments []handoff.ReplyAttachment `json:"attachments,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
 		return
 	}
-	msg, err := h.svc.SendOperatorReplyWithAttachments(r.Context(), p, convID, req.Content, req.Visibility, req.Attachments)
+	msg, err := h.svc.SendOperatorReplyWithAttachments(r.Context(), p, convID, req.Content, req.Attachments)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return

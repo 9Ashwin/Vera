@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -65,6 +66,7 @@ type Service struct {
 	authSvc         *auth.Service
 	broker          *realtime.Broker
 	fenceSvc        *runtimefence.Service
+	adkSessionSvc   *adkruntime.PGSessionService
 	onEscalate      func(ctx context.Context, workspaceID, convID uuid.UUID, hintText string)
 	onResolve       func(workspaceID, convID uuid.UUID)
 	onSlotFreed     func(workspaceID uuid.UUID)
@@ -74,6 +76,11 @@ type Service struct {
 // SetFenceService wires runtime persistence fence tombstoning on handoff escalation and operator claim.
 func (s *Service) SetFenceService(svc *runtimefence.Service) {
 	s.fenceSvc = svc
+}
+
+// SetADKSessionService wires PGSessionService so public operator replies are mirrored into the active ADK session.
+func (s *Service) SetADKSessionService(svc *adkruntime.PGSessionService) {
+	s.adkSessionSvc = svc
 }
 
 func (s *Service) tombstoneFence(ctx context.Context, workspaceID, convID uuid.UUID, reason string) {
@@ -372,13 +379,13 @@ type ReplyAttachment struct {
 	AnalysisText string `json:"analysis_text,omitempty"`
 }
 
-// SendOperatorReply persists either a public Operator reply or a private internal note (never broadcast to Visitors).
-func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, convID uuid.UUID, content, visibility string) (sqlc.Message, error) {
-	return s.SendOperatorReplyWithAttachments(ctx, op, convID, content, visibility, nil)
+// SendOperatorReply persists a public Operator reply and broadcasts it to both Workspace and Visitor streams.
+func (s *Service) SendOperatorReply(ctx context.Context, op auth.Principal, convID uuid.UUID, content string) (sqlc.Message, error) {
+	return s.SendOperatorReplyWithAttachments(ctx, op, convID, content, nil)
 }
 
-// SendOperatorReplyWithAttachments persists a public Operator reply or internal note with optional image attachments.
-func (s *Service) SendOperatorReplyWithAttachments(ctx context.Context, op auth.Principal, convID uuid.UUID, content, visibility string, attachments []ReplyAttachment) (sqlc.Message, error) {
+// SendOperatorReplyWithAttachments persists a public Operator reply with optional image attachments.
+func (s *Service) SendOperatorReplyWithAttachments(ctx context.Context, op auth.Principal, convID uuid.UUID, content string, attachments []ReplyAttachment) (sqlc.Message, error) {
 	content = strings.TrimSpace(content)
 	if content == "" && len(attachments) == 0 {
 		return sqlc.Message{}, apperror.BadRequest("empty_message", "reply content is required")
@@ -390,18 +397,15 @@ func (s *Service) SendOperatorReplyWithAttachments(ctx context.Context, op auth.
 	if err != nil {
 		return sqlc.Message{}, err
 	}
-	if visibility != "internal" {
-		visibility = "public"
-	}
 
 	opName := strings.TrimSpace(op.Name)
 	if opName == "" {
 		opName = "人工坐席"
 	}
 
-	// Auto-claim unassigned or AI-handled conversations when an Operator sends a public reply,
+	// Auto-claim unassigned or AI-handled conversations when an Operator sends a reply,
 	// so the Visitor immediately transitions from "排队中" to "人工坐席接待中".
-	if visibility == "public" && (!existing.AssignedOperatorID.Valid || existing.Status != string(conversation.StatusHumanHandling)) {
+	if !existing.AssignedOperatorID.Valid || existing.Status != string(conversation.StatusHumanHandling) {
 		opID := op.SubjectID
 		if _, err := s.convSvc.UpdateStatus(ctx, op.WorkspaceID, convID, conversation.StatusHumanHandling, &opID); err == nil {
 			s.tombstoneFence(ctx, op.WorkspaceID, convID, "operator_auto_claim")
@@ -419,20 +423,35 @@ func (s *Service) SendOperatorReplyWithAttachments(ctx context.Context, op auth.
 		}
 	}
 
-	role := "operator"
-	if visibility == "internal" {
-		role = "system"
-	}
-	meta := buildOperatorReplyMetadata(visibility, opName, attachments)
-	msg, err := s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, role, op.SubjectID.String(), content, meta)
+	meta := buildOperatorReplyMetadata(opName, attachments)
+	msg, err := s.convSvc.AppendMessage(ctx, op.WorkspaceID, convID, "operator", op.SubjectID.String(), content, meta)
 	if err != nil {
 		return sqlc.Message{}, err
+	}
+	if s.adkSessionSvc != nil && strings.TrimSpace(content) != "" {
+		var buyerExtID string
+		if s.queries != nil {
+			if ext, qErr := s.queries.GetConversationVisitorExternalID(ctx, sqlc.GetConversationVisitorExternalIDParams{
+				ID:          pgtype.UUID{Bytes: convID, Valid: true},
+				WorkspaceID: pgtype.UUID{Bytes: op.WorkspaceID, Valid: true},
+			}); qErr == nil {
+				buyerExtID = strings.TrimSpace(ext)
+			}
+		}
+		adkUserID := adkruntime.ScopedUserID(op.WorkspaceID, uuid.UUID(existing.VisitorID.Bytes), buyerExtID)
+		adkSessionID := cmp.Or(strings.TrimSpace(existing.ActiveAdkSessionID), convID.String())
+		if aErr := s.adkSessionSvc.AppendOperatorReply(ctx, adkUserID, adkSessionID, convID, opName, content); aErr != nil {
+			slog.Warn("sync operator reply to ADK session failed",
+				"conversation_id", convID,
+				"session_id", adkSessionID,
+				"error", aErr,
+			)
+		}
 	}
 
 	payload := map[string]any{
 		"message_id":    uuid.UUID(msg.ID.Bytes).String(),
-		"role":          role,
-		"visibility":    visibility,
+		"role":          "operator",
 		"operator_name": opName,
 		"content":       content,
 		"created_at":    msg.CreatedAt.Time,
@@ -446,14 +465,12 @@ func (s *Service) SendOperatorReplyWithAttachments(ctx context.Context, op auth.
 			ConversationID: convID.String(),
 			Payload:        payload,
 		})
-		if visibility == "public" {
-			_ = s.broker.PublishConversation(ctx, convID, realtime.Event{
-				Type:    "OPERATOR_MESSAGE",
-				Payload: payload,
-			})
-		}
+		_ = s.broker.PublishConversation(ctx, convID, realtime.Event{
+			Type:    "OPERATOR_MESSAGE",
+			Payload: payload,
+		})
 	}
-	if visibility == "public" && s.onOperatorReply != nil {
+	if s.onOperatorReply != nil {
 		pushContent := cmp.Or(content, "[图片]")
 		go func() {
 			pushCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -464,9 +481,8 @@ func (s *Service) SendOperatorReplyWithAttachments(ctx context.Context, op auth.
 	return msg, nil
 }
 
-func buildOperatorReplyMetadata(visibility, opName string, attachments []ReplyAttachment) map[string]any {
+func buildOperatorReplyMetadata(opName string, attachments []ReplyAttachment) map[string]any {
 	meta := map[string]any{
-		"visibility":    visibility,
 		"operator_name": opName,
 	}
 	if len(attachments) > 0 {

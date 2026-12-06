@@ -17,11 +17,15 @@ import (
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/loadmemorytool"
 	"google.golang.org/adk/v2/tool/skilltoolset/skill"
 	"google.golang.org/adk/v2/tool/toolsearch"
 	"google.golang.org/adk/v2/tool/toolutils"
 	"google.golang.org/genai"
 )
+
+// SupportAgentName is the canonical author/agent identifier stamped onto support turns and operator replies.
+const SupportAgentName = "vera_support_agent"
 
 // DefaultAppName is the pinned deployment-level ADK application name exposed on
 // ADK REST (/apps/vera/app-info, /list-apps) and A2A routes.
@@ -244,6 +248,7 @@ type SupportAgentConfig struct {
 	AllowedTools          []string
 	SkillSource           skill.Source
 	WorkspaceAPITools     []tool.Tool
+	EnableMemoryTool      bool
 	EnableToolSearch      bool
 	ToolSearchMaxResults  int
 	Toolsets              []tool.Toolset
@@ -303,6 +308,9 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 			return nil, err
 		}
 		tools = append(tools, adapted)
+	}
+	if cfg.EnableMemoryTool && (allowSet == nil || allowSet["load_memory"]) {
+		tools = append(tools, loadmemorytool.New())
 	}
 
 	toolsets := make([]tool.Toolset, 0, len(cfg.Toolsets)+2)
@@ -382,7 +390,7 @@ func BuildSupportAgent(ctx context.Context, cfg SupportAgentConfig) (agent.Agent
 	}
 
 	return llmagent.New(llmagent.Config{
-		Name:                  cmp.Or(strings.TrimSpace(cfg.Name), "vera_support_agent"),
+		Name:                  cmp.Or(strings.TrimSpace(cfg.Name), SupportAgentName),
 		Description:           cmp.Or(strings.TrimSpace(cfg.Description), "Vera e-commerce customer support agent"),
 		Model:                 cfg.Model,
 		Mode:                  llmagent.ModeChat,

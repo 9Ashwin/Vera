@@ -6,21 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
 	"log/slog"
-	"net"
-	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/redact"
 	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/agent/llmagent"
+	"google.golang.org/adk/v2/memory"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/plugin"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/session/compaction"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
 )
@@ -52,8 +51,12 @@ type execResult struct {
 	exhaustedIters   bool
 	prematureRefund  bool
 	blocked          bool
+	injectionBlocked bool
 	sensitiveAction  string
 	sensitiveHits    []string
+	fencedSess       *adkruntime.FencedTurnSessionService
+	adkUserID        string
+	adkSessionID     string
 }
 
 func (e *Engine) executeWithModel(
@@ -74,9 +77,6 @@ func (e *Engine) executeWithModel(
 		instructions = defaultSystemInstructions + "\n\n[Workspace / Experiment Instructions]\n" + strings.TrimSpace(input.Instructions)
 	}
 	instructions += "\n" + formatCurrentDateContext(time.Now())
-	if input.BuyerExternalID != "" {
-		instructions += fmt.Sprintf("\nCurrent verified Visitor external_id: %s", input.BuyerExternalID)
-	}
 
 	prep, prepErr := e.prepareExecutionInputs(ctx, input)
 	if prepErr != nil {
@@ -108,34 +108,118 @@ func (e *Engine) executeWithModel(
 		runID:       runID,
 	}
 
+	baseInstructions := instructions
+	fallbackExtID := strings.TrimSpace(input.BuyerExternalID)
+	instructionProvider := func(roCtx agent.ReadonlyContext) (string, error) {
+		var b strings.Builder
+		b.WriteString(baseInstructions)
+		var st session.ReadonlyState
+		if roCtx != nil {
+			st = roCtx.ReadonlyState()
+		}
+
+		extID := fallbackExtID
+		var verifiedOrders []string
+		var turnCtxBlock string
+		if st != nil {
+			if raw, gErr := st.Get("buyer_external_id"); gErr == nil {
+				if s := strings.TrimSpace(fmt.Sprint(raw)); s != "" && s != "<nil>" {
+					extID = s
+				}
+			}
+			if raw, gErr := st.Get("verified_order_ids"); gErr == nil {
+				verifiedOrders = decodeOrderIDState(raw)
+			}
+			if raw, gErr := st.Get("temp:turn_context"); gErr == nil {
+				if s := strings.TrimSpace(fmt.Sprint(raw)); s != "" && s != "<nil>" {
+					turnCtxBlock = s
+				}
+			}
+		}
+
+		var facts []string
+		if extID != "" {
+			facts = append(facts, "Current verified Visitor external_id: "+extID)
+		}
+		if len(verifiedOrders) > 0 {
+			facts = append(facts, "Verified order_ids in this session: "+strings.Join(verifiedOrders, ", "))
+		}
+		if len(facts) > 0 {
+			b.WriteString("\n\n[Verified Session Facts]\n")
+			b.WriteString(strings.Join(facts, "\n"))
+		}
+		if turnCtxBlock != "" {
+			b.WriteString("\n\n")
+			b.WriteString(turnCtxBlock)
+		}
+		return b.String(), nil
+	}
+
+	verifiedOrderRecorder := func(cbCtx agent.Context, t tool.Tool, _ map[string]any, result map[string]any, err error) (map[string]any, error) {
+		if cbCtx == nil || t == nil || err != nil || len(result) == 0 {
+			return nil, nil
+		}
+		extracted := extractVerifiedOrderIDs(t.Name(), result)
+		if len(extracted) == 0 {
+			return nil, nil
+		}
+		st := cbCtx.State()
+		if st == nil {
+			return nil, nil
+		}
+		var existing []string
+		if raw, gErr := st.Get("verified_order_ids"); gErr == nil {
+			existing = decodeOrderIDState(raw)
+		}
+		merged := mergeRecentOrderIDs(existing, extracted, 10)
+		_ = st.Set("verified_order_ids", merged)
+		return nil, nil
+	}
+
 	supportAgent, agErr := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
-		Name:              "vera_support_agent",
-		Description:       "Vera e-commerce customer support agent",
-		Model:             wrappedModel,
-		SystemPrompt:      instructions,
-		Tools:             adkTools,
-		AllowedTools:      input.AllowedTools,
-		SkillSource:       prep.skillSrc,
-		WorkspaceAPITools: prep.wsAPITools,
-		EnableToolSearch:  len(prep.wsAPITools) > 0,
-		ApprovalGate:      e.approvalGate,
+		Name:                adkruntime.SupportAgentName,
+		Description:         "Vera e-commerce customer support agent",
+		Model:               wrappedModel,
+		InstructionProvider: instructionProvider,
+		Tools:               adkTools,
+		AllowedTools:        input.AllowedTools,
+		SkillSource:         prep.skillSrc,
+		WorkspaceAPITools:   prep.wsAPITools,
+		EnableMemoryTool:    true,
+		EnableToolSearch:    len(prep.wsAPITools) > 0,
+		ApprovalGate:        e.approvalGate,
+		AfterToolCallbacks:  []llmagent.AfterToolCallback{verifiedOrderRecorder},
 	})
 	if agErr != nil {
 		return execResult{}, agErr
 	}
 
-	var caps map[string]float64
+	var (
+		caps             map[string]float64
+		injectionBlocked bool
+	)
 	if policy.RefundCapCNY > 0 {
 		caps = map[string]float64{"amount": policy.RefundCapCNY, "refund_amount": policy.RefundCapCNY}
 	}
+	var fastLLM model.LLM
+	if e.router != nil {
+		fastLLM = e.router.FastModel()
+	}
 	guardrailPlugin, gpErr := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
-		Name:                    "vera_turn_guardrail",
-		SkipInputInjectionCheck: true,
-		MaxToolOutputChars:      maxToolOutputRunes,
-		Redact:                  redact.Redact,
-		EnableToolSpotlighting:  true,
-		ReadOnlyTools:           map[string]bool{"list_buyer_orders": true, "query_product_catalog": true},
-		MaxNumericParamCaps:     caps,
+		Name:                   "vera_turn_guardrail",
+		FastModel:              fastLLM,
+		MaxToolOutputChars:     maxToolOutputRunes,
+		Redact:                 redact.Redact,
+		EnableToolSpotlighting: true,
+		ReadOnlyTools:          map[string]bool{"list_buyer_orders": true, "query_product_catalog": true},
+		MaxNumericParamCaps:    caps,
+		OnInjectionBlocked: func(cbCtx agent.InvocationContext, text string, stage int) {
+			injectionBlocked = true
+			e.recordGuardAudit(cbCtx, input, "guardrail.prompt_injection_blocked", map[string]any{
+				"stage":   stage,
+				"snippet": MaskCustomerPII(text),
+			})
+		},
 		OnIndirectInjectionDetected: func(cbCtx agent.Context, toolName, snippet string) {
 			maskedSnippet := MaskCustomerPII(snippet)
 			e.recordGuardAudit(cbCtx, input, "guardrail.indirect_injection_detected", map[string]any{
@@ -148,35 +232,58 @@ func (e *Engine) executeWithModel(
 		return execResult{}, gpErr
 	}
 
-	isGemini := e.router != nil && e.router.ProviderKind() == adkruntime.ProviderGemini
-	ctxPlugin, cpPluginErr := newContextInjectionPlugin(len(prep.historyContents), prep.contextBlocks, isGemini)
-	if cpPluginErr != nil {
-		return execResult{}, cpPluginErr
+	adkUserID := adkruntime.ScopedUserID(input.WorkspaceID, input.VisitorID, input.BuyerExternalID)
+	adkSessionID := cmp.Or(strings.TrimSpace(input.ActiveADKSessionID), strings.TrimSpace(threadID), runID)
+	baseSessSvc := e.adkSessionSvc
+	if baseSessSvc == nil {
+		baseSessSvc = session.InMemoryService()
+	}
+	fencedSess := adkruntime.NewFencedTurnSessionService(
+		baseSessSvc,
+		adkruntime.DefaultAppName,
+		adkUserID,
+		adkSessionID,
+		input.ConversationID,
+	)
+
+	memSvc := e.adkMemorySvc
+	if memSvc == nil {
+		memSvc = memory.InMemoryService()
 	}
 
-	userID := cmp.Or(strings.TrimSpace(input.BuyerExternalID), "visitor")
-	sessSvc, turnSess, sErr := adkruntime.NewProjectedTurnSession(
-		ctx,
-		adkruntime.DefaultAppName,
-		userID,
-		runID,
-		supportAgent.Name(),
-		prep.historyContents,
-	)
-	if sErr != nil {
-		return execResult{}, sErr
+	compactionModel := cmp.Or(fastLLM, model.LLM(wrappedModel))
+	summarizer, sumErr := compaction.NewLLMSummarizer(compaction.LLMSummarizerConfig{
+		Model:   compactionModel,
+		Timeout: 20 * time.Second,
+	})
+	if sumErr != nil {
+		return execResult{}, fmt.Errorf("assistant: create ADK compaction summarizer: %w", sumErr)
 	}
 
 	adkRunner, rErr := runner.New(runner.Config{
-		AppName:        adkruntime.DefaultAppName,
-		Agent:          supportAgent,
-		SessionService: sessSvc,
+		AppName:           adkruntime.DefaultAppName,
+		Agent:             supportAgent,
+		SessionService:    fencedSess,
+		MemoryService:     memSvc,
+		AutoCreateSession: true,
+		Compaction: &compaction.Config{
+			TokenThreshold:     6000,
+			EventRetentionSize: 10,
+			Summarizer:         summarizer,
+		},
 		PluginConfig: runner.PluginConfig{
-			Plugins: []*plugin.Plugin{guardrailPlugin, ctxPlugin},
+			Plugins: []*plugin.Plugin{guardrailPlugin},
 		},
 	})
 	if rErr != nil {
 		return execResult{}, fmt.Errorf("assistant: create ADK runner: %w", rErr)
+	}
+
+	turnStateDelta := map[string]any{
+		"temp:turn_context": strings.Join(prep.contextBlocks, "\n\n"),
+	}
+	if extID := strings.TrimSpace(input.BuyerExternalID); extID != "" {
+		turnStateDelta["buyer_external_id"] = extID
 	}
 
 	runCtx, cancelRun := context.WithCancel(ctx)
@@ -184,6 +291,7 @@ func (e *Engine) executeWithModel(
 
 	bufferOutbound := shouldBufferOutbound(policy) || input.IsEval
 	streamGuard := newStreamingOutboundGuard(policy, adkruntime.IsLikelyEnglish(input.UserMessage))
+	reasoningMsgID := msgID + ":reasoning"
 	var (
 		sb                      strings.Builder
 		rsb                     strings.Builder
@@ -192,6 +300,7 @@ func (e *Engine) executeWithModel(
 		completionTokens        int
 		toolCalls               int
 		startedText             bool
+		startedReasoning        bool
 		streamedTextInStep      bool
 		aborted                 bool
 		terminated              bool
@@ -201,33 +310,29 @@ func (e *Engine) executeWithModel(
 		activeCalls             = make(map[string]*toolCallMeta)
 	)
 
+	closeReasoning := func() {
+		if !startedReasoning {
+			return
+		}
+		startedReasoning = false
+		_ = yield(NewReasoningMessageEndEvent(reasoningMsgID), nil)
+		_ = yield(NewReasoningEndEvent(reasoningMsgID), nil)
+	}
+
 	emitDelta := func(delta string) bool {
 		if delta == "" {
 			return true
 		}
+		closeReasoning()
 		if !startedText {
 			startedText = true
-			if !yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_START",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Role:      "assistant",
-				Timestamp: time.Now().UnixMilli(),
-			}, nil) {
+			if !yield(NewTextMessageStartEvent(msgID), nil) {
 				aborted = true
 				cancelRun()
 				return false
 			}
 		}
-		if !yield(AGUIEvent{
-			Type:      "TEXT_MESSAGE_CONTENT",
-			ThreadID:  threadID,
-			RunID:     runID,
-			MessageID: msgID,
-			Delta:     delta,
-			Timestamp: time.Now().UnixMilli(),
-		}, nil) {
+		if !yield(NewTextMessageContentEvent(msgID, delta), nil) {
 			aborted = true
 			cancelRun()
 			return false
@@ -241,14 +346,15 @@ func (e *Engine) executeWithModel(
 		}
 		if p.Thought {
 			rsb.WriteString(p.Text)
-			if !yield(AGUIEvent{
-				Type:      "CUSTOM",
-				ThreadID:  threadID,
-				RunID:     runID,
-				Name:      "REASONING_DELTA",
-				Delta:     p.Text,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil) {
+			if !startedReasoning {
+				startedReasoning = true
+				if !yield(NewReasoningStartEvent(reasoningMsgID), nil) || !yield(NewReasoningMessageStartEvent(reasoningMsgID), nil) {
+					aborted = true
+					cancelRun()
+					return false
+				}
+			}
+			if !yield(NewReasoningMessageContentEvent(reasoningMsgID, p.Text), nil) {
 				aborted = true
 				cancelRun()
 				return false
@@ -271,13 +377,14 @@ func (e *Engine) executeWithModel(
 	var runErr error
 	for ev, evErr := range adkRunner.Run(
 		runCtx,
-		userID,
-		turnSess.ID(),
+		adkUserID,
+		adkSessionID,
 		genai.NewContentFromText(input.UserMessage, genai.RoleUser),
 		agent.RunConfig{
 			StreamingMode: agent.StreamingModeSSE,
 			MaxLLMCalls:   maxToolIterations,
 		},
+		runner.WithStateDelta(turnStateDelta),
 	) {
 		if aborted || prematureRefund {
 			continue
@@ -288,6 +395,11 @@ func (e *Engine) executeWithModel(
 			continue
 		}
 		if evErr != nil {
+			if errors.Is(evErr, compaction.ErrCompaction) {
+				slog.WarnContext(runCtx, "ADK context compaction skipped",
+					"run_id", runID, "session_id", adkSessionID, "error", evErr)
+				continue
+			}
 			if errors.Is(evErr, agent.ErrLLMCallsLimitExceeded) {
 				exhaustedIters = true
 				break
@@ -360,6 +472,7 @@ func (e *Engine) executeWithModel(
 		}
 
 		if hasFuncCalls {
+			closeReasoning()
 			streamGuard.Reset()
 			if (bufferOutbound || !startedText) && sb.Len() > 0 {
 				sb.Reset()
@@ -371,7 +484,8 @@ func (e *Engine) executeWithModel(
 				fc := p.FunctionCall
 				toolCalls++
 				rawArgsBytes, _ := json.Marshal(fc.Args)
-				target := extractToolTarget(string(rawArgsBytes))
+				rawArgs := strings.TrimSpace(string(rawArgsBytes))
+				target := extractToolTarget(rawArgs)
 				stepIdx := appendRunningToolStep(&toolSteps, fc.ID, fc.Name, target)
 				activeCalls[fc.ID] = &toolCallMeta{
 					stepIdx:   stepIdx,
@@ -379,7 +493,7 @@ func (e *Engine) executeWithModel(
 					target:    target,
 					startedAt: time.Now(),
 				}
-				if !yieldToolStart(fc.ID, fc.Name, target, threadID, runID, yield) {
+				if !yieldToolStart(fc.ID, fc.Name, msgID, rawArgs, yield) {
 					aborted = true
 					cancelRun()
 					break
@@ -414,17 +528,9 @@ func (e *Engine) executeWithModel(
 						startedAt: time.Now(),
 					}
 				}
-				endVal := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, fr.Response, nil)
-				if input.IsEval {
-					if endVal == nil {
-						endVal = make(map[string]any, 2)
-					}
-					endVal["tool_name"] = fr.Name
-					if fr.Response != nil {
-						endVal["raw_output"] = fr.Response
-					}
-				}
-				if !yieldToolEnd(fr.ID, endVal, threadID, runID, yield) {
+				summary, isDedup := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, fr.Response, nil)
+				_ = isDedup
+				if !yieldToolEnd(fr.ID, msgID, summary, fr.Name, input.IsEval, fr.Response, yield) {
 					aborted = true
 					cancelRun()
 					break
@@ -439,6 +545,7 @@ func (e *Engine) executeWithModel(
 	if drainCustom != nil {
 		_ = drainCustom()
 	}
+	closeReasoning()
 
 	res := execResult{
 		text:             sb.String(),
@@ -449,42 +556,28 @@ func (e *Engine) executeWithModel(
 		toolCalls:        toolCalls,
 		exhaustedIters:   exhaustedIters,
 		prematureRefund:  prematureRefund,
+		injectionBlocked: injectionBlocked,
+		fencedSess:       fencedSess,
+		adkUserID:        adkUserID,
+		adkSessionID:     adkSessionID,
 	}
 
 	if aborted {
 		if startedText {
-			_ = yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_END",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+			_ = yield(NewTextMessageEndEvent(msgID), nil)
 		}
 		return res, nil
 	}
 	if runErr != nil {
 		if startedText {
-			_ = yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_END",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+			_ = yield(NewTextMessageEndEvent(msgID), nil)
 		}
 		return res, runErr
 	}
 
 	if prematureRefund {
 		if startedText {
-			_ = yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_END",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+			_ = yield(NewTextMessageEndEvent(msgID), nil)
 		} else {
 			res.text = ""
 		}
@@ -505,233 +598,35 @@ func (e *Engine) executeWithModel(
 		res.sensitiveAction = guarded.SensitiveAction
 		res.sensitiveHits = guarded.SensitiveHits
 		if res.blocked {
-			_ = yield(AGUIEvent{
-				Type:     "CUSTOM",
-				ThreadID: threadID,
-				RunID:    runID,
-				Name:     "CONTENT_BLOCKED",
-				Value: map[string]any{
-					"action": guarded.SensitiveAction,
-					"hits":   guarded.SensitiveHits,
-				},
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+			_ = yield(NewCustomEvent("CONTENT_BLOCKED", map[string]any{
+				"action": guarded.SensitiveAction,
+				"hits":   guarded.SensitiveHits,
+			}), nil)
 		}
 	}
 
 	if res.prematureRefund {
 		if startedText {
-			_ = yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_END",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+			_ = yield(NewTextMessageEndEvent(msgID), nil)
 		}
 		return res, nil
 	}
 
 	if bufferOutbound && res.text != "" {
-		if yield(AGUIEvent{
-			Type:      "TEXT_MESSAGE_START",
-			ThreadID:  threadID,
-			RunID:     runID,
-			MessageID: msgID,
-			Role:      "assistant",
-			Timestamp: time.Now().UnixMilli(),
-		}, nil) {
-			_ = yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_CONTENT",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Delta:     res.text,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
-			_ = yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_END",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+		if yield(NewTextMessageStartEvent(msgID), nil) {
+			_ = yield(NewTextMessageContentEvent(msgID, res.text), nil)
+			_ = yield(NewTextMessageEndEvent(msgID), nil)
 		}
 	} else {
 		if tail := streamGuard.Flush(); tail != "" && !res.blocked {
 			_ = emitDelta(tail)
 		}
 		if startedText {
-			_ = yield(AGUIEvent{
-				Type:      "TEXT_MESSAGE_END",
-				ThreadID:  threadID,
-				RunID:     runID,
-				MessageID: msgID,
-				Timestamp: time.Now().UnixMilli(),
-			}, nil)
+			_ = yield(NewTextMessageEndEvent(msgID), nil)
 		}
 	}
 
 	return res, nil
-}
-
-// newContextInjectionPlugin splices evaluated Vera ContextProvider blocks (RAG policies, skills catalog,
-// visitor memory, visitor activities) into each ADK LLMRequest right before the current user turn.
-func newContextInjectionPlugin(historyLen int, contextBlocks []string, appendToSystemInstruction bool) (*plugin.Plugin, error) {
-	return plugin.New(plugin.Config{
-		Name: "vera_context_injection",
-		BeforeModelCallback: func(_ agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
-			if req == nil || len(contextBlocks) == 0 {
-				return nil, nil
-			}
-			if appendToSystemInstruction {
-				if req.Config == nil {
-					req.Config = &genai.GenerateContentConfig{}
-				}
-				if req.Config.SystemInstruction == nil {
-					req.Config.SystemInstruction = &genai.Content{Role: genai.RoleUser}
-				}
-				for _, block := range contextBlocks {
-					req.Config.SystemInstruction.Parts = append(req.Config.SystemInstruction.Parts, genai.NewPartFromText(block))
-				}
-				return nil, nil
-			}
-
-			insertAt := min(max(historyLen, 0), len(req.Contents))
-			ctxContents := make([]*genai.Content, 0, len(contextBlocks))
-			for _, block := range contextBlocks {
-				ctxContents = append(ctxContents, &genai.Content{
-					Role:  "system",
-					Parts: []*genai.Part{genai.NewPartFromText(block)},
-				})
-			}
-			req.Contents = slices.Insert(req.Contents, insertAt, ctxContents...)
-			return nil, nil
-		},
-		// Clone emitted session events so ADK's runner mutation (Actions.Compaction/Timestamp)
-		// never races with llmagent reading lastEvent.IsFinalResponse concurrently under SSE streaming.
-		OnEventCallback: func(_ agent.InvocationContext, ev *session.Event) (*session.Event, error) {
-			if ev == nil {
-				return nil, nil
-			}
-			cp := *ev
-			return &cp, nil
-		},
-	})
-}
-
-// retryingADKModel wraps an ADK model.LLM with single-attempt transient retry for HTTP 429 / timeouts
-// before any output is streamed, while letting 5xx fail fast for ResilientRouter/Engine fallback.
-type retryingADKModel struct {
-	inner       model.LLM
-	baseDelay   time.Duration
-	hasFallback bool
-	runID       string
-}
-
-func (m *retryingADKModel) Name() string {
-	return m.inner.Name()
-}
-
-func (m *retryingADKModel) Capabilities() model.Capabilities {
-	return m.inner.Capabilities()
-}
-
-func (m *retryingADKModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
-	return func(yield func(*model.LLMResponse, error) bool) {
-		for attempt := 0; ; attempt++ {
-			emittedAny := false
-			var stepErr error
-			for resp, err := range m.inner.GenerateContent(ctx, req, stream) {
-				if err != nil {
-					stepErr = err
-					break
-				}
-				emittedAny = true
-				if !yield(resp, nil) {
-					return
-				}
-			}
-			if stepErr == nil {
-				return
-			}
-			if attempt < maxStepRetryAttempts && !emittedAny {
-				if delay, ok := classifyTransientModelError(ctx, stepErr, m.baseDelay, m.hasFallback); ok {
-					slog.WarnContext(ctx, "assistant model call failed transiently, retrying",
-						"run_id", m.runID, "attempt", attempt+1, "model", m.inner.Name(), "delay_ms", delay.Milliseconds(), "error", stepErr)
-					if sleepErr := sleepWithContext(ctx, delay); sleepErr != nil {
-						yield(nil, sleepErr)
-						return
-					}
-					continue
-				}
-			}
-			yield(nil, stepErr)
-			return
-		}
-	}
-}
-
-func classifyTransientModelError(ctx context.Context, err error, baseDelay time.Duration, hasFallback bool) (time.Duration, bool) {
-	if err == nil || errors.Is(err, context.Canceled) || (ctx != nil && errors.Is(ctx.Err(), context.Canceled)) {
-		return 0, false
-	}
-	if statusCode, ok := adkruntime.ExtractHTTPStatusCode(err); ok {
-		switch {
-		case statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || statusCode == http.StatusBadRequest:
-			return 0, false
-		case statusCode == http.StatusTooManyRequests:
-			return min(baseDelay, maxRetryAfterCap), true
-		case statusCode >= 500 && statusCode <= 599:
-			// When a fallback model is configured, fail over immediately on 5xx instead of waiting on a degraded primary.
-			if hasFallback {
-				return 0, false
-			}
-			return min(baseDelay, maxRetryAfterCap), true
-		default:
-			return 0, false
-		}
-	}
-	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
-		return min(baseDelay, maxRetryAfterCap), true
-	}
-	msg := strings.ToLower(err.Error())
-	if strings.Contains(msg, "429") || strings.Contains(msg, "rate limit") || strings.Contains(msg, "too many requests") {
-		return min(baseDelay, maxRetryAfterCap), true
-	}
-	if !hasFallback && (strings.Contains(msg, "503") || strings.Contains(msg, "502") || strings.Contains(msg, "500") || strings.Contains(msg, "overloaded")) {
-		return min(baseDelay, maxRetryAfterCap), true
-	}
-	return 0, false
-}
-
-func isFailoverEligible(ctx context.Context, err error) bool {
-	if err == nil {
-		return false
-	}
-	if errors.Is(err, ErrEmptyModelResponse) {
-		return true
-	}
-	if statusCode, ok := adkruntime.ExtractHTTPStatusCode(err); ok {
-		if statusCode == http.StatusUnauthorized || statusCode == http.StatusForbidden || statusCode == http.StatusBadRequest {
-			return false
-		}
-	}
-	return adkruntime.IsTransientModelError(ctx, err)
-}
-
-func sleepWithContext(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
-		return ctx.Err()
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return nil
-	}
 }
 
 func appendRunningToolStep(toolSteps *[]map[string]any, callID, toolName, target string) int {
@@ -751,7 +646,7 @@ func appendRunningToolStep(toolSteps *[]map[string]any, callID, toolName, target
 	return idx
 }
 
-func finalizeToolStep(stepRecord map[string]any, toolName, target string, callStart time.Time, resVal any, toolErr error) map[string]any {
+func finalizeToolStep(stepRecord map[string]any, toolName, target string, callStart time.Time, resVal any, toolErr error) (string, bool) {
 	stepRecord["status"] = "done"
 	stepRecord["duration_ms"] = time.Since(callStart).Milliseconds()
 	summary, isDedup := summarizeToolResult(toolName, target, resVal, toolErr)
@@ -760,60 +655,39 @@ func finalizeToolStep(stepRecord map[string]any, toolName, target string, callSt
 	}
 	if summary != "" {
 		stepRecord["summary"] = summary
-		return map[string]any{"summary": summary}
 	}
-	return nil
+	return summary, isDedup
 }
 
-func yieldToolStart(callID, toolName, target, threadID, runID string, yield func(AGUIEvent, error) bool) bool {
-	var startVal map[string]any
-	if target != "" {
-		startVal = map[string]any{"target": target}
+func yieldToolStart(callID, toolName, parentMsgID, rawArgs string, yield func(AGUIEvent, error) bool) bool {
+	if !yield(NewToolCallStartEvent(callID, toolName, parentMsgID), nil) {
+		return false
 	}
-	return yield(AGUIEvent{
-		Type:         "TOOL_CALL_START",
-		ThreadID:     threadID,
-		RunID:        runID,
-		ToolCallID:   callID,
-		ToolCallName: toolName,
-		Value:        startVal,
-		Timestamp:    time.Now().UnixMilli(),
-	}, nil)
-}
-
-func yieldToolEnd(callID string, endVal map[string]any, threadID, runID string, yield func(AGUIEvent, error) bool) bool {
-	return yield(AGUIEvent{
-		Type:       "TOOL_CALL_END",
-		ThreadID:   threadID,
-		RunID:      runID,
-		ToolCallID: callID,
-		Value:      endVal,
-		Timestamp:  time.Now().UnixMilli(),
-	}, nil)
-}
-
-func (e *Engine) resolveTurnTools(input RunInput) []Tool {
-	memEnabled := input.MemoryEnabled == nil || *input.MemoryEnabled
-	rawTools := make([]Tool, 0, len(e.baseTools)+len(input.Tools))
-	for _, t := range append(slices.Clone(e.baseTools), input.Tools...) {
-		if !memEnabled && t.Name() == "search_visitor_memory" {
-			continue
-		}
-		rawTools = append(rawTools, t)
-	}
-
-	if len(input.AllowedTools) == 0 {
-		return rawTools
-	}
-	allowSet := make(map[string]bool, len(input.AllowedTools))
-	for _, name := range input.AllowedTools {
-		allowSet[strings.TrimSpace(name)] = true
-	}
-	filtered := make([]Tool, 0, len(rawTools))
-	for _, t := range rawTools {
-		if allowSet[t.Name()] {
-			filtered = append(filtered, t)
+	if rawArgs != "" && rawArgs != "{}" && rawArgs != "null" {
+		if !yield(NewToolCallArgsEvent(callID, rawArgs), nil) {
+			return false
 		}
 	}
-	return filtered
+	return true
+}
+
+func yieldToolEnd(callID, parentMsgID, summary, toolName string, isEval bool, rawOutput map[string]any, yield func(AGUIEvent, error) bool) bool {
+	if !yield(NewToolCallEndEvent(callID), nil) {
+		return false
+	}
+	if strings.TrimSpace(summary) != "" {
+		if !yield(NewToolCallResultEvent(callID+":result", callID, summary), nil) {
+			return false
+		}
+	}
+	if isEval && rawOutput != nil {
+		if !yield(NewCustomEvent("EVAL_TOOL_TRACE", map[string]any{
+			"tool_call_id": callID,
+			"tool_name":    toolName,
+			"raw_output":   rawOutput,
+		}), nil) {
+			return false
+		}
+	}
+	return true
 }

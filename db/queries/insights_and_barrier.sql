@@ -3,9 +3,10 @@
 -- name: SetConversationContextClearedAt :one
 UPDATE conversations
 SET context_cleared_at = NOW(),
+    active_adk_session_id = gen_random_uuid()::text,
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, context_cleared_at;
+RETURNING id, workspace_id, context_cleared_at, active_adk_session_id;
 
 -- name: UpsertVisitorInsight :one
 INSERT INTO visitor_insights (workspace_id, visitor_id, emotion_score, satisfaction_estimate, intent, summary, updated_at)

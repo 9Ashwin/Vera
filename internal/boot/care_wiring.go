@@ -10,7 +10,6 @@ import (
 
 	"github.com/9Ashwin/vera/internal/automation"
 	"github.com/9Ashwin/vera/internal/evalstudio"
-	"github.com/9Ashwin/vera/internal/memory"
 	"github.com/9Ashwin/vera/internal/opspro"
 	"github.com/google/uuid"
 )
@@ -24,8 +23,6 @@ var (
 func wireCAREQualityLoop(
 	opsProSvc *opspro.Service,
 	automationSvc *automation.Service,
-	evalStudioSvc *evalstudio.Service,
-	memorySvc *memory.Service,
 ) {
 	if opsProSvc != nil {
 		opsProSvc.SetBlindAuditor(func(_ context.Context, in opspro.BlindAuditInput) (opspro.BlindAuditVerdict, bool) {
@@ -77,31 +74,18 @@ func wireCAREQualityLoop(
 			}
 			return verdict, len(verdict.RiskFlags) > 0
 		})
-		if memorySvc != nil {
-			opsProSvc.SetOnConversationResolved(memorySvc.OnConversationResolved)
-		}
 		if automationSvc != nil {
 			automationSvc.SetOpsProService(opsProSvc)
 		}
 	}
-	if evalStudioSvc != nil && memorySvc != nil {
-		evalStudioSvc.SetMemorySeeder(&bootMemoryAblationSeeder{svc: memorySvc})
-	}
 }
 
-func handleConversationResolved(opsProSvc *opspro.Service, memorySvc *memory.Service, wsID, convID uuid.UUID) {
+func handleConversationResolved(opsProSvc *opspro.Service, wsID, convID uuid.UUID) {
 	if opsProSvc != nil {
 		func() {
 			qaCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			_, _ = opsProSvc.InspectConversation(qaCtx, wsID, convID)
-		}()
-	}
-	if memorySvc != nil {
-		func() {
-			memCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			memorySvc.OnConversationResolved(memCtx, wsID, convID)
 		}()
 	}
 }
@@ -146,37 +130,6 @@ func blindDialogueTurnsToTrajectory(turns []opspro.BlindDialogueTurn, replies []
 		}
 	}
 	return out
-}
-
-type bootMemoryAblationSeeder struct {
-	svc *memory.Service
-}
-
-func (b *bootMemoryAblationSeeder) SeedMemory(
-	ctx context.Context,
-	workspaceID, visitorID uuid.UUID,
-	category, tier, key, content string,
-) error {
-	if b == nil || b.svc == nil {
-		return fmt.Errorf("memory service unconfigured")
-	}
-	_, err := b.svc.AddGoverned(ctx, workspaceID, visitorID, memory.AddMemoryInput{
-		Category:  category,
-		Content:   content,
-		Source:    "operator",
-		MemoryKey: key,
-		Tier:      tier,
-		Status:    memory.StatusActive,
-	})
-	return err
-}
-
-func (b *bootMemoryAblationSeeder) ClearVisitorMemories(ctx context.Context, workspaceID, visitorID uuid.UUID) error {
-	if b == nil || b.svc == nil {
-		return fmt.Errorf("memory service unconfigured")
-	}
-	_, err := b.svc.ClearVisitorMemories(ctx, workspaceID, visitorID, "system", "eval_memory_ablation")
-	return err
 }
 
 func toEvalToolTrace(step opspro.BlindToolStep) evalstudio.ToolTraceRecord {

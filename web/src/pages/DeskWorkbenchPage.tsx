@@ -23,7 +23,6 @@ import type {
   ToolExecutionRecord,
   UploadedAttachment,
   VisitorInsightsBundle,
-  VisitorMemory,
 } from '@/lib/types'
 import { FloatingToast, ModalDialog, cn } from '@vera/ui'
 import { type CitationMeta } from '@/components/ConversationTimeline'
@@ -88,7 +87,6 @@ export function DeskWorkbenchPage() {
     resolution: '',
   })
   const [composer, setComposer] = useState('')
-  const [visibility, setVisibility] = useState<'public' | 'internal'>('public')
   const {
     pendingImages,
     setPendingImages,
@@ -97,9 +95,6 @@ export function DeskWorkbenchPage() {
     clearPendingImages,
   } = usePendingLocalImages()
   const [busy, setBusy] = useState(false)
-  const [memories, setMemories] = useState<VisitorMemory[]>([])
-  const [pendingMemories, setPendingMemories] = useState<VisitorMemory[]>([])
-  const [visitorMemoryEnabled, setVisitorMemoryEnabled] = useState(true)
   const [insights, setInsights] = useState<VisitorInsightsBundle | null>(null)
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null)
   const [activeCitation, setActiveCitation] = useState<CitationMeta | null>(null)
@@ -182,18 +177,10 @@ export function DeskWorkbenchPage() {
   const refreshDetail = useCallback(
     async (convId: string) => {
       if (!token || !convId) return
-      const [detail, trace, crmData, memBundle, insightData] = await Promise.all([
+      const [detail, trace, crmData, insightData] = await Promise.all([
         deskApi.getConversation(token, convId),
         deskApi.listToolExecutions(token, convId),
         deskApi.getConversationCRM(token, convId).catch(() => null),
-        deskApi.listConversationMemories(token, convId).catch(() => ({
-          memories: [] as VisitorMemory[],
-          pending: [] as VisitorMemory[],
-          history: [] as VisitorMemory[],
-          visitor_memory_enabled: true,
-          generation: 1,
-          workspace_mode: 'auto' as const,
-        })),
         deskApi.getConversationInsights(token, convId).catch(() => null),
       ])
       setActiveConv(detail.conversation)
@@ -201,9 +188,6 @@ export function DeskWorkbenchPage() {
       setHandoffPkg(detail.handoff_package ?? null)
       setToolTrace(trace)
       setCrm(crmData)
-      setMemories(memBundle.memories)
-      setPendingMemories(memBundle.pending)
-      setVisitorMemoryEnabled(memBundle.visitor_memory_enabled)
       setInsights(insightData)
     },
     [token],
@@ -316,7 +300,7 @@ export function DeskWorkbenchPage() {
           localImages.map((img) => uploadDeskAttachment(token, img.file, activeId)),
         )
       }
-      await replyDeskWithAttachments(token, activeId, trimmed, visibility, uploadedAtts)
+      await replyDeskWithAttachments(token, activeId, trimmed, uploadedAtts)
       setComposer('')
       setPendingImages([])
       revokePendingLocalImages(localImages)
@@ -431,8 +415,6 @@ export function DeskWorkbenchPage() {
               token={token}
               composer={composer}
               onChangeComposer={setComposer}
-              visibility={visibility}
-              onChangeVisibility={setVisibility}
               pendingImages={pendingImages}
               onAddImages={addPendingImages}
               onRemoveImage={removePendingImage}
@@ -462,14 +444,13 @@ export function DeskWorkbenchPage() {
         assistLoading={assistLoading}
         onGenerateAssist={() => void handleGenerateAssist()}
         onInsertReply={(reply) => {
-          setVisibility('public')
           setComposer(reply)
         }}
         onSendReplyNow={async (reply) => {
           if (!activeId) return
           setBusy(true)
           try {
-            await deskApi.reply(token, activeId, reply, 'public')
+            await deskApi.reply(token, activeId, reply)
             await refreshDetail(activeId)
           } finally {
             setBusy(false)
@@ -481,18 +462,8 @@ export function DeskWorkbenchPage() {
         busy={busy}
         crm={crm}
         insights={insights}
-        memories={memories}
-        pendingMemories={pendingMemories}
-        visitorMemoryEnabled={visitorMemoryEnabled}
-        onToggleVisitorMemoryEnabled={async (checked) => {
-          if (!activeId) return
-          setVisitorMemoryEnabled(checked)
-          await deskApi.setVisitorMemoryEnabled(token, activeId, checked)
-          await refreshDetail(activeId)
-        }}
         handoffPkg={handoffPkg}
         toolTrace={toolTrace}
-        onRefreshDetail={refreshDetail}
       />
 
       {/* 1-Click Create Ticket Modal */}

@@ -2,7 +2,6 @@ package opspro
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/9Ashwin/vera/internal/apperror"
@@ -48,18 +47,6 @@ func (s *Service) SnoozeConversation(ctx context.Context, actor auth.Principal, 
 		return SnoozeResult{}, apperror.Internal("set conversation snooze", err)
 	}
 
-	if untilPtr != nil {
-		note := fmt.Sprintf("坐席已设置延后提醒（%d 分钟后自动唤起）。", durationMinutes)
-		_, _ = s.convSvc.AppendMessage(ctx, actor.WorkspaceID, convID, "operator", actor.SubjectID.String(), note, map[string]any{
-			"visibility":    "internal",
-			"snoozed_until": untilPtr.Format(time.RFC3339),
-		})
-	} else {
-		_, _ = s.convSvc.AppendMessage(ctx, actor.WorkspaceID, convID, "operator", actor.SubjectID.String(), "坐席已取消本会话的延后提醒。", map[string]any{
-			"visibility": "internal",
-		})
-	}
-
 	if s.authSvc != nil {
 		_ = s.authSvc.RecordAudit(ctx, actor.WorkspaceID, string(actor.Kind), actor.SubjectID.String(), "conversation.snooze", "conversation", convID.String(), map[string]any{
 			"duration_minutes": durationMinutes,
@@ -84,7 +71,7 @@ func (s *Service) SnoozeConversation(ctx context.Context, actor auth.Principal, 
 }
 
 // WakeDueSnoozedConversations wakes all conversations whose snoozed_until timestamp has elapsed,
-// writes an internal reminder note, and pushes CONVERSATION_SNOOZE_DUE to the Desk real-time stream.
+// and pushes CONVERSATION_SNOOZE_DUE to the Desk real-time stream.
 func (s *Service) WakeDueSnoozedConversations(ctx context.Context) int {
 	rows, err := s.q.WakeDueSnoozedConversations(ctx)
 	if err != nil || len(rows) == 0 {
@@ -93,10 +80,6 @@ func (s *Service) WakeDueSnoozedConversations(ctx context.Context) int {
 	for _, r := range rows {
 		wsID := uuid.UUID(r.WorkspaceID.Bytes)
 		convID := uuid.UUID(r.ID.Bytes)
-		_, _ = s.convSvc.AppendMessage(ctx, wsID, convID, "operator", "system", "延后提醒已到期，本会话已重新唤起，请及时跟进处理。", map[string]any{
-			"visibility": "internal",
-			"event":      "snooze_due",
-		})
 		if s.broker != nil {
 			_ = s.broker.PublishWorkspace(ctx, wsID, realtime.Event{
 				Type:           "CONVERSATION_SNOOZE_DUE",

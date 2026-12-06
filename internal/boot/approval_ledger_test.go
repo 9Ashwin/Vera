@@ -15,6 +15,7 @@ import (
 	"github.com/9Ashwin/vera/internal/config"
 	"github.com/9Ashwin/vera/internal/ecommerce"
 	"github.com/9Ashwin/vera/internal/ledger"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 )
 
 // newToolCallingFakeOpenAI emits a deterministic tool_call for create_refund on the order ID found in the user prompt.
@@ -128,12 +129,13 @@ func TestTwoTierApprovalIdempotencyLedgerAndUncertainNoRetry(t *testing.T) {
 	events1 := sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv1, "帮我退订单 ORD-10086")
 
 	var confirmID string
-	for _, e := range events1 {
-		if e.Type == "CUSTOM" && e.Name == "APPROVAL_REQUIRED" {
-			if e.Value["kind"] != "confirmation" {
-				t.Fatalf("expected kind=confirmation for ¥199 order, got %v", e.Value["kind"])
+	for _, ev := range events1 {
+		if ce, ok := ev.(*aguievents.CustomEvent); ok && ce.Name == "APPROVAL_REQUIRED" {
+			valMap, _ := ce.Value.(map[string]any)
+			if valMap["kind"] != "confirmation" {
+				t.Fatalf("expected kind=confirmation for ¥199 order, got %v", valMap["kind"])
 			}
-			confirmID = fmt.Sprint(e.Value["approval_id"])
+			confirmID = fmt.Sprint(valMap["approval_id"])
 		}
 	}
 	if confirmID == "" {
@@ -163,12 +165,13 @@ func TestTwoTierApprovalIdempotencyLedgerAndUncertainNoRetry(t *testing.T) {
 	events2 := sendMessageAndReadSSE(t, ts.URL, aliceTok.Token, conv2, "帮我退订单 ORD-10087")
 
 	var approvalID string
-	for _, e := range events2 {
-		if e.Type == "CUSTOM" && e.Name == "APPROVAL_REQUIRED" {
-			if e.Value["kind"] != "approval" {
-				t.Fatalf("expected kind=approval for ¥1299 order, got %v", e.Value["kind"])
+	for _, ev := range events2 {
+		if ce, ok := ev.(*aguievents.CustomEvent); ok && ce.Name == "APPROVAL_REQUIRED" {
+			valMap, _ := ce.Value.(map[string]any)
+			if valMap["kind"] != "approval" {
+				t.Fatalf("expected kind=approval for ¥1299 order, got %v", valMap["kind"])
 			}
-			approvalID = fmt.Sprint(e.Value["approval_id"])
+			approvalID = fmt.Sprint(valMap["approval_id"])
 		}
 	}
 	if approvalID == "" {

@@ -256,7 +256,6 @@ export interface ProactivePromptsResponse {
 }
 
 export interface MessageMetadata {
-  visibility?: 'public' | 'internal'
   operator_name?: string
   run_id?: string
   model_slot?: string
@@ -774,16 +773,7 @@ export interface MetricsResponse {
   wow_kpis?: WOWServiceKPIReport
 }
 
-export type AGUIEvent =
-  | { type: 'RUN_STARTED'; threadId?: string; runId?: string }
-  | { type: 'TEXT_MESSAGE_START'; messageId?: string; role?: string }
-  | { type: 'TEXT_MESSAGE_CONTENT'; messageId?: string; delta: string }
-  | { type: 'TEXT_MESSAGE_END'; messageId?: string }
-  | { type: 'TOOL_CALL_START'; toolCallId?: string; toolCallName: string; value?: Record<string, unknown> }
-  | { type: 'TOOL_CALL_END'; toolCallId?: string; value?: Record<string, unknown> }
-  | { type: 'CUSTOM'; name: string; delta?: string; value?: Record<string, unknown> }
-  | { type: 'RUN_FINISHED'; value?: Record<string, unknown> }
-  | { type: 'RUN_ERROR'; message: string }
+export type { AGUIEvent } from '@ag-ui/core'
 
 export interface MCPServerConfig {
   id: string
@@ -822,10 +812,6 @@ export interface WorkspaceSettings {
   working_hours?: Record<string, WorkingDaySchedule>
   off_hours_message?: string
   auto_assign_enabled?: boolean
-  memory_mode?: 'off' | 'rules_only' | 'auto'
-  memory_extract_delay_seconds?: number
-  memory_vector_recall?: boolean
-  memory_instructions?: string
   pii_masking_enabled?: boolean
   sensitive_words?: SensitiveWordRule[]
   approval_timeout_minutes?: number
@@ -905,33 +891,6 @@ export interface ChannelRecord {
   last_event_at?: string | null
   created_at: string
   updated_at: string
-}
-
-export interface VisitorMemory {
-  id: string
-  workspace_id: string
-  visitor_id: string
-  category: 'profile' | 'preference' | 'fact' | 'invoice' | 'risk'
-  content: string
-  source: 'auto' | 'operator'
-  confidence: number
-  memory_key?: string
-  tier?: 'stable' | 'ephemeral'
-  status?: 'active' | 'pending' | 'superseded' | 'archived'
-  superseded_by?: string
-  generation?: number
-  expires_at?: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface VisitorMemoryBundle {
-  memories: VisitorMemory[]
-  pending: VisitorMemory[]
-  history?: VisitorMemory[]
-  visitor_memory_enabled: boolean
-  generation: number
-  workspace_mode: 'off' | 'rules_only' | 'auto'
 }
 
 export interface CannedResponseRecord {
@@ -1078,7 +1037,6 @@ export interface AgentProfile {
   max_turns_before_handoff: number
   is_default: boolean
   enabled: boolean
-  memory_enabled?: boolean
   updated_at: string
 }
 

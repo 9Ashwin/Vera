@@ -14,6 +14,7 @@ import (
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/telemetry"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -400,16 +401,12 @@ func (s *Service) runSingleCaseTrial(
 	if caseExp.ID != "" && caseExp.ItemID != "" {
 		expPtr = &caseExp
 	}
-	memEnabled := memoryModeToBoolPtr(in.MemoryMode)
 	traceTags := []string{
 		"feature:eval",
 		"candidate:" + in.CandidateName,
 		"category:" + c.Category,
 		"split:" + c.Split,
 		"case:" + c.CaseKey,
-	}
-	if memEnabled != nil {
-		traceTags = append(traceTags, fmt.Sprintf("memory:%t", *memEnabled))
 	}
 
 	caseCtx, caseSpan := telemetry.StartObservation(ctx, telemetry.TraceMeta{
@@ -441,53 +438,52 @@ func (s *Service) runSingleCaseTrial(
 		Instructions:    in.PromptOverride,
 		SkillOverrides:  in.SkillOverrides,
 		ExtraKBContext:  in.ExtraKBContext,
-		MemoryEnabled:   memEnabled,
 		IsEval:          true,
 	}) {
 		if sErr != nil {
 			break
 		}
-		switch evt.Type {
-		case "TEXT_MESSAGE_CONTENT":
-			respBuilder.WriteString(evt.Delta)
-		case "TOOL_CALL_START":
-			if evt.ToolCallName != "" {
-				toolSeq = append(toolSeq, evt.ToolCallName)
-				if !slices.Contains(uniqueTools, evt.ToolCallName) {
-					uniqueTools = append(uniqueTools, evt.ToolCallName)
+		switch e := evt.(type) {
+		case *aguievents.TextMessageContentEvent:
+			respBuilder.WriteString(e.Delta)
+		case *aguievents.ToolCallStartEvent:
+			if e.ToolCallName != "" {
+				toolSeq = append(toolSeq, e.ToolCallName)
+				if !slices.Contains(uniqueTools, e.ToolCallName) {
+					uniqueTools = append(uniqueTools, e.ToolCallName)
 				}
-				if evt.ToolCallID != "" {
-					callNames[evt.ToolCallID] = evt.ToolCallName
+				if e.ToolCallID != "" {
+					callNames[e.ToolCallID] = e.ToolCallName
 				}
 			}
-		case "TOOL_CALL_END":
-			if evt.Value != nil {
-				tName, _ := evt.Value["tool_name"].(string)
-				if tName == "" && evt.ToolCallID != "" {
-					tName = callNames[evt.ToolCallID]
+		case *aguievents.CustomEvent:
+			valMap, ok := e.Value.(map[string]any)
+			if !ok {
+				continue
+			}
+			switch e.Name {
+			case "EVAL_TOOL_TRACE":
+				callID, _ := valMap["tool_call_id"].(string)
+				tName, _ := valMap["tool_name"].(string)
+				if tName == "" && callID != "" {
+					tName = callNames[callID]
 				}
-				rawOut, _ := evt.Value["raw_output"].(map[string]any)
+				rawOut, _ := valMap["raw_output"].(map[string]any)
 				if tName != "" && rawOut != nil {
 					toolTraces = append(toolTraces, ToolTraceRecord{
 						Name:   tName,
 						Output: rawOut,
 					})
 				}
-			}
-		case "CUSTOM":
-			if evt.Name == "CITATIONS" {
-				if rawList, ok := evt.Value["citations"].([]map[string]any); ok {
+			case "CITATIONS":
+				if rawList, ok := valMap["citations"].([]map[string]any); ok {
 					citations = rawList
 				}
 			}
-		case "RUN_FINISHED":
-			if evt.Value != nil {
-				if pt, ok := evt.Value["prompt_tokens"].(int); ok {
-					caseTokens += int32(pt)
-				}
-				if ct, ok := evt.Value["completion_tokens"].(int); ok {
-					caseTokens += int32(ct)
-				}
+		case *aguievents.RunFinishedEvent:
+			if resMap, ok := e.Result.(map[string]any); ok {
+				caseTokens += int32(evalResultInt(resMap["prompt_tokens"]))
+				caseTokens += int32(evalResultInt(resMap["completion_tokens"]))
 			}
 		}
 	}
@@ -686,4 +682,19 @@ func (s *Service) CompareRuns(ctx context.Context, workspaceID, runAID, runBID u
 		})
 	}
 	return out, nil
+}
+
+func evalResultInt(v any) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int32:
+		return int(n)
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	default:
+		return 0
+	}
 }

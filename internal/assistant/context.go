@@ -15,7 +15,6 @@ type TurnContext struct {
 	RecentUserQuery   string
 	RecentUserQueries []string
 	IsEval            bool
-	MemoryEnabled     bool
 	KBCategories      []string
 	AgentProfileSlug  string
 	EmitCustom        func(name string, value map[string]any)

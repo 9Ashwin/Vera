@@ -272,11 +272,6 @@ func (h *DeskOpsHandler) GenerateCopilotAssist(w http.ResponseWriter, r *http.Re
 		startIdx = len(msgs) - 12
 	}
 	for _, m := range msgs[startIdx:] {
-		var meta map[string]any
-		_ = json.Unmarshal(m.Metadata, &meta)
-		if meta["visibility"] == "internal" {
-			continue
-		}
 		transcript = append(transcript, fmt.Sprintf("[%s] %s", m.Role, m.Content))
 		if m.Role == "visitor" && strings.TrimSpace(m.Content) != "" {
 			lastVisitorQuery = m.Content

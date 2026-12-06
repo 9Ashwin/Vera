@@ -1,4 +1,4 @@
--- Workspace suite: Attachments, Settings, Channels, Visitor Memories, Automation Rules, Workspaces
+-- Workspace suite: Attachments, Settings, Channels, Automation Rules, Workspaces
 
 -- name: CreateAttachment :one
 INSERT INTO attachments (
@@ -25,12 +25,11 @@ INSERT INTO workspace_settings (
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
     llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
     working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-    memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
     pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
     daily_token_quota, visitor_daily_turn_quota, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-    $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, NOW()
+    $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, NOW()
 )
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
@@ -53,10 +52,6 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     working_hours = EXCLUDED.working_hours,
     off_hours_message = EXCLUDED.off_hours_message,
     auto_assign_enabled = EXCLUDED.auto_assign_enabled,
-    memory_mode = EXCLUDED.memory_mode,
-    memory_extract_delay_seconds = EXCLUDED.memory_extract_delay_seconds,
-    memory_vector_recall = EXCLUDED.memory_vector_recall,
-    memory_instructions = EXCLUDED.memory_instructions,
     pii_masking_enabled = EXCLUDED.pii_masking_enabled,
     sensitive_words = EXCLUDED.sensitive_words,
     approval_timeout_minutes = EXCLUDED.approval_timeout_minutes,
@@ -68,7 +63,6 @@ RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompt
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
           llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
           working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-          memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
           pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
           kb_generation, daily_token_quota, visitor_daily_turn_quota;
 
@@ -77,7 +71,6 @@ SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
        llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
        working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-       memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
        pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
        kb_generation, daily_token_quota, visitor_daily_turn_quota
 FROM workspace_settings

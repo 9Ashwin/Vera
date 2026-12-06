@@ -15,7 +15,7 @@ import (
 const createConversation = `-- name: CreateConversation :one
 INSERT INTO conversations (workspace_id, visitor_id, status, verified_state, session_state)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id, active_adk_session_id
 `
 
 type CreateConversationParams struct {
@@ -51,6 +51,7 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 		&i.Tags,
 		&i.ContextClearedAt,
 		&i.EmbedChannelID,
+		&i.ActiveAdkSessionID,
 	)
 	return i, err
 }
@@ -94,7 +95,7 @@ func (q *Queries) CreateMessage(ctx context.Context, arg CreateMessageParams) (M
 }
 
 const getConversationByID = `-- name: GetConversationByID :one
-SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id
+SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id, active_adk_session_id
 FROM conversations
 WHERE id = $1 AND workspace_id = $2
 `
@@ -123,12 +124,13 @@ func (q *Queries) GetConversationByID(ctx context.Context, arg GetConversationBy
 		&i.Tags,
 		&i.ContextClearedAt,
 		&i.EmbedChannelID,
+		&i.ActiveAdkSessionID,
 	)
 	return i, err
 }
 
 const listConversationsByVisitor = `-- name: ListConversationsByVisitor :many
-SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id
+SELECT id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id, active_adk_session_id
 FROM conversations
 WHERE workspace_id = $1 AND visitor_id = $2
 ORDER BY updated_at DESC
@@ -166,6 +168,7 @@ func (q *Queries) ListConversationsByVisitor(ctx context.Context, arg ListConver
 			&i.Tags,
 			&i.ContextClearedAt,
 			&i.EmbedChannelID,
+			&i.ActiveAdkSessionID,
 		); err != nil {
 			return nil, err
 		}
@@ -178,7 +181,7 @@ func (q *Queries) ListConversationsByVisitor(ctx context.Context, arg ListConver
 }
 
 const listConversationsByWorkspace = `-- name: ListConversationsByWorkspace :many
-SELECT c.id, c.workspace_id, c.visitor_id, c.status, c.assigned_operator_id, c.verified_state, c.session_state, c.channel_kind, c.skill_group_slug, c.snoozed_until, c.tags, c.context_cleared_at, c.created_at, c.updated_at,
+SELECT c.id, c.workspace_id, c.visitor_id, c.status, c.assigned_operator_id, c.verified_state, c.session_state, c.channel_kind, c.skill_group_slug, c.snoozed_until, c.tags, c.context_cleared_at, c.active_adk_session_id, c.created_at, c.updated_at,
        v.external_id AS visitor_external_id, v.display_name AS visitor_display_name
 FROM conversations c
 JOIN visitors v ON v.id = c.visitor_id
@@ -208,6 +211,7 @@ type ListConversationsByWorkspaceRow struct {
 	SnoozedUntil       pgtype.Timestamptz `json:"snoozed_until"`
 	Tags               []string           `json:"tags"`
 	ContextClearedAt   pgtype.Timestamptz `json:"context_cleared_at"`
+	ActiveAdkSessionID string             `json:"active_adk_session_id"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
 	VisitorExternalID  string             `json:"visitor_external_id"`
@@ -236,6 +240,7 @@ func (q *Queries) ListConversationsByWorkspace(ctx context.Context, arg ListConv
 			&i.SnoozedUntil,
 			&i.Tags,
 			&i.ContextClearedAt,
+			&i.ActiveAdkSessionID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.VisitorExternalID,
@@ -323,7 +328,7 @@ SET status = $3,
     assigned_operator_id = $4,
     updated_at = NOW()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id
+RETURNING id, workspace_id, visitor_id, status, assigned_operator_id, verified_state, session_state, created_at, updated_at, channel_kind, skill_group_slug, snoozed_until, tags, context_cleared_at, embed_channel_id, active_adk_session_id
 `
 
 type UpdateConversationStatusParams struct {
@@ -357,6 +362,7 @@ func (q *Queries) UpdateConversationStatus(ctx context.Context, arg UpdateConver
 		&i.Tags,
 		&i.ContextClearedAt,
 		&i.EmbedChannelID,
+		&i.ActiveAdkSessionID,
 	)
 	return i, err
 }

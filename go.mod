@@ -4,6 +4,7 @@ go 1.26.10
 
 require (
 	github.com/a2aproject/a2a-go/v2 v2.8.0
+	github.com/ag-ui-protocol/ag-ui/sdks/community/go v0.0.0-20261204231319-5134ca206a97
 	github.com/dslipak/pdf v0.0.2
 	github.com/exaring/otelpgx v0.13.0
 	github.com/go-chi/chi/v5 v5.5.0
@@ -60,6 +61,7 @@ require (
 	github.com/lib/pq v1.10.9 // indirect
 	github.com/mitchellh/mapstructure v1.5.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
+	github.com/sirupsen/logrus v1.9.3 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
 	github.com/tidwall/gjson v1.20.0 // indirect
 	github.com/tidwall/match v1.2.0 // indirect

@@ -3,7 +3,6 @@ package assistant
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"time"
 
@@ -11,61 +10,11 @@ import (
 	"github.com/9Ashwin/vera/internal/modelcatalog"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/pgvector/pgvector-go"
 )
 
 const semanticCacheMinSimilarity = 0.94
-
-type pgCompactionStore struct {
-	q *sqlc.Queries
-}
-
-// NewPGCompactionStore returns a PostgreSQL-backed CompactionStore via sqlc.Queries.
-func NewPGCompactionStore(q *sqlc.Queries) CompactionStore {
-	return &pgCompactionStore{q: q}
-}
-
-func (s *pgCompactionStore) GetCompactionCheckpoint(ctx context.Context, workspaceID, convID uuid.UUID) (*CompactionCheckpoint, error) {
-	row, err := s.q.GetCompactionCheckpoint(ctx, sqlc.GetCompactionCheckpointParams{
-		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
-		WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return &CompactionCheckpoint{
-		ConversationID:      uuid.UUID(row.ConversationID.Bytes),
-		WorkspaceID:         uuid.UUID(row.WorkspaceID.Bytes),
-		CoveredUntil:        row.CoveredUntil.Time,
-		CoveredMessageCount: int(row.CoveredMessageCount),
-		Summary:             row.Summary,
-		Degraded:            row.Degraded,
-	}, nil
-}
-
-func (s *pgCompactionStore) UpsertCompactionCheckpoint(ctx context.Context, cp CompactionCheckpoint) error {
-	_, err := s.q.UpsertCompactionCheckpoint(ctx, sqlc.UpsertCompactionCheckpointParams{
-		ConversationID:      pgtype.UUID{Bytes: cp.ConversationID, Valid: true},
-		WorkspaceID:         pgtype.UUID{Bytes: cp.WorkspaceID, Valid: true},
-		CoveredUntil:        pgtype.Timestamptz{Time: cp.CoveredUntil.UTC(), Valid: true},
-		CoveredMessageCount: int32(cp.CoveredMessageCount),
-		Summary:             cp.Summary,
-		Degraded:            cp.Degraded,
-	})
-	return err
-}
-
-func (s *pgCompactionStore) DeleteCompactionCheckpoint(ctx context.Context, workspaceID, convID uuid.UUID) error {
-	return s.q.DeleteCompactionCheckpoint(ctx, sqlc.DeleteCompactionCheckpointParams{
-		ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
-		WorkspaceID:    pgtype.UUID{Bytes: workspaceID, Valid: true},
-	})
-}
 
 type pgSemanticCacheStore struct {
 	q       *sqlc.Queries

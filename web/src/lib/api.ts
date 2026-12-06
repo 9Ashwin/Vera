@@ -1,3 +1,5 @@
+import { EventType, type BaseEvent } from '@ag-ui/core'
+import { enforceEvents, runHttpRequest, transformHttpEventStream } from '@ag-ui/client'
 import type { AdoptMiningPayload, UpsertKnowledgeOptions } from '@/lib/knowledgeGovernance'
 import type {
   AGUIEvent,
@@ -44,8 +46,6 @@ import type {
   TicketStats,
   ToolExecutionRecord,
   UploadedAttachment,
-  VisitorMemory,
-  VisitorMemoryBundle,
   VisitorTokenResponse,
   WorkspaceMembership,
   WorkspaceOperator,
@@ -63,32 +63,65 @@ import type {
   WorkspaceSkill,
 } from './types'
 import type { EvalRedTeamRequest } from './analyticsTypes'
-import type { EvalMemoryMode, MemoryAblationReport } from './evalMemoryAblation'
 
-async function consumeAGUISSE(res: Response, onEvent: (evt: AGUIEvent) => void): Promise<void> {
+async function consumeAGUISSE(
+  res: Response,
+  onEvent: (evt: AGUIEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
   if (!res.body) {
     throw new Error(`Stream failed (${res.status})`)
   }
-  const reader = res.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split('\n')
-    buffer = lines.pop() ?? ''
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) continue
-      try {
-        const parsed = JSON.parse(line.slice(6)) as AGUIEvent
-        onEvent(parsed)
-      } catch {
-        // ignore malformed SSE line
-      }
-    }
+  if (signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError')
   }
+  await new Promise<void>((resolve, reject) => {
+    let settled = false
+    const stream$ = enforceEvents(false)(
+      transformHttpEventStream(runHttpRequest(() => Promise.resolve(res)), false),
+    )
+    const sub = stream$.subscribe({
+      next: (evt: BaseEvent) => {
+        if (signal?.aborted) {
+          onAbort()
+          return
+        }
+        const rawCode = (evt as { code?: unknown }).code
+        if (evt.type === EventType.RUN_ERROR && rawCode === 'abort') {
+          onAbort()
+          return
+        }
+        onEvent(evt as AGUIEvent)
+      },
+      error: (err: unknown) => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener('abort', onAbort)
+        if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          reject(new DOMException('Aborted', 'AbortError'))
+          return
+        }
+        reject(err)
+      },
+      complete: () => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener('abort', onAbort)
+        if (signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'))
+          return
+        }
+        resolve()
+      },
+    })
+    function onAbort() {
+      if (settled) return
+      settled = true
+      sub.unsubscribe()
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 async function requestJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -284,7 +317,7 @@ export const visitorApi = {
     if (!res.ok || !res.body) {
       throw new Error(`Stream failed (${res.status})`)
     }
-    await consumeAGUISSE(res, onEvent)
+    await consumeAGUISSE(res, onEvent, signal)
   },
 
   getQueueStatus: (token: string, convId: string) =>
@@ -465,11 +498,11 @@ export const deskApi = {
       headers: { Authorization: `Bearer ${token}` },
     }),
 
-  reply: (token: string, convId: string, content: string, visibility: 'public' | 'internal') =>
+  reply: (token: string, convId: string, content: string) =>
     requestJSON<ChatMessage>(`/api/v1/desk/conversations/${convId}/reply`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ content, visibility }),
+      body: JSON.stringify({ content }),
     }),
 
   returnToAI: (token: string, convId: string) =>
@@ -763,7 +796,6 @@ export const deskApi = {
       candidate_name: string
       model_slot?: string
       prompt_override?: string
-      memory_mode?: EvalMemoryMode
       judge_enabled?: boolean
       trials?: number
       splits?: string[]
@@ -813,13 +845,6 @@ export const deskApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload),
-    }),
-
-  runEvalMemoryAblation: (token: string, scenarioIds?: string[]) =>
-    requestJSON<MemoryAblationReport>('/api/v1/desk/evals/memory-ablation', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(scenarioIds?.length ? { scenario_ids: scenarioIds } : {}),
     }),
 
   runRSICycle: (
@@ -948,77 +973,6 @@ export const deskApi = {
         body: JSON.stringify(payload),
       },
     ),
-
-  listConversationMemories: (token: string, convId: string, includeHistory = false) =>
-    requestJSON<VisitorMemoryBundle>(
-      `/api/v1/desk/conversations/${convId}/memories${includeHistory ? '?include_history=true' : ''}`,
-      { headers: { Authorization: `Bearer ${token}` } },
-    ).then((r) => ({
-      memories: r.memories ?? [],
-      pending: r.pending ?? [],
-      history: r.history ?? [],
-      visitor_memory_enabled: r.visitor_memory_enabled ?? true,
-      generation: r.generation ?? 1,
-      workspace_mode: r.workspace_mode ?? 'auto',
-    })),
-
-  addConversationMemory: (
-    token: string,
-    convId: string,
-    category: VisitorMemory['category'],
-    content: string,
-    tier: 'stable' | 'ephemeral' = 'stable',
-  ) =>
-    requestJSON<VisitorMemory>(`/api/v1/desk/conversations/${convId}/memories`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ category, content, tier }),
-    }),
-
-  updateVisitorMemory: (
-    token: string,
-    memoryId: string,
-    payload: { category: VisitorMemory['category']; content: string; tier?: 'stable' | 'ephemeral' },
-  ) =>
-    requestJSON<VisitorMemory>(`/api/v1/desk/memories/${memoryId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
-    }),
-
-  approveVisitorMemory: (token: string, memoryId: string) =>
-    requestJSON<VisitorMemory>(`/api/v1/desk/memories/${memoryId}/approve`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-
-  rejectVisitorMemory: (token: string, memoryId: string) =>
-    requestJSON<{ status: string }>(`/api/v1/desk/memories/${memoryId}/reject`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-
-  deleteVisitorMemory: (token: string, memoryId: string) =>
-    requestJSON<{ status: string }>(`/api/v1/desk/memories/${memoryId}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-
-  setVisitorMemoryEnabled: (token: string, convId: string, enabled: boolean) =>
-    requestJSON<{ visitor_id: string; enabled: boolean; generation: number }>(
-      `/api/v1/desk/conversations/${convId}/memory-state`,
-      {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ enabled }),
-      },
-    ),
-
-  clearConversationMemories: (token: string, convId: string) =>
-    requestJSON<{ status: string; generation: number }>(`/api/v1/desk/conversations/${convId}/memories`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    }),
 
   listAutomations: (token: string) =>
     requestJSON<{ rules: AutomationRule[] }>('/api/v1/desk/automations', {
@@ -1221,7 +1175,6 @@ export const deskApi = {
       max_turns_before_handoff: number
       is_default: boolean
       enabled?: boolean
-      memory_enabled?: boolean
     },
   ) =>
     requestJSON<AgentProfile>('/api/v1/desk/agent-profiles', {
@@ -1502,7 +1455,7 @@ export const embedPublicApi = {
     if (!res.ok) {
       throw new Error(`Stream failed (${res.status})`)
     }
-    await consumeAGUISSE(res, onEvent)
+    await consumeAGUISSE(res, onEvent, options?.signal)
   },
 
   requestHandoff: (channelId: string, embedToken: string, convId: string, sig: string, reason = '') =>

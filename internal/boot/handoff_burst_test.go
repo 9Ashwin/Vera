@@ -17,9 +17,10 @@ import (
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/boot"
 	"github.com/9Ashwin/vera/internal/config"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 )
 
-func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testing.T) {
+func TestDeterministicHandoffLiveTakeoverAndBurstCoalescing(t *testing.T) {
 	ctx := t.Context()
 
 	var llmCalls atomic.Int32
@@ -87,8 +88,8 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 		t.Fatalf("explicit human request must bypass LLM, got %d calls", llmCalls.Load())
 	}
 	foundHandoff := false
-	for _, e := range events {
-		if e.Type == "CUSTOM" && e.Name == "HANDOFF_CREATED" {
+	for _, ev := range events {
+		if ce, ok := ev.(*aguievents.CustomEvent); ok && ce.Name == "HANDOFF_CREATED" {
 			foundHandoff = true
 		}
 	}
@@ -96,7 +97,7 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 		t.Fatalf("expected HANDOFF_CREATED event, got %+v", events)
 	}
 
-	// Open Visitor live SSE stream to receive Operator public replies (and verify internal notes are NOT sent).
+	// Open Visitor live SSE stream to receive Operator replies.
 	sseReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/visitor/conversations/"+conv1+"/events?token="+aliceTok.Token, nil)
 	sseResp, err := http.DefaultClient.Do(sseReq)
 	if err != nil || sseResp.StatusCode != http.StatusOK {
@@ -120,19 +121,11 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 		t.Fatal("timed out waiting for visitor SSE CONNECTED")
 	}
 
-	// Operator claims conversation.
+	// Operator claims conversation and sends public reply -> must appear on Visitor SSE immediately!
 	postDeskJSON(t, ts.URL+"/api/v1/desk/conversations/"+conv1+"/claim", opTok.AccessToken, nil, http.StatusOK)
 
-	// Operator sends PRIVATE internal note -> must NOT appear in Visitor messages or Visitor SSE!
 	postDeskJSON(t, ts.URL+"/api/v1/desk/conversations/"+conv1+"/reply", opTok.AccessToken, map[string]string{
-		"content":    "内部备注：VIP客户优先处理",
-		"visibility": "internal",
-	}, http.StatusCreated)
-
-	// Operator sends PUBLIC reply -> must appear on Visitor SSE immediately!
-	postDeskJSON(t, ts.URL+"/api/v1/desk/conversations/"+conv1+"/reply", opTok.AccessToken, map[string]string{
-		"content":    "您好，人工坐席已接入，请问怎么帮您？",
-		"visibility": "public",
+		"content": "您好，人工坐席已接入，请问怎么帮您？",
 	}, http.StatusCreated)
 
 	gotPublic := false
@@ -140,9 +133,6 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 	for !gotPublic {
 		select {
 		case raw := <-liveEvents:
-			if strings.Contains(raw, "内部备注") {
-				t.Fatalf("private internal note leaked to visitor SSE: %s", raw)
-			}
 			if strings.Contains(raw, "人工坐席已接入") {
 				gotPublic = true
 			}
@@ -157,30 +147,13 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 		t.Fatalf("human_handling message must not invoke LLM, got %d", llmCalls.Load())
 	}
 	foundRouted := false
-	for _, e := range routedEvents {
-		if e.Type == "CUSTOM" && e.Name == "ROUTED_TO_OPERATOR" {
+	for _, ev := range routedEvents {
+		if ce, ok := ev.(*aguievents.CustomEvent); ok && ce.Name == "ROUTED_TO_OPERATOR" {
 			foundRouted = true
 		}
 	}
 	if !foundRouted {
 		t.Fatalf("expected ROUTED_TO_OPERATOR event, got %+v", routedEvents)
-	}
-
-	// Verify Visitor message list filters out internal note.
-	mReq, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/visitor/conversations/"+conv1+"/messages", nil)
-	mReq.Header.Set("X-Visitor-Token", aliceTok.Token)
-	mRes, _ := http.DefaultClient.Do(mReq)
-	var mBody struct {
-		Messages []struct {
-			Content string `json:"content"`
-		} `json:"messages"`
-	}
-	_ = json.NewDecoder(mRes.Body).Decode(&mBody)
-	mRes.Body.Close()
-	for _, m := range mBody.Messages {
-		if strings.Contains(m.Content, "内部备注") {
-			t.Fatalf("internal note leaked into visitor message list")
-		}
 	}
 
 	// Operator returns conversation to AI, then resolves, and Visitor submits CSAT.
@@ -206,15 +179,19 @@ func TestDeterministicHandoffLiveTakeoverInternalNoteAndBurstCoalescing(t *testi
 	)
 	recordBurstResult := func(evts []assistant.AGUIEvent) {
 		var isCanceled, isQueued, hasText bool
-		for _, e := range evts {
-			if e.Type == "CUSTOM" && e.Name == "RUN_CANCELED" {
-				isCanceled = true
-			}
-			if e.Type == "CUSTOM" && e.Name == "MESSAGE_QUEUED" {
-				isQueued = true
-			}
-			if e.Type == "TEXT_MESSAGE_CONTENT" && strings.TrimSpace(e.Delta) != "" {
-				hasText = true
+		for _, ev := range evts {
+			switch e := ev.(type) {
+			case *aguievents.CustomEvent:
+				if e.Name == "RUN_CANCELED" {
+					isCanceled = true
+				}
+				if e.Name == "MESSAGE_QUEUED" {
+					isQueued = true
+				}
+			case *aguievents.TextMessageContentEvent:
+				if strings.TrimSpace(e.Delta) != "" {
+					hasText = true
+				}
 			}
 		}
 		resMu.Lock()

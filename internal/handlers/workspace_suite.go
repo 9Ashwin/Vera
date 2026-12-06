@@ -17,7 +17,6 @@ import (
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handlers/widgetsdk"
-	"github.com/9Ashwin/vera/internal/memory"
 	"github.com/9Ashwin/vera/internal/provision"
 	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/go-chi/chi/v5"
@@ -26,13 +25,12 @@ import (
 )
 
 // WorkspaceSuiteHandler exposes multimodal attachments, embed widget SDK, settings center,
-// multi-channel webhook adapter, visitor long-term memories, automations, and multi-workspace switching.
+// multi-channel webhook adapter, automations, and multi-workspace switching.
 type WorkspaceSuiteHandler struct {
 	queries              *sqlc.Queries
 	authSvc              *auth.Service
 	attachSvc            *attachments.Service
 	settingsSvc          *settings.Service
-	memorySvc            *memory.Service
 	automationSvc        *automation.Service
 	provisioner          *provision.Provisioner
 	convSvc              *conversation.Service
@@ -78,7 +76,6 @@ func NewWorkspaceSuiteHandler(
 	authSvc *auth.Service,
 	attachSvc *attachments.Service,
 	settingsSvc *settings.Service,
-	memorySvc *memory.Service,
 	automationSvc *automation.Service,
 	provisioner *provision.Provisioner,
 	convSvc *conversation.Service,
@@ -89,7 +86,6 @@ func NewWorkspaceSuiteHandler(
 		authSvc:       authSvc,
 		attachSvc:     attachSvc,
 		settingsSvc:   settingsSvc,
-		memorySvc:     memorySvc,
 		automationSvc: automationSvc,
 		provisioner:   provisioner,
 		convSvc:       convSvc,

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
@@ -98,11 +99,13 @@ func TestEngineRunStream_SemanticCacheHitReappliesGuardrailsAndSkipsLLM(t *testi
 		if err != nil {
 			t.Fatalf("RunStream error: %v", err)
 		}
-		if ev.Type == "TEXT_MESSAGE_CONTENT" {
-			text.WriteString(ev.Delta)
-		}
-		if ev.Type == "CUSTOM" && ev.Name == "CITATIONS" {
-			sawCitations = true
+		switch e := ev.(type) {
+		case *aguievents.TextMessageContentEvent:
+			text.WriteString(e.Delta)
+		case *aguievents.CustomEvent:
+			if e.Name == "CITATIONS" {
+				sawCitations = true
+			}
 		}
 	}
 

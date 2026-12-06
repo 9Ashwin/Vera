@@ -98,9 +98,6 @@ func (s *Service) InspectConversation(ctx context.Context, workspaceID, convID u
 	var blindTools []BlindToolStep
 
 	for idx, m := range msgs {
-		if m.metadata["visibility"] == "internal" {
-			continue
-		}
 		redacted := stripBlindProvenance(m.content)
 		fmt.Fprintf(&transcriptBuf, "[%s] %s\n", m.role, redacted)
 		blindTurns = append(blindTurns, BlindDialogueTurn{

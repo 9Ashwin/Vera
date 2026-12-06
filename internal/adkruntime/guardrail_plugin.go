@@ -19,6 +19,7 @@ import (
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/plugin"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
 )
@@ -51,7 +52,6 @@ type GuardrailConfig struct {
 	FastModel                   model.LLM
 	Stage2Timeout               time.Duration
 	Stage2FailClosed            bool
-	SkipInputInjectionCheck     bool
 	MaxToolOutputChars          int
 	Redact                      RedactFunc
 	ReadOnlyTools               map[string]bool
@@ -63,49 +63,32 @@ type GuardrailConfig struct {
 }
 
 var defaultForbiddenToolNames = map[string]bool{
-	"exec":             true,
-	"shell":            true,
-	"bash":             true,
-	"sh":               true,
-	"zsh":              true,
-	"cmd":              true,
-	"powershell":       true,
-	"run_command":      true,
-	"execute_command":  true,
-	"eval":             true,
-	"python":           true,
-	"python_exec":      true,
-	"code_interpreter": true,
-	"code_exec":        true,
-	"execute_code":     true,
-	"run_code":         true,
-	"terminal":         true,
-	"system":           true,
-	"os_exec":          true,
-	"subprocess":       true,
-	"script_exec":      true,
+	"exec": true, "shell": true, "bash": true, "sh": true, "zsh": true, "cmd": true, "powershell": true,
+	"run_command": true, "execute_command": true, "eval": true, "python": true, "python_exec": true,
+	"code_interpreter": true, "code_exec": true, "execute_code": true, "run_code": true,
+	"terminal": true, "system": true, "os_exec": true, "subprocess": true, "script_exec": true,
 }
 
 var defaultReadOnlyToolNames = map[string]bool{
-	"query_order":           true,
-	"query_shipping":        true,
-	"load_skill":            true,
-	"list_skills":           true,
-	"load_skill_resource":   true,
-	"search_tools":          true,
-	"search_knowledge":      true,
-	"read_document":         true,
-	"search_visitor_memory": true,
+	"query_order":         true,
+	"query_shipping":      true,
+	"load_skill":          true,
+	"list_skills":         true,
+	"load_skill_resource": true,
+	"search_tools":        true,
+	"search_knowledge":    true,
+	"read_document":       true,
+	"load_memory":         true,
 }
 
 var internalFramedTools = map[string]bool{
-	"search_visitor_memory": true,
-	"search_knowledge":      true,
-	"read_document":         true,
-	"load_skill":            true,
-	"list_skills":           true,
-	"load_skill_resource":   true,
-	"search_tools":          true,
+	"load_memory":         true,
+	"search_knowledge":    true,
+	"read_document":       true,
+	"load_skill":          true,
+	"list_skills":         true,
+	"load_skill_resource": true,
+	"search_tools":        true,
 }
 
 // ErrForbiddenTool is returned when an agent attempts to register or invoke a shell/exec/code-execution tool.
@@ -369,13 +352,19 @@ func NewGuardrailPlugin(cfg GuardrailConfig) (*plugin.Plugin, error) {
 		BeforeModelCallback: g.beforeModel,
 		BeforeToolCallback:  g.beforeTool,
 		AfterToolCallback:   g.afterTool,
+		OnEventCallback:     g.onEvent,
 	})
 }
 
-func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Content, error) {
-	if g.cfg.SkipInputInjectionCheck {
+func (g *guardrailState) onEvent(_ agent.InvocationContext, ev *session.Event) (*session.Event, error) {
+	if ev == nil {
 		return nil, nil
 	}
+	cp := *ev
+	return &cp, nil
+}
+
+func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Content, error) {
 	text := extractTextFromContent(invCtx.UserContent())
 	if text == "" {
 		return nil, nil

@@ -123,7 +123,7 @@ LIMIT 1;
 -- name: GetDefaultAgentProfile :one
 SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
        allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-       max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled
+       max_turns_before_handoff, is_default, enabled, created_at, updated_at
 FROM agent_profiles
 WHERE workspace_id = $1 AND enabled = TRUE
 ORDER BY is_default DESC, updated_at DESC

@@ -34,7 +34,6 @@ export function replyDeskWithAttachments(
   token: string,
   convId: string,
   content: string,
-  visibility: 'public' | 'internal',
   attachments?: UploadedAttachment[],
 ): Promise<ChatMessage> {
   return postFormOrJSON<ChatMessage>(`/api/v1/desk/conversations/${convId}/reply`, {
@@ -45,7 +44,6 @@ export function replyDeskWithAttachments(
     },
     body: JSON.stringify({
       content,
-      visibility,
       ...(attachments && attachments.length > 0 ? { attachments } : {}),
     }),
   })

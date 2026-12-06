@@ -86,7 +86,7 @@ type CreateAttachmentParams struct {
 	AnalysisText   string      `json:"analysis_text"`
 }
 
-// Workspace suite: Attachments, Settings, Channels, Visitor Memories, Automation Rules, Workspaces
+// Workspace suite: Attachments, Settings, Channels, Automation Rules, Workspaces
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error) {
 	row := q.db.QueryRow(ctx, createAttachment,
 		arg.WorkspaceID,
@@ -361,7 +361,6 @@ SELECT workspace_id, brand_name, primary_color, welcome_message, quick_prompts,
        refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
        llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
        working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-       memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
        pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
        kb_generation, daily_token_quota, visitor_daily_turn_quota
 FROM workspace_settings
@@ -394,10 +393,6 @@ func (q *Queries) GetWorkspaceSettings(ctx context.Context, workspaceID pgtype.U
 		&i.WorkingHours,
 		&i.OffHoursMessage,
 		&i.AutoAssignEnabled,
-		&i.MemoryMode,
-		&i.MemoryExtractDelaySeconds,
-		&i.MemoryVectorRecall,
-		&i.MemoryInstructions,
 		&i.PiiMaskingEnabled,
 		&i.SensitiveWords,
 		&i.ApprovalTimeoutMinutes,
@@ -915,12 +910,11 @@ INSERT INTO workspace_settings (
     refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
     llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, bot_avatar_url,
     working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-    memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
     pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
     daily_token_quota, visitor_daily_turn_quota, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-    $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, NOW()
+    $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, NOW()
 )
 ON CONFLICT (workspace_id) DO UPDATE SET
     brand_name = EXCLUDED.brand_name,
@@ -943,10 +937,6 @@ ON CONFLICT (workspace_id) DO UPDATE SET
     working_hours = EXCLUDED.working_hours,
     off_hours_message = EXCLUDED.off_hours_message,
     auto_assign_enabled = EXCLUDED.auto_assign_enabled,
-    memory_mode = EXCLUDED.memory_mode,
-    memory_extract_delay_seconds = EXCLUDED.memory_extract_delay_seconds,
-    memory_vector_recall = EXCLUDED.memory_vector_recall,
-    memory_instructions = EXCLUDED.memory_instructions,
     pii_masking_enabled = EXCLUDED.pii_masking_enabled,
     sensitive_words = EXCLUDED.sensitive_words,
     approval_timeout_minutes = EXCLUDED.approval_timeout_minutes,
@@ -958,43 +948,38 @@ RETURNING workspace_id, brand_name, primary_color, welcome_message, quick_prompt
           refund_auto_limit_cny, system_prompt, primary_model, vision_model, embedding_model,
           llm_base_url, llm_api_key, widget_enabled, widget_position, mcp_servers, updated_at, bot_avatar_url,
           working_hours_enabled, working_timezone, working_hours, off_hours_message, auto_assign_enabled,
-          memory_mode, memory_extract_delay_seconds, memory_vector_recall, memory_instructions,
           pii_masking_enabled, sensitive_words, approval_timeout_minutes, semantic_cache_enabled,
           kb_generation, daily_token_quota, visitor_daily_turn_quota
 `
 
 type UpsertWorkspaceSettingsParams struct {
-	WorkspaceID               pgtype.UUID     `json:"workspace_id"`
-	BrandName                 string          `json:"brand_name"`
-	PrimaryColor              string          `json:"primary_color"`
-	WelcomeMessage            string          `json:"welcome_message"`
-	QuickPrompts              json.RawMessage `json:"quick_prompts"`
-	RefundAutoLimitCny        int32           `json:"refund_auto_limit_cny"`
-	SystemPrompt              string          `json:"system_prompt"`
-	PrimaryModel              string          `json:"primary_model"`
-	VisionModel               string          `json:"vision_model"`
-	EmbeddingModel            string          `json:"embedding_model"`
-	LlmBaseUrl                string          `json:"llm_base_url"`
-	LlmApiKey                 string          `json:"llm_api_key"`
-	WidgetEnabled             bool            `json:"widget_enabled"`
-	WidgetPosition            string          `json:"widget_position"`
-	McpServers                json.RawMessage `json:"mcp_servers"`
-	BotAvatarUrl              string          `json:"bot_avatar_url"`
-	WorkingHoursEnabled       bool            `json:"working_hours_enabled"`
-	WorkingTimezone           string          `json:"working_timezone"`
-	WorkingHours              json.RawMessage `json:"working_hours"`
-	OffHoursMessage           string          `json:"off_hours_message"`
-	AutoAssignEnabled         bool            `json:"auto_assign_enabled"`
-	MemoryMode                string          `json:"memory_mode"`
-	MemoryExtractDelaySeconds int32           `json:"memory_extract_delay_seconds"`
-	MemoryVectorRecall        bool            `json:"memory_vector_recall"`
-	MemoryInstructions        string          `json:"memory_instructions"`
-	PiiMaskingEnabled         bool            `json:"pii_masking_enabled"`
-	SensitiveWords            json.RawMessage `json:"sensitive_words"`
-	ApprovalTimeoutMinutes    int32           `json:"approval_timeout_minutes"`
-	SemanticCacheEnabled      bool            `json:"semantic_cache_enabled"`
-	DailyTokenQuota           int64           `json:"daily_token_quota"`
-	VisitorDailyTurnQuota     int32           `json:"visitor_daily_turn_quota"`
+	WorkspaceID            pgtype.UUID     `json:"workspace_id"`
+	BrandName              string          `json:"brand_name"`
+	PrimaryColor           string          `json:"primary_color"`
+	WelcomeMessage         string          `json:"welcome_message"`
+	QuickPrompts           json.RawMessage `json:"quick_prompts"`
+	RefundAutoLimitCny     int32           `json:"refund_auto_limit_cny"`
+	SystemPrompt           string          `json:"system_prompt"`
+	PrimaryModel           string          `json:"primary_model"`
+	VisionModel            string          `json:"vision_model"`
+	EmbeddingModel         string          `json:"embedding_model"`
+	LlmBaseUrl             string          `json:"llm_base_url"`
+	LlmApiKey              string          `json:"llm_api_key"`
+	WidgetEnabled          bool            `json:"widget_enabled"`
+	WidgetPosition         string          `json:"widget_position"`
+	McpServers             json.RawMessage `json:"mcp_servers"`
+	BotAvatarUrl           string          `json:"bot_avatar_url"`
+	WorkingHoursEnabled    bool            `json:"working_hours_enabled"`
+	WorkingTimezone        string          `json:"working_timezone"`
+	WorkingHours           json.RawMessage `json:"working_hours"`
+	OffHoursMessage        string          `json:"off_hours_message"`
+	AutoAssignEnabled      bool            `json:"auto_assign_enabled"`
+	PiiMaskingEnabled      bool            `json:"pii_masking_enabled"`
+	SensitiveWords         json.RawMessage `json:"sensitive_words"`
+	ApprovalTimeoutMinutes int32           `json:"approval_timeout_minutes"`
+	SemanticCacheEnabled   bool            `json:"semantic_cache_enabled"`
+	DailyTokenQuota        int64           `json:"daily_token_quota"`
+	VisitorDailyTurnQuota  int32           `json:"visitor_daily_turn_quota"`
 }
 
 func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspaceSettingsParams) (WorkspaceSetting, error) {
@@ -1020,10 +1005,6 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		arg.WorkingHours,
 		arg.OffHoursMessage,
 		arg.AutoAssignEnabled,
-		arg.MemoryMode,
-		arg.MemoryExtractDelaySeconds,
-		arg.MemoryVectorRecall,
-		arg.MemoryInstructions,
 		arg.PiiMaskingEnabled,
 		arg.SensitiveWords,
 		arg.ApprovalTimeoutMinutes,
@@ -1055,10 +1036,6 @@ func (q *Queries) UpsertWorkspaceSettings(ctx context.Context, arg UpsertWorkspa
 		&i.WorkingHours,
 		&i.OffHoursMessage,
 		&i.AutoAssignEnabled,
-		&i.MemoryMode,
-		&i.MemoryExtractDelaySeconds,
-		&i.MemoryVectorRecall,
-		&i.MemoryInstructions,
 		&i.PiiMaskingEnabled,
 		&i.SensitiveWords,
 		&i.ApprovalTimeoutMinutes,

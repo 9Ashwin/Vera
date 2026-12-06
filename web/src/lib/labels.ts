@@ -18,7 +18,7 @@ const TOOL_LABELS: Record<string, LocalizedPair> = {
   escalate_to_human: { zh: '转接人工专员', en: 'Human Handoff' },
   search_knowledge: { zh: '规则知识检索', en: 'Policy Search' },
   read_document: { zh: '政策文档查阅', en: 'Policy Document' },
-  search_visitor_memory: { zh: '历史偏好检索', en: 'Customer Context' },
+  load_memory: { zh: '对话记忆检索', en: 'Conversation Memory' },
   load_skill: { zh: '服务指引读取', en: 'Service Guide' },
   list_skills: { zh: '服务能力检索', en: 'Service Guides' },
   load_skill_resource: { zh: '指引细节查阅', en: 'Guide Reference' },

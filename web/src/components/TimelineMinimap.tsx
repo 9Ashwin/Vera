@@ -21,15 +21,11 @@ export function buildTimelineTurns(messages: ChatMessage[]): TimelineTurnSummary
   const turns: TimelineTurnSummary[] = []
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]
-    const meta = (m.metadata ?? {}) as Record<string, unknown>
-    if (meta.visibility === 'internal') continue
     if (m.role !== 'visitor') continue
 
     let replyText = ''
     for (let j = i + 1; j < messages.length; j++) {
       const next = messages[j]
-      const nextMeta = (next.metadata ?? {}) as Record<string, unknown>
-      if (nextMeta.visibility === 'internal') continue
       if (next.role === 'visitor') break
       if (next.role === 'assistant' || next.role === 'operator') {
         replyText = stripMarkdownLite(next.content)

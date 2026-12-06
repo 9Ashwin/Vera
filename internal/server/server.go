@@ -236,7 +236,6 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/evals/rsi/revisions", deps.EvalStudio.ListRSIRevisions)
 
 				if deps.WorkspaceSuite != nil {
-					r.Get("/conversations/{id}/memories", deps.WorkspaceSuite.ListConversationMemories)
 					r.Get("/settings", deps.WorkspaceSuite.GetSettings)
 					r.Get("/channels", deps.WorkspaceSuite.ListChannels)
 					r.Get("/automations", deps.WorkspaceSuite.ListAutomations)
@@ -294,17 +293,9 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/replay", deps.EvalStudio.ReplayConversation)
 					r.Post("/evals/calibrate", deps.EvalStudio.RunCalibration)
 					r.Post("/evals/redteam", deps.EvalStudio.RunRedTeam)
-					r.Post("/evals/memory-ablation", deps.EvalStudio.RunMemoryAblation)
 					r.Post("/evals/rsi/cycles", deps.EvalStudio.RunRSICycle)
 					r.Post("/evals/rsi/revisions/{id}/rollback", deps.EvalStudio.RollbackRSIRevision)
 					if deps.WorkspaceSuite != nil {
-						r.Post("/conversations/{id}/memories", deps.WorkspaceSuite.AddConversationMemory)
-						r.Patch("/conversations/{id}/memory-state", deps.WorkspaceSuite.UpdateVisitorMemoryState)
-						r.Delete("/conversations/{id}/memories", deps.WorkspaceSuite.ClearConversationMemories)
-						r.Patch("/memories/{memoryId}", deps.WorkspaceSuite.UpdateVisitorMemory)
-						r.Post("/memories/{memoryId}/approve", deps.WorkspaceSuite.ApproveVisitorMemory)
-						r.Post("/memories/{memoryId}/reject", deps.WorkspaceSuite.RejectVisitorMemory)
-						r.Delete("/memories/{memoryId}", deps.WorkspaceSuite.DeleteVisitorMemory)
 						r.Post("/automations/{id}/run", deps.WorkspaceSuite.RunAutomationNow)
 					}
 					if deps.OpsPro != nil {

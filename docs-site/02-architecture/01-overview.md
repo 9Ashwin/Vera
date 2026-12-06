@@ -29,9 +29,9 @@ Vera 2.0 将 ADK 协议适配、持久化存储与客服业务编排划分为清
 | `model.go` | `NewProviderModel`、`ResilientRouter`、`ExtractHTTPStatusCode` 与 `StreamHygieneModel`：原生适配 `openai_completions`、`openai_responses`、`anthropic`、`gemini`，显式关闭底层 SDK 重试（`0`），由路由器执行 `primary` / `fast` / `fallback` 30s 熔断故障转移，并在 `model.LLM` 装饰器层统一过滤 `<｜DSML｜>` 泄漏及熔断复读机流 |
 | `agent_factory.go` | 声明式构造主客服智能体（`BuildSupportAgent`）、坐席只读 Copilot（`NewCopilotAgent`）与 Eval Studio 语义裁判（`NewJudgeAgent`），统一注入白名单工具、`MergedSkillSource`（`skilltoolset`）、工作空间 HTTP API 工具（`toolsearch` 按需检索）、`ApprovalGate` 两级审批拦截与基于 `SkipSummarization` 的确定性转人工停流 |
 | `guardrail_plugin.go` | ADK 原生 `NewGuardrailPlugin`：前置 Prompt Injection 两级拦截、只读工具结果去重（自动跳过编码错误）、工具输出 4000 rune 截断与密钥脱敏 |
-| `session_service.go` | PostgreSQL 原生 `PGSessionService`（实现 ADK `session.Service`，迁移 `000015`）以及主对话路径使用的 `NewProjectedTurnSession`（按显式会话边界从 PG `messages` 投影历史与隔离内部备注） |
+| `session_service.go` / `fenced_session.go` | PostgreSQL 原生 `PGSessionService`（实现 ADK `session.Service`，迁移 `000015`）与 `FencedTurnSessionService`（每轮在事务 `GuardTx` 中原子提交 `messages` + `adk_events` + `adk_sessions.state`） |
 | `artifact_service.go` | PostgreSQL 原生 `PGArtifactService`（实现 ADK `artifact.Service`），管理多模态附件与结构化工具产物版本 |
-| `memory_service.go` | PostgreSQL 原生 `PGMemoryService`（实现 ADK `memory.Service`），专供 ADK REST/A2A/`vera adk` CLI 使用；主客服跨会话记忆由 `internal/memory` 独立治理 |
+| `memory_service.go` | PostgreSQL 原生 `PGMemoryService`（实现 ADK `memory.Service`），统一服务主客服 `load_memory`（`loadmemorytool`）与 ADK REST / A2A / `vera adk` CLI 跨会话长期记忆 |
 | `skill_source.go` | `MergedSkillSource`：融合二进制内嵌默认 SOP 与数据库热编辑 `workspace_skills`，在所有主对话、ADK REST、A2A 与 CLI 入口通过 ADK `skilltoolset` 一致供给 |
 
 ### 2. 对话编排与业务辅助层（`internal/assistant/`）
@@ -39,9 +39,9 @@ Vera 2.0 将 ADK 协议适配、持久化存储与客服业务编排划分为清
 | 文件 | 职责边界 |
 | --- | --- |
 | `engine.go` | `Engine.RunStream`（`iter.Seq2`）编排会话锁、持久化围栏校验、统一注入 `ApprovalGate` / `SkillSource` / `WorkspaceAPIToolsProvider`、确定性降级链与配对完整的 AG-UI SSE 输出 |
-| `loop.go` | 装配每轮 `BuildSupportAgent`、`NewProjectedTurnSession` 与 ADK Runner 执行循环，完成流式事件翻译、工具调用轨迹与思考链记录，以及 `RICH_CARD` 结构化卡片封装 |
+| `loop.go` | 装配每轮 `BuildSupportAgent`、`FencedTurnSessionService`、`compaction.NewLLMSummarizer` 与 ADK Runner 执行循环，完成流式事件翻译、工具调用轨迹与思考链记录，以及 `RICH_CARD` 结构化卡片封装 |
 | `tools.go` | 通过轻量适配器 `ToADKTool` 将客服白名单工具直接接入 ADK `tool.Tool` 与 `AfterToolCallback`/`BeforeToolCallback` 单一执行管线（订单/物流/退款/退货/转人工/结构化卡片） |
-| `history.go` | 消费方窄接口 `ConversationStore`，加载 PostgreSQL 历史（过滤内部备注与 `context_cleared` 边界前消息）并做 `[]rune` 安全滑动窗口裁剪 |
+| `agui.go` / `session_commit.go` | 基于官方 AG-UI Go SDK（`pkg/core/events` + `pkg/encoding/sse`）编解码 SSE 流，并通过 `runtimefence` `GuardTx` 将轮次结果与 ADK 会话事件原子落库 |
 | `formatting.go` | 提示注入规则检测、当前日期上下文、工具摘要压缩与 SSE 帧序列化 |
 | `copilot.go` / `judge.go` | 坐席 Copilot 推荐回复与 Eval Studio 语义裁判入口，复用 ADK 原生智能体与结构化 JSON 输出 |
 
@@ -66,9 +66,9 @@ Vera 2.0 将 ADK 协议适配、持久化存储与客服业务编排划分为清
    - `internal/arch` AST 测试在每次 CI 运行时阻止任何面向客端的支持包引入 `os/exec`（仅保留 `internal/knowledge/parser.go` 固定 `pdftotext` 回退例外）或 `syscall`。
 4. **所有业务 SQL 由 `sqlc` 生成且迁移不可变**：通过 `scripts/check-sqlc-guard.sh` 与 `internal/arch` 双重拦截未授权手写 SQL；已发布迁移 `000001_`..`000015_` 严禁原地修改。
 5. **多租户工作空间隔离**：所有核心表（含 ADK 会话/产物/记忆与渠道出站队列）均以 `workspace_id` 强隔离，支持同账号多店铺切换及公网一键隔离体验空间（Sandbox）。
-6. **显式会话状态边界（零双写分裂）**：
-   - 主客服对话链路（`/chat` SSE、全渠道入站、Eval Studio）以 PostgreSQL `messages` 表与 `internal/runtimefence` 作为唯一事实源，每轮通过 `adkruntime.NewProjectedTurnSession` 将过滤后的公开上下文投影进临时内存 ADK Session，保证连发抢占、人工接管回复、内部备注隔离与 `context_cleared` 重置屏障严格一致。
-   - 协议原生面（`/api/v1/adk/*` REST、`/api/v1/a2a/invoke` 与 `vera adk` CLI）直接使用持久化 `PGSessionService`（`adk_sessions` / `adk_events`），两条路径各司其职、互不做双写同步。
+6. **统一持久化会话边界与非破坏性重置**：
+   - 主客服对话链路（`/chat` SSE、全渠道入站、Eval Studio）与协议原生面（`/api/v1/adk/*` REST、`/api/v1/a2a/invoke` 与 `vera adk` CLI）统一使用持久化 `PGSessionService`（`adk_sessions` / `adk_events`）与 `PGMemoryService`（`adk_memories`）；
+   - 主客服对话额外以 `FencedTurnSessionService` 缓冲本轮 ADK 事件并在 `internal/runtimefence` `GuardTx` 中与 `messages` 原子提交，配合 `conversations.active_adk_session_id` 轮换实现无损重置上下文（保留历史时间线归档，隔离新 ADK 会话上下文）。
 
 ## ADK-Go 版本升级回归清单
 

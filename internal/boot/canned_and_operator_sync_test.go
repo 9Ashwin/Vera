@@ -11,7 +11,7 @@ import (
 	"github.com/9Ashwin/vera/internal/boot"
 )
 
-func TestCannedResponsesGovernedMemoryAndInternalNoteIsolation(t *testing.T) {
+func TestCannedResponsesAndOperatorReplyADKSync(t *testing.T) {
 	var mu sync.Mutex
 	var capturedBodies []string
 	mockLLM := &http.Client{
@@ -24,7 +24,7 @@ func TestCannedResponsesGovernedMemoryAndInternalNoteIsolation(t *testing.T) {
 				"id": "chatcmpl-iso",
 				"choices": []map[string]any{{
 					"index": 0,
-					"delta": map[string]any{"role": "assistant", "content": "您好，已收到您的消息并为您核实处理。"},
+					"delta": map[string]any{"role": "assistant", "content": "您好，已结合人工坐席处理进度为您核实。"},
 				}},
 			}) + "\n\ndata: " + mustJSON(map[string]any{
 				"id": "chatcmpl-iso",
@@ -83,10 +83,10 @@ func TestCannedResponsesGovernedMemoryAndInternalNoteIsolation(t *testing.T) {
 		_ = doJSON(t, app.Handler, http.MethodDelete, "/api/v1/desk/canned-responses/"+saved.ID, nil, authHdr)
 	})
 
-	// 2. Verify Governed Memory keyed conflict resolution + Internal Note isolation from LLM prompt.
+	// 2. Verify legacy governed memory endpoint is removed and public operator replies sync into ADK session.
 	visRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/token", map[string]any{
-		"external_id":  "buyer-iso-test",
-		"display_name": "隔离测试买家",
+		"external_id":  "buyer-opsync-test",
+		"display_name": "坐席同步测试买家",
 	}, nil)
 	var visTok struct {
 		Token string `json:"token"`
@@ -94,43 +94,28 @@ func TestCannedResponsesGovernedMemoryAndInternalNoteIsolation(t *testing.T) {
 	_ = json.Unmarshal(visRec.Body.Bytes(), &visTok)
 	visHdr := map[string]string{"Authorization": "Bearer " + visTok.Token}
 
-	convRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/conversations", map[string]any{"title": "Isolation Test"}, visHdr)
+	convRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/conversations", map[string]any{"title": "Operator ADK Sync"}, visHdr)
 	var conv struct {
 		ID string `json:"id"`
 	}
 	_ = json.Unmarshal(convRec.Body.Bytes(), &conv)
 
-	// Add governed keyed memory twice with same key "email" -> must overwrite in-place to 1 entry.
-	m1 := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+conv.ID+"/memories", map[string]any{
-		"category": "invoice", "content": "邮箱：first@test.com", "memory_key": "email", "tier": "stable",
-	}, authHdr)
-	if m1.Code != http.StatusCreated {
-		t.Fatalf("add memory 1 failed: %d %s", m1.Code, m1.Body.String())
-	}
-	m2 := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+conv.ID+"/memories", map[string]any{
-		"category": "invoice", "content": "邮箱：second@test.com", "memory_key": "email", "tier": "stable",
-	}, authHdr)
-	if m2.Code != http.StatusCreated {
-		t.Fatalf("add memory 2 failed: %d %s", m2.Code, m2.Body.String())
-	}
-	memListRec := doJSON(t, app.Handler, http.MethodGet, "/api/v1/desk/conversations/"+conv.ID+"/memories", nil, authHdr)
-	if !strings.Contains(memListRec.Body.String(), "second@test.com") || strings.Contains(memListRec.Body.String(), "first@test.com") {
-		t.Fatalf("expected keyed overwrite in PG visitor_memories, got: %s", memListRec.Body.String())
+	if removed := doJSON(t, app.Handler, http.MethodGet, "/api/v1/desk/conversations/"+conv.ID+"/memories", nil, authHdr); removed.Code != http.StatusNotFound {
+		t.Fatalf("expected legacy /memories endpoint removed (404), got %d", removed.Code)
 	}
 
-	// Claim conversation, leave a private internal note, then return to AI and send visitor message.
+	// Claim conversation, post a public operator reply, then return to AI and send visitor message.
 	_ = doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+conv.ID+"/claim", nil, authHdr)
-	noteRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+conv.ID+"/reply", map[string]any{
-		"content":    "SECRET_STAFF_NOTE_DO_NOT_LEAK_TO_MODEL",
-		"visibility": "internal",
+	replyRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+conv.ID+"/reply", map[string]any{
+		"content": "OPERATOR_SYNC_EXPEDITED_SF999",
 	}, authHdr)
-	if noteRec.Code != http.StatusCreated && noteRec.Code != http.StatusOK {
-		t.Fatalf("internal note reply failed: %d %s", noteRec.Code, noteRec.Body.String())
+	if replyRec.Code != http.StatusCreated && replyRec.Code != http.StatusOK {
+		t.Fatalf("operator reply failed: %d %s", replyRec.Code, replyRec.Body.String())
 	}
 	_ = doJSON(t, app.Handler, http.MethodPost, "/api/v1/desk/conversations/"+conv.ID+"/return-to-ai", nil, authHdr)
 
 	msgRec := doJSON(t, app.Handler, http.MethodPost, "/api/v1/visitor/conversations/"+conv.ID+"/messages", map[string]any{
-		"content": "请问七天无理由退货政策是什么？",
+		"content": "顺丰单号刚坐席说的是多少？",
 	}, visHdr)
 	if msgRec.Code != http.StatusOK {
 		t.Fatalf("visitor message failed: %d %s", msgRec.Code, msgRec.Body.String())
@@ -141,12 +126,8 @@ func TestCannedResponsesGovernedMemoryAndInternalNoteIsolation(t *testing.T) {
 	if len(capturedBodies) == 0 {
 		t.Fatalf("expected mock LLM to be called")
 	}
-	for _, body := range capturedBodies {
-		if strings.Contains(body, "SECRET_STAFF_NOTE_DO_NOT_LEAK_TO_MODEL") {
-			t.Fatalf("private operator internal note leaked into LLM request payload!")
-		}
-		if !strings.Contains(body, "second@test.com") {
-			t.Fatalf("expected governed visitor memory injected into LLM prompt")
-		}
+	lastBody := capturedBodies[len(capturedBodies)-1]
+	if !strings.Contains(lastBody, "OPERATOR_SYNC_EXPEDITED_SF999") || !strings.Contains(lastBody, "[人工坐席回复]") {
+		t.Fatalf("expected public operator reply synced into ADK session prompt, got: %s", lastBody)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -210,11 +211,11 @@ func (s *Service) replayOverMessages(
 			if streamErr != nil {
 				return ReplayResponse{}, apperror.Internal("execute replay turn", streamErr)
 			}
-			switch evt.Type {
-			case "TEXT_MESSAGE_CONTENT":
-				replyBuf.WriteString(evt.Delta)
-			case "CUSTOM":
-				if evt.Name == "HANDOFF_CREATED" {
+			switch e := evt.(type) {
+			case *aguievents.TextMessageContentEvent:
+				replyBuf.WriteString(e.Delta)
+			case *aguievents.CustomEvent:
+				if e.Name == "HANDOFF_CREATED" {
 					turnStatus = "handed_off"
 				}
 			}

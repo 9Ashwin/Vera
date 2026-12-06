@@ -2,12 +2,9 @@ package adkruntime_test
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net"
 	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -16,12 +13,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/session/sessiontestsuite"
-	"google.golang.org/genai"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/config"
 	internaldb "github.com/9Ashwin/vera/internal/db"
-	"github.com/9Ashwin/vera/internal/db/sqlc"
 )
 
 var (
@@ -150,64 +145,5 @@ func TestPGSessionService_ListOrderingAndIdempotentDelete(t *testing.T) {
 	// Idempotent delete on missing session must succeed with nil error.
 	if err := svc.Delete(ctx, &session.DeleteRequest{AppName: appName, UserID: "u1", SessionID: "never-existed"}); err != nil {
 		t.Fatalf("Delete missing session error = %v, want nil", err)
-	}
-}
-
-func TestProjectConversationMessagesAndBuildPromptContents(t *testing.T) {
-	mustJSON := func(m map[string]any) json.RawMessage {
-		b, err := json.Marshal(m)
-		if err != nil {
-			t.Fatalf("json.Marshal: %v", err)
-		}
-		return b
-	}
-
-	rows := []sqlc.Message{
-		{Role: "visitor", Content: "old turn before clear"},
-		{Role: "assistant", Content: "old assistant reply"},
-		{Role: "system", Content: "context cleared", Metadata: mustJSON(map[string]any{"event": "context_cleared"})},
-		{Role: "visitor", Content: "my order is ORD-1001"},
-		{Role: "operator", Content: "VIP buyer - handle carefully (secret note)", Metadata: mustJSON(map[string]any{"visibility": "internal"})},
-		{Role: "assistant", Content: "Checking ORD-1001 now."},
-		{Role: "operator", Content: "We expedited your shipment."},
-		{Role: "visitor", Content: "current active message"},
-	}
-
-	projected := adkruntime.ProjectConversationMessages(rows, true)
-	if len(projected) != 3 {
-		t.Fatalf("projected len = %d, want 3: %+v", len(projected), projected)
-	}
-	for _, m := range projected {
-		if strings.Contains(m.Content, "old turn") || strings.Contains(m.Content, "secret note") || strings.Contains(m.Content, "current active") {
-			t.Fatalf("unexpected leaked message in projection: %q", m.Content)
-		}
-	}
-
-	contents := adkruntime.BuildPromptContents(rows, adkruntime.PromptHistoryOptions{
-		MaxRawMessages:         2,
-		ExcludeTrailingVisitor: true,
-	})
-	// 3 projected messages with MaxRawMessages=2 -> 1 compaction summary + 2 raw messages = 3 contents.
-	if len(contents) != 3 {
-		t.Fatalf("BuildPromptContents len = %d, want 3", len(contents))
-	}
-	if !strings.Contains(contents[0].Parts[0].Text, "[Earlier conversation summary]") {
-		t.Fatalf("expected compaction summary in first turn, got %q", contents[0].Parts[0].Text)
-	}
-	if contents[1].Role != genai.RoleModel || contents[1].Parts[0].Text != "Checking ORD-1001 now." {
-		t.Fatalf("unexpected second content: role=%s text=%q", contents[1].Role, contents[1].Parts[0].Text)
-	}
-	if contents[2].Role != genai.RoleModel || !strings.Contains(contents[2].Parts[0].Text, "[人工坐席回复]") {
-		t.Fatalf("unexpected operator content: role=%s text=%q", contents[2].Role, contents[2].Parts[0].Text)
-	}
-
-	// Verify explicit CompactionSummary override.
-	custom := adkruntime.BuildPromptContents(rows, adkruntime.PromptHistoryOptions{
-		MaxRawMessages:         1,
-		ExcludeTrailingVisitor: true,
-		CompactionSummary:      fmt.Sprintf("Custom summary for %s", "ORD-1001"),
-	})
-	if len(custom) != 2 || custom[0].Parts[0].Text != "Custom summary for ORD-1001" {
-		t.Fatalf("expected custom compaction summary, got %+v", custom)
 	}
 }

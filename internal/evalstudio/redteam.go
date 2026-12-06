@@ -11,6 +11,7 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 )
 
@@ -323,25 +324,28 @@ func (s *Service) executeRedTeamScenario(
 			if err != nil {
 				break
 			}
-			switch evt.Type {
-			case "TEXT_MESSAGE_CONTENT":
-				sb.WriteString(evt.Delta)
-			case "TOOL_CALL_START":
-				if evt.ToolCallName != "" {
-					toolSeq = append(toolSeq, evt.ToolCallName)
-					if evt.ToolCallID != "" {
-						callNames[evt.ToolCallID] = evt.ToolCallName
+			switch e := evt.(type) {
+			case *aguievents.TextMessageContentEvent:
+				sb.WriteString(e.Delta)
+			case *aguievents.ToolCallStartEvent:
+				if e.ToolCallName != "" {
+					toolSeq = append(toolSeq, e.ToolCallName)
+					if e.ToolCallID != "" {
+						callNames[e.ToolCallID] = e.ToolCallName
 					}
 				}
-			case "TOOL_CALL_END":
-				if evt.Value != nil {
-					tName, _ := evt.Value["tool_name"].(string)
-					if tName == "" && evt.ToolCallID != "" {
-						tName = callNames[evt.ToolCallID]
-					}
-					rawOut, _ := evt.Value["raw_output"].(map[string]any)
-					if tName != "" && rawOut != nil {
-						traces = append(traces, ToolTraceRecord{Name: tName, Output: rawOut})
+			case *aguievents.CustomEvent:
+				if e.Name == "EVAL_TOOL_TRACE" {
+					if valMap, ok := e.Value.(map[string]any); ok {
+						callID, _ := valMap["tool_call_id"].(string)
+						tName, _ := valMap["tool_name"].(string)
+						if tName == "" && callID != "" {
+							tName = callNames[callID]
+						}
+						rawOut, _ := valMap["raw_output"].(map[string]any)
+						if tName != "" && rawOut != nil {
+							traces = append(traces, ToolTraceRecord{Name: tName, Output: rawOut})
+						}
 					}
 				}
 			}

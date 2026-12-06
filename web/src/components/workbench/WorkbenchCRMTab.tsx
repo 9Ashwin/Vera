@@ -8,10 +8,9 @@ import {
   type RichOrderCard,
 } from '@/lib/commerceTypes'
 import { revealConversationCRMPII } from '@/lib/crmApi'
-import type { VisitorInsightsBundle, VisitorMemory } from '@/lib/types'
+import type { VisitorInsightsBundle } from '@/lib/types'
 import { cn, formatTime } from '@vera/ui'
 import { OrderCard } from '@/components/OrderCard'
-import { WorkbenchMemorySection } from '@/components/workbench/WorkbenchMemorySection'
 import { ticketStatusLabel } from '@/components/workbench/workbenchLabels'
 
 interface WorkbenchCRMTabProps {
@@ -19,11 +18,6 @@ interface WorkbenchCRMTabProps {
   activeId: string
   crm: RichCRMProfileResponse | null
   insights: VisitorInsightsBundle | null
-  memories: VisitorMemory[]
-  pendingMemories: VisitorMemory[]
-  visitorMemoryEnabled: boolean
-  onToggleVisitorMemoryEnabled: (checked: boolean) => Promise<void>
-  onRefreshDetail: (convId: string) => Promise<void>
 }
 
 export function WorkbenchCRMTab({
@@ -31,11 +25,6 @@ export function WorkbenchCRMTab({
   activeId,
   crm,
   insights,
-  memories,
-  pendingMemories,
-  visitorMemoryEnabled,
-  onToggleVisitorMemoryEnabled,
-  onRefreshDetail,
 }: WorkbenchCRMTabProps) {
   const { locale, t } = useI18n()
   const [showAllTickets, setShowAllTickets] = useState(false)
@@ -315,17 +304,6 @@ export function WorkbenchCRMTab({
           </div>
         </div>
       )}
-
-      {/* Cross-session Visitor Long-Term Memory */}
-      <WorkbenchMemorySection
-        token={token}
-        activeId={activeId}
-        memories={memories}
-        pendingMemories={pendingMemories}
-        visitorMemoryEnabled={visitorMemoryEnabled}
-        onToggleVisitorMemoryEnabled={onToggleVisitorMemoryEnabled}
-        onRefreshDetail={onRefreshDetail}
-      />
 
       {/* Customer Orders + Audited Address Reveal + Channel Breakdown */}
       <div className="py-4">

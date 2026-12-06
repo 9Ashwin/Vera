@@ -10,6 +10,7 @@ import (
 	"github.com/9Ashwin/vera/internal/conversation"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/handoff"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -134,7 +135,10 @@ func TestOrchestrator_StatusHumanHandling(t *testing.T) {
 	if engine.calls != 0 {
 		t.Fatalf("expected Engine not to be invoked under human_handling, got %d calls", engine.calls)
 	}
-	if len(events) != 2 || events[0].Name != "ROUTED_TO_OPERATOR" || events[1].Type != "RUN_FINISHED" {
+	if len(events) != 2 {
+		t.Fatalf("expected 2 events, got %+v", events)
+	}
+	if ce, ok := events[0].(*aguievents.CustomEvent); !ok || ce.Name != "ROUTED_TO_OPERATOR" || events[1].Type() != aguievents.EventTypeRunFinished {
 		t.Fatalf("expected ROUTED_TO_OPERATOR then RUN_FINISHED, got %+v", events)
 	}
 }
@@ -181,20 +185,28 @@ func TestOrchestrator_ExplicitHumanHandoff(t *testing.T) {
 	if engine.calls != 0 {
 		t.Fatalf("expected Engine not to be invoked on explicit human request, got %d calls", engine.calls)
 	}
-	if len(events) != 2 || events[0].Name != "HANDOFF_CREATED" || events[1].Type != "RUN_FINISHED" {
+	if len(events) != 2 {
+		t.Fatalf("expected 2 events, got %+v", events)
+	}
+	if ce, ok := events[0].(*aguievents.CustomEvent); !ok || ce.Name != "HANDOFF_CREATED" || events[1].Type() != aguievents.EventTypeRunFinished {
 		t.Fatalf("expected HANDOFF_CREATED then RUN_FINISHED, got %+v", events)
 	}
 }
 
 func TestOrchestrator_StreamingTurn(t *testing.T) {
 	wsID, convID, visitorID := uuid.New(), uuid.New(), uuid.New()
-	convSvc := &fakeConvStore{}
+	convSvc := &fakeConvStore{
+		conv: sqlc.Conversation{
+			Status:             string(conversation.StatusAIHandling),
+			ActiveAdkSessionID: "rotated-session-1",
+		},
+	}
 	engine := &fakeStreamEngine{
 		events: []assistant.AGUIEvent{
-			{Type: "RUN_STARTED", ThreadID: convID.String()},
-			{Type: "TEXT_MESSAGE_CONTENT", ThreadID: convID.String(), Delta: "您好，"},
-			{Type: "TEXT_MESSAGE_CONTENT", ThreadID: convID.String(), Delta: "已为您查询订单。"},
-			{Type: "RUN_FINISHED", ThreadID: convID.String()},
+			assistant.NewRunStartedEvent(convID.String(), "run-1"),
+			assistant.NewTextMessageContentEvent("msg-1", "您好，"),
+			assistant.NewTextMessageContentEvent("msg-1", "已为您查询订单。"),
+			assistant.NewRunFinishedEvent(convID.String(), "run-1", nil),
 		},
 	}
 	orch := New(Dependencies{
@@ -226,6 +238,9 @@ func TestOrchestrator_StreamingTurn(t *testing.T) {
 	}
 	if engine.lastInput.UserMessage != "帮我查下订单\n[图片解析]" {
 		t.Fatalf("expected PromptText forwarded to Engine, got %q", engine.lastInput.UserMessage)
+	}
+	if engine.lastInput.ActiveADKSessionID != "rotated-session-1" {
+		t.Fatalf("expected ActiveADKSessionID loaded and forwarded to Engine, got %q", engine.lastInput.ActiveADKSessionID)
 	}
 	if engine.lastInput.Instructions != "<host_context>{\"vip\":true}</host_context>" {
 		t.Fatalf("expected ExtraInstructions forwarded to Engine, got %q", engine.lastInput.Instructions)

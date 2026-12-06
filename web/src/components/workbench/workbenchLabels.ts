@@ -1,5 +1,3 @@
-import type { VisitorMemory } from '@/lib/types'
-
 export function conversationStatusMeta(
   status: string,
   assignedOperatorId?: string | null,
@@ -51,20 +49,5 @@ export function channelBadgeLabel(kind?: string, locale: 'zh' | 'en' = 'zh'): st
       return locale === 'en' ? 'Webhook' : '外部渠道'
     default:
       return locale === 'en' ? 'Web' : '网页'
-  }
-}
-
-export function memoryCategoryLabel(cat: VisitorMemory['category'], locale: 'zh' | 'en' = 'zh'): string {
-  switch (cat) {
-    case 'profile':
-      return locale === 'en' ? 'Profile' : '档案'
-    case 'preference':
-      return locale === 'en' ? 'Preference' : '偏好'
-    case 'invoice':
-      return locale === 'en' ? 'Invoice' : '开票'
-    case 'risk':
-      return locale === 'en' ? 'Watch' : '关注'
-    default:
-      return locale === 'en' ? 'Fact' : '事实'
   }
 }

@@ -197,6 +197,35 @@ func (q *Queries) DeleteADKSession(ctx context.Context, arg DeleteADKSessionPara
 	return result.RowsAffected(), nil
 }
 
+const ensureADKSession = `-- name: EnsureADKSession :exec
+INSERT INTO adk_sessions (app_name, user_id, session_id, conversation_id, state, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (app_name, user_id, session_id) DO NOTHING
+`
+
+type EnsureADKSessionParams struct {
+	AppName        string             `json:"app_name"`
+	UserID         string             `json:"user_id"`
+	SessionID      string             `json:"session_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	State          json.RawMessage    `json:"state"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) EnsureADKSession(ctx context.Context, arg EnsureADKSessionParams) error {
+	_, err := q.db.Exec(ctx, ensureADKSession,
+		arg.AppName,
+		arg.UserID,
+		arg.SessionID,
+		arg.ConversationID,
+		arg.State,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
 const getADKAppState = `-- name: GetADKAppState :one
 
 SELECT app_name, state, updated_at

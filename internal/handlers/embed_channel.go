@@ -20,6 +20,7 @@ import (
 	"github.com/9Ashwin/vera/internal/handoff"
 	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/9Ashwin/vera/internal/turn"
+	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
@@ -452,21 +453,8 @@ func (h *EmbedChannelHandler) ListMessages(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-func (h *EmbedChannelHandler) listVisibleMessages(ctx context.Context, wsID, convID uuid.UUID) ([]any, error) {
-	allMsgs, err := h.convSvc.ListMessages(ctx, wsID, convID)
-	if err != nil {
-		return nil, err
-	}
-	visible := make([]any, 0, len(allMsgs))
-	for _, m := range allMsgs {
-		var meta map[string]any
-		_ = json.Unmarshal(m.Metadata, &meta)
-		if meta["visibility"] == "internal" {
-			continue
-		}
-		visible = append(visible, m)
-	}
-	return visible, nil
+func (h *EmbedChannelHandler) listVisibleMessages(ctx context.Context, wsID, convID uuid.UUID) ([]sqlc.Message, error) {
+	return h.convSvc.ListMessages(ctx, wsID, convID)
 }
 
 // SendMessage appends a visitor message verified by X-Embed-Session, streams AG-UI SSE events,
@@ -535,6 +523,7 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 	res, err := h.turnOrch.Execute(r.Context(), turn.Request{
 		WorkspaceID:            wsID,
 		ConversationID:         convID,
+		ActiveADKSessionID:     conv.ActiveAdkSessionID,
 		VisitorID:              visitorID,
 		BuyerExternalID:        visitor.ExternalID,
 		ConversationStatus:     conv.Status,
@@ -568,33 +557,28 @@ func (h *EmbedChannelHandler) SendMessage(w http.ResponseWriter, r *http.Request
 			w.WriteHeader(http.StatusOK)
 		},
 	}, func(evt assistant.AGUIEvent, offset int64) {
-		if frame, mErr := evt.MarshalSSE(); mErr == nil {
-			if offset > 0 {
-				_, _ = fmt.Fprintf(w, "id: %d\n", offset)
-			}
-			_, _ = w.Write(frame)
-			if flusher != nil {
-				flusher.Flush()
-			}
+		if wErr := assistant.WriteAGUISSE(r.Context(), w, evt, offset); wErr == nil && flusher != nil {
+			flusher.Flush()
 		}
-		if evt.Type == "CUSTOM" {
-			if evt.Name == "HANDOFF_CREATED" && !handoffSent {
+		if ce, ok := evt.(*aguievents.CustomEvent); ok {
+			valMap, _ := ce.Value.(map[string]any)
+			if ce.Name == "HANDOFF_CREATED" && !handoffSent {
 				handoffSent = true
 				h.svc.Webhooks().DispatchAsync(ch.WebhookUrl, ch.WebhookSecret, embedchannel.WebhookEvent{
 					Type:           "handoff_created",
 					ChannelID:      chID.String(),
 					ConversationID: convID.String(),
-					Reason:         fmt.Sprint(evt.Value["reason"]),
+					Reason:         fmt.Sprint(valMap["reason"]),
 					Query:          req.Content,
 				})
 			}
-			if evt.Name == "APPROVAL_REQUIRED" && !approvalSent {
+			if ce.Name == "APPROVAL_REQUIRED" && !approvalSent {
 				approvalSent = true
 				h.svc.Webhooks().DispatchAsync(ch.WebhookUrl, ch.WebhookSecret, embedchannel.WebhookEvent{
 					Type:           "approval_requested",
 					ChannelID:      chID.String(),
 					ConversationID: convID.String(),
-					Payload:        evt.Value,
+					Payload:        valMap,
 				})
 			}
 		}

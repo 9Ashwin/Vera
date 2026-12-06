@@ -2,14 +2,14 @@
 INSERT INTO agent_profiles (
     workspace_id, slug, name, description, skill_group_slug, system_prompt,
     allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-    max_turns_before_handoff, is_default, enabled, memory_enabled
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+    max_turns_before_handoff, is_default, enabled
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
 ON CONFLICT (workspace_id, slug) DO NOTHING;
 
 -- name: ListAgentProfiles :many
 SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
        allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-       max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled
+       max_turns_before_handoff, is_default, enabled, created_at, updated_at
 FROM agent_profiles
 WHERE workspace_id = $1
 ORDER BY is_default DESC, slug ASC;
@@ -17,14 +17,14 @@ ORDER BY is_default DESC, slug ASC;
 -- name: GetAgentProfileByID :one
 SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
        allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-       max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled
+       max_turns_before_handoff, is_default, enabled, created_at, updated_at
 FROM agent_profiles
 WHERE id = $1 AND workspace_id = $2;
 
 -- name: ResolveAgentProfileBySkillGroup :one
 SELECT id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
        allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-       max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled
+       max_turns_before_handoff, is_default, enabled, created_at, updated_at
 FROM agent_profiles
 WHERE workspace_id = $1 AND enabled = TRUE
   AND (skill_group_slug = $2 OR is_default = TRUE)
@@ -35,8 +35,8 @@ LIMIT 1;
 INSERT INTO agent_profiles (
     workspace_id, slug, name, description, skill_group_slug, system_prompt,
     allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-    max_turns_before_handoff, is_default, enabled, updated_at, memory_enabled
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now(),$14)
+    max_turns_before_handoff, is_default, enabled, updated_at
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now())
 ON CONFLICT (workspace_id, slug) DO UPDATE SET
     name = EXCLUDED.name,
     description = EXCLUDED.description,
@@ -49,11 +49,10 @@ ON CONFLICT (workspace_id, slug) DO UPDATE SET
     max_turns_before_handoff = EXCLUDED.max_turns_before_handoff,
     is_default = EXCLUDED.is_default,
     enabled = EXCLUDED.enabled,
-    updated_at = now(),
-    memory_enabled = EXCLUDED.memory_enabled
+    updated_at = now()
 RETURNING id, workspace_id, slug, name, description, skill_group_slug, system_prompt,
           allowed_tools, kb_categories, skill_slugs, handoff_triggers,
-          max_turns_before_handoff, is_default, enabled, created_at, updated_at, memory_enabled;
+          max_turns_before_handoff, is_default, enabled, created_at, updated_at;
 
 -- name: DeleteAgentProfile :execrows
 DELETE FROM agent_profiles
