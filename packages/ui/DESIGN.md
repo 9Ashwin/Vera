@@ -50,10 +50,13 @@ packages/ui/
         ├── Avatar.tsx           # UserAvatar, PRESET_AVATARS
         ├── Badge.tsx            # Badge, StatusDot, Kbd
         ├── Button.tsx           # Button, IconButton, ButtonGroup, CopyButton
+        ├── Card.tsx             # Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter, ActionCard
         ├── CommandPalette.tsx   # CommandPalette (⌘K)
         ├── DataTable.tsx        # Table, TableHead, TableBody, TableRow, TableHeaderCell, TableCell
-        ├── Dialog.tsx           # ModalDialog, FormDialogShell
+        ├── Dialog.tsx           # ModalDialog (portal + scroll lock + responsive sheet), FormDialogShell, ConfirmDialog, ImageLightbox
         ├── EmptyState.tsx       # EmptyState, PanePlaceholder
+        ├── Feedback.tsx         # Spinner, Skeleton, Progress, CalloutBanner, CodePanel
+        ├── Field.tsx            # Field, FieldLabel, FieldDescription, FieldError
         ├── Input.tsx            # Input, SearchInput, Textarea, NativeSelect, TagsInput
         ├── Layout.tsx           # PageHeader, SectionBlock, SettingsGroup, SettingsRow, Separator
         ├── Popover.tsx          # PopoverPanel
@@ -61,3 +64,9 @@ packages/ui/
         ├── Tabs.tsx             # UnderlineTabs, SegmentedControl
         └── Toast.tsx            # FloatingToast
 ```
+
+## Composition Rules
+
+- **No hand-rolled modal backdrops**: Always use `ModalDialog`, `FormDialogShell`, `ConfirmDialog`, or `ImageLightbox` from `@vera/ui` instead of writing `fixed inset-0` overlay divs. They handle portal mounting, body scroll lock, Escape dismissal, and backdrop clicks consistently.
+- **No raw form controls in Desk dialogs & settings**: Pair `Field` / `FieldLabel` / `FieldError` with `@vera/ui`'s `Input`, `Textarea`, `NativeSelect`, `Switch`, and `Button` so focus rings, radii, and dark-mode borders stay uniform.
+- **Reuse semantic surfaces**: Prefer `Card` / `ActionCard` / `SettingsGroup` / `CalloutBanner` / `CodePanel` over ad-hoc bordered `div` wrappers.

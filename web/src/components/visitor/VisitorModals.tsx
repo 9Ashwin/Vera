@@ -4,6 +4,7 @@ import { useI18n } from '@/i18n'
 import { localizeOrderTabLabel, type ServiceHoursHint } from '@/lib/commerceTypes'
 import type { OrderCard } from '@/lib/types'
 import { OrderCard as OrderCardView } from '@/components/OrderCard'
+import { ImageLightbox } from '@vera/ui'
 import { cn } from '@/components/ui'
 
 interface VisitorModalsProps {
@@ -369,19 +370,12 @@ export function VisitorModals({
         </div>
       )}
 
-      {/* Image Lightbox */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={onCloseLightbox}
-        >
-          <img
-            src={lightboxUrl}
-            alt={t('visitor.previewImageAlt')}
-            className="max-h-full max-w-full rounded-xl object-contain"
-          />
-        </div>
-      )}
+      <ImageLightbox
+        src={lightboxUrl}
+        alt={t('visitor.previewImageAlt')}
+        closeLabel={t('common.close')}
+        onClose={onCloseLightbox}
+      />
     </>
   )
 }

@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **`@vera/ui` Core Primitives & Dialog Portal Upgrades (`packages/ui`)**: Upgraded `ModalDialog` with `createPortal` mounting, automatic body scroll lock, and `placement="responsive"` (mobile sheet to desktop dialog); added `ConfirmDialog`, `ImageLightbox`, `Card` (`CardHeader`/`CardTitle`/`CardDescription`/`CardContent`/`CardFooter`), `ActionCard`, `Spinner`, `Skeleton`, `Progress`, `CalloutBanner`, `CodePanel`, and `Field` (`FieldLabel`/`FieldDescription`/`FieldError`) alongside composition rules in `packages/ui/DESIGN.md`.
+
+### Changed
+- **Modal & Lightbox Consolidation (`web`)**: Migrated hand-rolled modals in `DeskTicketsPage.tsx` and `EvalModals.tsx` onto `FormDialogShell` + `@vera/ui` form controls, unified image preview overlays in `DeskWorkbenchPage.tsx` and `VisitorModals.tsx` onto `ImageLightbox`, and mapped `react-dom` types in `web/tsconfig.json`.
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

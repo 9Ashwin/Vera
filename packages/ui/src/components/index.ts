@@ -9,6 +9,16 @@ export {
   type ButtonSize,
   type ButtonVariant,
 } from './Button'
+export {
+  ActionCard,
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+  type ActionCardProps,
+} from './Card'
 export { CommandPalette, type CommandPaletteItem } from './CommandPalette'
 export {
   Table,
@@ -18,8 +28,29 @@ export {
   TableHeaderCell,
   TableRow,
 } from './DataTable'
-export { FormDialogShell, ModalDialog } from './Dialog'
+export {
+  ConfirmDialog,
+  FormDialogShell,
+  ImageLightbox,
+  ModalDialog,
+  type ConfirmDialogProps,
+  type FormDialogShellProps,
+  type ImageLightboxProps,
+  type ModalDialogProps,
+  type ModalPlacement,
+} from './Dialog'
 export { EmptyState, PanePlaceholder } from './EmptyState'
+export {
+  CalloutBanner,
+  CodePanel,
+  Progress,
+  Skeleton,
+  Spinner,
+  type CalloutBannerProps,
+  type CalloutTone,
+  type CodePanelProps,
+} from './Feedback'
+export { Field, FieldDescription, FieldError, FieldLabel } from './Field'
 export { Input, NativeSelect, SearchInput, TagsInput, Textarea } from './Input'
 export { PageHeader, SectionBlock, Separator, SettingsGroup, SettingsRow } from './Layout'
 export { PopoverPanel } from './Popover'

@@ -23,7 +23,7 @@ import type {
   UploadedAttachment,
   VisitorInsightsBundle,
 } from '@/lib/types'
-import { FloatingToast, ModalDialog, cn } from '@vera/ui'
+import { FloatingToast, ImageLightbox, ModalDialog, cn } from '@vera/ui'
 import { type CitationMeta } from '@/components/ConversationTimeline'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { buildTimelineTurns } from '@/components/TimelineMinimap'
@@ -490,18 +490,12 @@ export function DeskWorkbenchPage() {
 
       <FloatingToast message={ticketNotice} onClose={() => setTicketNotice(null)} />
 
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-xs"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <img
-            src={lightboxUrl}
-            alt="图片凭证大图"
-            className="max-h-full max-w-full rounded-2xl object-contain shadow-2xl"
-          />
-        </div>
-      )}
+      <ImageLightbox
+        src={lightboxUrl}
+        alt={t('visitor.previewImageAlt')}
+        closeLabel={t('common.close')}
+        onClose={() => setLightboxUrl(null)}
+      />
 
       <ModalDialog
         open={Boolean(activeCitation)}

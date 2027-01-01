@@ -10,8 +10,15 @@ import {
   Plus,
   Send,
   UserCheck,
-  X,
 } from 'lucide-react'
+import {
+  Field,
+  FieldLabel,
+  FormDialogShell,
+  Input,
+  NativeSelect,
+  Textarea,
+} from '@vera/ui'
 import { deskApi } from '@/lib/api'
 import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
@@ -579,108 +586,70 @@ export function DeskTicketsPage() {
         </section>
       </div>
 
-      {/* Create Ticket Modal */}
-      {createOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[var(--foreground)]">{t('tickets.createModalTitle')}</h3>
+      <FormDialogShell
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onSubmit={(e) => {
+          e.preventDefault()
+          void handleCreate()
+        }}
+        title={t('tickets.createModalTitle')}
+        submitLabel={t('tickets.createSubmit')}
+        cancelLabel={t('common.cancel')}
+        closeLabel={t('common.close')}
+        submitting={busy}
+        submitDisabled={!newTitle.trim()}
+      >
+        <Field>
+          <FieldLabel>{t('tickets.quickTemplates')}</FieldLabel>
+          <div className="flex flex-wrap gap-1.5">
+            {ticketTemplates.map((tpl) => (
               <button
+                key={tpl.name}
                 type="button"
-                onClick={() => setCreateOpen(false)}
-                className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
+                onClick={() => {
+                  setNewTitle(tpl.title)
+                  setNewCategory(tpl.category)
+                  setNewPriority(tpl.priority)
+                  setNewDesc(tpl.desc)
+                }}
+                className="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)]/85 transition hover:border-zinc-400 hover:bg-[var(--accent)]"
               >
-                <X className="h-4 w-4" />
+                {tpl.name}
               </button>
-            </div>
-            <div className="mt-4 space-y-3 text-xs">
-              <div>
-                <label className="mb-1.5 block font-medium text-[var(--muted-foreground)]">{t('tickets.quickTemplates')}</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {ticketTemplates.map((tpl) => (
-                    <button
-                      key={tpl.name}
-                      type="button"
-                      onClick={() => {
-                        setNewTitle(tpl.title)
-                        setNewCategory(tpl.category)
-                        setNewPriority(tpl.priority)
-                        setNewDesc(tpl.desc)
-                      }}
-                      className="rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)]/85 transition hover:border-zinc-400 hover:bg-[var(--accent)]"
-                    >
-                      {tpl.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-[var(--muted-foreground)]">{t('tickets.fieldTitle')}</label>
-                <input
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block font-medium text-[var(--muted-foreground)]">{t('tickets.fieldCategory')}</label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"
-                  >
-                    <option value="refund">{t('tickets.catRefund')}</option>
-                    <option value="shipping">{t('tickets.catShipping')}</option>
-                    <option value="invoice">{t('tickets.catInvoice')}</option>
-                    <option value="complaint">{t('tickets.catComplaint')}</option>
-                    <option value="general">{t('tickets.catGeneral')}</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-medium text-[var(--muted-foreground)]">{t('tickets.fieldPriority')}</label>
-                  <select
-                    value={newPriority}
-                    onChange={(e) => setNewPriority(e.target.value)}
-                    className="w-full rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"
-                  >
-                    <option value="low">{t('tickets.priorityLow')}</option>
-                    <option value="normal">{t('tickets.priorityNormal')}</option>
-                    <option value="urgent">{t('tickets.priorityUrgent')}</option>
-                    <option value="critical">{t('tickets.priorityCritical')}</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="mb-1 block font-medium text-[var(--muted-foreground)]">{t('tickets.fieldDesc')}</label>
-                <textarea
-                  rows={3}
-                  value={newDesc}
-                  onChange={(e) => setNewDesc(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]/20"
-                />
-              </div>
-            </div>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setCreateOpen(false)}
-                className="cursor-pointer rounded-lg border border-[var(--border)] px-3.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)]"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                disabled={busy || !newTitle.trim()}
-                onClick={() => void handleCreate()}
-                className="cursor-pointer rounded-lg bg-[var(--primary)] px-4 py-1.5 text-xs font-medium text-[var(--primary-foreground)] transition-[filter] hover:brightness-105 disabled:opacity-40"
-              >
-                {t('tickets.createSubmit')}
-              </button>
-            </div>
+            ))}
           </div>
+        </Field>
+        <Field>
+          <FieldLabel>{t('tickets.fieldTitle')}</FieldLabel>
+          <Input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field>
+            <FieldLabel>{t('tickets.fieldCategory')}</FieldLabel>
+            <NativeSelect value={newCategory} onChange={(e) => setNewCategory(e.target.value)}>
+              <option value="refund">{t('tickets.catRefund')}</option>
+              <option value="shipping">{t('tickets.catShipping')}</option>
+              <option value="invoice">{t('tickets.catInvoice')}</option>
+              <option value="complaint">{t('tickets.catComplaint')}</option>
+              <option value="general">{t('tickets.catGeneral')}</option>
+            </NativeSelect>
+          </Field>
+          <Field>
+            <FieldLabel>{t('tickets.fieldPriority')}</FieldLabel>
+            <NativeSelect value={newPriority} onChange={(e) => setNewPriority(e.target.value)}>
+              <option value="low">{t('tickets.priorityLow')}</option>
+              <option value="normal">{t('tickets.priorityNormal')}</option>
+              <option value="urgent">{t('tickets.priorityUrgent')}</option>
+              <option value="critical">{t('tickets.priorityCritical')}</option>
+            </NativeSelect>
+          </Field>
         </div>
-      )}
+        <Field>
+          <FieldLabel>{t('tickets.fieldDesc')}</FieldLabel>
+          <Textarea rows={3} value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
+        </Field>
+      </FormDialogShell>
     </div>
   )
 }
