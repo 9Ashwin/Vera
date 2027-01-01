@@ -3,6 +3,7 @@ package assistant
 import (
 	"context"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
@@ -98,7 +99,7 @@ func FilterSensitiveWords(text string, rules []SensitiveWordRule) (filtered, act
 	var matched []string
 	var maskWords []string
 
-	for _, rule := range rules {
+	for i, rule := range rules {
 		w := strings.TrimSpace(rule.Word)
 		if w == "" {
 			continue
@@ -107,18 +108,19 @@ func FilterSensitiveWords(text string, rules []SensitiveWordRule) (filtered, act
 		if act == "" {
 			act = SensitiveActionBlock
 		}
+		id := "workspace_rule_" + strconv.Itoa(i+1)
 		switch act {
 		case SensitiveActionBlock, SensitiveActionMask, SensitiveActionReview:
 		default:
 			// Fail closed when rule disposition is malformed.
-			return safeOutboundBlockedZH, SensitiveActionBlock, []string{w}, true
+			return safeOutboundBlockedZH, SensitiveActionBlock, []string{id}, true
 		}
 
 		lw := strings.ToLower(w)
 		if !strings.Contains(lowerText, lw) {
 			continue
 		}
-		matched = append(matched, w)
+		matched = append(matched, id)
 		switch act {
 		case SensitiveActionBlock:
 			strongest = SensitiveActionBlock
@@ -230,11 +232,22 @@ func splitGuardClauses(s string) []string {
 	})
 }
 
-// ApplyOutboundGuardChain executes Vera's strict outbound safety order:
+func protectedReply(ruleID string, en bool) OutboundGuardResult {
+	text := safeOutboundBlockedZH
+	if en {
+		text = safeOutboundBlockedEN
+	}
+	return OutboundGuardResult{Text: text, Blocked: true, SensitiveAction: SensitiveActionBlock, SensitiveHits: []string{ruleID}}
+}
+
+// ApplyOutboundGuardChain checks for protected content first, then executes Vera's strict outbound safety order:
 // 1) Premature completed-refund claim check (+ retraction notice if violated)
 // 2) Customer PII masking BEFORE sensitive-word detection/logging so audit snippets never leak raw PII
 // 3) Sensitive word filter (fail-closed on block/error).
 func ApplyOutboundGuardChain(text string, policy TurnGuardPolicy, verifiedRefundCompleted, en bool) OutboundGuardResult {
+	if id := adkruntime.OutputRuleID(text); id != "" {
+		return protectedReply(id, en)
+	}
 	res := OutboundGuardResult{Text: text}
 
 	if DetectPrematureRefundClaim(res.Text, verifiedRefundCompleted) {

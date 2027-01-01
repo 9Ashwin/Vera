@@ -9,9 +9,6 @@ import (
 	"github.com/9Ashwin/vera/internal/adkruntime"
 )
 
-// Only requested after a shortlist call. Tool payloads are untrusted data.
-const recommendationFormat = `For this recommendation, reply with JSON only: {"picks":[{"sku":"exact catalog sku","reason":"benefit","tradeoff":"limitation"}]}. Select at most two distinct items. Keep prices and SKU codes out of reason and tradeoff. If none qualify return {"picks":[]}.`
-
 type catalogCandidate struct {
 	SKU       string  `json:"sku"`
 	Name      string  `json:"item_name"`

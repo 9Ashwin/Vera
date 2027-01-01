@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"github.com/google/uuid"
@@ -107,6 +108,11 @@ func (e *Engine) tryDeterministicFallback(
 		return false
 	}
 	fbText := strings.TrimSpace(fb.ResponseText)
+	if id := adkruntime.OutputRuleID(fbText + "\n" + strings.Join(fb.MenuOptions, "\n")); id != "" {
+		fbText = protectedReply(id, adkruntime.IsLikelyEnglish(input.UserMessage)).Text
+		fb.MenuOptions = nil
+		e.recordGuardAudit(spanCtx, input, "guardrail.outbound_sensitive_block", map[string]any{"source": "fallback", "rule_id": id})
+	}
 	if fbText != "" {
 		emitTextMessage(yield, msgID, fbText)
 	}

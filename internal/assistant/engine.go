@@ -129,17 +129,14 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		if len(policy.SensitiveWords) > 0 {
 			inText, inAction, inHits, _ := FilterSensitiveWords(evalInput.UserMessage, policy.SensitiveWords)
 			if len(inHits) > 0 || inAction == SensitiveActionBlock {
-				maskedSnippet := MaskCustomerPII(evalInput.UserMessage)
 				switch inAction {
 				case SensitiveActionBlock:
 					e.recordGuardAudit(spanCtx, input, "guardrail.inbound_sensitive_blocked", map[string]any{
-						"hits":    inHits,
-						"snippet": maskedSnippet,
+						"hits": inHits,
 					})
 					_ = yield(NewCustomEvent("CONTENT_BLOCKED", map[string]any{
 						"direction": "inbound",
 						"action":    SensitiveActionBlock,
-						"hits":      inHits,
 					}), nil)
 					safeReply := selectSafeInboundBlockedReply(evalInput.UserMessage)
 					emitTextMessage(yield, msgID, safeReply)
@@ -157,8 +154,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 					})
 				case SensitiveActionReview:
 					e.recordGuardAudit(spanCtx, input, "guardrail.inbound_sensitive_review", map[string]any{
-						"hits":    inHits,
-						"snippet": maskedSnippet,
+						"hits": inHits,
 					})
 				}
 			}
@@ -168,6 +164,9 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			IsCacheEligibleQuery(evalInput.UserMessage) && !adkruntime.IsPromptInjectionAttempt(evalInput.UserMessage) {
 			if hit, ok := e.semanticCache.Lookup(spanCtx, input.WorkspaceID, input.AgentProfileSlug, policy.KBGeneration, evalInput.UserMessage); ok && strings.TrimSpace(hit.ResponseText) != "" {
 				guardedHit := ApplyOutboundGuardChain(hit.ResponseText, policy, false, en)
+				if guardedHit.Blocked {
+					e.recordGuardAudit(spanCtx, input, "guardrail.outbound_sensitive_block", map[string]any{"source": "cache", "hits": guardedHit.SensitiveHits})
+				}
 				if !guardedHit.Blocked && !guardedHit.PrematureRefundClaim && strings.TrimSpace(guardedHit.Text) != "" {
 					if len(hit.Citations) > 0 {
 						_ = yield(NewCustomEvent("CITATIONS", map[string]any{"citations": hit.Citations}), nil)
@@ -317,6 +316,12 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			modelName = usedModel
 		}
 
+		if res.promptSHA256 != "" {
+			rootSpan.SetAttributes(attribute.String("vera.prompt.sha256", res.promptSHA256))
+		}
+		if res.recommendationSHA256 != "" {
+			rootSpan.SetAttributes(attribute.String("vera.recommendation.sha256", res.recommendationSHA256))
+		}
 		text := res.text
 		reasoningText := res.reasoningText
 		toolSteps := res.toolSteps
@@ -367,10 +372,8 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 		}
 
 		if res.sensitiveAction != "" {
-			maskedSnippet := MaskCustomerPII(text)
 			e.recordGuardAudit(spanCtx, input, "guardrail.outbound_sensitive_"+res.sensitiveAction, map[string]any{
-				"hits":    res.sensitiveHits,
-				"snippet": maskedSnippet,
+				"hits": res.sensitiveHits,
 			})
 		}
 
@@ -451,6 +454,12 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 				"model_name": modelName,
 				"latency_ms": outcome.LatencyMs,
 				"ttft_ms":    outcome.TTFTMs,
+			}
+			if res.promptSHA256 != "" {
+				meta["prompt_sha256"] = res.promptSHA256
+			}
+			if res.recommendationSHA256 != "" {
+				meta["recommendation_sha256"] = res.recommendationSHA256
 			}
 			if res.injectionBlocked {
 				meta["model_slot"] = "guardrail"

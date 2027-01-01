@@ -37,21 +37,23 @@ type toolCallMeta struct {
 }
 
 type execResult struct {
-	text             string
-	reasoningText    string
-	toolSteps        []map[string]any
-	promptTokens     int
-	completionTokens int
-	toolCalls        int
-	exhaustedIters   bool
-	prematureRefund  bool
-	blocked          bool
-	injectionBlocked bool
-	sensitiveAction  string
-	sensitiveHits    []string
-	fencedSess       *adkruntime.FencedTurnSessionService
-	adkUserID        string
-	adkSessionID     string
+	promptSHA256         string
+	recommendationSHA256 string
+	text                 string
+	reasoningText        string
+	toolSteps            []map[string]any
+	promptTokens         int
+	completionTokens     int
+	toolCalls            int
+	exhaustedIters       bool
+	prematureRefund      bool
+	blocked              bool
+	injectionBlocked     bool
+	sensitiveAction      string
+	sensitiveHits        []string
+	fencedSess           *adkruntime.FencedTurnSessionService
+	adkUserID            string
+	adkSessionID         string
 }
 
 func (e *Engine) executeWithModel(
@@ -67,10 +69,8 @@ func (e *Engine) executeWithModel(
 		return execResult{}, errors.New("assistant: model is nil")
 	}
 
-	instructions := defaultSystemInstructions
-	if strings.TrimSpace(input.Instructions) != "" {
-		instructions = defaultSystemInstructions + "\n\n[Workspace / Experiment Instructions]\n" + strings.TrimSpace(input.Instructions)
-	}
+	instructions := supportInstructions(input.Instructions)
+	digest := promptDigest(instructions)
 	instructions += "\n" + formatCurrentDateContext(time.Now())
 
 	prep, prepErr := e.prepareExecutionInputs(ctx, input)
@@ -203,18 +203,14 @@ func (e *Engine) executeWithModel(
 		Redact:                 redact.Redact,
 		EnableToolSpotlighting: true,
 		MaxNumericParamCaps:    caps,
-		OnInjectionBlocked: func(cbCtx agent.InvocationContext, text string, stage int) {
+		OnInjectionBlocked: func(cbCtx agent.InvocationContext, id string, stage int) {
 			injectionBlocked = true
-			e.recordGuardAudit(cbCtx, input, "guardrail.prompt_injection_blocked", map[string]any{
-				"stage":   stage,
-				"snippet": MaskCustomerPII(text),
-			})
+			e.recordGuardAudit(cbCtx, input, "guardrail.prompt_injection_blocked", map[string]any{"stage": stage, "rule_id": id})
 		},
-		OnIndirectInjectionDetected: func(cbCtx agent.Context, toolName, snippet string) {
-			maskedSnippet := MaskCustomerPII(snippet)
+		OnIndirectInjectionDetected: func(cbCtx agent.Context, toolName, id string) {
 			e.recordGuardAudit(cbCtx, input, "guardrail.indirect_injection_detected", map[string]any{
 				"tool_name": toolName,
-				"snippet":   maskedSnippet,
+				"rule_id":   id,
 			})
 		},
 	})
@@ -282,34 +278,40 @@ func (e *Engine) executeWithModel(
 	streamGuard := newStreamingOutboundGuard(policy, adkruntime.IsLikelyEnglish(input.UserMessage))
 	reasoningMsgID := msgID + ":reasoning"
 	var (
-		sb                      strings.Builder
-		rsb                     strings.Builder
-		toolSteps               []map[string]any
-		promptTokens            int
-		completionTokens        int
-		toolCalls               int
-		startedText             bool
-		startedReasoning        bool
-		streamedTextInStep      bool
-		aborted                 bool
-		terminated              bool
-		exhaustedIters          bool
-		prematureRefund         bool
-		verifiedRefundCompleted bool
-		selectionCall           string
-		selectionStep           map[string]any
-		activeCalls             = make(map[string]*toolCallMeta)
+		sb                        strings.Builder
+		rsb                       strings.Builder
+		toolSteps                 []map[string]any
+		promptTokens              int
+		completionTokens          int
+		toolCalls                 int
+		startedText               bool
+		startedReasoning          bool
+		streamedTextInStep        bool
+		aborted                   bool
+		terminated                bool
+		exhaustedIters            bool
+		prematureRefund           bool
+		verifiedRefundCompleted   bool
+		textFilter, thoughtFilter adkruntime.OutputStream
+		blockedRule               string
+		selectionCall             string
+		selectionStep             map[string]any
+		activeCalls               = make(map[string]*toolCallMeta)
 	)
 
 	closeReasoning := func() {
 		if !startedReasoning {
 			return
 		}
+		if tail := thoughtFilter.Flush(); tail != "" && blockedRule == "" {
+			_ = yield(NewReasoningMessageContentEvent(reasoningMsgID, tail), nil)
+		}
 		startedReasoning = false
 		_ = yield(NewReasoningMessageEndEvent(reasoningMsgID), nil)
 		_ = yield(NewReasoningEndEvent(reasoningMsgID), nil)
 	}
 
+	var sent strings.Builder
 	emitDelta := func(delta string) bool {
 		if delta == "" {
 			return true
@@ -328,12 +330,23 @@ func (e *Engine) executeWithModel(
 			cancelRun()
 			return false
 		}
+		sent.WriteString(delta)
 		return true
 	}
 
 	emitTextPart := func(p *genai.Part) bool {
 		if p == nil || p.Text == "" {
 			return true
+		}
+		filter := &textFilter
+		if p.Thought {
+			filter = &thoughtFilter
+		}
+		safe, id := filter.Push(p.Text)
+		if id != "" {
+			blockedRule = id
+			cancelRun()
+			return false
 		}
 		if p.Thought {
 			rsb.WriteString(p.Text)
@@ -345,7 +358,7 @@ func (e *Engine) executeWithModel(
 					return false
 				}
 			}
-			if !yield(NewReasoningMessageContentEvent(reasoningMsgID, p.Text), nil) {
+			if safe != "" && !yield(NewReasoningMessageContentEvent(reasoningMsgID, safe), nil) {
 				aborted = true
 				cancelRun()
 				return false
@@ -362,7 +375,7 @@ func (e *Engine) executeWithModel(
 		if bufferOutbound {
 			return true
 		}
-		return emitDelta(streamGuard.Write(p.Text))
+		return emitDelta(streamGuard.Write(safe))
 	}
 
 	var runErr error
@@ -377,7 +390,7 @@ func (e *Engine) executeWithModel(
 		},
 		runner.WithStateDelta(turnStateDelta),
 	) {
-		if aborted || prematureRefund {
+		if aborted || prematureRefund || blockedRule != "" {
 			continue
 		}
 		if drainCustom != nil && !drainCustom() {
@@ -424,7 +437,7 @@ func (e *Engine) executeWithModel(
 					break
 				}
 			}
-			if aborted || prematureRefund {
+			if aborted || prematureRefund || blockedRule != "" {
 				continue
 			}
 			continue
@@ -454,7 +467,7 @@ func (e *Engine) executeWithModel(
 					break
 				}
 			}
-			if aborted || prematureRefund {
+			if aborted || prematureRefund || blockedRule != "" {
 				continue
 			}
 		}
@@ -465,6 +478,7 @@ func (e *Engine) executeWithModel(
 		if hasFuncCalls {
 			closeReasoning()
 			streamGuard.Reset()
+			textFilter = adkruntime.OutputStream{}
 			if (bufferOutbound || !startedText) && sb.Len() > 0 {
 				sb.Reset()
 			}
@@ -553,6 +567,7 @@ func (e *Engine) executeWithModel(
 	closeReasoning()
 
 	res := execResult{
+		promptSHA256:     digest,
 		text:             sb.String(),
 		reasoningText:    rsb.String(),
 		toolSteps:        compactToolSteps(toolSteps),
@@ -567,6 +582,21 @@ func (e *Engine) executeWithModel(
 		adkSessionID:     adkSessionID,
 	}
 
+	if blockedRule != "" {
+		guarded := protectedReply(blockedRule, adkruntime.IsLikelyEnglish(input.UserMessage))
+		res.blocked, res.sensitiveAction, res.sensitiveHits = true, guarded.SensitiveAction, guarded.SensitiveHits
+		res.text, res.reasoningText = guarded.Text, ""
+		_ = yield(NewCustomEvent("CONTENT_BLOCKED", map[string]any{"action": guarded.SensitiveAction}), nil)
+		if sent.Len() > 0 {
+			_ = emitDelta("\n\n")
+		}
+		_ = emitDelta(res.text)
+		res.text = sent.String()
+		if startedText {
+			_ = yield(NewTextMessageEndEvent(msgID), nil)
+		}
+		return res, nil
+	}
 	if aborted {
 		if startedText {
 			_ = yield(NewTextMessageEndEvent(msgID), nil)
@@ -594,6 +624,7 @@ func (e *Engine) executeWithModel(
 	}
 
 	if selection != nil && !terminated && !injectionBlocked && !exhaustedIters {
+		res.recommendationSHA256 = promptDigest(recommendationFormat)
 		var status string
 		res.text, status = selection.render(res.text, adkruntime.IsLikelyEnglish(input.UserMessage))
 		if selectionStep != nil {
@@ -612,7 +643,6 @@ func (e *Engine) executeWithModel(
 		if res.blocked {
 			_ = yield(NewCustomEvent("CONTENT_BLOCKED", map[string]any{
 				"action": guarded.SensitiveAction,
-				"hits":   guarded.SensitiveHits,
 			}), nil)
 		}
 	}
@@ -624,12 +654,15 @@ func (e *Engine) executeWithModel(
 		return res, nil
 	}
 
-	if bufferOutbound && res.text != "" {
+	if (bufferOutbound || res.blocked) && res.text != "" {
 		if startedText || yield(NewTextMessageStartEvent(msgID), nil) {
 			_ = yield(NewTextMessageContentEvent(msgID, res.text), nil)
 			_ = yield(NewTextMessageEndEvent(msgID), nil)
 		}
 	} else {
+		if tail := textFilter.Flush(); tail != "" {
+			_ = emitDelta(streamGuard.Write(tail))
+		}
 		if tail := streamGuard.Flush(); tail != "" && !res.blocked {
 			_ = emitDelta(tail)
 		}

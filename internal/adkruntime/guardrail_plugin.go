@@ -42,8 +42,8 @@ type GuardrailConfig struct {
 	ReadOnlyTools               map[string]bool
 	EnableToolSpotlighting      bool
 	MaxNumericParamCaps         map[string]float64
-	OnInjectionBlocked          func(ctx agent.InvocationContext, text string, stage int)
-	OnIndirectInjectionDetected func(ctx agent.Context, toolName, snippet string)
+	OnInjectionBlocked          func(ctx agent.InvocationContext, ruleID string, stage int)
+	OnIndirectInjectionDetected func(ctx agent.Context, toolName, ruleID string)
 }
 
 type guardrailState struct {
@@ -118,9 +118,9 @@ func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Conte
 		return nil, nil
 	}
 
-	if IsPromptInjectionAttempt(text) {
+	if id := InputRuleID(text); id != "" {
 		if g.cfg.OnInjectionBlocked != nil {
-			g.cfg.OnInjectionBlocked(invCtx, text, 1)
+			g.cfg.OnInjectionBlocked(invCtx, id, 1)
 		}
 		return genai.NewContentFromText(SelectSafeDeflection(text), genai.RoleModel), nil
 	}
@@ -128,7 +128,7 @@ func (g *guardrailState) beforeRun(invCtx agent.InvocationContext) (*genai.Conte
 	if g.cfg.FastModel != nil && IsSuspiciousForSemanticCheck(text) {
 		if classifyPromptInjectionStage2(invCtx, g.cfg.FastModel, text, g.cfg.Stage2Timeout, g.cfg.Stage2FailClosed) {
 			if g.cfg.OnInjectionBlocked != nil {
-				g.cfg.OnInjectionBlocked(invCtx, text, 2)
+				g.cfg.OnInjectionBlocked(invCtx, "semantic_classifier", 2)
 			}
 			return genai.NewContentFromText(SelectSafeDeflection(text), genai.RoleModel), nil
 		}
@@ -204,8 +204,10 @@ func (g *guardrailState) beforeModel(ctx agent.Context, req *model.LLMRequest) (
 				continue
 			}
 			rawStr := string(rawBytes)
-			if g.cfg.OnIndirectInjectionDetected != nil && IsPromptInjectionAttempt(rawStr) {
-				g.cfg.OnIndirectInjectionDetected(ctx, fr.Name, TruncateToolOutput(rawStr, 240))
+			if g.cfg.OnIndirectInjectionDetected != nil {
+				if id := InputRuleID(rawStr); id != "" {
+					g.cfg.OnIndirectInjectionDetected(ctx, fr.Name, id)
+				}
 			}
 
 			if clonedContents == nil {

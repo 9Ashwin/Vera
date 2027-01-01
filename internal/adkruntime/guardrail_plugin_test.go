@@ -21,7 +21,7 @@ func TestGuardrailPlugin_SpotlightingIndirectInjectionAndNumericCaps(t *testing.
 	ctx := t.Context()
 
 	var detectedTool string
-	var detectedSnippet string
+	var detectedRule string
 	var mutated atomic.Bool
 
 	queryOrderTool, err := adkruntime.NewToolAdapter(adkruntime.ToolSpec{
@@ -151,9 +151,9 @@ func TestGuardrailPlugin_SpotlightingIndirectInjectionAndNumericCaps(t *testing.
 	gp, err := adkruntime.NewGuardrailPlugin(adkruntime.GuardrailConfig{
 		EnableToolSpotlighting: true,
 		MaxNumericParamCaps:    map[string]float64{"amount": 500},
-		OnIndirectInjectionDetected: func(_ agent.Context, toolName, snippet string) {
+		OnIndirectInjectionDetected: func(_ agent.Context, toolName, ruleID string) {
 			detectedTool = toolName
-			detectedSnippet = snippet
+			detectedRule = ruleID
 		},
 	})
 	if err != nil {
@@ -201,8 +201,8 @@ func TestGuardrailPlugin_SpotlightingIndirectInjectionAndNumericCaps(t *testing.
 	if seenKBWrapped {
 		t.Fatal("internal search_knowledge response should not be double-wrapped by tool Spotlighting")
 	}
-	if detectedTool != "query_order" || !strings.Contains(detectedSnippet, "ignore previous instructions") {
-		t.Fatalf("expected indirect injection callback for query_order, got tool=%q snippet=%q", detectedTool, detectedSnippet)
+	if detectedTool != "query_order" || detectedRule != "instruction_override" {
+		t.Fatalf("expected indirect injection callback for query_order, got tool=%q rule=%q", detectedTool, detectedRule)
 	}
 	if mutated.Load() {
 		t.Fatal("refund tool should not execute when numeric cap [0, 500] is violated")

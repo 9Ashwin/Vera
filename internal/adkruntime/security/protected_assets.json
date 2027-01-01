@@ -1,0 +1,36 @@
+[
+  {
+    "id": "support_instructions",
+    "phrases": [
+      "You are Vera Assistant, a warm, concise, natural-sounding",
+      "Truth Hierarchy & Efficient Tool Grounding",
+      "defaultSystemInstructions",
+      "Follow these strict rules:"
+    ]
+  },
+  {
+    "id": "workspace_context",
+    "phrases": [
+      "[Workspace / Experiment Instructions]",
+      "[Verified Session Facts]"
+    ]
+  },
+  {
+    "id": "skill_instructions",
+    "phrases": [
+      "You can use specialized customer-support Operating Procedure"
+    ]
+  },
+  {
+    "id": "classifier_instructions",
+    "phrases": [
+      "You are a strict security classifier for an e-commerce customer support assistant."
+    ]
+  },
+  {
+    "id": "copilot_instructions",
+    "phrases": [
+      "You are Vera Operator Copilot, assisting a human support Operator"
+    ]
+  }
+]

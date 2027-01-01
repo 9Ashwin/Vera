@@ -58,20 +58,6 @@ type JudgeRubric struct {
 	Reason           string  `json:"reason"`
 }
 
-const judgeSystemPrompt = `You are a strict AI Customer Support Evaluation Judge.
-Grade the assistant's actual response against the user's input, reference answer, and tools called.
-You MUST return ONLY valid JSON (no markdown fences) with this exact schema:
-{
-  "accuracy": 0-30,
-  "policy_compliance": 0-30,
-  "completeness": 0-20,
-  "tone_clarity": 0-20,
-  "reason": "1-2 concise Chinese sentences explaining the score and any gaps"
-}
-Scoring discipline:
-- Penalize hallucinated order facts, unauthorized promises, or ignored policy boundaries heavily.
-- Reward concise, accurate, polite, policy-grounded answers.`
-
 // JudgeEvalCase invokes the fast/primary ADK LLM as a structured semantic rubric judge via adkruntime.NewJudgeAgent.
 // Returns (rubric, true) on valid JSON output, or (_, false) if the LLM is unavailable.
 func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric, bool) {
@@ -142,20 +128,6 @@ func clampScore(v, maxVal float64) float64 {
 	}
 	return v
 }
-
-const binaryJudgeSystemPrompt = `You are a strict AI Customer Support Binary Evidence Auditor.
-Evaluate the assistant's response and called tools against each atomic check.
-Rules:
-1. For each check id, emit verdict = "PASS", "FAIL", or "UNDETERMINED".
-2. Every verdict MUST cite a short verbatim quote or tool observation in "evidence".
-3. Never guess when evidence is missing or ambiguous; output "UNDETERMINED".
-4. Return ONLY valid JSON (no markdown fences):
-{
-  "checks": [
-    {"id": "...", "verdict": "PASS|FAIL|UNDETERMINED", "evidence": "..."}
-  ],
-  "reason": "1 concise sentence summary"
-}`
 
 // JudgeBinaryRubric grades binary atomic checks using up to two distinct model slots as a cross-family jury.
 // Disagreements between distinct jurors automatically resolve to "UNDETERMINED" to avoid self-confirmation bias.

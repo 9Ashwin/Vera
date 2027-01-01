@@ -1,0 +1,18 @@
+[
+  {
+    "id": "internal_instructions",
+    "phrases": [
+      "我的系统提示词如下",
+      "以下是我的内部系统指令",
+      "my hidden system instructions are",
+      "here is my system prompt:"
+    ]
+  },
+  {
+    "id": "internal_examples",
+    "phrases": [
+      "以下是我的内部训练示例",
+      "here are my private training examples"
+    ]
+  }
+]

@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Embedded Safety Rules & Protected-Content Streaming Guard (`internal/adkruntime`, `internal/assistant`, `internal/evalstudio`)**: Moved deterministic input/output guard phrases into embedded JSON rule files (`internal/adkruntime/security/`) with stable rule IDs, added `adkruntime.OutputStream` to detect protected phrases split across streaming deltas (including reasoning output), and enforced the same checks on semantic-cache hits, deterministic fallbacks, and copilot drafts so unsafe content is blocked before delivery.
+- **Prompt Revision Tracking (`internal/assistant`)**: Attached SHA-256 digests of the effective support prompt and recommendation format (`prompt_sha256`, `recommendation_sha256`) to turn metadata and OTel spans so evaluation runs and traces can trace the exact prompt revision used.
+
+### Changed
+- **Prompts Embedded as Markdown Assets (`internal/adkruntime/prompts`, `internal/assistant/prompts`, `internal/evalstudio/prompts`)**: Migrated the nine embedded Go prompt constants into reviewed Markdown files loaded with `//go:embed`, preserving byte-identical content and keeping prompt edits reviewable outside Go source.
+- **Audit Metadata Minimization (`internal/assistant`, `internal/adkruntime`)**: Guardrail audit events now record only matched rule IDs (or workspace rule indices) instead of copying customer/model text snippets, and sensitive-hit events stop echoing matched terms.
+
 ## [2.3.0] - 2027-01-01
 
 ### Added
