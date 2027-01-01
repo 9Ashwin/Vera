@@ -117,7 +117,7 @@ func ValidateSkillResourcePath(rel string) (string, error) {
 		return "", fmt.Errorf("%w: %q", skill.ErrInvalidResourcePath, rel)
 	}
 	for seg := range strings.SplitSeq(rel, "/") {
-		if seg == ".." {
+		if seg == ".." || seg == "." || seg == "" {
 			return "", fmt.Errorf("%w: path traversal not allowed in %q", skill.ErrInvalidResourcePath, rel)
 		}
 	}
@@ -446,7 +446,7 @@ type FilteredSkillSource struct {
 var _ skill.Source = (*FilteredSkillSource)(nil)
 
 // NewFilteredSkillSource restricts base to allowedSlugs.
-// When base is nil or allowedSlugs contains no valid non-empty slugs, base is returned unchanged.
+// An empty list is unrestricted. A nonempty list with no valid names grants nothing.
 func NewFilteredSkillSource(base skill.Source, allowedSlugs []string) skill.Source {
 	if base == nil || len(allowedSlugs) == 0 {
 		return base
@@ -458,9 +458,6 @@ func NewFilteredSkillSource(base skill.Source, allowedSlugs []string) skill.Sour
 			continue
 		}
 		allowed[slug] = true
-	}
-	if len(allowed) == 0 {
-		return base
 	}
 	return &FilteredSkillSource{
 		base:    base,
@@ -586,19 +583,24 @@ func (s *MergedSkillSource) loadCatalog(ctx context.Context) (map[string]resolve
 			return nil, fmt.Errorf("adkruntime: list workspace skills: %w", err)
 		}
 		for _, rec := range records {
+			slug := strings.TrimSpace(rec.Slug)
 			if !rec.Enabled {
+				// A workspace can explicitly disable a built-in playbook.
+				delete(catalog, slug)
 				continue
 			}
-			slug := strings.TrimSpace(rec.Slug)
 			if err := ValidateSkillName(slug); err != nil {
 				continue
 			}
+			// Seeding copies the built-in body into the workspace. Keep its read-only
+			// references until the workspace replaces those instructions.
+			builtin := catalog[slug]
 			fm, body := parseDynamicSkillRecord(slug, rec)
 			fm.AllowedTools = filterSafeAllowedTools(fm.AllowedTools)
 			catalog[slug] = resolvedSkill{
 				frontmatter:  fm,
 				instructions: strings.TrimSpace(body),
-				fromEmbedded: false,
+				fromEmbedded: builtin.fromEmbedded && builtin.instructions == strings.TrimSpace(body),
 			}
 		}
 	}

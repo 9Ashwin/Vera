@@ -187,7 +187,7 @@ func (s *Service) EnsureDefaultAgentProfilesForLocale(ctx context.Context, works
 			SystemPrompt:          cat.PreSalesAdvisor.Prompt,
 			AllowedTools:          []string{"query_product_catalog", "list_buyer_orders", "search_knowledge", "read_document", "query_order", "load_memory", "escalate_to_human"},
 			KBCategories:          []string{},
-			SkillSlugs:            []string{},
+			SkillSlugs:            []string{"product-recommendation"},
 			HandoffTriggers:       preSalesTriggers,
 			MaxTurnsBeforeHandoff: 10,
 			IsDefault:             false,

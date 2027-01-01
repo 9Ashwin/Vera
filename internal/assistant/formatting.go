@@ -27,6 +27,12 @@ func extractToolTarget(rawArgs string) string {
 	if err := json.Unmarshal([]byte(rawArgs), &m); err != nil {
 		return ""
 	}
+	if name, ok := m["skill_name"].(string); ok {
+		if resource, ok := m["resource_path"].(string); ok {
+			return name + "/" + resource
+		}
+		return name
+	}
 	for _, k := range []string{"order_id", "tracking_no", "name", "query"} {
 		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(v)
@@ -64,6 +70,9 @@ func summarizeToolResult(toolName, target string, res any, toolErr error) (strin
 		return ""
 	}
 	switch toolName {
+	case "load_skill_resource":
+		// Keep resource paths on the internal trace only.
+		return "", false
 	case "query_product_catalog":
 		if total, ok := m["total"].(float64); ok && total > 0 {
 			return fmt.Sprintf("已核对 %d 款在售商品实时库存与价格", int(total)), false

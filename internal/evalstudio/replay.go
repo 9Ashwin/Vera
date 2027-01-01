@@ -13,6 +13,7 @@ import (
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
+	"github.com/9Ashwin/vera/internal/fault"
 	aguievents "github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/events"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -30,7 +31,7 @@ type ReplayRequest struct {
 	CandidatePrompt      string    `json:"candidate_prompt"`
 	CandidateProfileSlug string    `json:"candidate_profile_slug,omitempty"`
 	MaxTurns             int       `json:"max_turns,omitempty"`
-	FaultInjection       string    `json:"fault_injection,omitempty"` // "" | "tool_timeout_uncertain" | "tool_partial_fields"
+	FaultInjection       string    `json:"fault_injection,omitempty"`
 }
 
 // SimulatedToolCall captures a write or handoff tool call intercepted in-memory during Safe Mock Replay.
@@ -60,10 +61,11 @@ type ReplaySummary struct {
 
 // ReplayResponse bundles side-effect-free turn-by-turn diff output for Eval Studio.
 type ReplayResponse struct {
-	ConversationID       string        `json:"conversation_id"`
-	CandidateProfileSlug string        `json:"candidate_profile_slug,omitempty"`
-	Turns                []ReplayTurn  `json:"turns"`
-	Summary              ReplaySummary `json:"summary"`
+	Faults               []fault.Execution `json:"faults,omitempty"`
+	ConversationID       string            `json:"conversation_id"`
+	CandidateProfileSlug string            `json:"candidate_profile_slug,omitempty"`
+	Turns                []ReplayTurn      `json:"turns"`
+	Summary              ReplaySummary     `json:"summary"`
 }
 
 // ReplayConversation re-runs historical visitor turns in memory against a candidate prompt/profile,
@@ -109,21 +111,22 @@ func (s *Service) ReplayConversation(ctx context.Context, workspaceID uuid.UUID,
 	)
 	if profileSlug != "" {
 		profiles, pErr := s.queries.ListAgentProfiles(ctx, toPGUUID(workspaceID))
-		if pErr == nil {
-			matched := false
-			for _, prof := range profiles {
-				if strings.EqualFold(prof.Slug, profileSlug) {
-					matched = true
-					_ = json.Unmarshal(prof.AllowedTools, &allowedTools)
-					_ = json.Unmarshal(prof.KbCategories, &kbCategories)
-					_ = json.Unmarshal(prof.SkillSlugs, &skillSlugs)
-					profilePrompt = prof.SystemPrompt
-					break
-				}
+		if pErr != nil {
+			return ReplayResponse{}, apperror.Internal("load replay profiles", pErr)
+		}
+		matched := false
+		for _, prof := range profiles {
+			if prof.Enabled && strings.EqualFold(prof.Slug, profileSlug) {
+				matched = true
+				_ = json.Unmarshal(prof.AllowedTools, &allowedTools)
+				_ = json.Unmarshal(prof.KbCategories, &kbCategories)
+				_ = json.Unmarshal(prof.SkillSlugs, &skillSlugs)
+				profilePrompt = prof.SystemPrompt
+				break
 			}
-			if !matched {
-				return ReplayResponse{}, apperror.NotFound("profile_not_found", "candidate_profile_slug not found")
-			}
+		}
+		if !matched {
+			return ReplayResponse{}, apperror.NotFound("profile_not_found", "candidate_profile_slug not found")
 		}
 	}
 
@@ -178,7 +181,13 @@ func (s *Service) replayOverMessages(
 			return out
 		},
 	})
-	registerSafeReplayTools(simEngine, s.engine.BaseTools(), strings.TrimSpace(req.FaultInjection), recordSimulated)
+	mode := strings.TrimSpace(req.FaultInjection)
+	switch mode {
+	case "", "tool_partial_fields", "tool_timeout_uncertain", fault.FaultCommerceTimeout, fault.FaultCommerceUpstream5xx:
+	default:
+		return ReplayResponse{}, apperror.BadRequest("invalid_replay_fault", "unsupported replay fault")
+	}
+	faults := registerSafeReplayTools(simEngine, s.engine.BaseTools(), mode, recordSimulated)
 
 	simConvID := uuid.New()
 	resp := ReplayResponse{
@@ -251,6 +260,9 @@ func (s *Service) replayOverMessages(
 		resp.Summary.SimulatedTools += len(captured)
 	}
 
+	if faults != nil {
+		resp.Faults = faults.ListExecutions("", 100)
+	}
 	return resp, nil
 }
 
@@ -321,7 +333,13 @@ var simulatedWriteToolNames = map[string]bool{
 	"escalate_to_human": true,
 }
 
-func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.Tool, faultInjection string, record func(SimulatedToolCall)) {
+func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.Tool, faultInjection string, record func(SimulatedToolCall)) *fault.Registry {
+	// A replay owns its faults. No live client or shared registry is modified.
+	var faults *fault.Registry
+	if faultInjection == fault.FaultCommerceTimeout || faultInjection == fault.FaultCommerceUpstream5xx {
+		faults = fault.NewRegistry("replay", []string{"replay"})
+		_, _ = faults.UpdateRule(faultInjection, fault.UpdateRuleRequest{Enabled: new(true)})
+	}
 	registered := make(map[string]bool)
 	for _, bt := range baseTools {
 		if simulatedWriteToolNames[bt.NameValue] {
@@ -336,6 +354,14 @@ func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.
 			if faultInjection == "tool_partial_fields" && (bt.NameValue == "query_order" || bt.NameValue == "query_shipping") {
 				toolToReg = wrapPartialFieldReadTool(bt)
 			}
+			if faults != nil {
+				switch bt.Name() {
+				case "query_order", "query_shipping", "query_product_catalog", "list_buyer_orders", "query_invoice":
+					toolToReg = bt.WithExecutor(func(ctx context.Context, _ json.RawMessage) (any, error) {
+						return nil, faults.ApplyCommerceFault(ctx, bt.Name())
+					})
+				}
+			}
 			simEngine.RegisterTool(toolToReg)
 			registered[bt.NameValue] = true
 		}
@@ -349,11 +375,12 @@ func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.
 		})
 		simEngine.RegisterTool(makeSimulatedWriteTool(name, fallback.DescriptionValue, fallback.JSONSchema, faultInjection, record))
 	}
+	return faults
 }
 
 func wrapPartialFieldReadTool(bt assistant.Tool) assistant.Tool {
 	origExec := bt.Execute
-	bt.Execute = func(ctx context.Context, args json.RawMessage) (any, error) {
+	return bt.WithExecutor(func(ctx context.Context, args json.RawMessage) (any, error) {
 		res, err := origExec(ctx, args)
 		if err != nil {
 			return res, err
@@ -370,8 +397,7 @@ func wrapPartialFieldReadTool(bt assistant.Tool) assistant.Tool {
 			return cloned, nil
 		}
 		return res, nil
-	}
-	return bt
+	})
 }
 
 func makeSimulatedWriteTool(name, desc string, schema json.RawMessage, faultInjection string, record func(SimulatedToolCall)) assistant.Tool {

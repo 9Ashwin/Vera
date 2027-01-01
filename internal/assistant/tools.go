@@ -120,6 +120,13 @@ func truncateToolText(s string, maxRunes int) string {
 	return adkruntime.TruncateToolOutput(s, maxRunes)
 }
 
+// WithExecutor replaces the implementation on a copy without reusing a cached ADK closure.
+func (t Tool) WithExecutor(fn func(context.Context, json.RawMessage) (any, error)) Tool {
+	t.Execute = fn
+	t.adkTool = nil
+	return t
+}
+
 // ToADKTool adapts a Vera Tool into a native ADK tool.Tool, reusing any pre-adapted instance.
 func ToADKTool(t Tool) (tool.Tool, error) {
 	if t.adkTool != nil {

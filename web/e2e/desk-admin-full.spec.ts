@@ -29,6 +29,7 @@ test.describe('Operator Desk Full Admin Navigation (EN & ZH)', () => {
     await page.getByRole('button', { name: /SOP Playbooks/ }).click()
     await expect(page.getByText('Editable Workspace SOP Playbooks')).toBeVisible()
     await expect(page.getByText('return-refund').first()).toBeVisible()
+    await expect(page.getByText('product-recommendation').first()).toBeVisible()
     await expect(page.getByText('invoice').first()).toBeVisible()
 
     // 5. Eval Studio
@@ -80,6 +81,7 @@ test.describe('Operator Desk Full Admin Navigation (EN & ZH)', () => {
     await page.goto(`${DESK_URL}/desk/knowledge`, { waitUntil: 'networkidle' })
     await page.getByRole('button', { name: /服务流程/ }).click()
     await expect(page.getByText('return-refund').first()).toBeVisible()
+    await expect(page.getByText('product-recommendation').first()).toBeVisible()
 
     await page.goto(`${DESK_URL}/desk/evals`, { waitUntil: 'networkidle' })
     await expect(page.getByRole('heading', { name: '服务质量评测' })).toBeVisible()
@@ -87,3 +89,30 @@ test.describe('Operator Desk Full Admin Navigation (EN & ZH)', () => {
     collector.assertZeroErrors()
   })
 })
+
+for (const [workspace, locale, label, configure, save] of [
+  ['default', 'zh', '七鱼桥接（实验性）', '配置凭据', '保存渠道配置'],
+  ['global-flagship', 'en', 'Qiyu bridge (experimental)', 'Configure IM', 'Save Config'],
+] as const) {
+  test(`configures the experimental Qiyu bridge in ${locale}`, async ({ page, request }) => {
+    const collector = attachErrorCollector(page)
+    await authenticateDeskPage(page, request, workspace, locale)
+    await page.goto(`${DESK_URL}/desk/settings?tab=channels`, { waitUntil: 'networkidle' })
+    const form = page.locator('form').filter({ has: page.locator('option[value="qiyu"]') })
+    await form.locator('select').selectOption({ label })
+    const name = `Bridge ${locale} ${Date.now()}`
+    await form.locator('input').fill(name)
+    await form.locator('button[type="submit"]').click()
+    const row = page.locator('div.p-3\\.5').filter({ hasText: name })
+    await row.getByRole('button', { name: configure }).click()
+    const submit = row.getByRole('button', { name: save })
+    await expect(submit).toBeDisabled()
+    await row.getByLabel('Verification Token').fill('mock-token')
+    await submit.click()
+    await expect(submit).toBeHidden()
+    await page.reload({ waitUntil: 'networkidle' })
+    await row.getByRole('button', { name: configure }).click()
+    await expect(row.getByLabel('Verification Token')).toHaveValue('mock-token')
+    collector.assertZeroErrors()
+  })
+}

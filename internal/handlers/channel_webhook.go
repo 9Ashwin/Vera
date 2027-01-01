@@ -281,6 +281,7 @@ func (h *WorkspaceSuiteHandler) HandleChannelWebhook(w http.ResponseWriter, r *h
 		return
 	}
 
+	stream := ch.Kind == channel.TypeQiyu && strings.Contains(r.Header.Get("Accept"), "text/event-stream")
 	// Deduplicate redelivered external webhook events via channel_inbound_dedup.
 	if h.dedupStore != nil && strings.TrimSpace(inMsg.ExternalEventID) != "" {
 		isNew, dedupErr := h.dedupStore.CheckAndRecord(r.Context(), ch.ID, inMsg.ExternalEventID)
@@ -289,6 +290,10 @@ func (h *WorkspaceSuiteHandler) HandleChannelWebhook(w http.ResponseWriter, r *h
 			return
 		}
 		if !isNew {
+			if stream {
+				_ = writeQiyuFrame(w, channel.QiyuSSEEvent{Event: "duplicate", MessageID: inMsg.MessageID})
+				return
+			}
 			if isXMLBody {
 				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 				w.WriteHeader(http.StatusOK)
@@ -321,7 +326,11 @@ func (h *WorkspaceSuiteHandler) HandleChannelWebhook(w http.ResponseWriter, r *h
 		return
 	}
 
-	res, err := h.imManager.HandleWebhookMessage(r.Context(), ch, chCfg, inMsg)
+	if stream {
+		h.streamQiyu(w, r, ch, chCfg, inMsg)
+		return
+	}
+	res, err := h.imManager.HandleWebhookMessage(r.Context(), ch, chCfg, inMsg, nil)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
@@ -349,6 +358,9 @@ func (h *WorkspaceSuiteHandler) HandleChannelWebhook(w http.ResponseWriter, r *h
 		"conversation_id": res.ConversationID,
 		"channel_kind":    ch.Kind,
 		"reply":           res.Reply,
+	}
+	if ch.Kind == channel.TypeQiyu && res.TransferToHuman {
+		resp["transfer_to_human"] = true
 	}
 	if res.OutboxID != "" {
 		resp["outbox_id"] = res.OutboxID

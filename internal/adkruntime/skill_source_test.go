@@ -89,6 +89,10 @@ func TestFilteredSkillSource(t *testing.T) {
 		t.Fatalf("expected empty allowlist to return base unchanged")
 	}
 
+	invalid := NewFilteredSkillSource(base, []string{"../escape"})
+	if got, err := invalid.ListFrontmatters(t.Context()); err != nil || len(got) != 0 {
+		t.Fatalf("invalid profile should grant no skills: %v %v", got, err)
+	}
 	filtered := NewFilteredSkillSource(base, []string{" Return-Refund ", "invoice", "../evil"})
 	fms, err := filtered.ListFrontmatters(ctx)
 	if err != nil {
@@ -117,5 +121,56 @@ func TestFilteredSkillSource(t *testing.T) {
 	}
 	if _, err := filtered.LoadResource(ctx, "shipping-issue", "policy.md"); !errors.Is(err, skill.ErrSkillNotFound) {
 		t.Fatalf("expected ErrSkillNotFound on LoadResource for disallowed skill, got %v", err)
+	}
+}
+
+func TestWorkspaceCanDisableEmbeddedRecommendation(t *testing.T) {
+	src := NewMergedSkillSource(MergedSkillSourceConfig{
+		EmbeddedFS: rootskills.FS,
+		Provider: WorkspaceSkillProviderFunc(func(context.Context, string) ([]SkillRecord, error) {
+			return []SkillRecord{{Slug: "product-recommendation", Enabled: false}}, nil
+		}),
+	})
+	if _, err := src.LoadInstructions(t.Context(), "product-recommendation"); !errors.Is(err, skill.ErrSkillNotFound) {
+		t.Fatalf("disabled playbook still accessible: %v", err)
+	}
+	if _, err := src.LoadInstructions(t.Context(), "invoice"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSeededSkillResourcesFollowWorkspaceInstructions(t *testing.T) {
+	const name = "product-recommendation"
+	src := NewMergedSkillSource(MergedSkillSourceConfig{EmbeddedFS: rootskills.FS})
+	body, err := src.LoadInstructions(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		body  string
+		count int
+	}{{body, 1}, {"Store override", 0}} {
+		merged := NewMergedSkillSource(MergedSkillSourceConfig{EmbeddedFS: rootskills.FS, Provider: WorkspaceSkillProviderFunc(func(context.Context, string) ([]SkillRecord, error) {
+			return []SkillRecord{{Slug: name, Content: tc.body, Enabled: true}}, nil
+		})})
+		resources, err := merged.ListResources(t.Context(), name, "")
+		if err != nil || len(resources) != tc.count {
+			t.Fatalf("resources: %v %v", resources, err)
+		}
+		reader, err := merged.LoadResource(t.Context(), name, "references/comparison.md")
+		if tc.count == 0 {
+			if !errors.Is(err, skill.ErrResourceNotFound) {
+				t.Fatalf("override inherited resource: %v", err)
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		} else {
+			_ = reader.Close()
+		}
+	}
+	for _, path := range []string{"./references/comparison.md", "references//comparison.md", "references/../SKILL.md"} {
+		if _, err := src.LoadResource(t.Context(), name, path); !errors.Is(err, skill.ErrInvalidResourcePath) {
+			t.Errorf("unsafe path %s: %v", path, err)
+		}
 	}
 }

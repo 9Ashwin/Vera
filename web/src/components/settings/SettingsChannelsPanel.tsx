@@ -6,7 +6,7 @@ import { EmbedChannelsPanel } from '@/components/EmbedChannelsPanel'
 import { FeishuApprovalNotifyFields } from '@/components/settings/FeishuApprovalNotifyFields'
 import { SettingsSkillGroupsPanel } from '@/components/settings/SettingsSkillGroupsPanel'
 import { useI18n } from '@/i18n'
-import { PRESET_AVATARS, Switch, UserAvatar, cn, formatTime } from '@vera/ui'
+import { Input, PRESET_AVATARS, Switch, UserAvatar, cn, formatTime } from '@vera/ui'
 import type { ChannelRecord, SkillGroup, WorkspaceSettings } from '@/lib/types'
 
 const COLOR_SWATCHES = ['#4355E8', '#0F172A', '#0284C7', '#7C3AED', '#E11D48', '#D97706']
@@ -60,6 +60,8 @@ export function SettingsChannelsPanel({
         return t('settings.chFeishu')
       case 'lark':
         return t('settings.chLark')
+      case 'qiyu':
+        return t('settings.chQiyu')
       case 'wechat_mp':
         return t('settings.chWechatMp')
       default:
@@ -72,6 +74,7 @@ export function SettingsChannelsPanel({
     { value: 'wecom_kf', label: t('settings.chWecomKf') },
     { value: 'feishu', label: t('settings.chFeishu') },
     { value: 'lark', label: t('settings.chLark') },
+    { value: 'qiyu', label: t('settings.chQiyu') },
     { value: 'wechat_mp', label: t('settings.chWechatMp') },
     { value: 'webhook', label: t('settings.chWebhook') },
   ]
@@ -119,6 +122,7 @@ export function SettingsChannelsPanel({
       mode: str('mode') || (ch.kind === 'feishu' || ch.kind === 'lark' ? 'websocket' : 'webhook'),
       output_mode: str('output_mode') || 'stream',
       session_mode: str('session_mode') || 'user',
+      webhook_url: str('webhook_url'),
       app_id: str('app_id'),
       app_secret: str('app_secret'),
       encrypt_key: str('encrypt_key'),
@@ -145,7 +149,7 @@ export function SettingsChannelsPanel({
     setSavingChId(ch.id)
     try {
       const merged: Record<string, unknown> = { ...(ch.config ?? {}) }
-      const keys = [
+      const keys = ch.kind === 'qiyu' ? ['verification_token', 'app_secret', 'webhook_url'] : [
         'mode',
         'output_mode',
         'session_mode',
@@ -456,7 +460,7 @@ export function SettingsChannelsPanel({
                     )}
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {isAdmin && isIMPlatform && (
+                    {isAdmin && (isIMPlatform || ch.kind === 'qiyu') && (
                       <button
                         type="button"
                         onClick={() => openChannelEditor(ch)}
@@ -466,7 +470,7 @@ export function SettingsChannelsPanel({
                         {t('settings.chConfigure')}
                       </button>
                     )}
-                    <button
+                    {ch.kind !== 'qiyu' && <button
                       type="button"
                       disabled={simulatingId === ch.id}
                       onClick={() => void handleSimulateInbound(ch)}
@@ -474,7 +478,7 @@ export function SettingsChannelsPanel({
                     >
                       <Send className="h-3 w-3" />
                       {simulatingId === ch.id ? t('settings.chSimulating') : t('settings.chSimulate')}
-                    </button>
+                    </button>}
                     {isAdmin && (
                       <button
                         type="button"
@@ -506,43 +510,67 @@ export function SettingsChannelsPanel({
                 </div>
                 {isEditing && (
                   <div className="mt-3 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/60 p-3">
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                      {ch.kind !== 'wecom_kf' && (
+                    {ch.kind === 'qiyu' ? (
+                      <>
+                        <p className="text-xs text-[var(--muted-foreground)]">{t('settings.chQiyuHelp')}</p>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                          {([
+                            ['verification_token', t('settings.chVerifyToken')],
+                            ['app_secret', t('settings.chAppSecret')],
+                            ['webhook_url', t('settings.chQiyuReply')],
+                          ] as const).map(([key, label]) => (
+                            <label key={key} className="text-xs text-[var(--muted-foreground)]">
+                              {label}
+                              <Input
+                                className="mt-1"
+                                type={key === 'webhook_url' ? 'url' : 'password'}
+                                autoComplete="off"
+                                value={chCfgDraft[key] ?? ''}
+                                onChange={(e) => setChCfgDraft((p) => ({ ...p, [key]: e.target.value }))}
+                              />
+                            </label>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                        {ch.kind !== 'wecom_kf' && (
+                          <label className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                            {t('settings.chModeLabel')}
+                            <select
+                              value={chCfgDraft.mode ?? 'webhook'}
+                              onChange={(e) => setChCfgDraft((p) => ({ ...p, mode: e.target.value }))}
+                              className="mt-1 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)]"
+                            >
+                              <option value="websocket">{t('settings.chModeWebsocket')}</option>
+                              <option value="webhook">{t('settings.chModeWebhook')}</option>
+                            </select>
+                          </label>
+                        )}
                         <label className="text-[11px] font-medium text-[var(--muted-foreground)]">
-                          {t('settings.chModeLabel')}
+                          {t('settings.chOutputModeLabel')}
                           <select
-                            value={chCfgDraft.mode ?? 'webhook'}
-                            onChange={(e) => setChCfgDraft((p) => ({ ...p, mode: e.target.value }))}
+                            value={chCfgDraft.output_mode ?? 'stream'}
+                            onChange={(e) => setChCfgDraft((p) => ({ ...p, output_mode: e.target.value }))}
                             className="mt-1 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)]"
                           >
-                            <option value="websocket">{t('settings.chModeWebsocket')}</option>
-                            <option value="webhook">{t('settings.chModeWebhook')}</option>
+                            <option value="stream">{t('settings.chOutputStream')}</option>
+                            <option value="full">{t('settings.chOutputFull')}</option>
                           </select>
                         </label>
-                      )}
-                      <label className="text-[11px] font-medium text-[var(--muted-foreground)]">
-                        {t('settings.chOutputModeLabel')}
-                        <select
-                          value={chCfgDraft.output_mode ?? 'stream'}
-                          onChange={(e) => setChCfgDraft((p) => ({ ...p, output_mode: e.target.value }))}
-                          className="mt-1 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)]"
-                        >
-                          <option value="stream">{t('settings.chOutputStream')}</option>
-                          <option value="full">{t('settings.chOutputFull')}</option>
-                        </select>
-                      </label>
-                      <label className="text-[11px] font-medium text-[var(--muted-foreground)]">
-                        {t('settings.chSessionModeLabel')}
-                        <select
-                          value={chCfgDraft.session_mode ?? 'user'}
-                          onChange={(e) => setChCfgDraft((p) => ({ ...p, session_mode: e.target.value }))}
-                          className="mt-1 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)]"
-                        >
-                          <option value="user">{t('settings.chSessionUser')}</option>
-                          <option value="thread">{t('settings.chSessionThread')}</option>
-                        </select>
-                      </label>
-                    </div>
+                        <label className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                          {t('settings.chSessionModeLabel')}
+                          <select
+                            value={chCfgDraft.session_mode ?? 'user'}
+                            onChange={(e) => setChCfgDraft((p) => ({ ...p, session_mode: e.target.value }))}
+                            className="mt-1 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)]"
+                          >
+                            <option value="user">{t('settings.chSessionUser')}</option>
+                            <option value="thread">{t('settings.chSessionThread')}</option>
+                          </select>
+                        </label>
+                      </div>
+                    )}
 
                     {(ch.kind === 'feishu' || ch.kind === 'lark') && (
                       <div className="space-y-3">
@@ -679,7 +707,7 @@ export function SettingsChannelsPanel({
                       </button>
                       <button
                         type="button"
-                        disabled={savingChId === ch.id}
+                        disabled={savingChId === ch.id || (ch.kind === 'qiyu' && !chCfgDraft.app_secret?.trim() && !chCfgDraft.verification_token?.trim())}
                         onClick={() => void saveChannelConfig(ch, true)}
                         className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
                       >

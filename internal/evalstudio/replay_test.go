@@ -21,12 +21,13 @@ import (
 )
 
 type replayStubLLM struct {
-	step atomic.Int32
+	inspect func(*model.LLMRequest)
+	step    atomic.Int32
 }
 
 func (s *replayStubLLM) Name() string                     { return "replay-stub" }
 func (s *replayStubLLM) Capabilities() model.Capabilities { return model.Capabilities{} }
-func (s *replayStubLLM) GenerateContent(_ context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
+func (s *replayStubLLM) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		n := s.step.Add(1)
 		switch n {
@@ -42,6 +43,9 @@ func (s *replayStubLLM) GenerateContent(_ context.Context, _ *model.LLMRequest, 
 				TurnComplete: true,
 			}, nil)
 		case 2:
+			if s.inspect != nil {
+				s.inspect(req)
+			}
 			yield(&model.LLMResponse{
 				Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{{
 					FunctionCall: &genai.FunctionCall{
@@ -271,5 +275,55 @@ func TestSafeMockReplay_FaultInjectionModes(t *testing.T) {
 	simOut := resp.Turns[0].SimulatedWriteTools[0].SimulatedOutput
 	if simOut["outcome_uncertain"] != true || simOut["status"] != "timeout_uncertain" {
 		t.Fatalf("expected uncertain timeout output in replay fault injection, got %+v", simOut)
+	}
+}
+
+func TestReplayFaultsReachADKWithoutChangingLiveTools(t *testing.T) {
+	for _, mode := range []string{"tool_partial_fields", "commerce_timeout", "commerce_upstream_5xx"} {
+		t.Run(mode, func(t *testing.T) {
+			var seen atomic.Bool
+			llm := &replayStubLLM{inspect: func(req *model.LLMRequest) {
+				for _, content := range req.Contents {
+					for _, part := range content.Parts {
+						fr := part.FunctionResponse
+						if fr == nil || fr.Name != "query_order" {
+							continue
+						}
+						wrapped, _ := fr.Response["untrusted_tool_output"].(string)
+						hasTracking := strings.Contains(wrapped, "tracking_no")
+						if mode == "tool_partial_fields" {
+							seen.Store(strings.Contains(wrapped, `"partial_response":true`) && !hasTracking)
+						} else {
+							seen.Store(strings.Contains(wrapped, `"error":`) && !hasTracking)
+						}
+					}
+				}
+			}}
+			router, err := adkruntime.NewResilientRouter(adkruntime.ResilientRouterConfig{Primary: llm})
+			if err != nil {
+				t.Fatal(err)
+			}
+			engine := assistant.NewEngine(router, nil)
+			var reads atomic.Int32
+			query := assistant.MustNewTool("query_order", "Lookup", func(context.Context, struct {
+				OrderID string `json:"order_id"`
+			}) (map[string]any, error) {
+				reads.Add(1)
+				return map[string]any{"order_id": "ORD-SIM-100", "tracking_no": "SF-12345"}, nil
+			})
+			engine.RegisterTool(query)
+			svc := NewService(nil, nil, engine)
+			res, err := svc.replayOverMessages(t.Context(), uuid.New(), uuid.New(), "buyer", nil, nil, nil, []sqlc.Message{{Role: "visitor", Content: "Check order ORD-SIM-100"}, {Role: "assistant", Content: "Old"}}, ReplayRequest{ConversationID: uuid.New(), FaultInjection: mode})
+			if err != nil || !seen.Load() {
+				t.Fatalf("ADK did not observe injected response: %v", err)
+			}
+			if mode != "tool_partial_fields" && (reads.Load() != 0 || len(res.Faults) != 1 || res.Faults[0].Target != "query_order") {
+				t.Fatalf("fault leaked to live client or missed audit: %+v", res.Faults)
+			}
+			orig, err := query.Execute(t.Context(), nil)
+			if err != nil || orig.(map[string]any)["tracking_no"] != "SF-12345" {
+				t.Fatal("base tool modified")
+			}
+		})
 	}
 }

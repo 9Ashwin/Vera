@@ -2,7 +2,7 @@ package skills
 
 import "embed"
 
-// FS embeds all Operating Procedure SKILL.md playbooks for MAF fsskills discovery.
+// FS embeds the playbooks discovered by the ADK skill source.
 //
-//go:embed */SKILL.md
+//go:embed */SKILL.md */references/*.md
 var FS embed.FS

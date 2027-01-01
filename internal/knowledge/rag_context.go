@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"unicode"
 
+	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/skills"
 	"github.com/google/uuid"
 )
 
@@ -127,13 +130,23 @@ type SkillSummary struct {
 	Description string `json:"description"`
 }
 
-// ListEmbeddedSkills returns metadata for the embedded Operating Procedure playbooks.
-func ListEmbeddedSkills() []SkillSummary {
-	return []SkillSummary{
-		{Name: "return-refund", Description: "七天无理由退换货、订单核验与分级退款审批 SOP"},
-		{Name: "shipping-issue", Description: "物流查询、滞留异常与丢件转人工核查 SOP"},
-		{Name: "invoice", Description: "电子普票、专票开具与超期重开 SOP"},
+// Discover built-ins through the same validated ADK source used by support turns.
+var embeddedSkills = sync.OnceValue(func() []SkillSummary {
+	src := adkruntime.NewMergedSkillSource(adkruntime.MergedSkillSourceConfig{EmbeddedFS: skills.FS})
+	entries, err := src.ListFrontmatters(context.Background())
+	if err != nil {
+		panic(fmt.Errorf("invalid embedded playbook: %w", err))
 	}
+	out := make([]SkillSummary, 0, len(entries))
+	for _, fm := range entries {
+		out = append(out, SkillSummary{Name: fm.Name, Description: fm.Description})
+	}
+	return out
+})
+
+// ListEmbeddedSkills returns a copy of the built-in playbook catalog.
+func ListEmbeddedSkills() []SkillSummary {
+	return slices.Clone(embeddedSkills())
 }
 
 // FormatRetrievedPolicies separates authoritative business rules (<mandatory_rule>) from

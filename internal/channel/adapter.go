@@ -28,6 +28,7 @@ const (
 	TypeWeComKF  = "wecom_kf"
 	TypeWeChatMP = "wechat_mp"
 	TypeWebhook  = "webhook"
+	TypeQiyu     = "qiyu"
 )
 
 const (
@@ -353,14 +354,15 @@ type Registry struct {
 	adapters map[string]Adapter
 }
 
-// NewRegistry creates a Registry pre-populated with Feishu, Lark, WeCom, WeCom KF, WeChat MP, and Generic Webhook adapters.
+// NewRegistry creates a Registry pre-populated with Feishu, Lark, Qiyu, WeCom, WeCom KF, WeChat MP, and Generic Webhook adapters.
 // If httpClient is nil, adapters use an SSRF-safe default HTTP client.
 func NewRegistry(httpClient *http.Client) *Registry {
 	r := &Registry{
-		adapters: make(map[string]Adapter, 6),
+		adapters: make(map[string]Adapter, 7),
 	}
 	r.Register(NewFeishuAdapter(httpClient))
 	r.Register(NewLarkAdapter(httpClient))
+	r.Register(NewQiyuAdapter(httpClient))
 	r.Register(NewWeComAdapter(httpClient))
 	r.Register(NewWeComKFAdapter(httpClient))
 	r.Register(NewWeChatMPAdapter(httpClient))

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
+	"github.com/9Ashwin/vera/internal/datamask"
 	"github.com/9Ashwin/vera/internal/telemetry"
 	"google.golang.org/adk/v2/model"
 )
@@ -93,7 +94,7 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 	}
 	fmt.Fprintf(&prompt, "\n实际回复：\n%s\n", in.ActualResponse)
 
-	spanCtx, span := telemetry.StartChildObservation(ctx, "llm-rubric-judge", "evaluator", in.InputMessage, modelName)
+	spanCtx, span := telemetry.StartChildObservation(ctx, "llm-rubric-judge", "evaluator", datamask.Mask(in.InputMessage), modelName)
 	var finalRubric JudgeRubric
 	var finalOK bool
 	defer func() {
@@ -108,7 +109,7 @@ func (e *Engine) JudgeEvalCase(ctx context.Context, in JudgeInput) (JudgeRubric,
 	if err != nil {
 		return JudgeRubric{}, false
 	}
-	resText, _, err := adkruntime.RunSingleTurnAgent(spanCtx, judgeAgent, prompt.String())
+	resText, _, err := adkruntime.RunSingleTurnAgent(spanCtx, judgeAgent, datamask.Mask(prompt.String()))
 	if err != nil {
 		return JudgeRubric{}, false
 	}
@@ -187,13 +188,13 @@ func (e *Engine) JudgeBinaryRubric(ctx context.Context, in JudgeInput, checks []
 	}
 	var ballots []jurorBallot
 	for idx, llm := range jurors {
-		spanCtx, span := telemetry.StartChildObservation(ctx, fmt.Sprintf("binary-rubric-juror-%d", idx+1), "evaluator", in.InputMessage, llm.Name())
+		spanCtx, span := telemetry.StartChildObservation(ctx, fmt.Sprintf("binary-rubric-juror-%d", idx+1), "evaluator", datamask.Mask(in.InputMessage), llm.Name())
 		ag, err := adkruntime.NewJudgeAgent(llm, binaryJudgeSystemPrompt)
 		if err != nil {
 			telemetry.FinishChildObservation(span, "", err)
 			continue
 		}
-		resText, _, runErr := adkruntime.RunSingleTurnAgent(spanCtx, ag, prompt.String())
+		resText, _, runErr := adkruntime.RunSingleTurnAgent(spanCtx, ag, datamask.Mask(prompt.String()))
 		if runErr != nil {
 			telemetry.FinishChildObservation(span, "", runErr)
 			continue
@@ -277,7 +278,7 @@ func (e *Engine) ReflectOnFailures(ctx context.Context, systemInstruction, userP
 		"vera_rsi_reflector",
 		"Offline RSI failure analysis and patch reflection agent.",
 		cmp.Or(strings.TrimSpace(systemInstruction), "You are a disciplined AI engineering and evaluation specialist. Return concise valid JSON."),
-		userPrompt,
+		datamask.Mask(userPrompt),
 		true,
 	)
 }

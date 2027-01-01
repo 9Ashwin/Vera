@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
+	"github.com/9Ashwin/vera/internal/datamask"
 	"github.com/google/uuid"
 )
 
@@ -72,125 +73,11 @@ type OutboundGuardResult struct {
 	PrematureRefundClaim bool
 }
 
-var (
-	cnIDCardRe = regexp.MustCompile(`(?i)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dX]`)
-	cnMobileRe = regexp.MustCompile(`1[3-9]\d{9}`)
-	bankCardRe = regexp.MustCompile(`(?:\d{4}[ -]){3}\d{4,7}|\d{16,19}`)
-	emailPIIRe = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
-)
-
-// MaskCustomerPII masks Chinese mobile numbers, ID card numbers, bank cards, and emails
-// while preserving e-commerce order IDs (e.g. ORD-10086) and carrier tracking numbers (e.g. SF13812345678).
+// MaskCustomerPII masks Chinese mobile numbers, ID card numbers, bank cards, emails,
+// landlines, GPS coordinates, and non-loopback IPv4 addresses via internal/datamask
+// while preserving e-commerce order IDs (e.g. ORD-10086) and carrier tracking numbers.
 func MaskCustomerPII(text string) string {
-	if text == "" {
-		return text
-	}
-
-	// 1. 18-digit Chinese national ID numbers
-	out := replaceWithBoundary(text, cnIDCardRe, func(s string) string {
-		if len(s) != 18 {
-			return s
-		}
-		return s[:3] + "***********" + s[len(s)-4:]
-	})
-
-	// 2. 16-19 digit bank card numbers (excluding hyphenated order/serial codes preceded by letters)
-	out = replaceWithBoundary(out, bankCardRe, func(s string) string {
-		digits := stripNonDigits(s)
-		if len(digits) < 16 || len(digits) > 19 {
-			return s
-		}
-		return digits[:4] + strings.Repeat("*", len(digits)-8) + digits[len(digits)-4:]
-	})
-
-	// 3. 11-digit Chinese mobile phones
-	out = replaceWithBoundary(out, cnMobileRe, func(s string) string {
-		if len(s) != 11 {
-			return s
-		}
-		return s[:3] + "****" + s[7:]
-	})
-
-	// 4. Email addresses
-	out = emailPIIRe.ReplaceAllStringFunc(out, func(s string) string {
-		at := strings.IndexByte(s, '@')
-		if at <= 0 {
-			return "***"
-		}
-		local := s[:at]
-		domain := s[at:]
-		if len(local) <= 1 {
-			return "***" + domain
-		}
-		return local[:1] + "***" + domain
-	})
-
-	return out
-}
-
-func stripNonDigits(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		}
-	}
-	return b.String()
-}
-
-func replaceWithBoundary(src string, re *regexp.Regexp, mask func(string) string) string {
-	matches := re.FindAllStringIndex(src, -1)
-	if len(matches) == 0 {
-		return src
-	}
-	var b strings.Builder
-	last := 0
-	for _, m := range matches {
-		start, end := m[0], m[1]
-		if start > last {
-			b.WriteString(src[last:start])
-		}
-		token := src[start:end]
-		if hasAlnumAdjacent(src, start, end) {
-			b.WriteString(token)
-		} else {
-			b.WriteString(mask(token))
-		}
-		last = end
-	}
-	if last < len(src) {
-		b.WriteString(src[last:])
-	}
-	return b.String()
-}
-
-// hasAlnumAdjacent prevents masking digits inside ASCII identifiers like SF13812345678 or ORD-13812345678,
-// while still masking PII embedded directly next to CJK prose (e.g. "手机号13812345678").
-func hasAlnumAdjacent(s string, start, end int) bool {
-	if start > 0 {
-		prev := s[start-1]
-		if isASCIIAlnum(prev) {
-			return true
-		}
-		if prev == '-' && start >= 2 && isASCIILetter(s[start-2]) {
-			return true
-		}
-	}
-	if end < len(s) {
-		next := s[end]
-		if isASCIIAlnum(next) {
-			return true
-		}
-	}
-	return false
-}
-
-func isASCIIAlnum(b byte) bool {
-	return isASCIILetter(b) || (b >= '0' && b <= '9')
-}
-
-func isASCIILetter(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+	return datamask.MaskPII(text)
 }
 
 // FilterSensitiveWords evaluates rules deterministically (block > mask > review) and fails closed on invalid rules.

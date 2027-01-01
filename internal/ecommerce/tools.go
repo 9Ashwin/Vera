@@ -3,6 +3,7 @@ package ecommerce
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -23,8 +24,12 @@ type listBuyerOrdersInput struct {
 }
 
 type queryCatalogInput struct {
-	Keyword string `json:"keyword,omitempty" jsonschema:"Optional product name or category filter. Leave empty to return the full product catalog in a single call."`
-	SKU     string `json:"sku,omitempty" jsonschema:"Optional exact SKU code such as SKU-ANC-PRO. Leave empty to list all products."`
+	MaxTotalCNY  *float64 `json:"max_total_cny,omitempty" jsonschema:"Confirmed total CNY budget for the requested quantity in min_available. Omit if unspecified."`
+	Recommend    bool     `json:"recommend,omitzero" jsonschema:"Set true for purchase recommendations. Only in-stock candidates are eligible and a structured shortlist is required."`
+	MaxPriceCNY  *float64 `json:"max_price_cny,omitempty" jsonschema:"Inclusive per-unit price ceiling in CNY. Omit when unspecified."`
+	MinAvailable int      `json:"min_available,omitzero" jsonschema:"Minimum stock in units. Use 1 for recommendations and omit for unrestricted lookups."`
+	Keyword      string   `json:"keyword,omitempty" jsonschema:"Optional product name or category filter. Leave empty to return the full product catalog in a single call."`
+	SKU          string   `json:"sku,omitempty" jsonschema:"Optional exact SKU code such as SKU-ANC-PRO. Leave empty to list all products."`
 }
 
 type refundInput struct {
@@ -122,35 +127,55 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 
 	queryCatalogTool := assistant.MustNewTool(
 		"query_product_catalog",
-		"Look up live storefront products, pricing, specs, warehouse stock, and warranties. Omit keyword and sku to fetch the entire catalog in one call instead of retrying multiple keyword searches.",
+		"Look up live storefront products, pricing, specs, warehouse stock, and warranties. All provided filters must match. Empty results mean no match.",
 		func(ctx context.Context, in queryCatalogInput) (map[string]any, error) {
+			if in.MinAvailable < 0 || (in.MaxTotalCNY != nil && *in.MaxTotalCNY < 0) || (in.MaxPriceCNY != nil && *in.MaxPriceCNY < 0) {
+				return nil, fmt.Errorf("catalog limits must be non-negative")
+			}
 			sp, ok := ecom.(StorefrontProvider)
 			if !ok {
-				return map[string]any{"items": []CatalogItem{}}, nil
+				return nil, fmt.Errorf("product catalog unavailable")
 			}
 			items, err := sp.ListCatalog(ctx)
 			if err != nil {
 				return nil, err
 			}
+			if in.Recommend {
+				in.MinAvailable = max(in.MinAvailable, 1)
+			}
+			if in.MaxTotalCNY != nil {
+				// Convert the total to cents before integer division so 0.30 / 3 admits 0.10.
+				ceiling := math.Floor(math.Round(*in.MaxTotalCNY*100)/float64(max(in.MinAvailable, 1))) / 100
+				if in.MaxPriceCNY == nil || ceiling < *in.MaxPriceCNY {
+					in.MaxPriceCNY = new(ceiling)
+				}
+			}
 			sku := strings.TrimSpace(strings.ToUpper(in.SKU))
 			kw := strings.TrimSpace(strings.ToLower(in.Keyword))
 			filtered := make([]CatalogItem, 0, len(items))
 			for _, it := range items {
+				if it.Available < in.MinAvailable || (in.MaxPriceCNY != nil && it.PriceCNY > *in.MaxPriceCNY) {
+					continue
+				}
 				if sku != "" && !strings.EqualFold(it.SKU, sku) {
 					continue
 				}
 				if kw != "" {
-					hay := strings.ToLower(it.SKU + " " + it.ItemName + " " + it.Subtitle + " " + it.Description + " " + it.Category)
+					hay := strings.ToLower(it.SKU + " " + it.ItemName + " " + it.Subtitle + " " + it.Description + " " + it.Category + " " + strings.Join(it.Specs, " "))
 					if !strings.Contains(hay, kw) {
 						continue
 					}
 				}
 				filtered = append(filtered, it)
 			}
-			if len(filtered) == 0 {
-				filtered = items
+			out := map[string]any{"items": filtered, "total": len(filtered)}
+			if in.Recommend {
+				out["min_available"] = in.MinAvailable
+				if in.MaxPriceCNY != nil {
+					out["max_price_cny"] = *in.MaxPriceCNY
+				}
 			}
-			return map[string]any{"items": filtered, "total": len(filtered)}, nil
+			return out, nil
 		},
 	)
 

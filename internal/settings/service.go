@@ -502,7 +502,7 @@ func (s *Service) CreateChannel(ctx context.Context, actor auth.Principal, kind,
 		return sqlc.Channel{}, apperror.BadRequest("invalid_input", "渠道名称不能为空")
 	}
 	switch kind {
-	case "web_widget", "wecom", "wecom_kf", "feishu", "lark", "wechat_mp", "webhook":
+	case "web_widget", "wecom", "wecom_kf", "feishu", "lark", "wechat_mp", "webhook", "qiyu":
 	default:
 		return sqlc.Channel{}, apperror.BadRequest("invalid_kind", "不支持的渠道类型")
 	}

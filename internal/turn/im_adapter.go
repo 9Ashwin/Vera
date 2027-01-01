@@ -247,5 +247,5 @@ func (a *IMAdapter) RunStream(ctx context.Context, req channel.IMTurnRequest, on
 	if err != nil {
 		return channel.IMTurnResult{Reply: replyText}, err
 	}
-	return channel.IMTurnResult{Reply: replyText}, nil
+	return channel.IMTurnResult{Reply: replyText, TransferToHuman: res.HandoffCreated}, nil
 }

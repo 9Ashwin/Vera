@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
+	"github.com/9Ashwin/vera/internal/datamask"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
-	"github.com/9Ashwin/vera/internal/redact"
 	"github.com/9Ashwin/vera/internal/runtimefence"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -162,7 +162,7 @@ func (e *Engine) indexTurnMemory(
 	if e.adkMemorySvc == nil || fencedSess == nil {
 		return
 	}
-	memEvents := fencedSess.IndexableMemoryEvents(redact.Redact)
+	memEvents := fencedSess.IndexableMemoryEvents(datamask.Mask)
 	if len(memEvents) == 0 {
 		return
 	}

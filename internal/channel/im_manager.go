@@ -56,10 +56,12 @@ type WebhookTurnResult struct {
 	RoutedToOperator bool
 	Superseded       bool
 	OutboxID         string
+	TransferToHuman  bool
 }
 
 // IMTurnResult summarizes an executed AI turn from IMTurnHandler.
 type IMTurnResult struct {
+	TransferToHuman  bool
 	Reply            string
 	Superseded       bool
 	RoutedToOperator bool

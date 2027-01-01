@@ -77,9 +77,6 @@ func (e *Engine) buildTurnSkillSource(input RunInput) skill.Source {
 	if e.skillSourceFactory != nil && input.WorkspaceID != uuid.Nil {
 		skillSrc = e.skillSourceFactory(input.WorkspaceID)
 	}
-	if len(input.SkillSlugs) > 0 && skillSrc != nil {
-		skillSrc = adkruntime.NewFilteredSkillSource(skillSrc, input.SkillSlugs)
-	}
 	mergedSkillOverrides := e.replaySkillOverrides
 	if len(input.SkillOverrides) > 0 {
 		mergedSkillOverrides = input.SkillOverrides
@@ -97,6 +94,10 @@ func (e *Engine) buildTurnSkillSource(input RunInput) skill.Source {
 			}
 		}
 		skillSrc = adkruntime.NewOverlaySkillSource(skillSrc, ovRecords)
+	}
+	// Apply the profile boundary to replay candidates too.
+	if len(input.SkillSlugs) > 0 && skillSrc != nil {
+		skillSrc = adkruntime.NewFilteredSkillSource(skillSrc, input.SkillSlugs)
 	}
 	return skillSrc
 }

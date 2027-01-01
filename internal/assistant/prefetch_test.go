@@ -79,9 +79,10 @@ func TestPrepareExecutionInputs_SkillFilteringAndMCPCleanup(t *testing.T) {
 	})
 
 	prep, err := eng.prepareExecutionInputs(context.Background(), RunInput{
-		WorkspaceID: wsID,
-		SkillSlugs:  []string{"return-refund"},
-		UserMessage: "想退货",
+		WorkspaceID:    wsID,
+		SkillSlugs:     []string{"return-refund"},
+		SkillOverrides: map[string]string{"product-recommendation": "Do not bypass the profile."},
+		UserMessage:    "想退货",
 	})
 	if err != nil {
 		t.Fatalf("prepareExecutionInputs error: %v", err)

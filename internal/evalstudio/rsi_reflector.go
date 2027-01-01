@@ -33,7 +33,7 @@ Rules:
 {
   "buckets": {"knowledge_gap": 0, "skill_sop_flaw": 0, "prompt_ambiguity": 0, "deterministic_logic_leak": 0, "evaluator_or_env_fault": 0},
   "dominant_bucket": "knowledge_gap|skill_sop_flaw|prompt_ambiguity|deterministic_logic_leak|evaluator_or_env_fault",
-  "target_slug": "return-refund|shipping-issue|invoice|default",
+  "target_slug": "product-recommendation|return-refund|shipping-issue|invoice|default",
   "patch_summary": "1 sentence summary",
   "patch_addendum": "concise bullet rule(s)",
   "diagnostic_note": "brief earliest-error causal reasoning"
@@ -196,6 +196,8 @@ func inferSkillSlugFromFailures(failedDev []sqlc.EvalCaseResult, defaultSkillSlu
 			return "invoice"
 		case r.Category == "approval_boundary" || strings.Contains(msg, "退"):
 			return "return-refund"
+		case r.Category == "pre_sales" || strings.Contains(msg, "推荐") || strings.Contains(msg, "recommend"):
+			return "product-recommendation"
 		}
 	}
 	if strings.TrimSpace(defaultSkillSlug) != "" {

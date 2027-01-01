@@ -5,10 +5,10 @@
 <div align="center">
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>A Policy-Gated Transactional Agent Runtime for AI Customer Support &amp; After-Sales Operations (Vera v2.2 · ADK-Go v2 Native)</strong><br/>
+  <p><strong>A Policy-Gated Transactional Agent Runtime for AI Customer Support &amp; After-Sales Operations (Vera v2.3 · ADK-Go v2 Native)</strong><br/>
   Combining decoupled policy enforcement, idempotent write ledgers, hybrid RRF retrieval, a transactional outbox, and 3-column human handoff in one open-canvas workspace — Go API + Mobile H5 / Widget + Operator Desk</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/release-v2.2.0-18181B?style=flat-square" alt="Release v2.2.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/release-v2.3.0-18181B?style=flat-square" alt="Release v2.3.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4355E8?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.2.0.md">v2.2.0 Release Notes</a> · <a href="./docs/benchmarks/v2.2-benchmark-report.md">Benchmark Report</a>
+    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.3.0.md">v2.3.0 Release Notes</a> · <a href="./docs/benchmarks/v2.2-benchmark-report.md">Benchmark Report</a>
   </p>
 </div>
 

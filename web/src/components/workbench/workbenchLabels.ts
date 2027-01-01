@@ -47,6 +47,8 @@ export function channelBadgeLabel(kind?: string, locale: Locale = 'zh'): string 
       return translate(locale, 'wb.channelFeishu')
     case 'wechat_mp':
       return translate(locale, 'wb.channelWechatMp')
+    case 'qiyu':
+      return translate(locale, 'settings.chQiyu')
     case 'webhook':
       return translate(locale, 'wb.channelWebhook')
     default:

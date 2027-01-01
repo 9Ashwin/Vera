@@ -100,6 +100,7 @@ func (m *IMManager) HandleWebhookMessage(
 	ch sqlc.Channel,
 	cfg ChannelConfig,
 	msg InboundMessage,
+	onDelta func(string),
 ) (WebhookTurnResult, error) {
 	if m.handler == nil {
 		return WebhookTurnResult{}, errors.New("im turn handler not configured")
@@ -115,10 +116,12 @@ func (m *IMManager) HandleWebhookMessage(
 	extID := cmp.Or(strings.TrimSpace(msg.ExternalUserID), ch.Kind+"-user")
 	msg.ExternalUserID = extID
 
+	// An inline stream is the delivery path. Queue a callback only when explicitly configured.
+	queueReply := onDelta == nil && (ch.Kind != TypeQiyu || cfg.WebhookURL != "")
 	if cmd, _, ok := ParseCommand(msg.Text); ok {
 		reply, convID := m.executeSlashCommand(ctx, wsID, ch, cfg, scope, msg, cmd, isEN)
 		var obID string
-		if reply != "" {
+		if queueReply && reply != "" {
 			outMsg := buildIMOutboundTarget(cfg, msg)
 			outMsg.Text = reply
 			outMsg.ContentType = "text"
@@ -158,7 +161,7 @@ func (m *IMManager) HandleWebhookMessage(
 		ConversationID: convID,
 		VisitorID:      visitorID,
 		DebounceMs:     extractDebounceMs(cfg),
-	}, nil)
+	}, onDelta)
 	if res.RoutedToOperator {
 		return WebhookTurnResult{
 			ConversationID:   convID.String(),
@@ -171,27 +174,33 @@ func (m *IMManager) HandleWebhookMessage(
 			Superseded:     true,
 		}, nil
 	}
+	if rErr != nil && ch.Kind == TypeQiyu {
+		return WebhookTurnResult{}, rErr
+	}
 	if rErr != nil && strings.TrimSpace(res.Reply) == "" {
 		m.logger.Warn("im webhook run error", "channel_id", chID, "conversation_id", convID, "error", rErr)
 	}
 
 	replyText := strings.TrimSpace(res.Reply)
 	var outboxID string
-	if replyText != "" {
+	if queueReply && replyText != "" {
+		metadata := map[string]any{"conversation_id": convID.String()}
+		if ch.Kind == TypeQiyu && res.TransferToHuman {
+			metadata["transfer_to_human"] = true
+		}
 		outboxID = m.enqueueOutboxReply(ctx, ch, convID, OutboundMessage{
 			ExternalUserID: extID,
 			Text:           replyText,
 			ContentType:    "text",
 			ReplyToEventID: cmp.Or(strings.TrimSpace(msg.MessageID), strings.TrimSpace(msg.ExternalEventID)),
-			Metadata: map[string]any{
-				"conversation_id": convID.String(),
-			},
+			Metadata:       metadata,
 		})
 	}
 	return WebhookTurnResult{
-		ConversationID: convID.String(),
-		Reply:          replyText,
-		OutboxID:       outboxID,
+		ConversationID:  convID.String(),
+		Reply:           replyText,
+		OutboxID:        outboxID,
+		TransferToHuman: res.TransferToHuman,
 	}, nil
 }
 

@@ -162,7 +162,7 @@ func TestBM25KnowledgeBaseAntiHallucinationAndSOPSkills(t *testing.T) {
 	if !strings.Contains(capturedPrompts[0], "运费险") {
 		t.Fatalf("expected grounded shipping insurance policy in prompt 1")
 	}
-	for _, skillName := range []string{"return-refund", "shipping-issue", "invoice"} {
+	for _, skillName := range []string{"product-recommendation", "return-refund", "shipping-issue", "invoice"} {
 		if !strings.Contains(capturedPrompts[0], skillName) {
 			t.Fatalf("expected embedded SOP skill %q to be injected in prompt 1", skillName)
 		}

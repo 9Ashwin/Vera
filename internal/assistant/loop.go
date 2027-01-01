@@ -94,11 +94,15 @@ func (e *Engine) executeWithModel(
 		adkTools = append(adkTools, adapted)
 	}
 
+	var selection *shortlist
 	baseInstructions := instructions
 	fallbackExtID := strings.TrimSpace(input.BuyerExternalID)
 	instructionProvider := func(roCtx agent.ReadonlyContext) (string, error) {
 		var b strings.Builder
 		b.WriteString(baseInstructions)
+		if selection != nil {
+			b.WriteString("\n\n" + recommendationFormat)
+		}
 		var st session.ReadonlyState
 		if roCtx != nil {
 			st = roCtx.ReadonlyState()
@@ -292,6 +296,8 @@ func (e *Engine) executeWithModel(
 		exhaustedIters          bool
 		prematureRefund         bool
 		verifiedRefundCompleted bool
+		selectionCall           string
+		selectionStep           map[string]any
 		activeCalls             = make(map[string]*toolCallMeta)
 	)
 
@@ -467,6 +473,11 @@ func (e *Engine) executeWithModel(
 					continue
 				}
 				fc := p.FunctionCall
+				if recommend, _ := fc.Args["recommend"].(bool); fc.Name == "query_product_catalog" && recommend {
+					selection, selectionCall = &shortlist{}, fc.ID
+					bufferOutbound = true
+					sb.Reset()
+				}
 				toolCalls++
 				rawArgsBytes, _ := json.Marshal(fc.Args)
 				rawArgs := strings.TrimSpace(string(rawArgsBytes))
@@ -511,6 +522,16 @@ func (e *Engine) executeWithModel(
 						stepIdx:   stepIdx,
 						name:      fr.Name,
 						startedAt: time.Now(),
+					}
+				}
+				if selection != nil && fr.Name == "query_product_catalog" && fr.ID == selectionCall {
+					selectionStep = toolSteps[meta.stepIdx]
+					raw, err := json.Marshal(fr.Response)
+					if err == nil {
+						var snapshot shortlist
+						if json.Unmarshal(raw, &snapshot) == nil {
+							selection = &snapshot
+						}
 					}
 				}
 				summary, _ := finalizeToolStep(toolSteps[meta.stepIdx], meta.name, meta.target, meta.startedAt, fr.Response, nil)
@@ -572,6 +593,13 @@ func (e *Engine) executeWithModel(
 		return execResult{}, ErrEmptyModelResponse
 	}
 
+	if selection != nil && !terminated && !injectionBlocked && !exhaustedIters {
+		var status string
+		res.text, status = selection.render(res.text, adkruntime.IsLikelyEnglish(input.UserMessage))
+		if selectionStep != nil {
+			selectionStep["recommendation_status"] = status
+		}
+	}
 	if strings.TrimSpace(res.text) != "" {
 		isEn := adkruntime.IsLikelyEnglish(input.UserMessage)
 		res.text = stripLeadingEnglishToolFiller(res.text, isEn, toolCalls > 0)
@@ -597,7 +625,7 @@ func (e *Engine) executeWithModel(
 	}
 
 	if bufferOutbound && res.text != "" {
-		if yield(NewTextMessageStartEvent(msgID), nil) {
+		if startedText || yield(NewTextMessageStartEvent(msgID), nil) {
 			_ = yield(NewTextMessageContentEvent(msgID, res.text), nil)
 			_ = yield(NewTextMessageEndEvent(msgID), nil)
 		}

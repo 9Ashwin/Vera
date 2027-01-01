@@ -295,7 +295,7 @@ export interface OperatorProfile {
 export interface ChannelRecord {
   id: string
   workspace_id: string
-  kind: 'web_widget' | 'wecom' | 'wecom_kf' | 'feishu' | 'lark' | 'wechat_mp' | 'webhook'
+  kind: 'web_widget' | 'wecom' | 'wecom_kf' | 'feishu' | 'lark' | 'wechat_mp' | 'qiyu' | 'webhook'
   name: string
   status: 'active' | 'paused'
   runtime_status?: { state: string; last_error?: string; connected_at?: string }
