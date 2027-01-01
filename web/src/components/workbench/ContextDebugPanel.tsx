@@ -6,7 +6,6 @@ import {
   fetchConversationContextDebug,
   type ConversationContextDebug,
 } from '@/lib/api/contextDebugApi'
-import { ContextDebugAdmissionSection } from '@/components/workbench/ContextDebugAdmissionSection'
 import { ContextDebugCompactionSection } from '@/components/workbench/ContextDebugCompactionSection'
 
 interface ContextDebugPanelProps {
@@ -50,16 +49,6 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
   const [reloadKey, setReloadKey] = useState(0)
   const [promptOpen, setPromptOpen] = useState(false)
   const [expandedMessages, setExpandedMessages] = useState<Record<number, boolean>>({})
-  const [budgetInput, setBudgetInput] = useState('6000')
-  const [appliedBudget, setAppliedBudget] = useState<number | null>(null)
-  const [budgetError, setBudgetError] = useState('')
-
-  useEffect(() => {
-    if (open) return
-    setBudgetInput('6000')
-    setAppliedBudget(null)
-    setBudgetError('')
-  }, [open])
 
   useEffect(() => {
     if (!open || !token || !conversationId) return
@@ -68,7 +57,7 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
     setError('')
     setPromptOpen(false)
     setExpandedMessages({})
-    fetchConversationContextDebug(token, conversationId, undefined, appliedBudget ?? undefined)
+    fetchConversationContextDebug(token, conversationId)
       .then((res) => {
         if (!cancelled) setData(res)
       })
@@ -81,26 +70,9 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
     return () => {
       cancelled = true
     }
-  }, [open, token, conversationId, reloadKey, appliedBudget])
+  }, [open, token, conversationId, reloadKey])
 
   const refresh = () => setReloadKey((key) => key + 1)
-
-  const updateBudgetInput = (value: string) => {
-    setBudgetInput(value)
-    if (budgetError) setBudgetError('')
-  }
-
-  const applyBudget = () => {
-    const trimmed = budgetInput.trim()
-    const parsed = Number(trimmed)
-    if (trimmed === '' || !Number.isInteger(parsed) || parsed < 1000 || parsed > 128000) {
-      setBudgetError(t('workbench.contextDebug.budgetInvalid'))
-      return
-    }
-    setBudgetError('')
-    setAppliedBudget(parsed)
-    setReloadKey((key) => key + 1)
-  }
 
   const roleLabels: Record<string, string> = {
     visitor: t('workbench.contextDebug.roleVisitor'),
@@ -279,17 +251,6 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
               </p>
             </section>
 
-            {data.admission && (
-              <ContextDebugAdmissionSection
-                admission={data.admission}
-                budgetInput={budgetInput}
-                budgetError={budgetError}
-                loading={loading}
-                onBudgetInputChange={updateBudgetInput}
-                onApply={applyBudget}
-              />
-            )}
-
             <ContextDebugCompactionSection compaction={data.compaction} />
 
             {/* System prompt */}
@@ -340,10 +301,7 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
                     return (
                       <div
                         key={`${m.created_at}-${idx}`}
-                        className={cn(
-                          'rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5',
-                          m.admitted === false && 'border-dashed opacity-60',
-                        )}
+                        className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5"
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
@@ -365,20 +323,6 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
                           {m.truncated && (
                             <span className="rounded-md bg-[var(--warning-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--warning-foreground)]">
                               {t('workbench.contextDebug.truncated')}
-                            </span>
-                          )}
-                          {typeof m.admitted === 'boolean' && (
-                            <span
-                              className={cn(
-                                'rounded-md px-1.5 py-0.5 text-[10px] font-medium',
-                                m.admitted
-                                  ? 'bg-[var(--success-surface)] text-[var(--success-foreground)]'
-                                  : 'bg-[var(--error-surface)] text-[var(--error-foreground)]',
-                              )}
-                            >
-                              {m.admitted
-                                ? t('workbench.contextDebug.itemKept')
-                                : t('workbench.contextDebug.itemDropped')}
                             </span>
                           )}
                           {isLong && (
@@ -429,10 +373,7 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
                   {data.citations.map((c, idx) => (
                     <div
                       key={`${c.slug}-${idx}`}
-                      className={cn(
-                        'rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5',
-                        c.admitted === false && 'border-dashed opacity-60',
-                      )}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
@@ -446,20 +387,6 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
-                          {typeof c.admitted === 'boolean' && (
-                            <span
-                              className={cn(
-                                'rounded-md px-1.5 py-0.5 text-[10px] font-medium',
-                                c.admitted
-                                  ? 'bg-[var(--success-surface)] text-[var(--success-foreground)]'
-                                  : 'bg-[var(--error-surface)] text-[var(--error-foreground)]',
-                              )}
-                            >
-                              {c.admitted
-                                ? t('workbench.contextDebug.itemKept')
-                                : t('workbench.contextDebug.itemDropped')}
-                            </span>
-                          )}
                           <span className="rounded-md bg-[var(--accent)] px-1.5 py-0.5 text-[10.5px] tabular-nums text-[var(--muted-foreground)]">
                             {t('workbench.contextDebug.score')}:{' '}
                             {typeof c.score === 'number' ? c.score.toFixed(2) : '—'}
@@ -496,10 +423,7 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
                   {data.tool_steps.map((step, idx) => (
                     <div
                       key={`${step.call_id ?? step.name}-${idx}`}
-                      className={cn(
-                        'rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5',
-                        step.admitted === false && 'border-dashed opacity-60',
-                      )}
+                      className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-2.5"
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-[11.5px] font-medium text-[var(--foreground)]">
@@ -518,20 +442,6 @@ export function ContextDebugPanel({ token, conversationId, open, onClose }: Cont
                         {step.internal && (
                           <span className="rounded-md bg-[var(--secondary)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
                             {t('workbench.contextDebug.internal')}
-                          </span>
-                        )}
-                        {typeof step.admitted === 'boolean' && (
-                          <span
-                            className={cn(
-                              'rounded-md px-1.5 py-0.5 text-[10px] font-medium',
-                              step.admitted
-                                ? 'bg-[var(--success-surface)] text-[var(--success-foreground)]'
-                                : 'bg-[var(--error-surface)] text-[var(--error-foreground)]',
-                            )}
-                          >
-                            {step.admitted
-                              ? t('workbench.contextDebug.itemKept')
-                              : t('workbench.contextDebug.itemDropped')}
                           </span>
                         )}
                         {typeof step.duration_ms === 'number' && step.duration_ms > 0 && (

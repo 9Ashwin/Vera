@@ -602,13 +602,6 @@ export const deskOpsApi = {
       body: JSON.stringify(payload),
     }),
 
-  updateJob: (token: string, id: string, payload: import('@/lib/types').UpdateJobInput) =>
-    requestJSON<import('@/lib/types').JobMutationResult>(`/api/v1/desk/jobs/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
-    }),
-
   actJob: (token: string, id: string, action: import('@/lib/types').JobAction) =>
     requestJSON<import('@/lib/types').JobMutationResult>(
       `/api/v1/desk/jobs/${encodeURIComponent(id)}/actions`,

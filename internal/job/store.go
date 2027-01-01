@@ -35,13 +35,6 @@ func cloneJob(j Job) Job {
 	if j.Logs != nil {
 		cp.Logs = slices.Clone(j.Logs)
 	}
-	if j.Steps != nil {
-		cp.Steps = make([]JobStep, len(j.Steps))
-		for i, s := range j.Steps {
-			cp.Steps[i] = s
-			cp.Steps[i].UpdatedAt = cloneTimePtr(s.UpdatedAt)
-		}
-	}
 	if j.Deadline != nil {
 		cp.Deadline = new(*j.Deadline)
 	}

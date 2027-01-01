@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.4.1] - 2027-01-01
+
+### Removed
+- **Context Admission Simulation (`internal/handlers`, `web`)**: Removed the deterministic `priority_trim` budget simulation, `budget_tokens` query parameter, `admission` response block and per-item `admitted` flags. Context debug keeps token breakdown, citations, tool steps and real ADK compaction diagnostics.
+- **Knowledge Chunk/Retrieval Lab (`internal/knowledge`, `internal/handlers`, `web`)**: Removed `chunk-preview` and `search-lab` endpoints, lab helpers, UI drawer and API client. `GET /api/v1/desk/knowledge/retrieval-status` remains.
+- **Fault Drill Reports & Scenario TTL (`internal/fault`, `internal/handlers`, `web`)**: Removed scenario auto-expiry TTL handling, `expires_at`, the drill report snapshot and `GET /api/v1/desk/runtime/faults/scenarios/{id}/report`; the report modal and TTL UI were removed. Rule toggles, scenario apply/reset and live assertion checks remain.
+- **Async Job Steps & Edit Endpoint (`internal/job`, `internal/handlers`, `web`, migration `000031`)**: Removed job checkpoint steps, step audit logs, `PATCH /api/v1/desk/jobs/{id}`, and the Desk steps editor plus 5-second live refresh. Migration `000031` drops `support_jobs.steps`.
+
+### Changed
+- **Default Support Profiles Are Read-Only (`internal/opspro`, `db/migrations/000030_default_profiles_read_only.up.sql`)**: Removed transaction write tools (`create_refund`, `create_return`, `request_invoice`, `red_flush_invoice`) from seeded `default-concierge`, `after-sales-specialist` and `vip-concierge` profiles; the tools remain available for explicit admin configuration. Migration `000030` strips them from existing seeded profiles.
+
 ## [2.4.0] - 2027-01-01
 
 ### Added
@@ -185,7 +196,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Full `sqlc` coverage across core and `sample-commerce` queries guarded by `scripts/check-sqlc-guard.sh`.
   - Dual-stack linting (`golangci-lint` v2 + ESLint 10 + `pnpm check:i18n` + TypeScript strict check), Playwright E2E test suite (`web/e2e/`), version metadata (`--version` & `/healthz`), modular GitHub Actions workflows (`go-lint.yml`, `backend-test.yml`, `frontend.yml`, `release.yml`), and `scripts/release.sh`.
 
-[Unreleased]: https://github.com/9Ashwin/Vera/compare/v2.4.0...HEAD
+[Unreleased]: https://github.com/9Ashwin/Vera/compare/v2.4.1...HEAD
+[2.4.1]: https://github.com/9Ashwin/Vera/compare/v2.4.0...v2.4.1
 [2.4.0]: https://github.com/9Ashwin/Vera/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/9Ashwin/Vera/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/9Ashwin/Vera/compare/v2.1.0...v2.2.0

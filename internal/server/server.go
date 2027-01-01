@@ -275,7 +275,6 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/channels/outbox", deps.RuntimeDesk.ListChannelOutbox)
 					r.Get("/runtime/faults", deps.RuntimeDesk.GetFaultSettings)
 					r.Get("/runtime/faults/scenarios", deps.RuntimeDesk.ListFaultScenarios)
-					r.Get("/runtime/faults/scenarios/{id}/report", deps.RuntimeDesk.GetFaultScenarioReport)
 				}
 				if deps.EmbedChannels != nil {
 					r.Get("/embed-channels", deps.EmbedChannels.List)
@@ -302,8 +301,6 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/tickets/{id}/urge", deps.DeskOps.UrgeTicket)
 					r.Patch("/feedback/{id}", deps.DeskOps.UpdateFeedbackStatus)
 					r.Post("/feedback/{id}/promote-eval", deps.EvalStudio.PromoteFeedback)
-					r.Post("/knowledge/chunk-preview", deps.Knowledge.PreviewChunks)
-					r.Post("/knowledge/search-lab", deps.Knowledge.SearchLab)
 					r.Post("/evals/datasets", deps.EvalStudio.CreateDataset)
 					r.Post("/evals/datasets/{id}/cases", deps.EvalStudio.CreateCase)
 					r.Delete("/evals/cases/{id}", deps.EvalStudio.DeleteCase)
@@ -319,7 +316,6 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/optimizations/{id}/rollback", deps.EvalStudio.RollbackPromptOptimization)
 					if deps.Jobs != nil {
 						r.Post("/jobs", deps.Jobs.CreateJob)
-						r.Patch("/jobs/{id}", deps.Jobs.UpdateJob)
 						r.Post("/jobs/{id}/actions", deps.Jobs.ActJob)
 					}
 					if deps.WorkspaceSuite != nil {

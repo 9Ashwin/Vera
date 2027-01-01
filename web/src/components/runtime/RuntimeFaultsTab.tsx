@@ -9,21 +9,6 @@ import {
 } from '@/lib/api/faultScenariosApi'
 import { useI18n, type MessageKey } from '@/i18n'
 import type { FaultSettings } from '@/lib/types'
-import { FaultScenarioReportModal } from './FaultScenarioReportModal'
-
-const TTL_OPTIONS = [
-  { seconds: 300, minutes: 5 },
-  { seconds: 900, minutes: 15 },
-  { seconds: 1800, minutes: 30 },
-  { seconds: 3600, minutes: 60 },
-]
-
-function formatRemaining(ms: number): string {
-  const totalSeconds = Math.max(0, Math.ceil(ms / 1000))
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
-}
 
 const SCENARIO_COPY: Record<string, { title: MessageKey; description: MessageKey }> = {
   commerce_timeout_fallback: {
@@ -53,9 +38,6 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
   const [busyType, setBusyType] = useState('')
   const [busyScenario, setBusyScenario] = useState('')
   const [loading, setLoading] = useState(false)
-  const [ttlSeconds, setTtlSeconds] = useState(900)
-  const [now, setNow] = useState(() => Date.now())
-  const [reportScenario, setReportScenario] = useState<{ id: string; title: string } | null>(null)
 
   const load = useCallback(async () => {
     if (!token) return
@@ -82,14 +64,6 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
   useEffect(() => {
     void load()
   }, [load])
-
-  const hasActiveExpiry = (scenarios?.scenarios ?? []).some((s) => s.active && Boolean(s.expires_at))
-
-  useEffect(() => {
-    if (!hasActiveExpiry) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [hasActiveExpiry])
 
   const toggleRule = async (faultType: string, enabled: boolean) => {
     setBusyType(faultType)
@@ -118,7 +92,7 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
   const applyScenario = async (id: string) => {
     setBusyScenario(id)
     try {
-      await faultScenariosApi.apply(token, id, ttlSeconds)
+      await faultScenariosApi.apply(token, id)
       setScenarioError(null)
       await load()
     } catch (err: unknown) {
@@ -179,25 +153,9 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
       {error && <CalloutBanner tone="danger" title={t('runtime.faults.updateFailed')} description={error} />}
 
       <section className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="text-[13px] font-semibold text-[var(--foreground)]">{t('runtime.faults.scenariosHeading')}</h3>
-            <p className="mt-1 text-[12px] text-[var(--muted-foreground)]">{t('runtime.faults.scenariosDesc')}</p>
-          </div>
-          <label className="flex items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
-            <span>{t('runtime.faults.ttlLabel')}</span>
-            <select
-              value={ttlSeconds}
-              onChange={(e) => setTtlSeconds(Number(e.target.value))}
-              className="h-8 rounded-lg border border-[var(--input)] bg-[var(--card)] px-2 text-xs text-[var(--foreground)] focus:border-[var(--ring)] focus:outline-none"
-            >
-              {TTL_OPTIONS.map((opt) => (
-                <option key={opt.seconds} value={opt.seconds}>
-                  {t('runtime.faults.ttlMinutes', { minutes: opt.minutes })}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div>
+          <h3 className="text-[13px] font-semibold text-[var(--foreground)]">{t('runtime.faults.scenariosHeading')}</h3>
+          <p className="mt-1 text-[12px] text-[var(--muted-foreground)]">{t('runtime.faults.scenariosDesc')}</p>
         </div>
         {scenarioError && (
           <CalloutBanner tone="danger" title={t('runtime.faults.scenarioLoadFailed')} description={scenarioError} />
@@ -219,8 +177,6 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
                 ? scenario.checks.map((c) => t('runtime.faults.scenarioExpected', { fault: c.fault_type, min: c.min_count })).join('; ')
                 : scenario.expected
               const busy = busyScenario === scenario.id || loading
-              const expiresMs = scenario.expires_at ? new Date(scenario.expires_at).getTime() : 0
-              const remainingMs = expiresMs - now
               return (
                 <div
                   key={scenario.id}
@@ -265,25 +221,8 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
                           {t('runtime.faults.scenarioStartedAt', { time: new Date(scenario.started_at).toLocaleTimeString() })}
                         </p>
                       )}
-                      {scenario.active && scenario.expires_at && (
-                        <p className="text-[11px] text-[var(--muted-foreground)]">
-                          {t('runtime.faults.scenarioExpiresAt', { time: new Date(scenario.expires_at).toLocaleTimeString() })}
-                          {' · '}
-                          {remainingMs > 0
-                            ? t('runtime.faults.scenarioRemaining', { remaining: formatRemaining(remainingMs) })
-                            : t('runtime.faults.scenarioExpiredLabel')}
-                        </p>
-                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setReportScenario({ id: scenario.id, title: scenarioTitle })}
-                      >
-                        {t('runtime.faults.viewReport')}
-                      </Button>
                       {scenario.active ? (
                         <Button
                           type="button"
@@ -403,13 +342,6 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
         )}
       </div>
 
-      <FaultScenarioReportModal
-        open={reportScenario !== null}
-        token={token}
-        scenarioId={reportScenario?.id ?? ''}
-        scenarioTitle={reportScenario?.title ?? ''}
-        onClose={() => setReportScenario(null)}
-      />
     </div>
   )
 }

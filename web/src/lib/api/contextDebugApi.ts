@@ -14,7 +14,6 @@ export interface ContextDebugMessage {
   tokens: number
   created_at: string
   truncated?: boolean
-  admitted?: boolean
 }
 
 export interface ContextDebugCitation {
@@ -22,7 +21,6 @@ export interface ContextDebugCitation {
   slug: string
   score: number
   excerpt: string
-  admitted?: boolean
 }
 
 export interface ContextDebugToolStep {
@@ -34,31 +32,6 @@ export interface ContextDebugToolStep {
   duration_ms?: number
   internal?: boolean
   dedup?: boolean
-  admitted?: boolean
-}
-
-export interface ContextDebugAdmissionStep {
-  action: string
-  removed: number
-  tokens_after: number
-}
-
-export interface ContextDebugAdmission {
-  policy: string
-  budget_tokens: number
-  budget_source: string
-  tokens_before: number
-  tokens_after: number
-  fits: boolean
-  overflow_tokens: number
-  kept_messages: number
-  dropped_messages: number
-  kept_citations: number
-  dropped_citations: number
-  kept_tool_steps: number
-  dropped_tool_steps: number
-  dropped_tokens: number
-  steps: ContextDebugAdmissionStep[]
 }
 
 export interface ContextDebugCompaction {
@@ -88,21 +61,15 @@ export interface ConversationContextDebug {
   tool_steps: ContextDebugToolStep[]
   latest_assistant_at: string
   compaction?: ContextDebugCompaction
-  admission?: ContextDebugAdmission
 }
 
 export function fetchConversationContextDebug(
   token: string,
   conversationId: string,
   init?: RequestInit,
-  budgetTokens?: number,
 ): Promise<ConversationContextDebug> {
-  const query =
-    typeof budgetTokens === 'number' && Number.isFinite(budgetTokens)
-      ? `?budget_tokens=${encodeURIComponent(String(budgetTokens))}`
-      : ''
   return requestJSON<ConversationContextDebug>(
-    `/api/v1/desk/conversations/${encodeURIComponent(conversationId)}/context-debug${query}`,
+    `/api/v1/desk/conversations/${encodeURIComponent(conversationId)}/context-debug`,
     {
       ...init,
       headers: {

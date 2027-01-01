@@ -1,5 +1,4 @@
 import { requestJSON } from '@/lib/http'
-import type { FaultExecution } from '@/lib/types'
 
 export interface FaultScenarioRuleSpec {
   fault_type: string
@@ -9,7 +8,7 @@ export interface FaultScenarioRuleSpec {
   top_k: number
 }
 
-export type FaultScenarioConclusion = 'idle' | 'running' | 'passed' | 'failed' | 'expired'
+export type FaultScenarioConclusion = 'idle' | 'running' | 'passed' | 'failed'
 
 export interface FaultDrillCheck {
   id: string
@@ -30,7 +29,6 @@ export interface FaultDrillScenario {
   expected: string
   active: boolean
   started_at?: string
-  expires_at?: string
   elapsed_ms?: number
   conclusion?: FaultScenarioConclusion
   passed?: boolean
@@ -42,36 +40,6 @@ export interface FaultDrillScenarioList {
   scenarios: FaultDrillScenario[]
   environment: string
   environment_allowed: boolean
-}
-
-export interface FaultScenarioAssertion {
-  key: string
-  label: string
-  fault_type?: string
-  observed: number
-  required: number
-  passed: boolean
-}
-
-export interface FaultScenarioReport {
-  scenario_id: string
-  title: string
-  description?: string
-  category?: string
-  risk_level?: string
-  stage?: string
-  status: string
-  conclusion: FaultScenarioConclusion
-  passed: boolean
-  started_at?: string
-  expires_at?: string
-  finished_at?: string
-  elapsed_ms: number
-  assertions: FaultScenarioAssertion[]
-  affected_executions: number
-  rule_counts: Record<string, number>
-  recent_executions: FaultExecution[]
-  generated_at: string
 }
 
 function authHeaders(token: string, json = false): Record<string, string> {
@@ -86,11 +54,10 @@ export const faultScenariosApi = {
   list: (token: string) =>
     requestJSON<FaultDrillScenarioList>(scenarioBase, { headers: authHeaders(token) }),
 
-  apply: (token: string, id: string, ttlSeconds?: number) =>
+  apply: (token: string, id: string) =>
     requestJSON<FaultDrillScenario>(`${scenarioBase}/${encodeURIComponent(id)}/apply`, {
       method: 'POST',
       headers: authHeaders(token, true),
-      body: ttlSeconds !== undefined ? JSON.stringify({ ttl_seconds: ttlSeconds }) : undefined,
     }),
 
   reset: (token: string, id: string) =>
@@ -99,8 +66,4 @@ export const faultScenariosApi = {
       headers: authHeaders(token, true),
     }),
 
-  report: (token: string, id: string) =>
-    requestJSON<FaultScenarioReport>(`${scenarioBase}/${encodeURIComponent(id)}/report`, {
-      headers: authHeaders(token),
-    }),
 }

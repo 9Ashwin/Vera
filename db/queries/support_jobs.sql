@@ -3,12 +3,12 @@ INSERT INTO support_jobs (
     id, workspace_id, conversation_id, kind, title, status, payload,
     check_interval_seconds, deadline, revision, plan_version, replan_count,
     last_replan_reason, last_scan_at, next_scan_at, last_error, result_summary,
-    logs, created_at, updated_at, steps
+    logs, created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7,
     $8, $9, $10, $11, $12,
     $13, $14, $15, $16, $17,
-    $18, $19, $20, $21
+    $18, $19, $20
 )
 RETURNING *;
 
@@ -43,7 +43,6 @@ UPDATE support_jobs SET
     last_error = $16,
     result_summary = $17,
     logs = $18,
-    updated_at = $19,
-    steps = $21
+    updated_at = $19
 WHERE id = $1 AND revision = $20
 RETURNING *;

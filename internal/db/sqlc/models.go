@@ -751,7 +751,6 @@ type SupportJob struct {
 	Logs                 json.RawMessage    `json:"logs"`
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
-	Steps                json.RawMessage    `json:"steps"`
 }
 
 type Ticket struct {

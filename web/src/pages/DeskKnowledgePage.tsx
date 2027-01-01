@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FilePlus2, FlaskConical, Globe, Search, Upload } from 'lucide-react'
+import { FilePlus2, Globe, Search, Upload } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
 import { WorkspaceSkillsPanel } from '@/components/WorkspaceSkillsPanel'
 import { KnowledgeDocEditor, KnowledgeImportURLModal } from '@/components/knowledge/KnowledgeDocEditor'
 import { KnowledgeDocViewer } from '@/components/knowledge/KnowledgeDocViewer'
-import { KnowledgeLabPanel } from '@/components/knowledge/KnowledgeLabPanel'
 import { KnowledgeMiningPanel } from '@/components/knowledge/KnowledgeMiningPanel'
 import { KnowledgeSearchPanel } from '@/components/knowledge/KnowledgeSearchPanel'
 import { formatTagList, normalizeDocKind, parseTagList, type KnowledgeDocKind } from '@/lib/knowledgeGovernance'
-import { OPS_TOOLS_ENABLED } from '@/lib/opsTools'
 import type {
   KnowledgeChunk,
   KnowledgeDoc,
@@ -38,7 +36,6 @@ export function DeskKnowledgePage() {
   const [docs, setDocs] = useState<KnowledgeDoc[]>([])
   const [miningItems, setMiningItems] = useState<KnowledgeMiningItem[]>([])
   const [urlModalOpen, setUrlModalOpen] = useState(false)
-  const [labOpen, setLabOpen] = useState(false)
   const [workspaceSkills, setWorkspaceSkills] = useState<WorkspaceSkill[]>([])
   const [activeCategory, setActiveCategory] = useState('__all__')
   const [activeDocKind, setActiveDocKind] = useState<'all' | KnowledgeDocKind>('all')
@@ -311,16 +308,6 @@ export function DeskKnowledgePage() {
         </div>
 
         <div className="flex items-center gap-2 py-1 sm:py-0">
-          {OPS_TOOLS_ENABLED && (
-            <button
-              type="button"
-              onClick={() => setLabOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
-            >
-              <FlaskConical className="h-3.5 w-3.5" />
-              {t('knowledge.lab.entry')}
-            </button>
-          )}
           {isAdmin && (
             <>
               <input
@@ -578,10 +565,6 @@ export function DeskKnowledgePage() {
           onChanged={refresh}
           onNotice={setNotice}
         />
-      )}
-
-      {OPS_TOOLS_ENABLED && (
-        <KnowledgeLabPanel token={token} open={labOpen} onClose={() => setLabOpen(false)} />
       )}
 
       <KnowledgeImportURLModal

@@ -2,23 +2,6 @@ export type JobStatus = 'running' | 'paused' | 'completed' | 'canceled' | 'expir
 
 export type JobAction = 'pause' | 'resume' | 'cancel' | 'replan' | 'scan'
 
-export type JobStepStatus = 'pending' | 'in_progress' | 'done' | 'failed' | 'skipped'
-
-export interface JobStep {
-  key: string
-  label: string
-  status: JobStepStatus
-  detail?: string
-  updated_at?: string | null
-}
-
-export interface JobStepInput {
-  key?: string
-  label: string
-  status?: JobStepStatus
-  detail?: string
-}
-
 export interface JobLogEntry {
   id: string
   at: string
@@ -45,7 +28,6 @@ export interface JobRecord {
   last_error?: string
   result_summary?: string
   logs?: JobLogEntry[]
-  steps?: JobStep[]
   created_at: string
   updated_at: string
 }
@@ -64,15 +46,6 @@ export interface CreateJobInput {
   payload?: Record<string, unknown>
   check_interval_seconds?: number
   deadline?: string
-  steps?: JobStepInput[]
-}
-
-export interface UpdateJobInput {
-  title?: string
-  payload?: Record<string, unknown>
-  check_interval_seconds?: number
-  deadline?: string | null
-  steps?: JobStepInput[]
 }
 
 export interface FaultRule {

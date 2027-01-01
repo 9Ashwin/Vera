@@ -9,18 +9,6 @@ import (
 // ErrUnknownScenario is returned for unrecognized fault drill scenario identifiers.
 var ErrUnknownScenario = errors.New("fault: unknown drill scenario")
 
-// ErrInvalidScenarioTTL is returned when a drill scenario TTL is outside the allowed range.
-var ErrInvalidScenarioTTL = errors.New("fault: invalid scenario ttl")
-
-const (
-	// ScenarioDefaultTTL is the default automatic recovery window for a drill scenario.
-	ScenarioDefaultTTL = 15 * time.Minute
-	// ScenarioMinTTL is the minimum accepted drill scenario TTL.
-	ScenarioMinTTL = 30 * time.Second
-	// ScenarioMaxTTL is the maximum accepted drill scenario TTL.
-	ScenarioMaxTTL = 3600 * time.Second
-)
-
 // ScenarioRuleSpec describes one rule override applied by a drill scenario.
 type ScenarioRuleSpec struct {
 	FaultType string `json:"fault_type"`
@@ -51,7 +39,6 @@ type ScenarioStatus struct {
 	Expected    string             `json:"expected"`
 	Active      bool               `json:"active"`
 	StartedAt   *time.Time         `json:"started_at,omitempty"`
-	ExpiresAt   *time.Time         `json:"expires_at,omitempty"`
 	ElapsedMS   int64              `json:"elapsed_ms"`
 	Conclusion  string             `json:"conclusion"`
 	Passed      bool               `json:"passed"`
@@ -167,7 +154,6 @@ func scenarioContainsRule(id, faultType string) bool {
 func (r *Registry) ListScenarios() []ScenarioStatus {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.expireScenarioLocked()
 
 	out := make([]ScenarioStatus, 0, len(scenarioDefs))
 	for _, def := range scenarioDefs {
@@ -176,13 +162,8 @@ func (r *Registry) ListScenarios() []ScenarioStatus {
 	return out
 }
 
-// ApplyScenario activates a preset drill scenario with the default TTL, disabling every other rule first.
+// ApplyScenario activates a preset drill scenario, disabling every other rule first.
 func (r *Registry) ApplyScenario(id string) (ScenarioStatus, error) {
-	return r.ApplyScenarioWithTTL(id, ScenarioDefaultTTL)
-}
-
-// ApplyScenarioWithTTL activates a preset drill scenario for at most ttl, disabling every other rule first.
-func (r *Registry) ApplyScenarioWithTTL(id string, ttl time.Duration) (ScenarioStatus, error) {
 	if !r.envAllowed {
 		return ScenarioStatus{}, fmt.Errorf("%w: %q", ErrEnvironmentForbidden, r.env)
 	}
@@ -190,17 +171,13 @@ func (r *Registry) ApplyScenarioWithTTL(id string, ttl time.Duration) (ScenarioS
 	if !ok {
 		return ScenarioStatus{}, fmt.Errorf("%w: %q", ErrUnknownScenario, id)
 	}
-	if ttl < ScenarioMinTTL || ttl > ScenarioMaxTTL {
-		return ScenarioStatus{}, fmt.Errorf("%w: %s", ErrInvalidScenarioTTL, ttl)
-	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.expireScenarioLocked()
 	now := r.nowTime()
 	if r.activeScenario != "" {
-		r.finishScenarioLocked(r.activeScenario, scenarioFinishReplaced, now)
+		r.finishScenarioLocked(r.activeScenario)
 	}
 
 	for faultType, rule := range r.rules {
@@ -228,7 +205,6 @@ func (r *Registry) ApplyScenarioWithTTL(id string, ttl time.Duration) (ScenarioS
 	}
 	r.activeScenario = def.ID
 	r.scenarioStartedAt = now
-	r.scenarioExpiresAt = now.Add(ttl)
 	return r.scenarioStatusLocked(def), nil
 }
 
@@ -242,7 +218,6 @@ func (r *Registry) ResetScenario(id string) (ScenarioStatus, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.expireScenarioLocked()
 	for _, spec := range def.Rules {
 		base, hasDefault := r.defaults[spec.FaultType]
 		if !hasDefault {
@@ -252,7 +227,7 @@ func (r *Registry) ResetScenario(id string) (ScenarioStatus, error) {
 		r.rules[spec.FaultType] = base
 	}
 	if r.activeScenario == def.ID {
-		r.finishScenarioLocked(def.ID, scenarioFinishReset, r.nowTime())
+		r.finishScenarioLocked(def.ID)
 	}
 	return r.scenarioStatusLocked(def), nil
 }
@@ -275,10 +250,6 @@ func (r *Registry) scenarioStatusLocked(def scenarioDef) ScenarioStatus {
 	if active {
 		started := r.scenarioStartedAt
 		status.StartedAt = &started
-		if !r.scenarioExpiresAt.IsZero() {
-			expires := r.scenarioExpiresAt
-			status.ExpiresAt = &expires
-		}
 		status.ElapsedMS = max(0, r.nowTime().Sub(r.scenarioStartedAt).Milliseconds())
 	}
 	allPassed := active && len(def.Checks) > 0
@@ -310,11 +281,36 @@ func (r *Registry) scenarioStatusLocked(def scenarioDef) ScenarioStatus {
 		status.Passed = true
 	case active:
 		status.Conclusion = scenarioConclusionRunning
-	case r.lastScenarioReport != nil && r.lastScenarioReport.ScenarioID == def.ID:
-		status.Conclusion = r.lastScenarioReport.Conclusion
-		status.ElapsedMS = r.lastScenarioReport.ElapsedMS
 	default:
 		status.Conclusion = scenarioConclusionIdle
 	}
 	return status
+}
+
+const (
+	scenarioConclusionIdle    = "idle"
+	scenarioConclusionRunning = "running"
+	scenarioConclusionPassed  = "passed"
+)
+
+func (r *Registry) nowTime() time.Time {
+	if r.now != nil {
+		return r.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// finishScenarioLocked restores the scenario's rules to disabled defaults and clears
+// the active markers. Caller must hold r.mu for writing.
+func (r *Registry) finishScenarioLocked(scenarioID string) {
+	if def, ok := findScenario(scenarioID); ok {
+		for _, spec := range def.Rules {
+			if base, hasDefault := r.defaults[spec.FaultType]; hasDefault {
+				base.Enabled = false
+				r.rules[spec.FaultType] = base
+			}
+		}
+	}
+	r.activeScenario = ""
+	r.scenarioStartedAt = time.Time{}
 }

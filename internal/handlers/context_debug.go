@@ -65,15 +65,13 @@ type contextDebugMessage struct {
 	Tokens    int    `json:"tokens"`
 	CreatedAt string `json:"created_at"`
 	Truncated bool   `json:"truncated,omitempty"`
-	Admitted  bool   `json:"admitted"`
 }
 
 type contextDebugCitation struct {
-	Title    string  `json:"title"`
-	Slug     string  `json:"slug"`
-	Score    float64 `json:"score"`
-	Excerpt  string  `json:"excerpt"`
-	Admitted bool    `json:"admitted"`
+	Title   string  `json:"title"`
+	Slug    string  `json:"slug"`
+	Score   float64 `json:"score"`
+	Excerpt string  `json:"excerpt"`
 }
 
 type contextDebugToolStep struct {
@@ -85,7 +83,6 @@ type contextDebugToolStep struct {
 	DurationMs int64  `json:"duration_ms,omitempty"`
 	Internal   bool   `json:"internal,omitempty"`
 	Dedup      bool   `json:"dedup,omitempty"`
-	Admitted   bool   `json:"admitted"`
 }
 
 type contextDebugResponse struct {
@@ -102,7 +99,6 @@ type contextDebugResponse struct {
 	ToolSteps                []contextDebugToolStep    `json:"tool_steps"`
 	LatestAssistantAt        string                    `json:"latest_assistant_at"`
 	Compaction               contextDebugCompaction    `json:"compaction"`
-	Admission                contextDebugAdmission     `json:"admission"`
 }
 
 type contextDebugMeta struct {
@@ -133,36 +129,17 @@ func (h *ContextDebugHandler) GetConversationContext(w http.ResponseWriter, r *h
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	budgetTokens, budgetSource, validBudget := parseContextDebugBudget(r)
-	if !validBudget {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_budget", "budget_tokens must be an integer between 1000 and 128000"))
-		return
-	}
 	msgs, err := h.convSvc.ListMessages(r.Context(), p.WorkspaceID, convID)
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	resp := buildContextDebugResponseForBudget(conv, msgs, budgetTokens, budgetSource)
+	resp := buildContextDebugResponse(conv, msgs)
 	resp.Compaction = h.buildContextDebugCompaction(r.Context(), conv)
 	writeJSON(w, http.StatusOK, resp)
 }
 
 func buildContextDebugResponse(conv sqlc.Conversation, msgs []sqlc.Message) contextDebugResponse {
-	return buildContextDebugResponseForBudget(
-		conv,
-		msgs,
-		contextDebugDefaultBudgetTokens,
-		contextDebugBudgetSourceDefault,
-	)
-}
-
-func buildContextDebugResponseForBudget(
-	conv sqlc.Conversation,
-	msgs []sqlc.Message,
-	budgetTokens int,
-	budgetSource string,
-) contextDebugResponse {
 	systemPrompt := assistant.SupportPromptText("")
 
 	var latestAssistant *sqlc.Message
@@ -244,7 +221,6 @@ func buildContextDebugResponseForBudget(
 		LatestAssistantAt: latestAssistantAt,
 		Compaction:        unavailableContextDebugCompaction(),
 	}
-	resp.Admission = simulateContextAdmission(&resp, budgetTokens, budgetSource)
 	return resp
 }
 

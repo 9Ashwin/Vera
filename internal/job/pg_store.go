@@ -41,10 +41,6 @@ func (s *PGStore) Create(ctx context.Context, j Job) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	steps, err := marshalSteps(j.Steps)
-	if err != nil {
-		return Job{}, err
-	}
 	row, err := s.queries.CreateSupportJob(ctx, sqlc.CreateSupportJobParams{
 		ID:                   j.ID,
 		WorkspaceID:          wsID,
@@ -66,7 +62,6 @@ func (s *PGStore) Create(ctx context.Context, j Job) (Job, error) {
 		Logs:                 logs,
 		CreatedAt:            toPGTimestamptz(&j.CreatedAt),
 		UpdatedAt:            toPGTimestamptz(&j.UpdatedAt),
-		Steps:                steps,
 	})
 	if err != nil {
 		return Job{}, fmt.Errorf("job: create: %w", err)
@@ -135,10 +130,6 @@ func (s *PGStore) Update(ctx context.Context, j Job) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	steps, err := marshalSteps(j.Steps)
-	if err != nil {
-		return Job{}, err
-	}
 	row, err := s.queries.UpdateSupportJob(ctx, sqlc.UpdateSupportJobParams{
 		ID:                   j.ID,
 		WorkspaceID:          wsID,
@@ -160,7 +151,6 @@ func (s *PGStore) Update(ctx context.Context, j Job) (Job, error) {
 		Logs:                 logs,
 		UpdatedAt:            toPGTimestamptz(&j.UpdatedAt),
 		Revision_2:           int32(j.Revision),
-		Steps:                steps,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrRevisionConflict
@@ -199,31 +189,6 @@ func marshalLogs(logs []LogEntry) (json.RawMessage, error) {
 		return nil, fmt.Errorf("job: encode logs: %w", err)
 	}
 	return b, nil
-}
-
-func marshalSteps(steps []JobStep) (json.RawMessage, error) {
-	if len(steps) == 0 {
-		return json.RawMessage("[]"), nil
-	}
-	b, err := json.Marshal(steps)
-	if err != nil {
-		return nil, fmt.Errorf("job: encode steps: %w", err)
-	}
-	return b, nil
-}
-
-func parseSteps(raw json.RawMessage) ([]JobStep, error) {
-	if len(raw) == 0 || string(raw) == "null" || string(raw) == "[]" {
-		return nil, nil
-	}
-	var steps []JobStep
-	if err := json.Unmarshal(raw, &steps); err != nil {
-		return nil, fmt.Errorf("job: decode steps: %w", err)
-	}
-	if len(steps) == 0 {
-		return nil, nil
-	}
-	return steps, nil
 }
 
 func toPGTimestamptz(t *time.Time) pgtype.Timestamptz {
@@ -279,10 +244,5 @@ func jobFromRow(row sqlc.SupportJob) (Job, error) {
 			return Job{}, fmt.Errorf("job: decode logs: %w", err)
 		}
 	}
-	steps, err := parseSteps(row.Steps)
-	if err != nil {
-		return Job{}, err
-	}
-	j.Steps = steps
 	return j, nil
 }

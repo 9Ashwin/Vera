@@ -75,12 +75,9 @@ func TestEngine_LifecycleReplanAndCompletion(t *testing.T) {
 		t.Fatalf("expected manual scan log entry, got %+v", done.Job.Logs)
 	}
 
-	// Terminal job rejects further actions and edits.
+	// Terminal job rejects further actions.
 	if _, err := eng.PerformAction(t.Context(), j.ID, ActionCancel); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("cancel on terminal err = %v, want ErrInvalidTransition", err)
-	}
-	if _, err := eng.Update(t.Context(), j.ID, UpdateRequest{Title: new("edited")}); !errors.Is(err, ErrInvalidTransition) {
-		t.Fatalf("update on terminal err = %v, want ErrInvalidTransition", err)
 	}
 }
 

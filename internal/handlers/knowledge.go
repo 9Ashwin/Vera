@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -15,8 +14,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 )
-
-const chunkPreviewMaxContentRunes = 200000
 
 // KnowledgeHandler serves knowledge document CRUD, multi-format uploads, chunks, revisions, and hybrid search.
 type KnowledgeHandler struct {
@@ -254,66 +251,8 @@ func (h *KnowledgeHandler) ReindexDocs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// PreviewChunks previews how a knowledge document body would be chunked for indexing.
-func (h *KnowledgeHandler) PreviewChunks(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Title   string `json:"title"`
-		Content string `json:"content"`
-		DocKind string `json:"doc_kind"`
-		Mode    string `json:"mode"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&req); err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
-		return
-	}
-	if strings.TrimSpace(req.Content) == "" {
-		apperror.WriteHTTP(w, apperror.BadRequest("content_required", "content is required"))
-		return
-	}
-	if utf8.RuneCountInString(req.Content) > chunkPreviewMaxContentRunes {
-		apperror.WriteHTTP(w, apperror.BadRequest("content_too_large", "content must be at most 200000 characters"))
-		return
-	}
-	mode := knowledge.NormalizeChunkMode(req.Mode)
-	chunks := knowledge.PreviewChunks(req.Title, req.Content, req.DocKind, mode)
-	totalRunes := 0
-	for _, chunk := range chunks {
-		totalRunes += chunk.RuneCount
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"chunks":       chunks,
-		"mode":         mode,
-		"total_chunks": len(chunks),
-		"total_runes":  totalRunes,
-	})
-}
-
 // GetRetrievalStatus reports the active embedding and rerank providers plus fallback state.
 // Route: GET /api/v1/desk/knowledge/retrieval-status
 func (h *KnowledgeHandler) GetRetrievalStatus(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, h.svc.RetrievalStatus())
-}
-
-// SearchLab runs keyword, vector, and hybrid retrieval independently and returns hits with latency.
-func (h *KnowledgeHandler) SearchLab(w http.ResponseWriter, r *http.Request) {
-	p, _ := auth.PrincipalFromContext(r.Context())
-	var req struct {
-		Query    string `json:"query"`
-		TopK     int    `json:"top_k"`
-		Category string `json:"category"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
-		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
-		return
-	}
-	if strings.TrimSpace(req.Query) == "" {
-		apperror.WriteHTTP(w, apperror.BadRequest("query_required", "query is required"))
-		return
-	}
-	res, err := h.svc.SearchLab(r.Context(), p.WorkspaceID, req.Query, req.TopK, req.Category)
-	if err != nil {
-		apperror.WriteHTTP(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
 }
