@@ -35,6 +35,7 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 		topK = 4
 	}
 	cleanCats := normalizeCategoryFilter(categories)
+	includeProductDetails := categoriesIncludeProductKnowledge(cleanCats)
 
 	ctx, span := telemetry.StartChildObservation(ctx, "hybrid-knowledge-search", "retriever", query, "")
 	defer func() {
@@ -53,9 +54,15 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		bm25Hits = s.searchBM25(ctx, workspaceID, query, candidateLimit, cleanCats)
+		if !includeProductDetails {
+			bm25Hits = excludeProductKnowledgeHits(bm25Hits)
+		}
 	})
 	wg.Go(func() {
 		vecHits = s.searchVector(ctx, workspaceID, query, candidateLimit, cleanCats)
+		if !includeProductDetails {
+			vecHits = excludeProductKnowledgeHits(vecHits)
+		}
 	})
 	wg.Wait()
 
@@ -97,6 +104,9 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 	fallbackHits, err := s.searchBigramFallback(ctx, workspaceID, query, max(topK*2, 8), cleanCats)
 	if err != nil {
 		return nil, err
+	}
+	if !includeProductDetails {
+		fallbackHits = excludeProductKnowledgeHits(fallbackHits)
 	}
 	fallbackHits = applyAuthorityAndDiversity(fallbackHits, topK, defaultMMRLambda)
 	fallbackHits = mergeAdjacentHits(fallbackHits, defaultMergedHitMaxRunes)
@@ -577,6 +587,48 @@ func shouldSkipExternalRerank(query string) bool {
 			if strings.Contains(lower, kw) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func categoriesIncludeProductKnowledge(categories []string) bool {
+	if len(categories) == 0 {
+		return false
+	}
+	productCats := ProductKnowledgeCategories()
+	for _, category := range categories {
+		for _, productCat := range productCats {
+			if strings.EqualFold(strings.TrimSpace(category), strings.TrimSpace(productCat)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func excludeProductKnowledgeHits(hits []SearchHit) []SearchHit {
+	if len(hits) == 0 {
+		return hits
+	}
+	out := make([]SearchHit, 0, len(hits))
+	for _, hit := range hits {
+		if isProductKnowledgeCategory(hit.Category) {
+			continue
+		}
+		out = append(out, hit)
+	}
+	return out
+}
+
+func isProductKnowledgeCategory(category string) bool {
+	trimmed := strings.TrimSpace(category)
+	if trimmed == "" {
+		return false
+	}
+	for _, productCat := range ProductKnowledgeCategories() {
+		if strings.EqualFold(trimmed, strings.TrimSpace(productCat)) {
+			return true
 		}
 	}
 	return false

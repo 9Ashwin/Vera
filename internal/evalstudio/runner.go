@@ -59,19 +59,22 @@ func (s *Service) RunExperiment(ctx context.Context, workspaceID uuid.UUID, in R
 	}
 	splitsSlice := nonNilStrings(in.Splits)
 
+	promptSHA, recommendationSHA := assistant.PromptRevisions(in.PromptOverride)
 	runRec, err := s.queries.CreateEvalRun(ctx, sqlc.CreateEvalRunParams{
-		WorkspaceID:    toPGUUID(workspaceID),
-		DatasetID:      toPGUUID(in.DatasetID),
-		CandidateName:  in.CandidateName,
-		ModelSlot:      in.ModelSlot,
-		ModelName:      in.ModelSlot,
-		PromptOverride: strings.TrimSpace(in.PromptOverride),
-		JudgeEnabled:   in.JudgeEnabled,
-		Trials:         int32(trials),
-		Splits:         splitsSlice,
-		SkillOverrides: skillOverridesJSON,
-		TotalCases:     int32(len(cases)),
-		CreatedBy:      createdBy,
+		WorkspaceID:          toPGUUID(workspaceID),
+		DatasetID:            toPGUUID(in.DatasetID),
+		CandidateName:        in.CandidateName,
+		ModelSlot:            in.ModelSlot,
+		ModelName:            in.ModelSlot,
+		PromptOverride:       strings.TrimSpace(in.PromptOverride),
+		JudgeEnabled:         in.JudgeEnabled,
+		Trials:               int32(trials),
+		Splits:               splitsSlice,
+		SkillOverrides:       skillOverridesJSON,
+		TotalCases:           int32(len(cases)),
+		CreatedBy:            createdBy,
+		PromptSha256:         promptSHA,
+		RecommendationSha256: recommendationSHA,
 	})
 	if err != nil {
 		return RunDetail{}, apperror.Internal("create eval run", err)

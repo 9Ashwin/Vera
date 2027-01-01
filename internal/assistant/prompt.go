@@ -31,3 +31,15 @@ func supportInstructions(override string) string {
 }
 
 func promptDigest(text string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(text))) }
+
+// PromptRevisions returns the effective support and recommendation prompt digests
+// for an optional workspace/experiment instruction override.
+func PromptRevisions(instructionsOverride string) (supportSHA256, recommendationSHA256 string) {
+	return promptDigest(supportInstructions(instructionsOverride)), promptDigest(recommendationFormat)
+}
+
+// SupportPromptText returns the effective base support prompt with an optional
+// workspace/experiment instruction override appended.
+func SupportPromptText(instructionsOverride string) string {
+	return supportInstructions(instructionsOverride)
+}

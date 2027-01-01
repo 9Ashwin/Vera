@@ -30,7 +30,7 @@ SET status = $3,
     decision = $16,
     completed_at = NOW()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides
+RETURNING id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides, prompt_sha256, recommendation_sha256
 `
 
 type CompleteEvalRunParams struct {
@@ -102,6 +102,8 @@ func (q *Queries) CompleteEvalRun(ctx context.Context, arg CompleteEvalRunParams
 		&i.AvgToolCalls,
 		&i.RedundantToolCalls,
 		&i.SkillOverrides,
+		&i.PromptSha256,
+		&i.RecommendationSha256,
 	)
 	return i, err
 }
@@ -110,28 +112,30 @@ const createEvalRun = `-- name: CreateEvalRun :one
 INSERT INTO eval_runs (
     workspace_id, dataset_id, candidate_name, model_slot, model_name,
     prompt_override, judge_enabled, trials, splits, skill_overrides,
-    status, total_cases, created_by
+    status, total_cases, created_by, prompt_sha256, recommendation_sha256
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8, $9, $10,
-    'running', $11, $12
+    'running', $11, $12, $13, $14
 )
-RETURNING id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides
+RETURNING id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides, prompt_sha256, recommendation_sha256
 `
 
 type CreateEvalRunParams struct {
-	WorkspaceID    pgtype.UUID     `json:"workspace_id"`
-	DatasetID      pgtype.UUID     `json:"dataset_id"`
-	CandidateName  string          `json:"candidate_name"`
-	ModelSlot      string          `json:"model_slot"`
-	ModelName      string          `json:"model_name"`
-	PromptOverride string          `json:"prompt_override"`
-	JudgeEnabled   bool            `json:"judge_enabled"`
-	Trials         int32           `json:"trials"`
-	Splits         []string        `json:"splits"`
-	SkillOverrides json.RawMessage `json:"skill_overrides"`
-	TotalCases     int32           `json:"total_cases"`
-	CreatedBy      pgtype.UUID     `json:"created_by"`
+	WorkspaceID          pgtype.UUID     `json:"workspace_id"`
+	DatasetID            pgtype.UUID     `json:"dataset_id"`
+	CandidateName        string          `json:"candidate_name"`
+	ModelSlot            string          `json:"model_slot"`
+	ModelName            string          `json:"model_name"`
+	PromptOverride       string          `json:"prompt_override"`
+	JudgeEnabled         bool            `json:"judge_enabled"`
+	Trials               int32           `json:"trials"`
+	Splits               []string        `json:"splits"`
+	SkillOverrides       json.RawMessage `json:"skill_overrides"`
+	TotalCases           int32           `json:"total_cases"`
+	CreatedBy            pgtype.UUID     `json:"created_by"`
+	PromptSha256         string          `json:"prompt_sha256"`
+	RecommendationSha256 string          `json:"recommendation_sha256"`
 }
 
 func (q *Queries) CreateEvalRun(ctx context.Context, arg CreateEvalRunParams) (EvalRun, error) {
@@ -148,6 +152,8 @@ func (q *Queries) CreateEvalRun(ctx context.Context, arg CreateEvalRunParams) (E
 		arg.SkillOverrides,
 		arg.TotalCases,
 		arg.CreatedBy,
+		arg.PromptSha256,
+		arg.RecommendationSha256,
 	)
 	var i EvalRun
 	err := row.Scan(
@@ -180,6 +186,8 @@ func (q *Queries) CreateEvalRun(ctx context.Context, arg CreateEvalRunParams) (E
 		&i.AvgToolCalls,
 		&i.RedundantToolCalls,
 		&i.SkillOverrides,
+		&i.PromptSha256,
+		&i.RecommendationSha256,
 	)
 	return i, err
 }
@@ -200,7 +208,7 @@ func (q *Queries) DeleteEvalCase(ctx context.Context, arg DeleteEvalCaseParams) 
 }
 
 const getEvalRunByID = `-- name: GetEvalRunByID :one
-SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides FROM eval_runs
+SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides, prompt_sha256, recommendation_sha256 FROM eval_runs
 WHERE workspace_id = $1 AND id = $2
 LIMIT 1
 `
@@ -243,6 +251,8 @@ func (q *Queries) GetEvalRunByID(ctx context.Context, arg GetEvalRunByIDParams) 
 		&i.AvgToolCalls,
 		&i.RedundantToolCalls,
 		&i.SkillOverrides,
+		&i.PromptSha256,
+		&i.RecommendationSha256,
 	)
 	return i, err
 }
@@ -298,6 +308,30 @@ func (q *Queries) GetFeedbackWithMessageByID(ctx context.Context, arg GetFeedbac
 		&i.Status,
 		&i.AssistantContent,
 		&i.VisitorExternalID,
+	)
+	return i, err
+}
+
+const getReplaySnapshot = `-- name: GetReplaySnapshot :one
+SELECT workspace_id, conversation_id, snapshot, created_at, updated_at
+FROM eval_replay_snapshots
+WHERE workspace_id = $1 AND conversation_id = $2
+`
+
+type GetReplaySnapshotParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+}
+
+func (q *Queries) GetReplaySnapshot(ctx context.Context, arg GetReplaySnapshotParams) (EvalReplaySnapshot, error) {
+	row := q.db.QueryRow(ctx, getReplaySnapshot, arg.WorkspaceID, arg.ConversationID)
+	var i EvalReplaySnapshot
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ConversationID,
+		&i.Snapshot,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -557,7 +591,7 @@ func (q *Queries) ListEvalDatasets(ctx context.Context, workspaceID pgtype.UUID)
 }
 
 const listEvalRuns = `-- name: ListEvalRuns :many
-SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides FROM eval_runs
+SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides, prompt_sha256, recommendation_sha256 FROM eval_runs
 WHERE workspace_id = $1
   AND ($2::uuid IS NULL OR dataset_id = $2)
 ORDER BY created_at DESC
@@ -609,6 +643,8 @@ func (q *Queries) ListEvalRuns(ctx context.Context, arg ListEvalRunsParams) ([]E
 			&i.AvgToolCalls,
 			&i.RedundantToolCalls,
 			&i.SkillOverrides,
+			&i.PromptSha256,
+			&i.RecommendationSha256,
 		); err != nil {
 			return nil, err
 		}
@@ -748,6 +784,34 @@ func (q *Queries) UpsertEvalDataset(ctx context.Context, arg UpsertEvalDatasetPa
 		&i.Name,
 		&i.Version,
 		&i.Description,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertReplaySnapshot = `-- name: UpsertReplaySnapshot :one
+INSERT INTO eval_replay_snapshots (workspace_id, conversation_id, snapshot)
+VALUES ($1, $2, $3)
+ON CONFLICT (workspace_id, conversation_id) DO UPDATE
+SET snapshot = EXCLUDED.snapshot,
+    updated_at = NOW()
+RETURNING workspace_id, conversation_id, snapshot, created_at, updated_at
+`
+
+type UpsertReplaySnapshotParams struct {
+	WorkspaceID    pgtype.UUID     `json:"workspace_id"`
+	ConversationID pgtype.UUID     `json:"conversation_id"`
+	Snapshot       json.RawMessage `json:"snapshot"`
+}
+
+func (q *Queries) UpsertReplaySnapshot(ctx context.Context, arg UpsertReplaySnapshotParams) (EvalReplaySnapshot, error) {
+	row := q.db.QueryRow(ctx, upsertReplaySnapshot, arg.WorkspaceID, arg.ConversationID, arg.Snapshot)
+	var i EvalReplaySnapshot
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.ConversationID,
+		&i.Snapshot,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

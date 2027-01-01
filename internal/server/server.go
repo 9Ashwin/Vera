@@ -22,9 +22,11 @@ type Dependencies struct {
 	Metrics                    *handlers.MetricsHandler
 	DeskOps                    *handlers.DeskOpsHandler
 	EvalStudio                 *handlers.EvalStudioHandler
+	Jobs                       *handlers.JobHandler
 	WorkspaceSuite             *handlers.WorkspaceSuiteHandler
 	OpsPro                     *handlers.OpsProHandler
 	RuntimeDesk                *handlers.RuntimeDeskHandler
+	ContextDebug               *handlers.ContextDebugHandler
 	EmbedChannels              *handlers.EmbedChannelHandler
 	Storefront                 *handlers.StorefrontHandler
 	ADKHandler                 http.Handler
@@ -211,6 +213,9 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/conversations", deps.Chat.ListDeskConversations)
 				r.Get("/conversations/{id}", deps.Chat.GetDeskConversation)
 				r.Get("/conversations/{id}/crm", deps.DeskOps.GetConversationCRM)
+				if deps.ContextDebug != nil {
+					r.Get("/conversations/{id}/context-debug", deps.ContextDebug.GetConversationContext)
+				}
 				r.Get("/conversations/{id}/tool-executions", deps.Approvals.ListDeskToolExecutions)
 				r.Get("/approvals", deps.Approvals.ListDeskApprovals)
 				r.Get("/handoffs", deps.Handoff.ListDeskHandoffs)
@@ -223,6 +228,9 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Post("/profile/password", deps.Auth.ChangeOwnPassword)
 				r.Get("/knowledge", deps.Knowledge.ListDocs)
 				r.Get("/knowledge/search", deps.Knowledge.SearchDocs)
+				if deps.Knowledge != nil {
+					r.Get("/knowledge/retrieval-status", deps.Knowledge.GetRetrievalStatus)
+				}
 				r.Get("/knowledge/{id}/chunks", deps.Knowledge.ListChunks)
 				r.Get("/knowledge/{id}/revisions", deps.Knowledge.ListRevisions)
 				r.Get("/skills", deps.Knowledge.ListSkills)
@@ -234,6 +242,11 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/evals/compare", deps.EvalStudio.CompareRuns)
 				r.Get("/evals/rsi/cycles", deps.EvalStudio.ListRSICycles)
 				r.Get("/evals/rsi/revisions", deps.EvalStudio.ListRSIRevisions)
+				r.Get("/evals/optimizations", deps.EvalStudio.ListPromptOptimizations)
+				if deps.Jobs != nil {
+					r.Get("/jobs", deps.Jobs.ListJobs)
+					r.Get("/jobs/{id}", deps.Jobs.GetJob)
+				}
 
 				if deps.WorkspaceSuite != nil {
 					r.Get("/settings", deps.WorkspaceSuite.GetSettings)
@@ -260,6 +273,9 @@ func NewRouter(deps Dependencies) http.Handler {
 				if deps.RuntimeDesk != nil {
 					r.Get("/models/catalog", deps.RuntimeDesk.GetModelCatalog)
 					r.Get("/channels/outbox", deps.RuntimeDesk.ListChannelOutbox)
+					r.Get("/runtime/faults", deps.RuntimeDesk.GetFaultSettings)
+					r.Get("/runtime/faults/scenarios", deps.RuntimeDesk.ListFaultScenarios)
+					r.Get("/runtime/faults/scenarios/{id}/report", deps.RuntimeDesk.GetFaultScenarioReport)
 				}
 				if deps.EmbedChannels != nil {
 					r.Get("/embed-channels", deps.EmbedChannels.List)
@@ -286,6 +302,8 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/tickets/{id}/urge", deps.DeskOps.UrgeTicket)
 					r.Patch("/feedback/{id}", deps.DeskOps.UpdateFeedbackStatus)
 					r.Post("/feedback/{id}/promote-eval", deps.EvalStudio.PromoteFeedback)
+					r.Post("/knowledge/chunk-preview", deps.Knowledge.PreviewChunks)
+					r.Post("/knowledge/search-lab", deps.Knowledge.SearchLab)
 					r.Post("/evals/datasets", deps.EvalStudio.CreateDataset)
 					r.Post("/evals/datasets/{id}/cases", deps.EvalStudio.CreateCase)
 					r.Delete("/evals/cases/{id}", deps.EvalStudio.DeleteCase)
@@ -295,6 +313,15 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/redteam", deps.EvalStudio.RunRedTeam)
 					r.Post("/evals/rsi/cycles", deps.EvalStudio.RunRSICycle)
 					r.Post("/evals/rsi/revisions/{id}/rollback", deps.EvalStudio.RollbackRSIRevision)
+					r.Post("/evals/optimizations", deps.EvalStudio.OptimizePrompt)
+					r.Post("/evals/optimizations/{id}/review", deps.EvalStudio.ReviewPromptOptimization)
+					r.Post("/evals/optimizations/{id}/promote", deps.EvalStudio.PromotePromptOptimization)
+					r.Post("/evals/optimizations/{id}/rollback", deps.EvalStudio.RollbackPromptOptimization)
+					if deps.Jobs != nil {
+						r.Post("/jobs", deps.Jobs.CreateJob)
+						r.Patch("/jobs/{id}", deps.Jobs.UpdateJob)
+						r.Post("/jobs/{id}/actions", deps.Jobs.ActJob)
+					}
 					if deps.WorkspaceSuite != nil {
 						r.Post("/automations/{id}/run", deps.WorkspaceSuite.RunAutomationNow)
 					}
@@ -316,6 +343,10 @@ func NewRouter(deps Dependencies) http.Handler {
 					}
 					if deps.RuntimeDesk != nil {
 						r.Post("/channels/outbox/{id}/retry", deps.RuntimeDesk.RetryChannelOutbox)
+						r.Patch("/runtime/faults/{faultType}", deps.RuntimeDesk.UpdateFaultRule)
+						r.Post("/runtime/faults/{faultType}/reset", deps.RuntimeDesk.ResetFaultRule)
+						r.Post("/runtime/faults/scenarios/{id}/apply", deps.RuntimeDesk.ApplyFaultScenario)
+						r.Post("/runtime/faults/scenarios/{id}/reset", deps.RuntimeDesk.ResetFaultScenario)
 					}
 				})
 

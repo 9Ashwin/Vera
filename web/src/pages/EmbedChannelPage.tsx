@@ -16,6 +16,9 @@ import {
   LiveAssistantTurnContent,
   ResolvedSessionDivider,
 } from '@/components/visitor/ChatTurnPrimitives'
+import { QuickActionChips, RecommendationCards } from '@/components/visitor/RecommendationCards'
+import { PurchaseSpecBar } from '@/components/visitor/PurchaseSpecBar'
+import { extractLatestPurchaseSpec } from '@/lib/visitorRecommendation'
 import { cn } from '@/components/ui'
 
 export function EmbedChannelPage() {
@@ -302,13 +305,24 @@ export function EmbedChannelPage() {
   }, [handleSend, handleHandoff])
 
   const brandColor = useMemo(() => config?.primary_color || '#4355E8', [config])
+  const latestPurchaseSpec = extractLatestPurchaseSpec(messages)
 
-  const renderEmbedMessage = (msg: ChatMessage, archived: boolean) => {
+  const renderEmbedMessage = (
+    msg: ChatMessage,
+    archived: boolean,
+    turnList: ChatMessage[],
+    msgIdx: number,
+  ) => {
     const meta = msg.metadata ?? {}
     const cards: RichCard[] = []
     if (meta.card) cards.push(meta.card)
     if (Array.isArray(meta.cards)) cards.push(...meta.cards)
     const isAssistantMsg = msg.role !== 'visitor' && msg.role !== 'system'
+    const recommendation = meta.recommendation
+    const recPicks = recommendation?.picks ?? []
+    const recQuickActions = recommendation?.quick_actions ?? []
+    const hasLaterVisitorTurn = turnList.slice(msgIdx + 1).some((later) => later.role === 'visitor')
+    const recLocked = archived || sessionResolved || sending || hasLaterVisitorTurn
 
     return (
       <div
@@ -350,6 +364,21 @@ export function EmbedChannelPage() {
                 />
               )}
               <MarkdownBody content={msg.content} />
+              {isAssistantMsg && recPicks.length > 0 && (
+                <RecommendationCards
+                  picks={recPicks}
+                  compact
+                  disabled={recLocked}
+                  onAsk={(prompt) => void handleSend(prompt)}
+                />
+              )}
+              {isAssistantMsg && recommendation?.status === 'no_match' && recQuickActions.length > 0 && (
+                <QuickActionChips
+                  actions={recQuickActions}
+                  disabled={recLocked}
+                  onAction={(message) => void handleSend(message)}
+                />
+              )}
               {isAssistantMsg && cards.length > 0 && (
                 <div className="mt-2.5 space-y-2">
                   {cards.map((c, idx) => (
@@ -429,6 +458,14 @@ export function EmbedChannelPage() {
         </div>
       </header>
 
+      {!sessionResolved && (
+        <PurchaseSpecBar
+          spec={latestPurchaseSpec}
+          disabled={sending}
+          onSend={(message) => void handleSend(message)}
+        />
+      )}
+
       {/* Message Canvas */}
       <div
         ref={scrollRef}
@@ -460,12 +497,12 @@ export function EmbedChannelPage() {
 
           {archivedSegments.map((seg) => (
             <div key={seg.id} className="space-y-3">
-              {seg.messages.map((msg) => renderEmbedMessage(msg, true))}
+              {seg.messages.map((msg, idx) => renderEmbedMessage(msg, true, seg.messages, idx))}
               <ArchivedSessionDivider compact />
             </div>
           ))}
 
-          {messages.map((msg) => renderEmbedMessage(msg, false))}
+          {messages.map((msg, idx) => renderEmbedMessage(msg, false, messages, idx))}
 
           {sending && (
             <div className="flex flex-col items-start">

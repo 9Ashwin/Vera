@@ -98,6 +98,9 @@ func (p *Provisioner) provisionEnglishBase(ctx context.Context, wsID uuid.UUID) 
 		if err := p.deps.Knowledge.SeedEnglishGlobalPolicies(ctx, wsID); err != nil {
 			return fmt.Errorf("seed english knowledge policies: %w", err)
 		}
+		if err := p.deps.Knowledge.SeedProductKnowledge(ctx, wsID, string(i18n.LocaleEN)); err != nil {
+			return fmt.Errorf("seed english product knowledge: %w", err)
+		}
 	}
 	if p.deps.Settings != nil {
 		if err := p.deps.Settings.EnsureEnglishGlobalDefaults(ctx, wsID); err != nil {
@@ -121,6 +124,9 @@ func (p *Provisioner) provisionChineseBase(ctx context.Context, wsID uuid.UUID, 
 	if p.deps.Knowledge != nil {
 		if err := p.deps.Knowledge.SeedDefaultPolicies(ctx, wsID); err != nil {
 			return fmt.Errorf("seed default knowledge policies: %w", err)
+		}
+		if err := p.deps.Knowledge.SeedProductKnowledge(ctx, wsID, string(i18n.LocaleZH)); err != nil {
+			return fmt.Errorf("seed product knowledge: %w", err)
 		}
 	}
 	if p.deps.Settings != nil {

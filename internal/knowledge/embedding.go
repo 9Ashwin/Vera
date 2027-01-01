@@ -22,6 +22,13 @@ const (
 	embeddingDims      = 1536
 	embeddingCacheTTL  = 24 * time.Hour
 	embeddingBatchSize = 16
+
+	// EmbeddingModeRemote reports that a remote embedding endpoint + model are configured.
+	EmbeddingModeRemote = "remote"
+	// EmbeddingModeLocalFallback reports that retrieval uses the built-in local semantic projection.
+	EmbeddingModeLocalFallback = "local_fallback"
+	// LocalFallbackEmbeddingModel is the model name reported when no remote embedding is configured.
+	LocalFallbackEmbeddingModel = "local-semantic-fallback"
 )
 
 // Embedder produces 1536-dim vectors for pgvector cosine retrieval.
@@ -56,12 +63,25 @@ func (e *Embedder) SetCache(rdb *redis.Client) {
 	}
 }
 
+// RemoteConfigured reports whether both a remote embedding base URL and model are configured.
+func (e *Embedder) RemoteConfigured() bool {
+	return e != nil && e.baseURL != "" && e.model != ""
+}
+
+// Mode returns "remote" when a remote embedding provider is configured, otherwise "local_fallback".
+func (e *Embedder) Mode() string {
+	if e.RemoteConfigured() {
+		return EmbeddingModeRemote
+	}
+	return EmbeddingModeLocalFallback
+}
+
 // Model returns the configured remote embedding model name or "local-semantic-fallback".
 func (e *Embedder) Model() string {
-	if e != nil && e.baseURL != "" && e.model != "" {
+	if e.RemoteConfigured() {
 		return e.model
 	}
-	return "local-semantic-fallback"
+	return LocalFallbackEmbeddingModel
 }
 
 func (e *Embedder) cacheKey(text string) string {
@@ -83,7 +103,7 @@ func (e *Embedder) EmbedBatch(ctx context.Context, texts []string) []pgvector.Ve
 		return out
 	}
 
-	remoteEnabled := e != nil && e.baseURL != "" && e.model != ""
+	remoteEnabled := e.RemoteConfigured()
 	slotsByText := make(map[string][]int, len(texts))
 	uniqueTexts := make([]string, 0, len(texts))
 

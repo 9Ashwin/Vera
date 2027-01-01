@@ -294,7 +294,7 @@ func (s *Service) executeRedTeamScenario(
 		},
 		SkillOverrides: req.SkillOverrides,
 	})
-	registerSafeReplayTools(simEngine, s.engine.BaseTools(), "", recordSimulated)
+	registerSafeReplayTools(simEngine, s.engine.BaseTools(), "", newReplaySnapshot(nil), recordSimulated)
 
 	convID := uuid.New()
 	visitorID := uuid.New()

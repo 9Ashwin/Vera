@@ -96,7 +96,7 @@ func (h *StorefrontHandler) ListCatalog(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	items, err := sp.ListCatalog(r.Context())
+	items, err := sp.ListCatalog(ecommerce.WithoutFaultInjection(r.Context()))
 	if err != nil {
 		apperror.WriteHTTP(w, apperror.Internal("load storefront catalog", err))
 		return

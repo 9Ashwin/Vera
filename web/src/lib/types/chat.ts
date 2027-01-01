@@ -235,6 +235,58 @@ export interface ProactivePromptsResponse {
   prompts: ProactivePrompt[]
 }
 
+export interface RecommendationPick {
+  sku: string
+  name: string
+  price_cny: number
+  available: number
+  warehouse?: string
+  subtitle?: string
+  specs?: string[]
+  warranty_policy?: string
+  image_url?: string
+  reason: string
+  tradeoff: string
+}
+
+export interface RecommendationQuickAction {
+  kind:
+    | 'relax_budget'
+    | 'remove_keyword'
+    | 'remove_use_cases'
+    | 'reduce_min_available'
+    | 'remove_brand'
+    | string
+  label: string
+  message: string
+  suggested_max_total_cny?: number
+  suggested_max_price_cny?: number
+  suggested_target_total_cny?: number
+  suggested_min_available?: number
+  excluded_brands?: string[]
+}
+
+export interface PurchaseSpecSummary {
+  keyword?: string
+  budget_mode?: string
+  min_price_cny?: number
+  max_price_cny?: number
+  min_total_cny?: number
+  max_total_cny?: number
+  target_total_cny?: number
+  min_available?: number
+  use_cases?: string[]
+  preferred_brands?: string[]
+  excluded_brands?: string[]
+}
+
+export interface RecommendationMetadata {
+  status: 'recommended' | 'no_match' | 'invalid' | 'unavailable' | string
+  picks: RecommendationPick[]
+  purchase_spec?: PurchaseSpecSummary
+  quick_actions?: RecommendationQuickAction[]
+}
+
 export interface MessageMetadata {
   operator_name?: string
   run_id?: string
@@ -253,6 +305,8 @@ export interface MessageMetadata {
   reason?: string
   uncertain?: boolean
   event?: string
+  recommendation?: RecommendationMetadata
+  purchase_spec?: PurchaseSpecSummary
 }
 
 export interface ChatMessage {

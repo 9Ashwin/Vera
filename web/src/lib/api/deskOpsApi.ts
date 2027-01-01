@@ -16,6 +16,9 @@ import type {
   EvalRedTeamReport,
   EvalReplayResponse,
   EvalRun,
+  PromptExperiment,
+  PromptOptimizationRequest,
+  PromptOptimizationResult,
   FallbackRule,
   FeedbackRow,
   FeedbackStats,
@@ -192,6 +195,39 @@ export const deskOpsApi = {
         body: JSON.stringify({}),
       },
     ),
+
+  listPromptOptimizations: (token: string) =>
+    requestJSON<{ experiments: PromptExperiment[] }>('/api/v1/desk/evals/optimizations', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.experiments ?? []),
+
+  optimizePrompt: (token: string, payload: PromptOptimizationRequest) =>
+    requestJSON<PromptOptimizationResult>('/api/v1/desk/evals/optimizations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  reviewPromptOptimization: (token: string, id: string, approve: boolean, note = '') =>
+    requestJSON<PromptExperiment>(`/api/v1/desk/evals/optimizations/${id}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ approve, note }),
+    }),
+
+  promotePromptOptimization: (token: string, id: string) =>
+    requestJSON<PromptExperiment>(`/api/v1/desk/evals/optimizations/${id}/promote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({}),
+    }),
+
+  rollbackPromptOptimization: (token: string, id: string, note = '') =>
+    requestJSON<PromptExperiment>(`/api/v1/desk/evals/optimizations/${id}/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ note }),
+    }),
 
   // --- Phase 4: Settings, Channels, Memories, Automations, Workspaces ---
 
@@ -542,6 +578,69 @@ export const deskOpsApi = {
   issueEmbedPreviewToken: (token: string, channelId: string) =>
     requestJSON<{ session_token: string; expires_in: number }>(
       `/api/v1/desk/embed-channels/${encodeURIComponent(channelId)}/preview-token`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    ),
+
+
+  listJobs: (token: string) =>
+    requestJSON<{ jobs: import('@/lib/types').JobRecord[] }>('/api/v1/desk/jobs', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.jobs ?? []),
+
+  getJob: (token: string, id: string) =>
+    requestJSON<import('@/lib/types').JobRecord>(`/api/v1/desk/jobs/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  createJob: (token: string, payload: import('@/lib/types').CreateJobInput) =>
+    requestJSON<import('@/lib/types').JobRecord>('/api/v1/desk/jobs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  updateJob: (token: string, id: string, payload: import('@/lib/types').UpdateJobInput) =>
+    requestJSON<import('@/lib/types').JobMutationResult>(`/api/v1/desk/jobs/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
+  actJob: (token: string, id: string, action: import('@/lib/types').JobAction) =>
+    requestJSON<import('@/lib/types').JobMutationResult>(
+      `/api/v1/desk/jobs/${encodeURIComponent(id)}/actions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action }),
+      },
+    ),
+
+  getFaultSettings: (token: string) =>
+    requestJSON<import('@/lib/types').FaultSettings>('/api/v1/desk/runtime/faults', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  updateFaultRule: (
+    token: string,
+    faultType: string,
+    payload: { enabled?: boolean; target?: string; delay_ms?: number; top_k?: number },
+  ) =>
+    requestJSON<import('@/lib/types').FaultRule>(
+      `/api/v1/desk/runtime/faults/${encodeURIComponent(faultType)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  resetFaultRule: (token: string, faultType: string) =>
+    requestJSON<import('@/lib/types').FaultRule>(
+      `/api/v1/desk/runtime/faults/${encodeURIComponent(faultType)}/reset`,
       {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },

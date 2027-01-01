@@ -64,6 +64,16 @@ func TestEngine_LifecycleReplanAndCompletion(t *testing.T) {
 	if notified.Load() != 1 {
 		t.Fatalf("notified = %d, want 1", notified.Load())
 	}
+	foundScanLog := false
+	for _, entry := range done.Job.Logs {
+		if entry.Kind == "scan" && entry.Message == "manual scan requested" {
+			foundScanLog = true
+			break
+		}
+	}
+	if !foundScanLog {
+		t.Fatalf("expected manual scan log entry, got %+v", done.Job.Logs)
+	}
 
 	// Terminal job rejects further actions and edits.
 	if _, err := eng.PerformAction(t.Context(), j.ID, ActionCancel); !errors.Is(err, ErrInvalidTransition) {

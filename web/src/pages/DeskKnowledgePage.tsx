@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FilePlus2, Globe, Search, Upload } from 'lucide-react'
+import { FilePlus2, FlaskConical, Globe, Search, Upload } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
 import { WorkspaceSkillsPanel } from '@/components/WorkspaceSkillsPanel'
 import { KnowledgeDocEditor, KnowledgeImportURLModal } from '@/components/knowledge/KnowledgeDocEditor'
 import { KnowledgeDocViewer } from '@/components/knowledge/KnowledgeDocViewer'
+import { KnowledgeLabPanel } from '@/components/knowledge/KnowledgeLabPanel'
 import { KnowledgeMiningPanel } from '@/components/knowledge/KnowledgeMiningPanel'
 import { KnowledgeSearchPanel } from '@/components/knowledge/KnowledgeSearchPanel'
 import { formatTagList, normalizeDocKind, parseTagList, type KnowledgeDocKind } from '@/lib/knowledgeGovernance'
+import { OPS_TOOLS_ENABLED } from '@/lib/opsTools'
 import type {
   KnowledgeChunk,
   KnowledgeDoc,
@@ -36,6 +38,7 @@ export function DeskKnowledgePage() {
   const [docs, setDocs] = useState<KnowledgeDoc[]>([])
   const [miningItems, setMiningItems] = useState<KnowledgeMiningItem[]>([])
   const [urlModalOpen, setUrlModalOpen] = useState(false)
+  const [labOpen, setLabOpen] = useState(false)
   const [workspaceSkills, setWorkspaceSkills] = useState<WorkspaceSkill[]>([])
   const [activeCategory, setActiveCategory] = useState('__all__')
   const [activeDocKind, setActiveDocKind] = useState<'all' | KnowledgeDocKind>('all')
@@ -307,45 +310,57 @@ export function DeskKnowledgePage() {
           </div>
         </div>
 
-        {isAdmin && (
-          <div className="flex items-center gap-2 py-1 sm:py-0">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".md,.markdown,.txt,.pdf,.docx,.xlsx,.csv"
-              onChange={(e) => void handleMultiFormatUpload(e)}
-              className="hidden"
-            />
+        <div className="flex items-center gap-2 py-1 sm:py-0">
+          {OPS_TOOLS_ENABLED && (
             <button
               type="button"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] disabled:opacity-50"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              {uploading ? t('knowledge.importing') : t('knowledge.importDoc')}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setErrorMsg(null)
-                setUrlModalOpen(true)
-              }}
+              onClick={() => setLabOpen(true)}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
             >
-              <Globe className="h-3.5 w-3.5" />
-              {t('knowledge.importUrl')}
+              <FlaskConical className="h-3.5 w-3.5" />
+              {t('knowledge.lab.entry')}
             </button>
-            <button
-              type="button"
-              onClick={startCreate}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
-            >
-              <FilePlus2 className="h-3.5 w-3.5" />
-              {t('knowledge.newDoc')}
-            </button>
-          </div>
-        )}
+          )}
+          {isAdmin && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".md,.markdown,.txt,.pdf,.docx,.xlsx,.csv"
+                onChange={(e) => void handleMultiFormatUpload(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] disabled:opacity-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {uploading ? t('knowledge.importing') : t('knowledge.importDoc')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null)
+                  setUrlModalOpen(true)
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
+              >
+                <Globe className="h-3.5 w-3.5" />
+                {t('knowledge.importUrl')}
+              </button>
+              <button
+                type="button"
+                onClick={startCreate}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" />
+                {t('knowledge.newDoc')}
+              </button>
+            </>
+          )}
+        </div>
       </header>
 
       {(notice || errorMsg) && (
@@ -563,6 +578,10 @@ export function DeskKnowledgePage() {
           onChanged={refresh}
           onNotice={setNotice}
         />
+      )}
+
+      {OPS_TOOLS_ENABLED && (
+        <KnowledgeLabPanel token={token} open={labOpen} onClose={() => setLabOpen(false)} />
       )}
 
       <KnowledgeImportURLModal

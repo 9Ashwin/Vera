@@ -421,36 +421,46 @@ type EvalDataset struct {
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 }
 
+type EvalReplaySnapshot struct {
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	Snapshot       json.RawMessage    `json:"snapshot"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
 type EvalRun struct {
-	ID                 pgtype.UUID        `json:"id"`
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	DatasetID          pgtype.UUID        `json:"dataset_id"`
-	CandidateName      string             `json:"candidate_name"`
-	ModelSlot          string             `json:"model_slot"`
-	ModelName          string             `json:"model_name"`
-	PromptOverride     string             `json:"prompt_override"`
-	JudgeEnabled       bool               `json:"judge_enabled"`
-	Status             string             `json:"status"`
-	TotalCases         int32              `json:"total_cases"`
-	CompletedCases     int32              `json:"completed_cases"`
-	PassedCases        int32              `json:"passed_cases"`
-	CriticalFailures   int32              `json:"critical_failures"`
-	AvgScore           float64            `json:"avg_score"`
-	AvgLatencyMs       int64              `json:"avg_latency_ms"`
-	TotalTokens        int32              `json:"total_tokens"`
-	Decision           string             `json:"decision"`
-	CreatedBy          pgtype.UUID        `json:"created_by"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	CompletedAt        pgtype.Timestamptz `json:"completed_at"`
-	Trials             int32              `json:"trials"`
-	PassAtK            float64            `json:"pass_at_k"`
-	PassPowK           float64            `json:"pass_pow_k"`
-	Splits             []string           `json:"splits"`
-	HoldoutPassRate    float64            `json:"holdout_pass_rate"`
-	ChallengePassRate  float64            `json:"challenge_pass_rate"`
-	AvgToolCalls       float64            `json:"avg_tool_calls"`
-	RedundantToolCalls int32              `json:"redundant_tool_calls"`
-	SkillOverrides     json.RawMessage    `json:"skill_overrides"`
+	ID                   pgtype.UUID        `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	DatasetID            pgtype.UUID        `json:"dataset_id"`
+	CandidateName        string             `json:"candidate_name"`
+	ModelSlot            string             `json:"model_slot"`
+	ModelName            string             `json:"model_name"`
+	PromptOverride       string             `json:"prompt_override"`
+	JudgeEnabled         bool               `json:"judge_enabled"`
+	Status               string             `json:"status"`
+	TotalCases           int32              `json:"total_cases"`
+	CompletedCases       int32              `json:"completed_cases"`
+	PassedCases          int32              `json:"passed_cases"`
+	CriticalFailures     int32              `json:"critical_failures"`
+	AvgScore             float64            `json:"avg_score"`
+	AvgLatencyMs         int64              `json:"avg_latency_ms"`
+	TotalTokens          int32              `json:"total_tokens"`
+	Decision             string             `json:"decision"`
+	CreatedBy            pgtype.UUID        `json:"created_by"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	CompletedAt          pgtype.Timestamptz `json:"completed_at"`
+	Trials               int32              `json:"trials"`
+	PassAtK              float64            `json:"pass_at_k"`
+	PassPowK             float64            `json:"pass_pow_k"`
+	Splits               []string           `json:"splits"`
+	HoldoutPassRate      float64            `json:"holdout_pass_rate"`
+	ChallengePassRate    float64            `json:"challenge_pass_rate"`
+	AvgToolCalls         float64            `json:"avg_tool_calls"`
+	RedundantToolCalls   int32              `json:"redundant_tool_calls"`
+	SkillOverrides       json.RawMessage    `json:"skill_overrides"`
+	PromptSha256         string             `json:"prompt_sha256"`
+	RecommendationSha256 string             `json:"recommendation_sha256"`
 }
 
 type FallbackRule struct {
@@ -611,6 +621,35 @@ type OperatorWorkspace struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 }
 
+type ProductKnowledgeChunk struct {
+	ID          pgtype.UUID        `json:"id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Sku         string             `json:"sku"`
+	Title       string             `json:"title"`
+	Slug        string             `json:"slug"`
+	ChunkIndex  int32              `json:"chunk_index"`
+	Content     string             `json:"content"`
+	Embedding   pgvector.Vector    `json:"embedding"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PromptExperiment struct {
+	ID               string             `json:"id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	Objective        string             `json:"objective"`
+	Status           string             `json:"status"`
+	Verdict          string             `json:"verdict"`
+	VerdictReason    string             `json:"verdict_reason"`
+	BaselinePrompt   json.RawMessage    `json:"baseline_prompt"`
+	CandidatePrompt  json.RawMessage    `json:"candidate_prompt"`
+	BaselineMetrics  []byte             `json:"baseline_metrics"`
+	CandidateMetrics []byte             `json:"candidate_metrics"`
+	Approval         []byte             `json:"approval"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
 type RefreshToken struct {
 	ID         pgtype.UUID        `json:"id"`
 	OperatorID pgtype.UUID        `json:"operator_id"`
@@ -689,6 +728,30 @@ type SkillGroup struct {
 	CreatedAt           pgtype.Timestamptz `json:"created_at"`
 	DefaultWecomUserid  string             `json:"default_wecom_userid"`
 	DefaultFeishuOpenID string             `json:"default_feishu_open_id"`
+}
+
+type SupportJob struct {
+	ID                   string             `json:"id"`
+	WorkspaceID          pgtype.UUID        `json:"workspace_id"`
+	ConversationID       string             `json:"conversation_id"`
+	Kind                 string             `json:"kind"`
+	Title                string             `json:"title"`
+	Status               string             `json:"status"`
+	Payload              json.RawMessage    `json:"payload"`
+	CheckIntervalSeconds int32              `json:"check_interval_seconds"`
+	Deadline             pgtype.Timestamptz `json:"deadline"`
+	Revision             int32              `json:"revision"`
+	PlanVersion          int32              `json:"plan_version"`
+	ReplanCount          int32              `json:"replan_count"`
+	LastReplanReason     string             `json:"last_replan_reason"`
+	LastScanAt           pgtype.Timestamptz `json:"last_scan_at"`
+	NextScanAt           pgtype.Timestamptz `json:"next_scan_at"`
+	LastError            string             `json:"last_error"`
+	ResultSummary        string             `json:"result_summary"`
+	Logs                 json.RawMessage    `json:"logs"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
+	Steps                json.RawMessage    `json:"steps"`
 }
 
 type Ticket struct {

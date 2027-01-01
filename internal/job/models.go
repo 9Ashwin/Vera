@@ -56,6 +56,26 @@ type LogEntry struct {
 	Message string    `json:"message"`
 }
 
+// StepStatus represents the execution state of a job checkpoint step.
+type StepStatus string
+
+const (
+	StepPending    StepStatus = "pending"
+	StepInProgress StepStatus = "in_progress"
+	StepDone       StepStatus = "done"
+	StepFailed     StepStatus = "failed"
+	StepSkipped    StepStatus = "skipped"
+)
+
+// JobStep is a checkpoint/step tracked on a job for operator visibility.
+type JobStep struct {
+	Key       string     `json:"key"`
+	Label     string     `json:"label"`
+	Status    StepStatus `json:"status"`
+	Detail    string     `json:"detail,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
 // Job captures a durable asynchronous support job and its reconciliation metadata.
 type Job struct {
 	ID                   string         `json:"id"`
@@ -76,6 +96,7 @@ type Job struct {
 	LastError            string         `json:"last_error,omitempty"`
 	ResultSummary        string         `json:"result_summary,omitempty"`
 	Logs                 []LogEntry     `json:"logs,omitempty"`
+	Steps                []JobStep      `json:"steps,omitempty"`
 	CreatedAt            time.Time      `json:"created_at"`
 	UpdatedAt            time.Time      `json:"updated_at"`
 }
@@ -89,6 +110,7 @@ type CreateRequest struct {
 	Payload              map[string]any `json:"payload,omitempty"`
 	CheckIntervalSeconds int            `json:"check_interval_seconds,omitempty"`
 	Deadline             *time.Time     `json:"deadline,omitempty"`
+	Steps                []JobStep      `json:"steps,omitempty"`
 }
 
 // UpdateRequest carries editable job parameters.
@@ -97,6 +119,7 @@ type UpdateRequest struct {
 	Payload              map[string]any `json:"payload,omitempty"`
 	CheckIntervalSeconds *int           `json:"check_interval_seconds,omitempty"`
 	Deadline             *time.Time     `json:"deadline,omitempty"`
+	Steps                *[]JobStep     `json:"steps,omitempty"`
 }
 
 // EvalOutcome is returned by an Evaluator on each reconciliation tick.

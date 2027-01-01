@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
@@ -121,6 +122,10 @@ type Service struct {
 	engine            *assistant.Engine
 	tp                *telemetry.Provider
 	knowledgeUpserter KnowledgeUpserter
+	experiments       *ExperimentManager
+	experimentsMu     sync.Mutex
+	promptOptMu       sync.Mutex
+	promptOptSpecs    map[string]promptOptimizationSpec
 }
 
 func NewService(queries *sqlc.Queries, convSvc *conversation.Service, engine *assistant.Engine, tps ...*telemetry.Provider) *Service {
@@ -128,12 +133,16 @@ func NewService(queries *sqlc.Queries, convSvc *conversation.Service, engine *as
 	if len(tps) > 0 {
 		tp = tps[0]
 	}
-	return &Service{
+	svc := &Service{
 		queries: queries,
 		convSvc: convSvc,
 		engine:  engine,
 		tp:      tp,
 	}
+	if queries != nil {
+		svc.experiments = NewExperimentManagerWithStore(1, newPGPromptExperimentStore(queries))
+	}
+	return svc
 }
 
 // SetKnowledgeUpserter attaches the optional KB patch publisher used when promoting knowledge_gap fixes.

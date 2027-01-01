@@ -255,6 +255,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			ConversationID:     input.ConversationID,
 			VisitorID:          input.VisitorID,
 			BuyerExternalID:    input.BuyerExternalID,
+			CurrentUserQuery:   evalInput.UserMessage,
 			RecentUserQuery:    recentUserQuery,
 			RecentUserQueries:  recentUserQueries,
 			IsEval:             input.IsEval,
@@ -475,6 +476,12 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			}
 			if len(finalCards) > 0 {
 				meta["cards"] = finalCards
+			}
+			if len(res.purchaseSpec) > 0 {
+				meta["purchase_spec"] = res.purchaseSpec
+			}
+			if res.recommendation != nil {
+				meta["recommendation"] = res.recommendation
 			}
 			if res.fencedSess != nil {
 				res.fencedSess.ReplaceFinalAssistantText(text)

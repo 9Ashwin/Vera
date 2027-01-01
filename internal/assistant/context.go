@@ -12,6 +12,7 @@ type TurnContext struct {
 	ConversationID     uuid.UUID
 	VisitorID          uuid.UUID
 	BuyerExternalID    string
+	CurrentUserQuery   string
 	RecentUserQuery    string
 	RecentUserQueries  []string
 	IsEval             bool

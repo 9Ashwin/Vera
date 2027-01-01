@@ -83,11 +83,16 @@ type Registry struct {
 	allowedEnvs []string
 	envAllowed  bool
 
-	mu         sync.RWMutex
-	defaults   map[string]Rule
-	rules      map[string]Rule
-	executions []Execution
-	maxAudit   int
+	mu                 sync.RWMutex
+	defaults           map[string]Rule
+	rules              map[string]Rule
+	executions         []Execution
+	maxAudit           int
+	activeScenario     string
+	scenarioStartedAt  time.Time
+	scenarioExpiresAt  time.Time
+	lastScenarioReport *ScenarioReport
+	now                func() time.Time
 }
 
 // NewRegistry constructs a Registry that fails closed unless env is listed in allowedEnvs.
@@ -146,13 +151,15 @@ func NewRegistry(env string, allowedEnvs []string) *Registry {
 		defaults:    defaults,
 		rules:       rules,
 		maxAudit:    defaultMaxAuditEntries,
+		now:         time.Now,
 	}
 }
 
 // Settings returns the current environment gate status and sorted fault rules.
 func (r *Registry) Settings() Settings {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.expireScenarioLocked()
 
 	rules := make([]Rule, 0, len(r.rules))
 	for _, rule := range r.rules {
@@ -178,6 +185,7 @@ func (r *Registry) UpdateRule(faultType string, req UpdateRuleRequest) (Rule, er
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.expireScenarioLocked()
 
 	rule, ok := r.rules[faultType]
 	if !ok {
@@ -203,12 +211,18 @@ func (r *Registry) UpdateRule(faultType string, req UpdateRuleRequest) (Rule, er
 func (r *Registry) ResetRule(faultType string) (Rule, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.expireScenarioLocked()
 
 	base, ok := r.defaults[faultType]
 	if !ok {
 		return Rule{}, fmt.Errorf("%w: %q", ErrUnknownFaultType, faultType)
 	}
 	r.rules[faultType] = base
+	// Restoring a rule owned by the active scenario ends that scenario so the
+	// UI does not keep reporting an active drill whose rules were reset.
+	if r.activeScenario != "" && scenarioContainsRule(r.activeScenario, faultType) {
+		r.finishScenarioLocked(r.activeScenario, scenarioFinishReset, r.nowTime())
+	}
 	return base, nil
 }
 
@@ -217,9 +231,10 @@ func (r *Registry) ShouldInject(faultType, target string) (Rule, bool) {
 	if r == nil || !r.envAllowed {
 		return Rule{}, false
 	}
-	r.mu.RLock()
+	r.mu.Lock()
+	r.expireScenarioLocked()
 	rule, ok := r.rules[faultType]
-	r.mu.RUnlock()
+	r.mu.Unlock()
 	if !ok || !rule.Enabled {
 		return Rule{}, false
 	}
@@ -274,8 +289,9 @@ func ApplyRAGTruncation[T any](r *Registry, target string, items []T) ([]T, bool
 
 // ListExecutions returns recorded fault executions (newest first), optionally filtered by faultType.
 func (r *Registry) ListExecutions(faultType string, limit int) []Execution {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.expireScenarioLocked()
 
 	if limit <= 0 {
 		limit = 50
@@ -294,6 +310,7 @@ func (r *Registry) ListExecutions(faultType string, limit int) []Execution {
 func (r *Registry) record(rule Rule, target, reason string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.expireScenarioLocked()
 
 	r.executions = append(r.executions, Execution{
 		ID:        "flt_" + strings.ReplaceAll(uuid.New().String(), "-", "")[:12],
@@ -301,7 +318,7 @@ func (r *Registry) record(rule Rule, target, reason string) {
 		Stage:     rule.Stage,
 		Target:    target,
 		Reason:    reason,
-		CreatedAt: time.Now().UTC(),
+		CreatedAt: r.nowTime(),
 	})
 	if len(r.executions) > r.maxAudit {
 		r.executions = r.executions[len(r.executions)-r.maxAudit:]

@@ -5,10 +5,10 @@
 <div align="center">
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>策略门控的交易型智能体运行时（Policy-Gated Transactional Agent Runtime · Vera v2.3 · ADK-Go v2 原生）</strong><br/>
+  <p><strong>策略门控的交易型智能体运行时（Policy-Gated Transactional Agent Runtime · Vera v2.4 · ADK-Go v2 原生）</strong><br/>
   面向电商售后等真实资金与履约场景，把外置策略审批、幂等账本、RRF 混合检索、事务发件箱与人工协同整合在同一套开放画布工作台中 · Go API + 手机 H5 / 官网挂件 + 坐席工作台</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/release-v2.3.0-18181B?style=flat-square" alt="Release v2.3.0" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/release-v2.4.0-18181B?style=flat-square" alt="Release v2.4.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/Langfuse-OTLP_%2B_Datasets_%2B_Scores-4355E8?style=flat-square" alt="Langfuse" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.3.0.md">v2.3.0 发布说明</a> · <a href="./docs/benchmarks/v2.2-benchmark-report.md">Benchmark 评测报告</a>
+    <a href="https://9ashwin.github.io/Vera/">在线文档站 (Docs)</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">文档站高清视频</a> · <a href="./CHANGELOG.md">更新日志 (Changelog)</a> · <a href="./docs/releases/v2.4.0.md">v2.4.0 发布说明</a> · <a href="./docs/benchmarks/v2.2-benchmark-report.md">Benchmark 评测报告</a>
   </p>
 </div>
 

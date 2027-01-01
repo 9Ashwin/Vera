@@ -23,8 +23,10 @@ import (
 	"github.com/9Ashwin/vera/internal/embedchannel"
 	"github.com/9Ashwin/vera/internal/evalstudio"
 	"github.com/9Ashwin/vera/internal/fallback"
+	"github.com/9Ashwin/vera/internal/fault"
 	"github.com/9Ashwin/vera/internal/handlers"
 	"github.com/9Ashwin/vera/internal/handoff"
+	"github.com/9Ashwin/vera/internal/job"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/9Ashwin/vera/internal/opspro"
@@ -70,6 +72,7 @@ type App struct {
 	TicketService       *ticket.Service
 	FallbackService     *fallback.Service
 	EvalStudioService   *evalstudio.Service
+	JobEngine           *job.Engine
 	AttachmentService   *attachments.Service
 	SettingsService     *settings.Service
 	AutomationService   *automation.Service
@@ -166,6 +169,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		commerceProv = ecommerce.NewHTTPClient(cfg.CommerceAPIURL, cfg.CommerceHMACSecret)
 		logger.Info("commerce adapter configured", "mode", "http", "url", cfg.CommerceAPIURL, "hmac_enabled", cfg.CommerceHMACSecret != "")
 	}
+	faultRegistry := fault.NewRegistry(cfg.AppEnv, []string{"development", "local", "test", "testing", "staging"})
+	commerceProv = ecommerce.NewFaultProvider(commerceProv, faultRegistry)
 	ledgerSvc := ledger.NewService(queries)
 	handoffSvc := handoff.NewService(queries, convSvc, authSvc, broker)
 	handoffSvc.SetFenceService(fenceSvc)
@@ -310,7 +315,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		WorkspaceAPIToolsProvider: opsProSvc.BuildWorkspaceADKTools,
 		MCPToolsetsProvider:       buildMCPToolsetsProvider(cfg, settingsSvc),
 	})
-	ecommerce.RegisterTools(engine, commerceProv, approvalSvc)
+	ecommerce.RegisterTools(engine, commerceProv, approvalSvc, catalogKnowledgeAdapter{svc: knowledgeSvc})
 	handoff.RegisterTool(engine, handoffSvc)
 	knowledge.RegisterTools(engine, knowledgeSvc)
 	_ = knowledge.RegisterProviders(engine, knowledgeSvc, defaultWSID)
@@ -374,6 +379,8 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		}
 		return uuid.UUID(doc.ID.Bytes), nil
 	}))
+	jobEngine := job.NewEngine(job.Config{}, job.NewPGStore(queries), nil, nil)
+	jobEngine.Start(ctx)
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	automationSvc.SetTicketService(ticketSvc)
 	wireCAREQualityLoop(opsProSvc, automationSvc)
@@ -462,6 +469,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	deskOpsHandler := handlers.NewDeskOpsHandler(queries, convSvc, commerceProv, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
 	deskOpsHandler.SetSettingsService(settingsSvc)
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
+	jobHandler := handlers.NewJobHandler(jobEngine)
 	workspaceSuiteHandler := handlers.NewWorkspaceSuiteHandler(
 		queries, authSvc, attachSvc, settingsSvc, automationSvc,
 		provisioner, convSvc, cfg.VisitorAppURL,
@@ -485,10 +493,13 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	})
 	opsProHandler := handlers.NewOpsProHandler(opsProSvc)
 	runtimeDeskHandler := handlers.NewRuntimeDeskHandler(cfg, resilientRouter, outboxSvc)
+	runtimeDeskHandler.SetFaultRegistry(faultRegistry)
 	embedChannelSvc := embedchannel.NewService(queries, embedchannel.NewSessionStore(rdb), embedchannel.NewRateLimiter(rdb), embedchannel.NewWebhookDispatcher(nil), cfg.AppEnv)
 	embedChannelHandler := handlers.NewEmbedChannelHandler(embedChannelSvc, queries, convSvc, handoffSvc, turnOrch)
 	storefrontHandler := handlers.NewStorefrontHandler(authSvc, commerceProv, cfg.WeComKFURL)
 	storefrontHandler.SetSettingsService(settingsSvc)
+	contextDebugHandler := handlers.NewContextDebugHandler(queries, convSvc)
+	contextDebugHandler.SetSessionService(pgSessionSvc)
 
 	router := server.NewRouter(server.Dependencies{
 		Health:                     healthHandler,
@@ -500,9 +511,11 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Metrics:                    metricsHandler,
 		DeskOps:                    deskOpsHandler,
 		EvalStudio:                 evalStudioHandler,
+		Jobs:                       jobHandler,
 		WorkspaceSuite:             workspaceSuiteHandler,
 		OpsPro:                     opsProHandler,
 		RuntimeDesk:                runtimeDeskHandler,
+		ContextDebug:               contextDebugHandler,
 		EmbedChannels:              embedChannelHandler,
 		Storefront:                 storefrontHandler,
 		ADKHandler:                 adkSurface.restHandler,
@@ -539,6 +552,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		TicketService:       ticketSvc,
 		FallbackService:     fallbackSvc,
 		EvalStudioService:   evalStudioSvc,
+		JobEngine:           jobEngine,
 		AttachmentService:   attachSvc,
 		SettingsService:     settingsSvc,
 		AutomationService:   automationSvc,
@@ -592,6 +606,9 @@ func (a *App) Close(ctx context.Context) error {
 	}
 	if a.AutomationService != nil {
 		a.AutomationService.Stop()
+	}
+	if a.JobEngine != nil {
+		a.JobEngine.Stop()
 	}
 	if a.ApprovalService != nil {
 		a.ApprovalService.StopSweeper()

@@ -31,6 +31,8 @@ import { VisitorComposer } from '@/components/visitor/VisitorComposer'
 import { VisitorMessageFeed } from '@/components/visitor/VisitorMessageFeed'
 import { VisitorModals } from '@/components/visitor/VisitorModals'
 import { VisitorStageHeader } from '@/components/visitor/VisitorStageHeader'
+import { PurchaseSpecBar } from '@/components/visitor/PurchaseSpecBar'
+import { extractLatestPurchaseSpec } from '@/lib/visitorRecommendation'
 import { type StorefrontViewMode, VisitorStorefrontShell } from '@/components/visitor/VisitorStorefrontShell'
 
 const VERA_PRIMARY_HEX = '#4355E8'
@@ -390,6 +392,7 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
       : sf.customer?.display_name || selectedBuyer?.display_name || conv.visitor?.name || t('visitor.defaultBuyerName')
 
   const isCompactStage = true
+  const latestPurchaseSpec = extractLatestPurchaseSpec(conv.messages)
 
   const conversationStage = (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
@@ -412,6 +415,14 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         onDismissNotice={() => conv.setNotice(null)}
         onCloseWidget={() => setWidgetOpen(false)}
       />
+
+      {conv.activeConv?.status !== 'resolved' && (
+        <PurchaseSpecBar
+          spec={latestPurchaseSpec}
+          disabled={conv.stream.sending}
+          onSend={(message) => void conv.handleSend(message)}
+        />
+      )}
 
       <VisitorMessageFeed
         feedRef={conv.feedRef}

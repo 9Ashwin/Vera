@@ -7,6 +7,7 @@ import { useI18n } from '@/i18n'
 import { RuntimeAdkTab } from '@/components/runtime/RuntimeAdkTab'
 import { RuntimeModelsTab } from '@/components/runtime/RuntimeModelsTab'
 import { RuntimeOutboxTab, type OutboxFilter } from '@/components/runtime/RuntimeOutboxTab'
+import { RuntimeFaultsTab } from '@/components/runtime/RuntimeFaultsTab'
 import type {
   A2AAgentCard,
   ADKAppInfoResponse,
@@ -22,10 +23,10 @@ import {
 } from '@vera/ui'
 import { cn } from '@/components/ui'
 
-type RuntimeTab = 'models' | 'outbox' | 'adk'
+type RuntimeTab = 'models' | 'outbox' | 'adk' | 'faults'
 
 function parseRuntimeTab(raw: string | null): RuntimeTab {
-  if (raw === 'outbox' || raw === 'adk') return raw
+  if (raw === 'outbox' || raw === 'adk' || raw === 'faults') return raw
   return 'models'
 }
 
@@ -244,6 +245,7 @@ export function DeskRuntimePage() {
                   ) : undefined,
               },
               { id: 'adk', label: t('runtime.tabAdk') },
+              { id: 'faults', label: t('runtime.tabFaults') },
             ]}
           />
         }
@@ -280,6 +282,9 @@ export function DeskRuntimePage() {
               onRetry={(row) => void handleRetryOutbox(row)}
             />
           )}
+
+          {/* TAB 4: Fault drills */}
+          {activeTab === 'faults' && <RuntimeFaultsTab token={token} />}
 
           {/* TAB 3: ADK Runtime & A2A Discovery */}
           {activeTab === 'adk' && (

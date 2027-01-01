@@ -39,9 +39,14 @@ var defaultPolicies = []seedPolicy{
 - 超过签收 7 天无理由期限的订单不支持自助无理由退货；如属商品质量问题，请联系人工坐席核实凭证后处理。`,
 	},
 	{
-		slug:     "shipping-insurance-policy",
-		title:    "运费险与退货运费规则",
-		category: "物流与运费",
+		slug:            "shipping-insurance-policy",
+		title:           "运费险与退货运费规则",
+		category:        "物流与运费",
+		docKind:         DocKindRule,
+		entityAliases:   []string{"运费险", "退货运费", "运费赔付"},
+		applicableScope: "商城全部实物商品订单退换货运费承担与运费险赔付",
+		linkedTools:     []string{"query_order", "create_return"},
+		ownerName:       "物流与售后组",
 		content: `## 运费承担规则
 - 因商品质量问题、发错货或运输破损导致的退换货，往返运费全部由商家承担。
 - 因个人喜好等非质量原因申请七天无理由退货：订单赠送运费险的，退货签收后保险公司自动赔付首重运费（最高 12 元）；未购运费险的由买家自行承担退回运费。

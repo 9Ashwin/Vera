@@ -19,6 +19,7 @@ import {
 } from '@/components/visitor/ChatTurnPrimitives'
 import type { StarterPromptItem } from '@/lib/visitorPrompts'
 import type { ArchivedConversationSegment } from '@/lib/visitorThread'
+import { QuickActionChips, RecommendationCards } from '@/components/visitor/RecommendationCards'
 import type {
   ApprovalRecord,
   ChatMessage,
@@ -197,6 +198,11 @@ export function VisitorMessageFeed({
     }
 
     const isOperator = m.role === 'operator'
+    const recommendation = meta.recommendation
+    const recPicks = recommendation?.picks ?? []
+    const recQuickActions = recommendation?.quick_actions ?? []
+    const hasLaterVisitorTurn = turnList.slice(msgIdx + 1).some((later) => later.role === 'visitor')
+    const recLocked = archived || conversationResolved || sending || hasLaterVisitorTurn
     return (
       <div
         key={m.id}
@@ -243,7 +249,24 @@ export function VisitorMessageFeed({
             </div>
           )}
 
+          {recPicks.length > 0 && (
+            <RecommendationCards
+              picks={recPicks}
+              compact={embedMode}
+              disabled={recLocked}
+              onAsk={(prompt) => void onSend(prompt)}
+            />
+          )}
+
           {m.content.trim() !== '' && <MarkdownBody content={m.content} />}
+
+          {recommendation?.status === 'no_match' && recQuickActions.length > 0 && (
+            <QuickActionChips
+              actions={recQuickActions}
+              disabled={recLocked}
+              onAction={(message) => void onSend(message)}
+            />
+          )}
 
           {cards.length > 0 && (
             <div className="mt-3 max-w-[34rem] space-y-2">

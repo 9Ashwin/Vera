@@ -15,6 +15,12 @@ import (
 	"google.golang.org/adk/v2/agent"
 )
 
+const (
+	budgetModeMax    = "max"
+	budgetModeRange  = "range"
+	budgetModeAround = "around"
+)
+
 type queryOrderInput struct {
 	OrderID string `json:"order_id" jsonschema:"Order ID such as ORD-10086"`
 }
@@ -23,13 +29,28 @@ type listBuyerOrdersInput struct {
 	Tab string `json:"tab,omitempty" jsonschema:"Optional filter tab: all | pending_shipment | in_transit | delivered | after_sales | invoiceable"`
 }
 
+type brandPreferencesInput struct {
+	Preferred []string `json:"preferred,omitempty" jsonschema:"Preferred brand names (preference only, not a hard filter)."`
+	Excluded  []string `json:"excluded,omitempty" jsonschema:"Brand names to exclude deterministically from product name, description, and specs."`
+}
+
 type queryCatalogInput struct {
-	MaxTotalCNY  *float64 `json:"max_total_cny,omitempty" jsonschema:"Confirmed total CNY budget for the requested quantity in min_available. Omit if unspecified."`
-	Recommend    bool     `json:"recommend,omitzero" jsonschema:"Set true for purchase recommendations. Only in-stock candidates are eligible and a structured shortlist is required."`
-	MaxPriceCNY  *float64 `json:"max_price_cny,omitempty" jsonschema:"Inclusive per-unit price ceiling in CNY. Omit when unspecified."`
-	MinAvailable int      `json:"min_available,omitzero" jsonschema:"Minimum stock in units. Use 1 for recommendations and omit for unrestricted lookups."`
-	Keyword      string   `json:"keyword,omitempty" jsonschema:"Optional product name or category filter. Leave empty to return the full product catalog in a single call."`
-	SKU          string   `json:"sku,omitempty" jsonschema:"Optional exact SKU code such as SKU-ANC-PRO. Leave empty to list all products."`
+	MaxTotalCNY          *float64               `json:"max_total_cny,omitempty" jsonschema:"Confirmed total CNY budget for the requested quantity in min_available. Also the upper total for budget_mode range. Omit if unspecified."`
+	MinTotalCNY          *float64               `json:"min_total_cny,omitempty" jsonschema:"Lower total CNY budget for the requested quantity when budget_mode range. Omit if unspecified."`
+	TargetTotalCNY       *float64               `json:"target_total_cny,omitempty" jsonschema:"Approximate total CNY budget for the requested quantity when budget_mode around (normalized to 80%-105%). Omit if unspecified."`
+	BudgetMode           string                 `json:"budget_mode,omitempty" jsonschema:"Budget type: max (default) | range | around. range requires min_total_cny and max_total_cny; around requires target_total_cny."`
+	Recommend            bool                   `json:"recommend,omitzero" jsonschema:"Set true for purchase recommendations. Only in-stock candidates are eligible and a structured shortlist is required."`
+	MaxPriceCNY          *float64               `json:"max_price_cny,omitempty" jsonschema:"Inclusive per-unit price ceiling in CNY. Omit when unspecified."`
+	MinAvailable         int                    `json:"min_available,omitzero" jsonschema:"Minimum stock in units. Use 1 for recommendations and omit for unrestricted lookups."`
+	Keyword              string                 `json:"keyword,omitempty" jsonschema:"Optional product name or category filter. Leave empty to return the full product catalog in a single call."`
+	SKU                  string                 `json:"sku,omitempty" jsonschema:"Optional exact SKU code such as SKU-ANC-PRO. Leave empty to list all products."`
+	UseCases             []string               `json:"use_cases,omitempty" jsonschema:"Confirmed shopping scenarios or use cases, e.g. office, gaming, travel."`
+	BrandPreferred       []string               `json:"brand_preferred,omitempty" jsonschema:"Preferred brands as a soft preference; never hard-filters other brands."`
+	BrandExcluded        []string               `json:"brand_excluded,omitempty" jsonschema:"Brands to exclude deterministically."`
+	BrandPreferences     *brandPreferencesInput `json:"brand_preferences,omitempty" jsonschema:"Optional brand preferences object with preferred and excluded brand arrays."`
+	HardConstraints      []string               `json:"hard_constraints,omitempty" jsonschema:"Confirmed hard requirements in natural language for ranking; Vera enforces structured filters deterministically."`
+	SoftPreferences      []string               `json:"soft_preferences,omitempty" jsonschema:"Confirmed nice-to-have preferences for ranking."`
+	PendingConfirmations []string               `json:"pending_confirmations,omitempty" jsonschema:"Questions or assumptions still awaiting visitor confirmation. Ask them before relaxing constraints."`
 }
 
 type refundInput struct {
@@ -53,7 +74,12 @@ type presentOptionsInput struct {
 }
 
 // RegisterTools registers read and write e-commerce tools plus the sequencing & two-tier ADK ApprovalGate on engine.
-func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.ApprovalService) {
+// An optional CatalogKnowledge provider enriches catalog responses with candidate-SKU product details.
+func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.ApprovalService, catalogKnowledge ...CatalogKnowledge) {
+	var knowledge CatalogKnowledge
+	if len(catalogKnowledge) > 0 {
+		knowledge = catalogKnowledge[0]
+	}
 	queryOrderTool := assistant.MustNewTool(
 		"query_order",
 		"Look up an e-commerce order owned by the current Visitor by order_id.",
@@ -129,8 +155,10 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 		"query_product_catalog",
 		"Look up live storefront products, pricing, specs, warehouse stock, and warranties. All provided filters must match. Empty results mean no match.",
 		func(ctx context.Context, in queryCatalogInput) (map[string]any, error) {
-			if in.MinAvailable < 0 || (in.MaxTotalCNY != nil && *in.MaxTotalCNY < 0) || (in.MaxPriceCNY != nil && *in.MaxPriceCNY < 0) {
-				return nil, fmt.Errorf("catalog limits must be non-negative")
+			queryIntent, intentArgs := prepareCatalogIntent(ctx, &in, nil)
+			mode, minPrice, maxPrice, err := in.normalizeCatalogFilters()
+			if err != nil {
+				return nil, err
 			}
 			sp, ok := ecom.(StorefrontProvider)
 			if !ok {
@@ -140,21 +168,23 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 			if err != nil {
 				return nil, err
 			}
+			if queryIntent != "" && in.Recommend {
+				applyCatalogKeywordIntent(&in, items, queryIntent, intentArgs)
+			}
 			if in.Recommend {
 				in.MinAvailable = max(in.MinAvailable, 1)
-			}
-			if in.MaxTotalCNY != nil {
-				// Convert the total to cents before integer division so 0.30 / 3 admits 0.10.
-				ceiling := math.Floor(math.Round(*in.MaxTotalCNY*100)/float64(max(in.MinAvailable, 1))) / 100
-				if in.MaxPriceCNY == nil || ceiling < *in.MaxPriceCNY {
-					in.MaxPriceCNY = new(ceiling)
-				}
 			}
 			sku := strings.TrimSpace(strings.ToUpper(in.SKU))
 			kw := strings.TrimSpace(strings.ToLower(in.Keyword))
 			filtered := make([]CatalogItem, 0, len(items))
 			for _, it := range items {
-				if it.Available < in.MinAvailable || (in.MaxPriceCNY != nil && it.PriceCNY > *in.MaxPriceCNY) {
+				if it.Available < in.MinAvailable {
+					continue
+				}
+				if minPrice != nil && it.PriceCNY < *minPrice {
+					continue
+				}
+				if maxPrice != nil && it.PriceCNY > *maxPrice {
 					continue
 				}
 				if sku != "" && !strings.EqualFold(it.SKU, sku) {
@@ -166,13 +196,44 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 						continue
 					}
 				}
+				if len(in.BrandExcluded) > 0 && catalogItemExcluded(it, in.BrandExcluded) {
+					continue
+				}
 				filtered = append(filtered, it)
 			}
 			out := map[string]any{"items": filtered, "total": len(filtered)}
+			if len(intentArgs) > 0 {
+				out["normalized_args"] = intentArgs
+			}
+			if knowledge != nil && len(filtered) > 0 && catalogWantsProductDetails(in) {
+				if tc, ok := assistant.TurnContextFrom(ctx); ok && tc.WorkspaceID != uuid.Nil {
+					skus := catalogDetailSKUs(filtered)
+					query := catalogDetailQuery(in, tc.RecentUserQuery)
+					if hits, kErr := knowledge.SearchProductDetails(ctx, tc.WorkspaceID, query, skus, 4); kErr == nil && len(hits) > 0 {
+						out["product_details"] = productDetailMaps(hits)
+					}
+				}
+			}
 			if in.Recommend {
 				out["min_available"] = in.MinAvailable
-				if in.MaxPriceCNY != nil {
-					out["max_price_cny"] = *in.MaxPriceCNY
+				if minPrice != nil {
+					out["min_price_cny"] = *minPrice
+				}
+				if maxPrice != nil {
+					out["max_price_cny"] = *maxPrice
+				}
+				out["catalog_total"] = len(items)
+				out["purchase_spec"] = buildCatalogPurchaseSpec(in, mode, minPrice, maxPrice)
+				relaxable := catalogRelaxableConstraints(in)
+				out["validation"] = map[string]any{
+					"matched":               len(filtered),
+					"catalog_total":         len(items),
+					"relaxable_constraints": relaxable,
+				}
+				if len(filtered) == 0 {
+					out["no_match"] = true
+					out["relaxable_constraints"] = relaxable
+					out["no_match_hint"] = catalogNoMatchHint(len(items), relaxable, in.PendingConfirmations)
 				}
 			}
 			return out, nil
@@ -231,6 +292,261 @@ func RegisterTools(engine *assistant.Engine, ecom Provider, approvals *ledger.Ap
 
 	engine.RegisterContextProvider(NewOrderPrefetchContextProvider(ecom))
 	engine.SetApprovalGate(newApprovalGate(ecom, approvals))
+}
+
+func normalizeCatalogList(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		cleaned := strings.Join(strings.Fields(value), " ")
+		if cleaned == "" {
+			continue
+		}
+		key := strings.ToLower(cleaned)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, cleaned)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func unitUpperFromTotal(total float64, qty int) float64 {
+	return math.Floor(math.Round(total*100)/float64(max(qty, 1))) / 100
+}
+
+func unitLowerFromTotal(total float64, qty int) float64 {
+	return math.Ceil(math.Round(total*100)/float64(max(qty, 1))) / 100
+}
+
+func aroundBudgetTotals(target float64) (minTotal, maxTotal float64) {
+	minTotal = math.Floor(target*0.8*100+1e-9) / 100
+	maxTotal = math.Ceil(target*1.05*100-1e-9) / 100
+	return minTotal, maxTotal
+}
+
+// normalizeCatalogFilters validates structured Purchase SPEC arguments and converts
+// total budgets and around/range modes into inclusive per-unit price bounds.
+func (in *queryCatalogInput) normalizeCatalogFilters() (mode string, minPrice, maxPrice *float64, err error) {
+	if in.MinAvailable < 0 {
+		return "", nil, nil, fmt.Errorf("catalog limits must be non-negative")
+	}
+	for _, limit := range []*float64{in.MaxTotalCNY, in.MinTotalCNY, in.TargetTotalCNY, in.MaxPriceCNY} {
+		if limit == nil {
+			continue
+		}
+		if math.IsNaN(*limit) || math.IsInf(*limit, 0) {
+			return "", nil, nil, fmt.Errorf("catalog limits must be finite numbers")
+		}
+		if *limit < 0 {
+			return "", nil, nil, fmt.Errorf("catalog limits must be non-negative")
+		}
+	}
+	in.BudgetMode = strings.ToLower(strings.TrimSpace(in.BudgetMode))
+	switch in.BudgetMode {
+	case "", budgetModeMax, budgetModeRange, budgetModeAround:
+	default:
+		return "", nil, nil, fmt.Errorf("invalid budget_mode %q: use max, range, or around", in.BudgetMode)
+	}
+	if in.BrandPreferences != nil {
+		if len(in.BrandPreferred) == 0 {
+			in.BrandPreferred = in.BrandPreferences.Preferred
+		}
+		if len(in.BrandExcluded) == 0 {
+			in.BrandExcluded = in.BrandPreferences.Excluded
+		}
+	}
+	in.Keyword = strings.TrimSpace(in.Keyword)
+	in.SKU = strings.TrimSpace(in.SKU)
+	in.UseCases = normalizeCatalogList(in.UseCases)
+	in.BrandPreferred = normalizeCatalogList(in.BrandPreferred)
+	in.BrandExcluded = normalizeCatalogList(in.BrandExcluded)
+	in.HardConstraints = normalizeCatalogList(in.HardConstraints)
+	in.SoftPreferences = normalizeCatalogList(in.SoftPreferences)
+	in.PendingConfirmations = normalizeCatalogList(in.PendingConfirmations)
+
+	mode = in.BudgetMode
+	if mode == "" {
+		switch {
+		case in.TargetTotalCNY != nil:
+			mode = budgetModeAround
+		case in.MinTotalCNY != nil:
+			mode = budgetModeRange
+		default:
+			mode = budgetModeMax
+		}
+	}
+	switch mode {
+	case budgetModeMax:
+		if in.TargetTotalCNY != nil {
+			return "", nil, nil, fmt.Errorf("target_total_cny requires budget_mode around")
+		}
+		if in.MinTotalCNY != nil {
+			return "", nil, nil, fmt.Errorf("min_total_cny requires budget_mode range")
+		}
+	case budgetModeRange:
+		if in.TargetTotalCNY != nil {
+			return "", nil, nil, fmt.Errorf("budget_mode range cannot be combined with target_total_cny")
+		}
+		if in.MinTotalCNY == nil || in.MaxTotalCNY == nil {
+			return "", nil, nil, fmt.Errorf("budget_mode range requires both min_total_cny and max_total_cny")
+		}
+		if *in.MinTotalCNY > *in.MaxTotalCNY {
+			return "", nil, nil, fmt.Errorf("min_total_cny cannot exceed max_total_cny")
+		}
+	case budgetModeAround:
+		if in.TargetTotalCNY == nil {
+			return "", nil, nil, fmt.Errorf("budget_mode around requires target_total_cny")
+		}
+		if *in.TargetTotalCNY <= 0 {
+			return "", nil, nil, fmt.Errorf("target_total_cny must be positive")
+		}
+		if in.MinTotalCNY != nil || in.MaxTotalCNY != nil {
+			return "", nil, nil, fmt.Errorf("budget_mode around uses target_total_cny and cannot be combined with min_total_cny or max_total_cny")
+		}
+	}
+	in.BudgetMode = mode
+	if in.Recommend {
+		in.MinAvailable = max(in.MinAvailable, 1)
+	}
+	qty := max(in.MinAvailable, 1)
+	if in.MaxPriceCNY != nil {
+		v := *in.MaxPriceCNY
+		maxPrice = &v
+	}
+	tightenMax := func(v float64) {
+		if maxPrice == nil || v < *maxPrice {
+			maxPrice = new(v)
+		}
+	}
+	raiseMin := func(v float64) {
+		if minPrice == nil || v > *minPrice {
+			minPrice = new(v)
+		}
+	}
+	switch mode {
+	case budgetModeMax:
+		if in.MaxTotalCNY != nil {
+			tightenMax(unitUpperFromTotal(*in.MaxTotalCNY, qty))
+		}
+	case budgetModeRange:
+		raiseMin(unitLowerFromTotal(*in.MinTotalCNY, qty))
+		tightenMax(unitUpperFromTotal(*in.MaxTotalCNY, qty))
+	case budgetModeAround:
+		minTotal, maxTotal := aroundBudgetTotals(*in.TargetTotalCNY)
+		raiseMin(unitLowerFromTotal(minTotal, qty))
+		tightenMax(unitUpperFromTotal(maxTotal, qty))
+	}
+	return mode, minPrice, maxPrice, nil
+}
+
+func catalogItemExcluded(it CatalogItem, excluded []string) bool {
+	parts := make([]string, 0, 3+len(it.Specs))
+	parts = append(parts, it.ItemName, it.Subtitle, it.Description)
+	parts = append(parts, it.Specs...)
+	hay := strings.ToLower(strings.Join(parts, " "))
+	for _, brand := range excluded {
+		needle := strings.ToLower(strings.TrimSpace(brand))
+		if needle != "" && strings.Contains(hay, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildCatalogPurchaseSpec(in queryCatalogInput, mode string, minPrice, maxPrice *float64) map[string]any {
+	spec := map[string]any{
+		"budget_mode":   mode,
+		"min_available": max(in.MinAvailable, 1),
+	}
+	if in.Keyword != "" {
+		spec["keyword"] = in.Keyword
+	}
+	if minPrice != nil {
+		spec["min_price_cny"] = *minPrice
+	}
+	if maxPrice != nil {
+		spec["max_price_cny"] = *maxPrice
+	}
+	if in.MinTotalCNY != nil {
+		spec["min_total_cny"] = *in.MinTotalCNY
+	}
+	if in.MaxTotalCNY != nil {
+		spec["max_total_cny"] = *in.MaxTotalCNY
+	}
+	if in.TargetTotalCNY != nil {
+		minTotal, maxTotal := aroundBudgetTotals(*in.TargetTotalCNY)
+		spec["target_total_cny"] = *in.TargetTotalCNY
+		spec["effective_min_total_cny"] = minTotal
+		spec["effective_max_total_cny"] = maxTotal
+	}
+	if len(in.UseCases) > 0 {
+		spec["use_cases"] = append([]string(nil), in.UseCases...)
+	}
+	if len(in.BrandPreferred) > 0 || len(in.BrandExcluded) > 0 {
+		brands := map[string]any{}
+		if len(in.BrandPreferred) > 0 {
+			brands["preferred"] = append([]string(nil), in.BrandPreferred...)
+		}
+		if len(in.BrandExcluded) > 0 {
+			brands["excluded"] = append([]string(nil), in.BrandExcluded...)
+		}
+		spec["brand_preferences"] = brands
+	}
+	if len(in.HardConstraints) > 0 {
+		spec["hard_constraints"] = append([]string(nil), in.HardConstraints...)
+	}
+	if len(in.SoftPreferences) > 0 {
+		spec["soft_preferences"] = append([]string(nil), in.SoftPreferences...)
+	}
+	if len(in.PendingConfirmations) > 0 {
+		spec["pending_confirmations"] = append([]string(nil), in.PendingConfirmations...)
+	}
+	return spec
+}
+
+func catalogRelaxableConstraints(in queryCatalogInput) []string {
+	var out []string
+	if in.MaxPriceCNY != nil || in.MaxTotalCNY != nil || in.MinTotalCNY != nil || in.TargetTotalCNY != nil {
+		out = append(out, "budget")
+	}
+	if in.MinAvailable > 0 {
+		out = append(out, "min_available")
+	}
+	if in.Keyword != "" {
+		out = append(out, "keyword")
+	}
+	if in.SKU != "" {
+		out = append(out, "sku")
+	}
+	if len(in.BrandExcluded) > 0 {
+		out = append(out, "excluded_brand")
+	}
+	if len(in.HardConstraints) > 0 {
+		out = append(out, "hard_constraints")
+	}
+	if len(in.UseCases) > 0 {
+		out = append(out, "use_cases")
+	}
+	return out
+}
+
+func catalogNoMatchHint(catalogTotal int, relaxable, pending []string) string {
+	hint := fmt.Sprintf("No product matches all active requirements among %d catalog products.", catalogTotal)
+	if len(relaxable) > 0 {
+		hint += " Ask the visitor which requirement to relax or confirm first: " + strings.Join(relaxable, ", ") + "."
+	}
+	if len(pending) > 0 {
+		hint += " Pending confirmations: " + strings.Join(pending, ", ") + "."
+	}
+	return hint
 }
 
 func newApprovalGate(ecom Provider, approvals *ledger.ApprovalService) adkruntime.ApprovalGate {

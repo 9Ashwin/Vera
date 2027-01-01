@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { Braces } from 'lucide-react'
 import { deskApi } from '@/lib/api'
 import { useDeskContext } from '@/lib/deskContext'
 import { replyDeskWithAttachments, uploadDeskAttachment } from '@/lib/attachmentsApi'
@@ -27,6 +28,7 @@ import { FloatingToast, ImageLightbox, ModalDialog, cn } from '@vera/ui'
 import { type CitationMeta } from '@/components/ConversationTimeline'
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { buildTimelineTurns } from '@/components/TimelineMinimap'
+import { ContextDebugPanel } from '@/components/workbench/ContextDebugPanel'
 import { CreateTicketModal } from '@/components/workbench/CreateTicketModal'
 import { ResolveSummaryModal } from '@/components/workbench/ResolveSummaryModal'
 import { WorkbenchComposer } from '@/components/workbench/WorkbenchComposer'
@@ -73,6 +75,7 @@ export function DeskWorkbenchPage() {
   const [ticketPriority, setTicketPriority] = useState('normal')
   const [ticketNotice, setTicketNotice] = useState<string | null>(null)
   const [resolveModalOpen, setResolveModalOpen] = useState(false)
+  const [contextDebugOpen, setContextDebugOpen] = useState(false)
   const [resolveSummary, setResolveSummary] = useState<StructuredSessionSummary>({
     background: '',
     customer_issue: '',
@@ -265,6 +268,7 @@ export function DeskWorkbenchPage() {
   useEffect(() => {
     setAssist(null)
     setTicketNotice(null)
+    setContextDebugOpen(false)
     clearPendingImages()
     if (activeId) void refreshDetail(activeId)
   }, [activeId, clearPendingImages, refreshDetail])
@@ -386,6 +390,19 @@ export function DeskWorkbenchPage() {
               onNotice={setTicketNotice}
             />
 
+            <div className="flex shrink-0 items-center justify-end px-3 pt-1.5 sm:px-5">
+              <button
+                type="button"
+                onClick={() => setContextDebugOpen(true)}
+                title={t('workbench.contextDebug.open')}
+                aria-label={t('workbench.contextDebug.open')}
+                className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
+              >
+                <Braces className="h-3 w-3" />
+                {t('workbench.contextDebug.open')}
+              </button>
+            </div>
+
             <WorkbenchTimeline
               timelineRef={timelineRef}
               messages={messages}
@@ -486,6 +503,13 @@ export function DeskWorkbenchPage() {
         onRefreshAI={() => void handleAutoFillSummary('resolve')}
         onClose={() => setResolveModalOpen(false)}
         onConfirm={() => void handleConfirmResolve()}
+      />
+
+      <ContextDebugPanel
+        token={token}
+        conversationId={activeId}
+        open={contextDebugOpen}
+        onClose={() => setContextDebugOpen(false)}
       />
 
       <FloatingToast message={ticketNotice} onClose={() => setTicketNotice(null)} />

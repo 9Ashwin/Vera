@@ -1,0 +1,1 @@
+ALTER TABLE support_jobs DROP COLUMN IF EXISTS steps;

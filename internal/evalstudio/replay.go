@@ -32,6 +32,7 @@ type ReplayRequest struct {
 	CandidateProfileSlug string    `json:"candidate_profile_slug,omitempty"`
 	MaxTurns             int       `json:"max_turns,omitempty"`
 	FaultInjection       string    `json:"fault_injection,omitempty"`
+	RefreshSnapshot      bool      `json:"refresh_snapshot,omitempty"`
 }
 
 // SimulatedToolCall captures a write or handoff tool call intercepted in-memory during Safe Mock Replay.
@@ -64,6 +65,8 @@ type ReplayResponse struct {
 	Faults               []fault.Execution `json:"faults,omitempty"`
 	ConversationID       string            `json:"conversation_id"`
 	CandidateProfileSlug string            `json:"candidate_profile_slug,omitempty"`
+	SnapshotEntries      int               `json:"snapshot_entries,omitempty"`
+	SnapshotHash         string            `json:"snapshot_hash,omitempty"`
 	Turns                []ReplayTurn      `json:"turns"`
 	Summary              ReplaySummary     `json:"summary"`
 }
@@ -131,7 +134,33 @@ func (s *Service) ReplayConversation(ctx context.Context, workspaceID uuid.UUID,
 	}
 
 	req.CandidatePrompt = mergeReplayInstructions(profilePrompt, req.CandidatePrompt)
-	return s.replayOverMessages(ctx, workspaceID, uuid.UUID(conv.VisitorID.Bytes), buyerExtID, allowedTools, kbCategories, skillSlugs, msgs, req)
+
+	snap := newReplaySnapshot(nil)
+	if !req.RefreshSnapshot {
+		row, snapErr := s.queries.GetReplaySnapshot(ctx, sqlc.GetReplaySnapshotParams{
+			WorkspaceID:    toPGUUID(workspaceID),
+			ConversationID: toPGUUID(req.ConversationID),
+		})
+		if snapErr == nil {
+			snap = decodeReplaySnapshot(row.Snapshot)
+		} else if !errors.Is(snapErr, pgx.ErrNoRows) {
+			return ReplayResponse{}, apperror.Internal("load replay snapshot", snapErr)
+		}
+	}
+	resp, err := s.replayOverMessagesWithSnapshot(ctx, workspaceID, uuid.UUID(conv.VisitorID.Bytes), buyerExtID, allowedTools, kbCategories, skillSlugs, msgs, req, snap)
+	if err != nil {
+		return resp, err
+	}
+	if snap.isDirty() {
+		if _, upErr := s.queries.UpsertReplaySnapshot(ctx, sqlc.UpsertReplaySnapshotParams{
+			WorkspaceID:    toPGUUID(workspaceID),
+			ConversationID: toPGUUID(req.ConversationID),
+			Snapshot:       snap.marshal(),
+		}); upErr != nil {
+			return ReplayResponse{}, apperror.Internal("persist replay snapshot", upErr)
+		}
+	}
+	return resp, nil
 }
 
 func (s *Service) replayOverMessages(
@@ -141,6 +170,18 @@ func (s *Service) replayOverMessages(
 	allowedTools, kbCategories, skillSlugs []string,
 	msgs []sqlc.Message,
 	req ReplayRequest,
+) (ReplayResponse, error) {
+	return s.replayOverMessagesWithSnapshot(ctx, workspaceID, visitorID, buyerExternalID, allowedTools, kbCategories, skillSlugs, msgs, req, newReplaySnapshot(nil))
+}
+
+func (s *Service) replayOverMessagesWithSnapshot(
+	ctx context.Context,
+	workspaceID, visitorID uuid.UUID,
+	buyerExternalID string,
+	allowedTools, kbCategories, skillSlugs []string,
+	msgs []sqlc.Message,
+	req ReplayRequest,
+	snap *replaySnapshot,
 ) (ReplayResponse, error) {
 	pairs := pairHistoricalTurns(msgs)
 	maxTurns := req.MaxTurns
@@ -187,7 +228,7 @@ func (s *Service) replayOverMessages(
 	default:
 		return ReplayResponse{}, apperror.BadRequest("invalid_replay_fault", "unsupported replay fault")
 	}
-	faults := registerSafeReplayTools(simEngine, s.engine.BaseTools(), mode, recordSimulated)
+	faults := registerSafeReplayTools(simEngine, s.engine.BaseTools(), mode, snap, recordSimulated)
 
 	simConvID := uuid.New()
 	resp := ReplayResponse{
@@ -263,6 +304,8 @@ func (s *Service) replayOverMessages(
 	if faults != nil {
 		resp.Faults = faults.ListExecutions("", 100)
 	}
+	resp.SnapshotEntries = snap.count()
+	resp.SnapshotHash = snap.digest()
 	return resp, nil
 }
 
@@ -333,7 +376,7 @@ var simulatedWriteToolNames = map[string]bool{
 	"escalate_to_human": true,
 }
 
-func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.Tool, faultInjection string, record func(SimulatedToolCall)) *fault.Registry {
+func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.Tool, faultInjection string, snap *replaySnapshot, record func(SimulatedToolCall)) *fault.Registry {
 	// A replay owns its faults. No live client or shared registry is modified.
 	var faults *fault.Registry
 	if faultInjection == fault.FaultCommerceTimeout || faultInjection == fault.FaultCommerceUpstream5xx {
@@ -350,15 +393,20 @@ func registerSafeReplayTools(simEngine *assistant.Engine, baseTools []assistant.
 		}
 		// Never expose unknown write tools on the replay engine.
 		if bt.ReadOnly && !bt.RequiresApproval {
-			toolToReg := bt
+			toolToReg := wrapSnapshotReadTool(bt, snap)
 			if faultInjection == "tool_partial_fields" && (bt.NameValue == "query_order" || bt.NameValue == "query_shipping") {
-				toolToReg = wrapPartialFieldReadTool(bt)
+				toolToReg = wrapPartialFieldReadTool(toolToReg)
 			}
 			if faults != nil {
 				switch bt.Name() {
 				case "query_order", "query_shipping", "query_product_catalog", "list_buyer_orders", "query_invoice":
-					toolToReg = bt.WithExecutor(func(ctx context.Context, _ json.RawMessage) (any, error) {
-						return nil, faults.ApplyCommerceFault(ctx, bt.Name())
+					innerExec := toolToReg.Execute
+					name := bt.Name()
+					toolToReg = bt.WithExecutor(func(ctx context.Context, raw json.RawMessage) (any, error) {
+						if fErr := faults.ApplyCommerceFault(ctx, name); fErr != nil {
+							return nil, fErr
+						}
+						return innerExec(ctx, raw)
 					})
 				}
 			}

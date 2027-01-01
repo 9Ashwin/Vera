@@ -52,6 +52,8 @@ export interface EvalRun {
   model_slot: string
   model_name: string
   prompt_override: string
+  prompt_sha256?: string
+  recommendation_sha256?: string
   judge_enabled: boolean
   status: 'running' | 'completed' | 'failed'
   total_cases: number
@@ -281,4 +283,67 @@ export interface KnowledgeMiningItem extends KnowledgeMiningAudit {
   status: 'pending' | 'adopted' | 'ignored'
   adopted_doc_id?: string
   updated_at: string
+}
+
+export interface PromptRevision {
+  key: string
+  version: string
+  content: string
+  sha256: string
+  created_at: string
+}
+
+export interface VariantMetrics {
+  variant: string
+  version: string
+  sample_count: number
+  pass_count: number
+  critical_failures: number
+  avg_score: number
+  avg_latency_ms?: number
+  total_tokens?: number
+}
+
+export interface ExperimentApproval {
+  decision: string
+  reviewer: string
+  note?: string
+  decided_at: string
+}
+
+export interface PromptExperiment {
+  id: string
+  workspace_id: string
+  objective: string
+  baseline: PromptRevision
+  candidate: PromptRevision
+  baseline_metrics?: VariantMetrics
+  candidate_metrics?: VariantMetrics
+  verdict?: 'PROMOTE' | 'RETEST' | 'REJECT' | ''
+  verdict_reason?: string
+  approval?: ExperimentApproval
+  status: 'draft' | 'validated' | 'approved' | 'promoted' | 'rejected' | 'rolled_back'
+  created_at: string
+  updated_at: string
+}
+
+export interface PromptOptimizationRequest {
+  dataset_id: string
+  baseline_run_id?: string
+  candidate_name?: string
+  objective?: string
+  candidate_prompt?: string
+  base_prompt?: string
+  trials?: number
+  judge_enabled?: boolean
+  splits?: string[]
+  default_skill_slug?: string
+}
+
+export interface PromptOptimizationResult {
+  experiment: PromptExperiment
+  baseline_run?: EvalRun
+  candidate_run?: EvalRun
+  badcases: number
+  candidate_source: string
 }

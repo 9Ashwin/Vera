@@ -25,6 +25,7 @@ import type {
 import { MarkdownBody } from '@/components/MarkdownMessage'
 import { cn, formatTime } from '@/components/ui'
 import { EvalRsiPanel } from '@/components/evals/EvalRsiPanel'
+import { EvalPromptOptimizationPanel } from '@/components/evals/EvalPromptOptimizationPanel'
 import { EvalReplayPanel } from '@/components/evals/EvalReplayPanel'
 import { EvalComparePanel } from '@/components/evals/EvalComparePanel'
 import { AddEvalCaseModal, RunEvalModal } from '@/components/evals/EvalModals'
@@ -50,11 +51,11 @@ export function DeskEvalsPage() {
   const { locale, t } = useI18n()
   const [searchParams] = useSearchParams()
   const queryReplayId = searchParams.get('replay') || ''
-  const [tab, setTab] = useState<'datasets' | 'runs' | 'compare' | 'replay' | 'rsi'>(
+  const [tab, setTab] = useState<'datasets' | 'runs' | 'compare' | 'replay' | 'rsi' | 'optimize'>(
     queryReplayId ? 'replay' : 'datasets',
   )
   const [labsOpen, setLabsOpen] = useState(Boolean(queryReplayId))
-  const showLabTabs = labsOpen || tab === 'replay' || tab === 'rsi'
+  const showLabTabs = labsOpen || tab === 'replay' || tab === 'rsi' || tab === 'optimize'
   const [otlpTarget, setOtlpTarget] = useState('local_only')
   const [datasets, setDatasets] = useState<EvalDataset[]>([])
   const [activeDatasetId, setActiveDatasetId] = useState('')
@@ -238,6 +239,7 @@ export function DeskEvalsPage() {
               [
                 { id: 'replay' as const, label: t('evals.tabReplay') },
                 { id: 'rsi' as const, label: t('evals.tabRsi') },
+                { id: 'optimize' as const, label: t('evals.tabOptimize') },
               ].map((item) => (
                 <button
                   key={item.id}
@@ -473,6 +475,11 @@ export function DeskEvalsPage() {
                         </span>
                       </div>
                     </div>
+                    <div className="mt-1 truncate font-mono text-[10px] text-[var(--muted-foreground)]">
+                      {r.prompt_sha256
+                        ? t('evals.promptRevision', { sha: r.prompt_sha256.slice(0, 12) })
+                        : t('evals.promptRevisionLegacy')}
+                    </div>
                     <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--muted-foreground)]">
                       <span>{r.judge_enabled ? t('evals.modeDual') : t('evals.modeRuleOnly')}</span>
                       <span>
@@ -503,6 +510,14 @@ export function DeskEvalsPage() {
                             total: runDetail.run.total_cases,
                             ms: runDetail.run.avg_latency_ms,
                           })}
+                        </div>
+                        <div className="mt-1 font-mono text-[10px] text-[var(--muted-foreground)]">
+                          {runDetail.run.prompt_sha256
+                            ? t('evals.promptRevision', { sha: runDetail.run.prompt_sha256.slice(0, 12) })
+                            : t('evals.promptRevisionLegacy')}
+                          {runDetail.run.recommendation_sha256
+                            ? ` · ${t('evals.recommendationRevision', { sha: runDetail.run.recommendation_sha256.slice(0, 12) })}`
+                            : ''}
                         </div>
                       </div>
                       <span
@@ -643,6 +658,16 @@ export function DeskEvalsPage() {
             trialsCount={trialsCount}
             onNotice={setNotice}
             onCasesOrRunsChanged={refreshCasesAndRuns}
+          />
+        )}
+
+        {tab === 'optimize' && (
+          <EvalPromptOptimizationPanel
+            token={token}
+            activeDatasetId={activeDatasetId}
+            runs={runs}
+            onNotice={setNotice}
+            onRunsChanged={refreshCasesAndRuns}
           />
         )}
       </div>

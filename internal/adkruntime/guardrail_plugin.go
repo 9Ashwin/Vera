@@ -44,6 +44,9 @@ type GuardrailConfig struct {
 	MaxNumericParamCaps         map[string]float64
 	OnInjectionBlocked          func(ctx agent.InvocationContext, ruleID string, stage int)
 	OnIndirectInjectionDetected func(ctx agent.Context, toolName, ruleID string)
+	// OnAfterTool runs after sanitization/redaction and may replace the sanitized result.
+	// It exists because plugin AfterTool callbacks short-circuit llmagent AfterToolCallbacks.
+	OnAfterTool func(ctx agent.Context, t tool.Tool, args, result map[string]any) map[string]any
 }
 
 type guardrailState struct {
@@ -374,6 +377,11 @@ func (g *guardrailState) afterTool(ctx agent.Context, t tool.Tool, args, result 
 	}
 
 	sanitized := g.sanitizeMap(result)
+	if g.cfg.OnAfterTool != nil {
+		if replaced := g.cfg.OnAfterTool(ctx, t, args, sanitized); replaced != nil {
+			sanitized = replaced
+		}
+	}
 
 	if t != nil && g.isReadOnly(t) {
 		if _, isDedup := sanitized["already_fetched"]; !isDedup && !hasEncodedToolError(sanitized) {

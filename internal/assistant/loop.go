@@ -13,7 +13,6 @@ import (
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/redact"
 	"google.golang.org/adk/v2/agent"
-	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/memory"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/plugin"
@@ -54,6 +53,8 @@ type execResult struct {
 	fencedSess           *adkruntime.FencedTurnSessionService
 	adkUserID            string
 	adkSessionID         string
+	recommendation       *recommendationMetadata
+	purchaseSpec         map[string]any
 }
 
 func (e *Engine) executeWithModel(
@@ -142,28 +143,13 @@ func (e *Engine) executeWithModel(
 			b.WriteString("\n\n")
 			b.WriteString(turnCtxBlock)
 		}
+		if st != nil {
+			if block := loadRecommendationConstraints(st).instructionBlock(); block != "" {
+				b.WriteString("\n\n[Active Shopping Constraints]\n")
+				b.WriteString(block)
+			}
+		}
 		return b.String(), nil
-	}
-
-	verifiedOrderRecorder := func(cbCtx agent.Context, t tool.Tool, _ map[string]any, result map[string]any, err error) (map[string]any, error) {
-		if cbCtx == nil || t == nil || err != nil || len(result) == 0 {
-			return nil, nil
-		}
-		extracted := extractVerifiedOrderIDs(t.Name(), result)
-		if len(extracted) == 0 {
-			return nil, nil
-		}
-		st := cbCtx.State()
-		if st == nil {
-			return nil, nil
-		}
-		var existing []string
-		if raw, gErr := st.Get("verified_order_ids"); gErr == nil {
-			existing = decodeOrderIDState(raw)
-		}
-		merged := mergeRecentOrderIDs(existing, extracted, 10)
-		_ = st.Set("verified_order_ids", merged)
-		return nil, nil
 	}
 
 	supportAgent, agErr := adkruntime.BuildSupportAgent(ctx, adkruntime.SupportAgentConfig{
@@ -179,7 +165,6 @@ func (e *Engine) executeWithModel(
 		EnableToolSearch:    len(prep.wsAPITools) > 0,
 		Toolsets:            prep.mcpToolsets,
 		ApprovalGate:        e.approvalGate,
-		AfterToolCallbacks:  []llmagent.AfterToolCallback{verifiedOrderRecorder},
 	})
 	if agErr != nil {
 		return execResult{}, agErr
@@ -213,6 +198,7 @@ func (e *Engine) executeWithModel(
 				"rule_id":   id,
 			})
 		},
+		OnAfterTool: newAfterToolRecorder(input.UserMessage),
 	})
 	if gpErr != nil {
 		return execResult{}, gpErr
@@ -566,6 +552,7 @@ func (e *Engine) executeWithModel(
 	}
 	closeReasoning()
 
+	turnConstraints := sessionRecommendationConstraints(ctx, fencedSess, adkUserID, adkSessionID)
 	res := execResult{
 		promptSHA256:     digest,
 		text:             sb.String(),
@@ -580,6 +567,7 @@ func (e *Engine) executeWithModel(
 		fencedSess:       fencedSess,
 		adkUserID:        adkUserID,
 		adkSessionID:     adkSessionID,
+		purchaseSpec:     turnConstraints.metadataSummary(),
 	}
 
 	if blockedRule != "" {
@@ -625,8 +613,11 @@ func (e *Engine) executeWithModel(
 
 	if selection != nil && !terminated && !injectionBlocked && !exhaustedIters {
 		res.recommendationSHA256 = promptDigest(recommendationFormat)
+		isEn := adkruntime.IsLikelyEnglish(input.UserMessage)
 		var status string
-		res.text, status = selection.render(res.text, adkruntime.IsLikelyEnglish(input.UserMessage))
+		var picks []recommendationPick
+		res.text, status, picks = selection.renderDetailed(res.text, isEn)
+		res.recommendation = buildRecommendationMetadata(status, picks, turnConstraints, isEn)
 		if selectionStep != nil {
 			selectionStep["recommendation_status"] = status
 		}

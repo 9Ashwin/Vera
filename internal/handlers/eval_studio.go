@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/auth"
@@ -256,6 +257,7 @@ func (h *EvalStudioHandler) ReplayConversation(w http.ResponseWriter, r *http.Re
 		CandidateProfileSlug string `json:"candidate_profile_slug"`
 		MaxTurns             int    `json:"max_turns"`
 		FaultInjection       string `json:"fault_injection"`
+		RefreshSnapshot      bool   `json:"refresh_snapshot"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
@@ -272,6 +274,7 @@ func (h *EvalStudioHandler) ReplayConversation(w http.ResponseWriter, r *http.Re
 		CandidateProfileSlug: req.CandidateProfileSlug,
 		MaxTurns:             req.MaxTurns,
 		FaultInjection:       req.FaultInjection,
+		RefreshSnapshot:      req.RefreshSnapshot,
 	})
 	if err != nil {
 		apperror.WriteHTTP(w, err)
@@ -369,4 +372,80 @@ func (h *EvalStudioHandler) RollbackRSIRevision(w http.ResponseWriter, r *http.R
 		})
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func principalReviewer(p auth.Principal) string {
+	for _, v := range []string{p.Name, p.Email} {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			return trimmed
+		}
+	}
+	return "operator"
+}
+
+// OptimizePrompt runs a badcase -> candidate prompt -> regression experiment.
+func (h *EvalStudioHandler) OptimizePrompt(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req evalstudio.PromptOptimizationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	res, err := h.svc.OptimizePromptFromBadcases(r.Context(), p.WorkspaceID, req)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// ListPromptOptimizations returns in-memory prompt optimization experiments.
+func (h *EvalStudioHandler) ListPromptOptimizations(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"experiments": h.svc.ListPromptOptimizations(p.WorkspaceID)})
+}
+
+// ReviewPromptOptimization approves or rejects a validated candidate prompt.
+func (h *EvalStudioHandler) ReviewPromptOptimization(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Approve bool   `json:"approve"`
+		Note    string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	exp, err := h.svc.ReviewPromptOptimization(p.WorkspaceID, chi.URLParam(r, "id"), principalReviewer(p), req.Approve, req.Note)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
+}
+
+// PromotePromptOptimization applies an approved candidate prompt to the default Agent Profile.
+func (h *EvalStudioHandler) PromotePromptOptimization(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	exp, err := h.svc.PromotePromptOptimization(r.Context(), p.WorkspaceID, chi.URLParam(r, "id"), principalReviewer(p))
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
+}
+
+// RollbackPromptOptimization restores the baseline prompt on the default Agent Profile.
+func (h *EvalStudioHandler) RollbackPromptOptimization(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Note string `json:"note"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	exp, err := h.svc.RollbackPromptOptimization(r.Context(), p.WorkspaceID, chi.URLParam(r, "id"), principalReviewer(p), req.Note)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
 }

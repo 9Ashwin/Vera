@@ -56,11 +56,11 @@ WHERE workspace_id = $1 AND id = $2;
 INSERT INTO eval_runs (
     workspace_id, dataset_id, candidate_name, model_slot, model_name,
     prompt_override, judge_enabled, trials, splits, skill_overrides,
-    status, total_cases, created_by
+    status, total_cases, created_by, prompt_sha256, recommendation_sha256
 ) VALUES (
     $1, $2, $3, $4, $5,
     $6, $7, $8, $9, $10,
-    'running', $11, $12
+    'running', $11, $12, $13, $14
 )
 RETURNING *;
 
@@ -134,3 +134,16 @@ JOIN messages m ON m.id = f.message_id
 JOIN visitors v ON v.id = f.visitor_id
 WHERE f.workspace_id = $1 AND f.id = $2
 LIMIT 1;
+
+-- name: GetReplaySnapshot :one
+SELECT *
+FROM eval_replay_snapshots
+WHERE workspace_id = $1 AND conversation_id = $2;
+
+-- name: UpsertReplaySnapshot :one
+INSERT INTO eval_replay_snapshots (workspace_id, conversation_id, snapshot)
+VALUES ($1, $2, $3)
+ON CONFLICT (workspace_id, conversation_id) DO UPDATE
+SET snapshot = EXCLUDED.snapshot,
+    updated_at = NOW()
+RETURNING *;

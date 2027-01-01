@@ -67,6 +67,40 @@ func NewService(pool *pgxpool.Pool, queries *sqlc.Queries, authSvc *auth.Service
 	return &Service{pool: pool, queries: queries, authSvc: authSvc, embedder: emb}
 }
 
+// RetrievalStatus describes the configured embedding/rerank providers behind knowledge retrieval.
+// It only reports static configuration (no remote probes) so callers can surface degraded modes.
+type RetrievalStatus struct {
+	EmbeddingMode  string `json:"embedding_mode"`  // remote | local_fallback
+	EmbeddingModel string `json:"embedding_model"` // remote model name or local-semantic-fallback
+	RerankEnabled  bool   `json:"rerank_enabled"`
+	RerankModel    string `json:"rerank_model"`
+	VectorEnabled  bool   `json:"vector_enabled"`
+	VectorDegraded bool   `json:"vector_degraded"`
+}
+
+// RetrievalStatus reports the active embedding and rerank providers, including fallback state.
+func (s *Service) RetrievalStatus() RetrievalStatus {
+	status := RetrievalStatus{
+		EmbeddingMode:  EmbeddingModeLocalFallback,
+		EmbeddingModel: LocalFallbackEmbeddingModel,
+		VectorEnabled:  true,
+		VectorDegraded: true,
+	}
+	if s == nil {
+		return status
+	}
+	if s.embedder != nil {
+		status.EmbeddingMode = s.embedder.Mode()
+		status.EmbeddingModel = s.embedder.Model()
+	}
+	status.VectorDegraded = status.EmbeddingMode != EmbeddingModeRemote
+	if s.reranker != nil && s.reranker.Enabled() {
+		status.RerankEnabled = true
+		status.RerankModel = s.reranker.Model()
+	}
+	return status
+}
+
 // SetReranker attaches an optional cross-encoder reranker for second-stage precision scoring.
 func (s *Service) SetReranker(r *Reranker) {
 	if s != nil {
