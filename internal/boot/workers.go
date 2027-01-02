@@ -7,13 +7,17 @@ import (
 
 	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/channel"
+	"github.com/9Ashwin/vera/internal/coord"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/ledger"
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 func startBackgroundWorkers(
 	logger *slog.Logger,
 	queries *sqlc.Queries,
+	rdb *redis.Client,
 	authSvc *auth.Service,
 	outboxSvc *channel.OutboxService,
 	approvalSvc *ledger.ApprovalService,
@@ -21,11 +25,17 @@ func startBackgroundWorkers(
 	outboxCtx, stopOutbox := context.WithCancel(context.Background())
 	outboxSvc.StartWorker(outboxCtx, 2*time.Second)
 
+	ownerID := uuid.NewString()
+	approvalSvc.SetSweepLease(func(ctx context.Context) bool {
+		return coord.TryAcquireLease(ctx, rdb, "vera:lease:approval_sweeper", ownerID, 45*time.Second)
+	})
 	approvalSvc.StartSweeper(context.Background(), time.Minute)
 
 	reaperCtx, stopReaper := context.WithCancel(context.Background())
 	go func() {
-		runPeriodicMaintenanceCleanup(reaperCtx, logger, queries, authSvc)
+		if coord.TryAcquireLease(reaperCtx, rdb, "vera:lease:maintenance", ownerID, 10*time.Minute) {
+			runPeriodicMaintenanceCleanup(reaperCtx, logger, queries, authSvc)
+		}
 		ticker := time.NewTicker(15 * time.Minute)
 		defer ticker.Stop()
 		for {
@@ -33,6 +43,9 @@ func startBackgroundWorkers(
 			case <-reaperCtx.Done():
 				return
 			case <-ticker.C:
+				if !coord.TryAcquireLease(reaperCtx, rdb, "vera:lease:maintenance", ownerID, 10*time.Minute) {
+					continue
+				}
 				runPeriodicMaintenanceCleanup(reaperCtx, logger, queries, authSvc)
 			}
 		}

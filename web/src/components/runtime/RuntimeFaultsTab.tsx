@@ -192,17 +192,17 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
                           {scenario.stage}
                         </span>
                         {scenario.active && (
-                          <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600">
+                          <span className="rounded-md bg-[var(--success-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--success-foreground)]">
                             {t('runtime.faults.scenarioActive')}
                           </span>
                         )}
                         <span
                           className={
                             badgePassed
-                              ? 'rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600'
+                              ? 'rounded-md bg-[var(--success-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--success-foreground)]'
                               : badgePending
-                                ? 'rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600'
-                                : 'rounded-md bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-600'
+                                ? 'rounded-md bg-[var(--warning-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--warning-foreground)]'
+                                : 'rounded-md bg-[var(--error-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--error-foreground)]'
                           }
                         >
                           {badgePassed
@@ -262,7 +262,7 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
                     {(scenario.checks ?? []).map((check) => (
                       <li key={check.id} className="flex flex-wrap items-center gap-2 text-[12px]">
                         {check.passed ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                          <CheckCircle2 className="h-3.5 w-3.5 text-[var(--success-foreground)]" aria-hidden="true" />
                         ) : (
                           <Circle className="h-3.5 w-3.5 text-[var(--muted-foreground)]" aria-hidden="true" />
                         )}
@@ -270,7 +270,7 @@ export function RuntimeFaultsTab({ token }: { token: string }) {
                         <span className="text-[var(--muted-foreground)]">
                           {t('runtime.faults.observedCount', { observed: check.observed_count, min: check.min_count })}
                         </span>
-                        <span className={check.passed ? 'text-emerald-600' : 'text-[var(--muted-foreground)]'}>
+                        <span className={check.passed ? 'text-[var(--success-foreground)]' : 'text-[var(--muted-foreground)]'}>
                           {check.passed ? t('runtime.faults.checkPassed') : t('runtime.faults.checkPending')}
                         </span>
                       </li>

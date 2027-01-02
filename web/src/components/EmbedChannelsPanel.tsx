@@ -287,7 +287,7 @@ export function EmbedChannelsPanel({ token, isAdmin, visitorAppUrl, onToast }: P
             <button
               type="submit"
               disabled={creating || !name.trim()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--btn-primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--btn-primary-foreground)] hover:bg-[var(--btn-primary-hover)] disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" />
               {t('embed.saveChannel')}

@@ -38,6 +38,7 @@ type RunInput struct {
 	Instructions                   string
 	SkillOverrides                 map[string]string
 	ExtraKBContext                 string
+	MetadataExtras                 map[string]any
 	CoalescePendingVisitorMessages bool
 	IsEval                         bool
 }
@@ -78,26 +79,27 @@ type MCPToolsetsProvider func(ctx context.Context, workspaceID uuid.UUID) ([]too
 
 // Engine orchestrates the ADK-Go v2 Assistant runner, ResilientRouter, runtime fence, persistent ADK sessions, and AG-UI event streaming.
 type Engine struct {
-	router               *adkruntime.ResilientRouter
-	convSvc              ConversationStore
-	fenceSvc             *runtimefence.Service
-	baseTools            []Tool
-	ctxProvs             []ContextProvider
-	approvalGate         adkruntime.ApprovalGate
-	skillSourceFactory   func(workspaceID uuid.UUID) skill.Source
-	wsAPIToolsProvider   func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
-	mcpToolsetsProvider  MCPToolsetsProvider
-	adkSessionSvc        session.Service
-	adkMemorySvc         memory.Service
-	guardPolicyProvider  GuardPolicyProvider
-	autoEscalator        AutoEscalator
-	guardAuditRecorder   GuardAuditRecorder
-	quotaChecker         QuotaChecker
-	semanticCache        SemanticCacheStore
-	observer             RunObserver
-	fallbackHandler      FallbackHandler
-	replaySkillOverrides map[string]string
-	replayExtraKBContext string
+	router                   *adkruntime.ResilientRouter
+	convSvc                  ConversationStore
+	fenceSvc                 *runtimefence.Service
+	baseTools                []Tool
+	ctxProvs                 []ContextProvider
+	approvalGate             adkruntime.ApprovalGate
+	skillSourceFactory       func(workspaceID uuid.UUID) skill.Source
+	wsAPIToolsProvider       func(ctx context.Context, workspaceID uuid.UUID) ([]tool.Tool, error)
+	mcpToolsetsProvider      MCPToolsetsProvider
+	adkSessionSvc            session.Service
+	adkMemorySvc             memory.Service
+	guardPolicyProvider      GuardPolicyProvider
+	pendingApprovalsProvider PendingApprovalsProvider
+	autoEscalator            AutoEscalator
+	guardAuditRecorder       GuardAuditRecorder
+	quotaChecker             QuotaChecker
+	semanticCache            SemanticCacheStore
+	observer                 RunObserver
+	fallbackHandler          FallbackHandler
+	replaySkillOverrides     map[string]string
+	replayExtraKBContext     string
 }
 
 // NewEngine creates an ADK-Go v2 Assistant Engine over router and convSvc.
@@ -120,6 +122,7 @@ type EngineOptions struct {
 	Observer                  RunObserver
 	FallbackHandler           FallbackHandler
 	GuardPolicyProvider       GuardPolicyProvider
+	PendingApprovalsProvider  PendingApprovalsProvider
 	AutoEscalator             AutoEscalator
 	GuardAuditRecorder        GuardAuditRecorder
 	QuotaChecker              QuotaChecker
@@ -158,6 +161,9 @@ func (e *Engine) Configure(opts EngineOptions) {
 	if opts.GuardPolicyProvider != nil {
 		e.guardPolicyProvider = opts.GuardPolicyProvider
 	}
+	if opts.PendingApprovalsProvider != nil {
+		e.pendingApprovalsProvider = opts.PendingApprovalsProvider
+	}
 	if opts.AutoEscalator != nil {
 		e.autoEscalator = opts.AutoEscalator
 	}
@@ -189,6 +195,7 @@ func (e *Engine) CloneForReplay(convStore ConversationStore, opts ReplayCloneOpt
 	clone.skillSourceFactory = e.skillSourceFactory
 	clone.wsAPIToolsProvider = e.wsAPIToolsProvider
 	clone.guardPolicyProvider = e.guardPolicyProvider
+	clone.pendingApprovalsProvider = e.pendingApprovalsProvider
 	clone.adkSessionSvc = session.InMemoryService()
 	clone.autoEscalator = opts.AutoEscalator
 	clone.replaySkillOverrides = opts.SkillOverrides

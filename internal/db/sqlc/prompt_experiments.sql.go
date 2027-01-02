@@ -12,6 +12,114 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const getOnlineABVariantAggregates = `-- name: GetOnlineABVariantAggregates :many
+SELECT
+    a.variant,
+    COUNT(DISTINCT a.conversation_id)::bigint AS conversations_count,
+    COUNT(DISTINCT a.conversation_id) FILTER (WHERE c.status = 'human_handling' OR EXISTS (
+        SELECT 1 FROM handoff_packages hp WHERE hp.workspace_id = a.workspace_id AND hp.conversation_id = a.conversation_id
+    ))::bigint AS handoff_conversations,
+    COALESCE(SUM((
+        SELECT COUNT(*) FROM messages m
+        WHERE m.workspace_id = a.workspace_id AND m.conversation_id = a.conversation_id AND m.role = 'assistant'
+    )), 0)::bigint AS assistant_turns,
+    COALESCE(SUM((
+        SELECT COUNT(*) FROM message_feedback mf
+        WHERE mf.workspace_id = a.workspace_id AND mf.conversation_id = a.conversation_id AND mf.rating = 'up'
+    )), 0)::bigint AS thumbs_up,
+    COALESCE(SUM((
+        SELECT COUNT(*) FROM message_feedback mf
+        WHERE mf.workspace_id = a.workspace_id AND mf.conversation_id = a.conversation_id AND mf.rating = 'down'
+    )), 0)::bigint AS thumbs_down,
+    COUNT(DISTINCT CASE WHEN EXISTS (
+        SELECT 1 FROM message_feedback mf WHERE mf.workspace_id = a.workspace_id AND mf.conversation_id = a.conversation_id
+    ) THEN COALESCE(a.visitor_id, c.visitor_id) END)::bigint AS feedback_visitors,
+    COALESCE(AVG(qr.overall_score), 0)::float8 AS avg_qa_score,
+    COALESCE(AVG((
+        SELECT AVG(ar.latency_ms) FROM agent_runs ar
+        WHERE ar.workspace_id = a.workspace_id AND ar.conversation_id = a.conversation_id
+    )), 0)::float8 AS avg_latency_ms
+FROM prompt_ab_assignments a
+JOIN conversations c ON c.id = a.conversation_id AND c.workspace_id = a.workspace_id
+LEFT JOIN conversation_qa_reports qr ON qr.workspace_id = a.workspace_id AND qr.conversation_id = a.conversation_id
+WHERE a.workspace_id = $1 AND a.experiment_id = $2
+GROUP BY a.variant
+ORDER BY a.variant ASC
+`
+
+type GetOnlineABVariantAggregatesParams struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	ExperimentID string      `json:"experiment_id"`
+}
+
+type GetOnlineABVariantAggregatesRow struct {
+	Variant              string  `json:"variant"`
+	ConversationsCount   int64   `json:"conversations_count"`
+	HandoffConversations int64   `json:"handoff_conversations"`
+	AssistantTurns       int64   `json:"assistant_turns"`
+	ThumbsUp             int64   `json:"thumbs_up"`
+	ThumbsDown           int64   `json:"thumbs_down"`
+	FeedbackVisitors     int64   `json:"feedback_visitors"`
+	AvgQaScore           float64 `json:"avg_qa_score"`
+	AvgLatencyMs         float64 `json:"avg_latency_ms"`
+}
+
+func (q *Queries) GetOnlineABVariantAggregates(ctx context.Context, arg GetOnlineABVariantAggregatesParams) ([]GetOnlineABVariantAggregatesRow, error) {
+	rows, err := q.db.Query(ctx, getOnlineABVariantAggregates, arg.WorkspaceID, arg.ExperimentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetOnlineABVariantAggregatesRow{}
+	for rows.Next() {
+		var i GetOnlineABVariantAggregatesRow
+		if err := rows.Scan(
+			&i.Variant,
+			&i.ConversationsCount,
+			&i.HandoffConversations,
+			&i.AssistantTurns,
+			&i.ThumbsUp,
+			&i.ThumbsDown,
+			&i.FeedbackVisitors,
+			&i.AvgQaScore,
+			&i.AvgLatencyMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getPromptABAssignment = `-- name: GetPromptABAssignment :one
+SELECT experiment_id, conversation_id, workspace_id, variant, visitor_id, created_at
+FROM prompt_ab_assignments
+WHERE experiment_id = $1 AND conversation_id = $2 AND workspace_id = $3
+`
+
+type GetPromptABAssignmentParams struct {
+	ExperimentID   string      `json:"experiment_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) GetPromptABAssignment(ctx context.Context, arg GetPromptABAssignmentParams) (PromptAbAssignment, error) {
+	row := q.db.QueryRow(ctx, getPromptABAssignment, arg.ExperimentID, arg.ConversationID, arg.WorkspaceID)
+	var i PromptAbAssignment
+	err := row.Scan(
+		&i.ExperimentID,
+		&i.ConversationID,
+		&i.WorkspaceID,
+		&i.Variant,
+		&i.VisitorID,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getPromptExperiment = `-- name: GetPromptExperiment :one
 SELECT id, workspace_id, objective, status, verdict, verdict_reason, baseline_prompt, candidate_prompt, baseline_metrics, candidate_metrics, approval, created_at, updated_at
 FROM prompt_experiments
@@ -123,6 +231,42 @@ func (q *Queries) ListPromptExperiments(ctx context.Context, workspaceID pgtype.
 		return nil, err
 	}
 	return items, nil
+}
+
+const upsertPromptABAssignment = `-- name: UpsertPromptABAssignment :one
+INSERT INTO prompt_ab_assignments (experiment_id, conversation_id, workspace_id, variant, visitor_id)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (experiment_id, conversation_id) DO UPDATE
+SET variant = prompt_ab_assignments.variant
+RETURNING experiment_id, conversation_id, workspace_id, variant, visitor_id, created_at
+`
+
+type UpsertPromptABAssignmentParams struct {
+	ExperimentID   string      `json:"experiment_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	Variant        string      `json:"variant"`
+	VisitorID      pgtype.UUID `json:"visitor_id"`
+}
+
+func (q *Queries) UpsertPromptABAssignment(ctx context.Context, arg UpsertPromptABAssignmentParams) (PromptAbAssignment, error) {
+	row := q.db.QueryRow(ctx, upsertPromptABAssignment,
+		arg.ExperimentID,
+		arg.ConversationID,
+		arg.WorkspaceID,
+		arg.Variant,
+		arg.VisitorID,
+	)
+	var i PromptAbAssignment
+	err := row.Scan(
+		&i.ExperimentID,
+		&i.ConversationID,
+		&i.WorkspaceID,
+		&i.Variant,
+		&i.VisitorID,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const upsertPromptExperiment = `-- name: UpsertPromptExperiment :one

@@ -115,7 +115,7 @@ export function VisitorStorefrontShell({
             </span>
           </button>
           {workspaceSlug?.startsWith('sandbox-') && (
-            <span className="hidden rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 md:inline-block dark:text-emerald-300">
+            <span className="hidden rounded-full border border-[var(--border)] bg-[var(--secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--secondary-foreground)] md:inline-block">
               {t('storefront.sandboxBadge', { slug: workspaceSlug })}
             </span>
           )}

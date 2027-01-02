@@ -243,7 +243,7 @@ export function VisitorModals({
                         className={cn(
                           'h-7 w-7',
                           star <= csatScore
-                            ? 'fill-amber-400 text-amber-400'
+                            ? 'fill-[var(--warning)] text-[var(--warning)]'
                             : 'text-[var(--input)]',
                         )}
                       />

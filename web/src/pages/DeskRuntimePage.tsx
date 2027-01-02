@@ -8,6 +8,7 @@ import { RuntimeAdkTab } from '@/components/runtime/RuntimeAdkTab'
 import { RuntimeModelsTab } from '@/components/runtime/RuntimeModelsTab'
 import { RuntimeOutboxTab, type OutboxFilter } from '@/components/runtime/RuntimeOutboxTab'
 import { RuntimeFaultsTab } from '@/components/runtime/RuntimeFaultsTab'
+import { RuntimePoliciesTab } from '@/components/runtime/RuntimePoliciesTab'
 import type {
   A2AAgentCard,
   ADKAppInfoResponse,
@@ -23,10 +24,10 @@ import {
 } from '@vera/ui'
 import { cn } from '@/components/ui'
 
-type RuntimeTab = 'models' | 'outbox' | 'adk' | 'faults'
+type RuntimeTab = 'models' | 'policies' | 'outbox' | 'adk' | 'faults'
 
 function parseRuntimeTab(raw: string | null): RuntimeTab {
-  if (raw === 'outbox' || raw === 'adk' || raw === 'faults') return raw
+  if (raw === 'policies' || raw === 'outbox' || raw === 'adk' || raw === 'faults') return raw
   return 'models'
 }
 
@@ -126,7 +127,7 @@ export function DeskRuntimePage() {
         await loadModels()
       } else if (activeTab === 'outbox') {
         await loadOutbox()
-      } else {
+      } else if (activeTab === 'adk') {
         await loadAdk()
       }
     } finally {
@@ -234,12 +235,13 @@ export function DeskRuntimePage() {
             onChange={setTab}
             items={[
               { id: 'models', label: t('runtime.tabModels') },
+              { id: 'policies', label: t('runtime.tabPolicies') },
               {
                 id: 'outbox',
                 label: t('runtime.tabOutbox'),
                 badge:
                   (outboxCounts.dead ?? 0) > 0 ? (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-50 px-1.5 text-[11px] font-semibold text-[var(--error-foreground)] ring-1 ring-rose-200/80 tabular-nums">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--error-surface)] px-1.5 text-[11px] font-semibold text-[var(--error-foreground)] tabular-nums">
                       {outboxCounts.dead}
                     </span>
                   ) : undefined,
@@ -269,6 +271,9 @@ export function DeskRuntimePage() {
           {activeTab === 'models' && (
             <RuntimeModelsTab token={token} catalog={catalog} catalogError={catalogError} />
           )}
+
+          {/* TAB 2: Declarative Transactional Policies */}
+          {activeTab === 'policies' && <RuntimePoliciesTab token={token} />}
 
           {/* TAB 2: Channel Outbox & Delivery */}
           {activeTab === 'outbox' && (

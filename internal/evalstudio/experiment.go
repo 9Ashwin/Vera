@@ -25,6 +25,7 @@ const (
 	ExperimentDraft      ExperimentStatus = "draft"
 	ExperimentValidated  ExperimentStatus = "validated"
 	ExperimentApproved   ExperimentStatus = "approved"
+	ExperimentRunningAB  ExperimentStatus = "experiment_running"
 	ExperimentPromoted   ExperimentStatus = "promoted"
 	ExperimentRejected   ExperimentStatus = "rejected"
 	ExperimentRolledBack ExperimentStatus = "rolled_back"
@@ -345,6 +346,69 @@ func (m *ExperimentManager) Review(id, reviewer string, approve bool, note strin
 		DecidedAt: now,
 	}
 	updated.UpdatedAt = now
+	if err := m.persistLocked(context.Background(), updated); err != nil {
+		return Experiment{}, err
+	}
+	m.experiments[id] = updated
+	return updated, nil
+}
+
+// StartOnlineAB puts a validated/approved PROMOTE experiment into live conversation-sticky A/B traffic.
+// At most one experiment per workspace may run online A/B at a time.
+func (m *ExperimentManager) StartOnlineAB(id string) (Experiment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	exp, ok, err := m.lookupLocked(context.Background(), id)
+	if err != nil {
+		return Experiment{}, err
+	}
+	if !ok {
+		return Experiment{}, ErrExperimentNotFound
+	}
+	if exp.Status != ExperimentValidated && exp.Status != ExperimentApproved {
+		return Experiment{}, fmt.Errorf("%w: start-ab requires validated or approved status, got %s", ErrInvalidExperimentState, exp.Status)
+	}
+	if exp.Verdict != VerdictPromote {
+		return Experiment{}, fmt.Errorf("%w: start-ab requires PROMOTE verdict, got %s", ErrInvalidExperimentState, exp.Verdict)
+	}
+	for otherID, other := range m.experiments {
+		if otherID != id && other.WorkspaceID == exp.WorkspaceID && other.Status == ExperimentRunningAB {
+			return Experiment{}, fmt.Errorf("%w: workspace already has running A/B experiment %s", ErrInvalidExperimentState, otherID)
+		}
+	}
+	updated := exp
+	updated.Status = ExperimentRunningAB
+	updated.UpdatedAt = experimentNow()
+	if err := m.persistLocked(context.Background(), updated); err != nil {
+		return Experiment{}, err
+	}
+	m.experiments[id] = updated
+	return updated, nil
+}
+
+// StopOnlineAB halts live A/B traffic and restores approved (if previously approved) or validated status.
+func (m *ExperimentManager) StopOnlineAB(id string) (Experiment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	exp, ok, err := m.lookupLocked(context.Background(), id)
+	if err != nil {
+		return Experiment{}, err
+	}
+	if !ok {
+		return Experiment{}, ErrExperimentNotFound
+	}
+	if exp.Status != ExperimentRunningAB {
+		return Experiment{}, fmt.Errorf("%w: stop-ab requires experiment_running status, got %s", ErrInvalidExperimentState, exp.Status)
+	}
+	updated := exp
+	if exp.Approval != nil && exp.Approval.Decision == "approved" {
+		updated.Status = ExperimentApproved
+	} else {
+		updated.Status = ExperimentValidated
+	}
+	updated.UpdatedAt = experimentNow()
 	if err := m.persistLocked(context.Background(), updated); err != nil {
 		return Experiment{}, err
 	}

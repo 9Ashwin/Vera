@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { cn } from '../cn'
 import { useCopyToClipboard } from '../hooks/useCopyToClipboard'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'ghost-muted' | 'danger' | 'outline'
+export type ButtonVariant = 'primary' | 'brand' | 'secondary' | 'ghost' | 'ghost-muted' | 'danger' | 'danger-outline' | 'outline'
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm'
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -36,7 +36,9 @@ export function Button({
         size === 'icon' && 'h-8 w-8 p-0',
         size === 'icon-sm' && 'h-7 w-7 p-0',
         variant === 'primary' &&
-          'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] shadow-xs inset-shadow-[0_1px_rgb(255_255_255/16%)] hover:brightness-105 active:shadow-none',
+          'border-[var(--btn-primary)] bg-[var(--btn-primary)] text-[var(--btn-primary-foreground)] shadow-2xs hover:bg-[var(--btn-primary-hover)] active:shadow-none',
+        variant === 'brand' &&
+          'border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] shadow-2xs inset-shadow-[0_1px_rgb(255_255_255/16%)] hover:brightness-105 active:shadow-none',
         (variant === 'secondary' || variant === 'outline') &&
           'border-[var(--input)] bg-[var(--popover)] text-[var(--foreground)] shadow-2xs hover:bg-[var(--accent)] active:shadow-none dark:bg-white/[0.04] dark:hover:bg-white/[0.08]',
         variant === 'ghost' &&
@@ -45,6 +47,8 @@ export function Button({
           'border-transparent bg-transparent text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
         variant === 'danger' &&
           'border-[var(--destructive)] bg-[var(--destructive)] text-white shadow-xs inset-shadow-[0_1px_rgb(255_255_255/16%)] hover:brightness-105 active:shadow-none',
+        variant === 'danger-outline' &&
+          'border-[var(--error-border)] bg-[var(--error-surface)] text-[var(--error-foreground)] hover:brightness-95 active:shadow-none',
         className,
       )}
     >

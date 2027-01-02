@@ -147,3 +147,36 @@ ON CONFLICT (workspace_id, conversation_id) DO UPDATE
 SET snapshot = EXCLUDED.snapshot,
     updated_at = NOW()
 RETURNING *;
+
+-- name: InsertJudgeInvestigation :one
+INSERT INTO judge_investigations (
+    workspace_id, conversation_id, eval_run_id, case_key, status, verified_bucket, report
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7
+)
+RETURNING *;
+
+-- name: GetJudgeInvestigationByID :one
+SELECT *
+FROM judge_investigations
+WHERE workspace_id = $1 AND id = $2
+LIMIT 1;
+
+-- name: ListJudgeInvestigations :many
+SELECT *
+FROM judge_investigations
+WHERE workspace_id = $1
+ORDER BY created_at DESC
+LIMIT $2;
+
+-- name: ListAgentRunsByConversation :many
+SELECT id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, cache_hit, trace_id, created_at
+FROM agent_runs
+WHERE workspace_id = $1 AND conversation_id = $2
+ORDER BY created_at ASC;
+
+-- name: GetConversationQAReport :one
+SELECT id, overall_score, policy_score, safety_score, etiquette_score, resolution_score, promise_fulfilled, risk_flags, summary, coaching_tip, updated_at
+FROM conversation_qa_reports
+WHERE workspace_id = $1 AND conversation_id = $2
+LIMIT 1;

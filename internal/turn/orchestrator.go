@@ -41,6 +41,16 @@ type StreamEngine interface {
 	RunStream(ctx context.Context, input assistant.RunInput) iter.Seq2[assistant.AGUIEvent, error]
 }
 
+// PromptABAssignment carries a conversation-sticky online prompt A/B assignment.
+type PromptABAssignment struct {
+	ExperimentID   string
+	Variant        string
+	PromptOverride string
+}
+
+// PromptABResolver resolves a sticky A/B prompt experiment variant for a live conversation.
+type PromptABResolver func(ctx context.Context, workspaceID, conversationID, visitorID uuid.UUID, explicitHint string) (PromptABAssignment, bool)
+
 // Dependencies configures the shared channel turn Orchestrator.
 type Dependencies struct {
 	ConvSvc       ConversationStore
@@ -51,6 +61,7 @@ type Dependencies struct {
 	AutomationSvc *automation.Service
 	Broker        *realtime.Broker
 	RunRegistry   *realtime.RunRegistry
+	ABResolver    PromptABResolver
 }
 
 // EventSink receives streamed AG-UI events and the optional Redis stream offset (>0 when TrackStreamRun is enabled).
@@ -168,19 +179,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 		VisitorMessagePersisted: persisted,
 	}
 
-	var activeProfile *opspro.AgentProfile
-	if o.deps.OpsProSvc != nil {
-		if req.ExplicitAgentProfileID != uuid.Nil {
-			if prof, pErr := o.deps.OpsProSvc.ResolveAgentProfileByID(ctx, req.WorkspaceID, req.ExplicitAgentProfileID); pErr == nil && prof != nil {
-				activeProfile = prof
-			}
-		}
-		if activeProfile == nil {
-			if prof, pErr := o.deps.OpsProSvc.ResolveAgentProfile(ctx, req.WorkspaceID, skillGroup); pErr == nil && prof != nil {
-				activeProfile = prof
-			}
-		}
-	}
+	activeProfile, fallbackAllowedTools := o.resolveProfileFailClosed(ctx, req.WorkspaceID, req.ExplicitAgentProfileID, skillGroup)
 	// Post-response hooks always receive context.Background() so client disconnects cannot abort background persistence.
 	if o.deps.OpsProSvc != nil {
 		go o.deps.OpsProSvc.RecordVisitorInsightFromMessage(context.Background(), req.WorkspaceID, req.VisitorID, req.Content)
@@ -353,7 +352,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 			customInstructions = wsCfg.SystemPrompt
 		}
 	}
-	var allowedTools []string
+	allowedTools := fallbackAllowedTools
 	var kbCategories []string
 	var skillSlugs []string
 	var profileSlug string
@@ -372,6 +371,25 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 		skillSlugs = activeProfile.SkillSlugs
 		profileSlug = activeProfile.Slug
 	}
+	var abMeta map[string]any
+	if o.deps.ABResolver != nil && req.ConversationID != uuid.Nil {
+		hint := ""
+		if req.MessageMetadata != nil {
+			if raw, ok := req.MessageMetadata["ab"].(string); ok {
+				hint = raw
+			}
+		}
+		if assignment, ok := o.deps.ABResolver(runCtx, req.WorkspaceID, req.ConversationID, req.VisitorID, hint); ok {
+			if strings.TrimSpace(assignment.PromptOverride) != "" {
+				customInstructions = assignment.PromptOverride
+			}
+			abMeta = map[string]any{
+				"ab_experiment_id": assignment.ExperimentID,
+				"ab_variant":       assignment.Variant,
+			}
+		}
+	}
+
 	if extra := strings.TrimSpace(req.ExtraInstructions); extra != "" {
 		if customInstructions != "" {
 			customInstructions += "\n\n" + extra
@@ -404,6 +422,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 			KBCategories:                   kbCategories,
 			SkillSlugs:                     skillSlugs,
 			AgentProfileSlug:               profileSlug,
+			MetadataExtras:                 abMeta,
 			CoalescePendingVisitorMessages: coalescePending,
 		}) {
 			if reason, ok := realtime.CancelReason(context.Cause(runCtx)); ok {
@@ -463,6 +482,7 @@ func (o *Orchestrator) Execute(ctx context.Context, req Request, sink EventSink)
 				"timestamp": time.Now().UnixMilli(),
 			}
 			maps.Copy(payload, req.AssistantEventPayloadExtras)
+			maps.Copy(payload, abMeta)
 			pubCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = o.deps.Broker.PublishWorkspace(pubCtx, req.WorkspaceID, realtime.Event{
 				Type:           "ASSISTANT_MESSAGE",

@@ -12,8 +12,11 @@
   --primary: oklch(0.488 0.217 264);
   --primary-hex: #4355e8;
   --primary-foreground: #ffffff;
-  --secondary: #fafafa;
-  --secondary-foreground: #27272a;
+  --btn-primary: #18181b;
+  --btn-primary-hover: #27272a;
+  --btn-primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #3f3f46;
   --muted: #fafafa;
   --muted-foreground: #71717a;
   --accent: #f4f4f5;
@@ -35,21 +38,28 @@
   --sidebar-row-selected: #ffffff;
   --surface-raised: #ffffff;
   --code-background: #f4f4f5;
+  --code-block-bg: #111113;
+  --code-block-fg: #f4f4f5;
 
-  /* Semantic statuses */
+  /* Semantic statuses (sparse low-chroma signals) */
   --success: #10b981;
   --success-foreground: #047857;
-  --success-surface: color-mix(in srgb, var(--success) 10%, transparent);
+  --success-surface: color-mix(in srgb, var(--success) 9%, transparent);
+  --success-border: color-mix(in srgb, var(--success) 22%, transparent);
   --warning: #f59e0b;
   --warning-foreground: #b45309;
-  --warning-surface: color-mix(in srgb, var(--warning) 10%, transparent);
+  --warning-surface: color-mix(in srgb, var(--warning) 9%, transparent);
+  --warning-border: color-mix(in srgb, var(--warning) 24%, transparent);
   --error: #ef4444;
   --error-foreground: #b91c1c;
-  --error-surface: color-mix(in srgb, var(--error) 10%, transparent);
+  --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
+  --error-border: color-mix(in srgb, var(--error) 22%, transparent);
   --destructive: var(--error);
   --destructive-foreground: var(--error-foreground);
   --info: var(--primary);
-  --info-foreground: var(--primary);
+  --info-foreground: #3747c7;
+  --info-surface: color-mix(in srgb, var(--primary) 8%, transparent);
+  --info-border: color-mix(in srgb, var(--primary) 20%, transparent);
 
   /* Glass, shadow & layout metrics */
   --glass-blur: 12px;
@@ -132,8 +142,11 @@ html.dark {
   --primary: oklch(0.571 0.21 264);
   --primary-hex: #5b6ef5;
   --primary-foreground: #ffffff;
-  --secondary: rgba(255, 255, 255, 0.03);
-  --secondary-foreground: #f5f5f5;
+  --btn-primary: #f4f4f5;
+  --btn-primary-hover: #e4e4e7;
+  --btn-primary-foreground: #09090b;
+  --secondary: rgba(255, 255, 255, 0.05);
+  --secondary-foreground: #d4d4d8;
   --muted: rgba(255, 255, 255, 0.03);
   --muted-foreground: #a1a1aa;
   --accent: rgba(255, 255, 255, 0.04);
@@ -152,14 +165,22 @@ html.dark {
   --sidebar-row-selected: rgba(255, 255, 255, 0.06);
   --surface-raised: #0f0f10;
   --code-background: rgba(255, 255, 255, 0.06);
+  --code-block-bg: #111113;
+  --code-block-fg: #f4f4f5;
 
   --success-foreground: #34d399;
   --success-surface: rgba(16, 185, 129, 0.14);
+  --success-border: rgba(16, 185, 129, 0.28);
   --warning-foreground: #fbbf24;
   --warning-surface: rgba(245, 158, 11, 0.14);
+  --warning-border: rgba(245, 158, 11, 0.28);
   --error: color-mix(in srgb, #ef4444 90%, #ffffff);
   --error-foreground: #f87171;
   --error-surface: rgba(239, 68, 68, 0.16);
+  --error-border: rgba(239, 68, 68, 0.3);
+  --info-foreground: #818cf8;
+  --info-surface: color-mix(in srgb, var(--primary) 16%, transparent);
+  --info-border: color-mix(in srgb, var(--primary) 30%, transparent);
 
   --glass-blur: 16px;
   --glass-saturation: 1.08;

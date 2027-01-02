@@ -141,7 +141,7 @@ export function RuntimeModelsTab({ token, catalog, catalogError }: RuntimeModels
       {catalogError && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-[var(--error-foreground)]"
+          className="rounded-xl border border-[var(--error-border)] bg-[var(--error-surface)] px-4 py-3 text-[13px] text-[var(--error-foreground)]"
         >
           {catalogError}
         </div>

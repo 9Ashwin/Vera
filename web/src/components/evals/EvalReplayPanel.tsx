@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Loader2, Play } from 'lucide-react'
+import { Badge, Button } from '@vera/ui'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { formatToolLabel } from '@/lib/labels'
 import type { EvalReplayResponse } from '@/lib/types'
 import { MarkdownBody } from '@/components/MarkdownMessage'
-import { cn } from '@/components/ui'
 
 interface EvalReplayPanelProps {
   token: string
@@ -55,9 +55,9 @@ export function EvalReplayPanel({ token, initialConversationId, onNotice }: Eval
             <h2 className="text-[14px] font-semibold text-[var(--foreground)]">{t('evals.replayTitle')}</h2>
             <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">{t('evals.replayDesc')}</p>
           </div>
-          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700">
+          <Badge tone="success" size="sm">
             {t('evals.replayZeroSideEffectsBadge')}
-          </span>
+          </Badge>
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -114,15 +114,15 @@ export function EvalReplayPanel({ token, initialConversationId, onNotice }: Eval
         </div>
 
         <div className="mt-3 flex justify-end">
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             disabled={!replayConvId.trim() || replayBusy}
             onClick={() => void handleSafeReplay()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-medium text-white shadow-2xs transition-colors hover:brightness-105 disabled:opacity-40"
           >
             {replayBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             {replayBusy ? t('evals.replayingBtn') : t('evals.replayRunBtn')}
-          </button>
+          </Button>
         </div>
       </section>
 
@@ -143,7 +143,7 @@ export function EvalReplayPanel({ token, initialConversationId, onNotice }: Eval
             </div>
             <div>
               <div className="text-[var(--muted-foreground)]">{t('evals.replaySummarySimulated')}</div>
-              <div className="mt-0.5 text-base font-semibold text-amber-700 tabular-nums">
+              <div className="mt-0.5 text-base font-semibold text-[var(--warning-foreground)] tabular-nums">
                 {replayResult.summary.simulated_tools}
               </div>
             </div>
@@ -160,21 +160,13 @@ export function EvalReplayPanel({ token, initialConversationId, onNotice }: Eval
                 </span>
                 <div className="flex items-center gap-1.5">
                   {turn.simulated_write_tools.map((tool, i) => (
-                    <span
-                      key={`${tool.tool_name}-${i}`}
-                      className="rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-800"
-                    >
+                    <Badge key={`${tool.tool_name}-${i}`} tone="warning" size="sm" mono>
                       {t('evals.replaySimulatedTag', { name: formatToolLabel(tool.tool_name, locale) })}
-                    </span>
+                    </Badge>
                   ))}
-                  <span
-                    className={cn(
-                      'rounded px-2 py-0.5 text-[11px] font-medium',
-                      turn.changed ? 'bg-sky-50 text-sky-700' : 'bg-[var(--accent)] text-[var(--muted-foreground)]',
-                    )}
-                  >
+                  <Badge tone={turn.changed ? 'info' : 'neutral'} size="sm">
                     {turn.changed ? t('evals.replayChangedBadge') : t('evals.replayUnchangedBadge')}
-                  </span>
+                  </Badge>
                 </div>
               </div>
 

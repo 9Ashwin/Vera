@@ -83,17 +83,17 @@ export function SettingsChannelsPanel({
     const state = ch.runtime_status?.state ?? (ch.status === 'active' ? 'webhook' : 'stopped')
     switch (state) {
       case 'connected':
-        return { label: t('settings.chStatusConnected'), dot: 'bg-emerald-500' }
+        return { label: t('settings.chStatusConnected'), dot: 'bg-[var(--success)]' }
       case 'connecting':
-        return { label: t('settings.chStatusConnecting'), dot: 'bg-amber-500' }
+        return { label: t('settings.chStatusConnecting'), dot: 'bg-[var(--warning)]' }
       case 'standby':
-        return { label: t('settings.chStatusStandby'), dot: 'bg-sky-500' }
+        return { label: t('settings.chStatusStandby'), dot: 'bg-[var(--primary)]' }
       case 'error':
-        return { label: t('settings.chStatusError'), dot: 'bg-rose-500' }
+        return { label: t('settings.chStatusError'), dot: 'bg-[var(--error)]' }
       case 'stopped':
-        return { label: t('settings.chStatusStopped'), dot: 'bg-slate-400' }
+        return { label: t('settings.chStatusStopped'), dot: 'bg-[var(--muted-foreground)]' }
       default:
-        return { label: t('settings.chStatusWebhook'), dot: 'bg-emerald-500' }
+        return { label: t('settings.chStatusWebhook'), dot: 'bg-[var(--success)]' }
     }
   }
 
@@ -414,7 +414,7 @@ export function SettingsChannelsPanel({
             <button
               type="submit"
               disabled={!newChName.trim()}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-medium text-white shadow-2xs transition-colors hover:brightness-105 disabled:opacity-40"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-xl bg-[var(--btn-primary)] px-3.5 py-2 text-xs font-medium text-[var(--btn-primary-foreground)] shadow-2xs transition-colors hover:bg-[var(--btn-primary-hover)] disabled:opacity-40"
             >
               <Plus className="h-3.5 w-3.5" />
               {t('settings.chAdd')}
@@ -454,7 +454,7 @@ export function SettingsChannelsPanel({
                       {badge.label}
                     </span>
                     {hasApprovalNotify && (
-                      <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                      <span className="rounded-md bg-[var(--success-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--success-foreground)]">
                         {t('settings.chApprovalEnabledBadge')}
                       </span>
                     )}
@@ -474,7 +474,7 @@ export function SettingsChannelsPanel({
                       type="button"
                       disabled={simulatingId === ch.id}
                       onClick={() => void handleSimulateInbound(ch)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--primary)] transition-colors hover:bg-[#DBEAFE]"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-2.5 py-1 text-[11px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--accent)]"
                     >
                       <Send className="h-3 w-3" />
                       {simulatingId === ch.id ? t('settings.chSimulating') : t('settings.chSimulate')}
@@ -486,7 +486,7 @@ export function SettingsChannelsPanel({
                           await deskApi.deleteChannel(token, ch.id)
                           await onRefresh()
                         }}
-                        className="cursor-pointer rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                        className="cursor-pointer rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--error-surface)] hover:text-[var(--error-foreground)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -709,7 +709,7 @@ export function SettingsChannelsPanel({
                         type="button"
                         disabled={savingChId === ch.id || (ch.kind === 'qiyu' && !chCfgDraft.app_secret?.trim() && !chCfgDraft.verification_token?.trim())}
                         onClick={() => void saveChannelConfig(ch, true)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[var(--btn-primary)] px-3 py-1.5 text-xs font-medium text-[var(--btn-primary-foreground)] hover:bg-[var(--btn-primary-hover)] disabled:opacity-40"
                       >
                         <Save className="h-3 w-3" />
                         {t('settings.chSaveConfig')}

@@ -229,12 +229,69 @@ func (h *KnowledgeHandler) DeleteDoc(w http.ResponseWriter, r *http.Request) {
 func (h *KnowledgeHandler) SearchDocs(w http.ResponseWriter, r *http.Request) {
 	p, _ := auth.PrincipalFromContext(r.Context())
 	q := r.URL.Query().Get("q")
-	hits, err := h.svc.Search(r.Context(), p.WorkspaceID, q, 5)
+	res, err := h.svc.ExecuteSearchStrategy(r.Context(), p.WorkspaceID, q, knowledge.BuildAutoSearchStrategy(q, 5, nil))
 	if err != nil {
 		apperror.WriteHTTP(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"query": q, "hits": hits})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"query":                  q,
+		"hits":                   res.Hits,
+		"strategy":               res.Strategy,
+		"timing":                 res.Timing,
+		"warnings":               res.Warnings,
+		"parent_promoted_docs":   res.ParentPromotedDocs,
+		"adjacent_expanded_hits": res.AdjacentExpandedHits,
+	})
+}
+
+// SearchDocsWithStrategy executes hybrid knowledge retrieval with optional custom SearchStrategy
+// and side-by-side fixed-baseline comparison for operator verification.
+// Route: POST /api/v1/desk/knowledge/search
+func (h *KnowledgeHandler) SearchDocsWithStrategy(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		Query        string                    `json:"query"`
+		TopK         int                       `json:"top_k"`
+		Strategy     *knowledge.SearchStrategy `json:"strategy"`
+		CompareFixed bool                      `json:"compare_fixed"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	topK := req.TopK
+	if topK <= 0 || topK > 10 {
+		topK = 5
+	}
+	strategy := knowledge.BuildAutoSearchStrategy(req.Query, topK, nil)
+	if req.Strategy != nil {
+		strategy = *req.Strategy
+		if strategy.TopK <= 0 {
+			strategy.TopK = topK
+		}
+	}
+	res, err := h.svc.ExecuteSearchStrategy(r.Context(), p.WorkspaceID, req.Query, strategy)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	payload := map[string]any{
+		"query":                  res.Query,
+		"hits":                   res.Hits,
+		"strategy":               res.Strategy,
+		"timing":                 res.Timing,
+		"warnings":               res.Warnings,
+		"parent_promoted_docs":   res.ParentPromotedDocs,
+		"adjacent_expanded_hits": res.AdjacentExpandedHits,
+	}
+	if req.CompareFixed {
+		baseRes, baseErr := h.svc.ExecuteSearchStrategy(r.Context(), p.WorkspaceID, req.Query, knowledge.BuildFixedBaselineStrategy(req.Query, topK, strategy.Categories))
+		if baseErr == nil {
+			payload["fixed_baseline"] = baseRes
+		}
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (h *KnowledgeHandler) ListSkills(w http.ResponseWriter, _ *http.Request) {

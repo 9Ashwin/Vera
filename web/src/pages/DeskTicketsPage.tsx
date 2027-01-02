@@ -12,6 +12,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 import {
+  Button,
   Field,
   FieldLabel,
   FormDialogShell,
@@ -84,15 +85,15 @@ export function DeskTicketsPage() {
     switch (status) {
       case 'open':
       case 'submitted':
-        return { label: t('tickets.statusOpen'), dot: 'bg-amber-500' }
+        return { label: t('tickets.statusOpen'), dot: 'bg-[var(--warning)]' }
       case 'in_progress':
-        return { label: t('tickets.statusInProgress'), dot: 'bg-blue-500' }
+        return { label: t('tickets.statusInProgress'), dot: 'bg-[var(--primary)]' }
       case 'on_hold':
-        return { label: t('tickets.statusOnHold'), dot: 'bg-zinc-400' }
+        return { label: t('tickets.statusOnHold'), dot: 'bg-[var(--muted-foreground)]' }
       case 'resolved':
-        return { label: t('tickets.statusResolved'), dot: 'bg-emerald-500' }
+        return { label: t('tickets.statusResolved'), dot: 'bg-[var(--success)]' }
       default:
-        return { label: status, dot: 'bg-zinc-400' }
+        return { label: status, dot: 'bg-[var(--muted-foreground)]' }
     }
   }
 
@@ -200,32 +201,32 @@ export function DeskTicketsPage() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)]">
       {/* Calm Single-Row Header */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[rgba(16,27,30,0.09)] bg-[var(--card)] px-4 sm:px-6">
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--card)] px-4 sm:px-6">
         <div className="flex items-center gap-6">
-          <h1 className="text-[15px] font-semibold tracking-tight text-[#101B1E]">{t('tickets.title')}</h1>
+          <h1 className="text-[15px] font-semibold tracking-tight text-[var(--foreground)]">{t('tickets.title')}</h1>
           {stats && (
-            <div className="hidden items-center gap-4 text-[13px] text-[#64767E] tabular-nums sm:flex">
+            <div className="hidden items-center gap-4 text-[13px] text-[var(--muted-foreground)] tabular-nums sm:flex">
               <span>
-                {t('tickets.statAll')} <strong className="font-semibold text-[#101B1E]">{stats.total_tickets}</strong>
+                {t('tickets.statAll')} <strong className="font-semibold text-[var(--foreground)]">{stats.total_tickets}</strong>
               </span>
-              <span className="text-[rgba(16,27,30,0.18)]">·</span>
+              <span className="opacity-40">·</span>
               <span>
-                {t('tickets.statOpen')} <strong className="font-semibold text-[#101B1E]">{stats.open_tickets}</strong>
+                {t('tickets.statOpen')} <strong className="font-semibold text-[var(--foreground)]">{stats.open_tickets}</strong>
               </span>
-              <span className="text-[rgba(16,27,30,0.18)]">·</span>
+              <span className="opacity-40">·</span>
               <span>
                 {t('tickets.statInProgress')}{' '}
-                <strong className="font-semibold text-[#101B1E]">{stats.in_progress_tickets}</strong>
+                <strong className="font-semibold text-[var(--foreground)]">{stats.in_progress_tickets}</strong>
               </span>
-              <span className="text-[rgba(16,27,30,0.18)]">·</span>
+              <span className="opacity-40">·</span>
               <span>
                 {t('tickets.statResolved')}{' '}
-                <strong className="font-semibold text-[#101B1E]">{stats.resolved_tickets}</strong>
+                <strong className="font-semibold text-[var(--foreground)]">{stats.resolved_tickets}</strong>
               </span>
               {stats.sla_breached_tickets > 0 && (
                 <>
-                  <span className="text-[rgba(16,27,30,0.18)]">·</span>
-                  <span className="font-medium text-[#C82838]">
+                  <span className="opacity-40">·</span>
+                  <span className="font-medium text-[var(--error-foreground)]">
                     {t('tickets.statBreached')} {stats.sla_breached_tickets}
                   </span>
                 </>
@@ -233,14 +234,10 @@ export function DeskTicketsPage() {
             </div>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
-        >
+        <Button variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
           <Plus className="h-3.5 w-3.5" />
           {t('tickets.newTicket')}
-        </button>
+        </Button>
       </header>
 
       {/* Split Master-Detail Body */}
@@ -322,20 +319,20 @@ export function DeskTicketsPage() {
                         {tk.title}
                       </span>
                       {isHighPriority && (
-                        <span className="shrink-0 text-[11px] font-medium text-[#B45309]">
+                        <span className="shrink-0 text-[11px] font-medium text-[var(--warning-foreground)]">
                           {priorityLabel(tk.priority)}
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 flex items-center justify-between gap-2 text-[12px] text-[#64767E]">
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[12px] text-[var(--muted-foreground)]">
                       <span className="inline-flex items-center gap-1.5">
                         <span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} />
                         <span>{st.label}</span>
-                        <span className="text-[rgba(16,27,30,0.2)]">·</span>
+                        <span className="opacity-40">·</span>
                         <span>{categoryLabel(tk.category)}</span>
                       </span>
                       {tk.urge_count > 0 && (
-                        <span className="shrink-0 text-[11px] text-[#64767E] tabular-nums">
+                        <span className="shrink-0 text-[11px] text-[var(--muted-foreground)] tabular-nums">
                           {t('tickets.urgeCount', { count: tk.urge_count })}
                         </span>
                       )}
@@ -361,7 +358,7 @@ export function DeskTicketsPage() {
                   <button
                     type="button"
                     onClick={() => setMobilePane('list')}
-                    className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-[rgba(16,27,30,0.16)] px-2.5 py-1 text-[12px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E] lg:hidden"
+                    className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1 text-[12px] font-medium text-[var(--secondary-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] lg:hidden"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" />
                     {t('tickets.title')}
@@ -520,7 +517,7 @@ export function DeskTicketsPage() {
                   )}
 
                   {errorMsg && (
-                    <div className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-[var(--error-foreground)]">{errorMsg}</div>
+                    <div className="mt-3 rounded-lg bg-[var(--error-surface)] px-3 py-2 text-xs text-[var(--error-foreground)]">{errorMsg}</div>
                   )}
 
                   <div className="mt-7">

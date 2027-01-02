@@ -508,6 +508,18 @@ type ImChannelSession struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type JudgeInvestigation struct {
+	ID             pgtype.UUID        `json:"id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	EvalRunID      pgtype.UUID        `json:"eval_run_id"`
+	CaseKey        string             `json:"case_key"`
+	Status         string             `json:"status"`
+	VerifiedBucket string             `json:"verified_bucket"`
+	Report         json.RawMessage    `json:"report"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
 type KnowledgeChunk struct {
 	ID          pgtype.UUID        `json:"id"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
@@ -632,6 +644,15 @@ type ProductKnowledgeChunk struct {
 	Embedding   pgvector.Vector    `json:"embedding"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type PromptAbAssignment struct {
+	ExperimentID   string             `json:"experiment_id"`
+	ConversationID pgtype.UUID        `json:"conversation_id"`
+	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
+	Variant        string             `json:"variant"`
+	VisitorID      pgtype.UUID        `json:"visitor_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
 type PromptExperiment struct {

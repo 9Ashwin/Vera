@@ -19,6 +19,7 @@ type TurnContext struct {
 	KBCategories       []string
 	AgentProfileSlug   string
 	RefundAutoLimitCNY float64
+	ConvStore          ConversationStore
 	EmitCustom         func(name string, value map[string]any)
 	SetOutcome         func(status string)
 	RecordCitations    func(citations []map[string]any)

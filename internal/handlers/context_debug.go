@@ -86,19 +86,29 @@ type contextDebugToolStep struct {
 }
 
 type contextDebugResponse struct {
-	ConversationID           string                    `json:"conversation_id"`
-	ModelSlot                string                    `json:"model_slot"`
-	ModelName                string                    `json:"model_name"`
-	PromptSHA256             string                    `json:"prompt_sha256"`
-	RecommendationSHA256     string                    `json:"recommendation_sha256"`
-	SystemPrompt             string                    `json:"system_prompt"`
-	TokenEstimate            contextDebugTokenEstimate `json:"token_estimate"`
-	TokenEstimateApproximate bool                      `json:"token_estimate_approximate"`
-	RecentMessages           []contextDebugMessage     `json:"recent_messages"`
-	Citations                []contextDebugCitation    `json:"citations"`
-	ToolSteps                []contextDebugToolStep    `json:"tool_steps"`
-	LatestAssistantAt        string                    `json:"latest_assistant_at"`
-	Compaction               contextDebugCompaction    `json:"compaction"`
+	ConversationID           string                     `json:"conversation_id"`
+	ModelSlot                string                     `json:"model_slot"`
+	ModelName                string                     `json:"model_name"`
+	PromptSHA256             string                     `json:"prompt_sha256"`
+	RecommendationSHA256     string                     `json:"recommendation_sha256"`
+	SystemPrompt             string                     `json:"system_prompt"`
+	TokenEstimate            contextDebugTokenEstimate  `json:"token_estimate"`
+	TokenEstimateApproximate bool                       `json:"token_estimate_approximate"`
+	RecentMessages           []contextDebugMessage      `json:"recent_messages"`
+	Citations                []contextDebugCitation     `json:"citations"`
+	ToolSteps                []contextDebugToolStep     `json:"tool_steps"`
+	LatestAssistantAt        string                     `json:"latest_assistant_at"`
+	ThreeTierIndex           contextDebugThreeTierIndex `json:"three_tier_index"`
+	Compaction               contextDebugCompaction     `json:"compaction"`
+}
+
+type contextDebugThreeTierIndex struct {
+	Triggered           bool                             `json:"triggered"`
+	TotalMessages       int                              `json:"total_messages"`
+	TotalTokens         int                              `json:"total_tokens"`
+	ArchivedCount       int                              `json:"archived_count"`
+	RecentVerbatimCount int                              `json:"recent_verbatim_count"`
+	ArchivedEntries     []assistant.ArchivedMessageEntry `json:"archived_entries"`
 }
 
 type contextDebugMeta struct {
@@ -200,6 +210,7 @@ func buildContextDebugResponse(conv sqlc.Conversation, msgs []sqlc.Message) cont
 		meta.ToolSteps = []contextDebugToolStep{}
 	}
 
+	snap := assistant.BuildConversationCompactionSnapshot(msgs, 6, 8, 2400)
 	resp := contextDebugResponse{
 		ConversationID:           uuid.UUID(conv.ID.Bytes).String(),
 		ModelSlot:                modelSlot,
@@ -219,7 +230,15 @@ func buildContextDebugResponse(conv sqlc.Conversation, msgs []sqlc.Message) cont
 		Citations:         meta.Citations,
 		ToolSteps:         meta.ToolSteps,
 		LatestAssistantAt: latestAssistantAt,
-		Compaction:        unavailableContextDebugCompaction(),
+		ThreeTierIndex: contextDebugThreeTierIndex{
+			Triggered:           snap.Triggered,
+			TotalMessages:       snap.TotalMessages,
+			TotalTokens:         snap.TotalTokens,
+			ArchivedCount:       len(snap.Archived),
+			RecentVerbatimCount: snap.RecentVerbatimCount,
+			ArchivedEntries:     snap.Archived,
+		},
+		Compaction: unavailableContextDebugCompaction(),
 	}
 	return resp
 }

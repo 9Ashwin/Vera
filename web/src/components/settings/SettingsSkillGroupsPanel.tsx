@@ -170,7 +170,7 @@ export function SettingsSkillGroupsPanel({
                       type="button"
                       disabled={savingSg}
                       onClick={() => void handleSaveSkillGroup(sg.slug)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white hover:brightness-105 disabled:opacity-40"
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[var(--btn-primary)] px-3 py-1.5 text-xs font-medium text-[var(--btn-primary-foreground)] hover:bg-[var(--btn-primary-hover)] disabled:opacity-40"
                     >
                       <Save className="h-3 w-3" />
                       {t('settings.sgSaveBtn')}

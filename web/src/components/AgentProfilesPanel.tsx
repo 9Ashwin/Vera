@@ -167,7 +167,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
           <button
             type="button"
             onClick={openNew}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-medium text-white shadow-2xs transition-colors hover:brightness-105"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--btn-primary)] px-3 py-1.5 text-xs font-medium text-[var(--btn-primary-foreground)] shadow-2xs transition-colors hover:bg-[var(--btn-primary-hover)]"
           >
             <Plus className="h-3.5 w-3.5" />
             {t('agents.newProfile')}
@@ -179,7 +179,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
       {editing && (
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="space-y-4 rounded-2xl border border-[var(--border)] bg-[#FAFAFA]/70 p-5 text-xs"
+          className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/60 p-5 text-xs"
         >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-[var(--foreground)]">
@@ -388,7 +388,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
               <button
                 type="submit"
                 disabled={saving || !slug.trim() || !name.trim()}
-                className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-105 disabled:opacity-40"
+                className="cursor-pointer rounded-lg bg-[var(--btn-primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--btn-primary-foreground)] transition-colors hover:bg-[var(--btn-primary-hover)] disabled:opacity-40"
               >
                 {saving ? t('settings.saving') : t('agents.saveProfile')}
               </button>
@@ -414,7 +414,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                   </span>
                 )}
                 {p.is_default && (
-                  <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-foreground)]">
+                  <span className="rounded bg-[var(--success-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--success-foreground)]">
                     {t('agents.defaultBadge')}
                   </span>
                 )}
@@ -438,7 +438,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                   </span>
                 )}
                 {p.handoff_triggers.length > 0 && (
-                  <span className="rounded-md bg-amber-50/70 px-2 py-0.5 text-amber-800 ring-1 ring-amber-200/60">
+                  <span className="rounded-md bg-[var(--warning-surface)] px-2 py-0.5 text-[var(--warning-foreground)]">
                     {t('agents.triggersCount', { count: p.handoff_triggers.length })}:{' '}
                     {p.handoff_triggers.slice(0, 3).join(', ')}
                   </span>
@@ -459,7 +459,7 @@ export function AgentProfilesPanel({ token, isAdmin, onNotice, onError }: AgentP
                   <button
                     type="button"
                     onClick={() => void handleDelete(p)}
-                    className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                    className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--error-surface)] hover:text-[var(--error-foreground)]"
                     title={t('common.delete')}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

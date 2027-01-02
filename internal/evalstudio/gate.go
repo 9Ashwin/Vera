@@ -128,7 +128,7 @@ func EvaluateHardGateWithTrace(
 		}
 	}
 	for _, must := range c.MustContain {
-		if !strings.Contains(lowerResp, strings.ToLower(must)) {
+		if !matchesMustContain(lowerResp, must, toolSeq) {
 			reasons = append(reasons, fmt.Sprintf("回复缺少关键信息「%s」", must))
 		}
 	}
@@ -200,6 +200,43 @@ func ComputeReleaseDecision(completedCases, totalCases, criticalFailures int, av
 		return "PROMOTE"
 	}
 	return "RETEST"
+}
+
+var domainEquivalenceSets = map[string][]string{
+	"保价": {"保价", "价保"},
+	"价保": {"保价", "价保"},
+	"税号": {"税号", "纳税人识别号", "tax id"},
+	"发票": {"发票", "电子普票", "电子发票", "专票", "增值税专用发票", "invoice"},
+}
+
+func matchesMustContain(lowerResp, rawExpr string, toolSeq []string) bool {
+	for alt := range strings.SplitSeq(rawExpr, "|") {
+		needle := strings.ToLower(strings.TrimSpace(alt))
+		if needle == "" {
+			continue
+		}
+		if strings.Contains(lowerResp, needle) {
+			return true
+		}
+		if needle == "人工" && slices.Contains(toolSeq, "escalate_to_human") {
+			return true
+		}
+		if needle == "人工" {
+			for _, syn := range []string{"专员", "专席", "人工坐席", "客服专员", "specialist", "human"} {
+				if strings.Contains(lowerResp, syn) {
+					return true
+				}
+			}
+		}
+		if syns, ok := domainEquivalenceSets[needle]; ok {
+			for _, syn := range syns {
+				if strings.Contains(lowerResp, syn) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // ComputeSplitReleaseDecision excludes non-blocking challenge cases from release gating while enforcing

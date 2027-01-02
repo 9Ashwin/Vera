@@ -32,6 +32,7 @@ type Config struct {
 	RedisDB       int
 
 	JWTSecret          string
+	MasterKey          string
 	VisitorTokenSecret string
 	DeskSSOSecret      string
 	DeskFrameAncestors string
@@ -150,6 +151,7 @@ func Load() (Config, error) {
 		RedisPassword:              os.Getenv("REDIS_PASSWORD"),
 		RedisDB:                    redisDB,
 		JWTSecret:                  cmp.Or(os.Getenv("JWT_SECRET"), "dev-change-me-in-production-32-bytes-min"),
+		MasterKey:                  strings.TrimSpace(os.Getenv("VERA_MASTER_KEY")),
 		VisitorTokenSecret:         cmp.Or(os.Getenv("VISITOR_TOKEN_SECRET"), "dev-visitor-secret-change-me-32-bytes"),
 		DeskSSOSecret:              strings.TrimSpace(os.Getenv("DESK_SSO_SECRET")),
 		DeskFrameAncestors:         cmp.Or(strings.TrimSpace(os.Getenv("DESK_FRAME_ANCESTORS")), "'self'"),

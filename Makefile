@@ -8,13 +8,19 @@ LDFLAGS     := -s -w \
 	-X github.com/9Ashwin/vera/internal/version.CommitHash=$(COMMIT_HASH) \
 	-X github.com/9Ashwin/vera/internal/version.BuildTime=$(BUILD_TIME)
 
-.PHONY: up down sqlc lint-go lint-web lint build-api build-commerce build-web build release dev-api dev-commerce dev-visitor dev-desk test test-unit test-db-reset test-web test-e2e verify eval flywheel rsi-flywheel import-datasets bench seed-demo
+.PHONY: up down quickstart quickstart-down sqlc lint-go lint-web lint build-api build-commerce build-web build release dev-api dev-commerce dev-visitor dev-desk test test-unit test-db-reset test-web test-e2e verify eval flywheel rsi-flywheel import-datasets bench seed-demo
 
 up:
 	docker compose up -d
 
 down:
 	docker compose down
+
+quickstart:
+	docker compose -f compose.quickstart.yml up --build -d
+
+quickstart-down:
+	docker compose -f compose.quickstart.yml down
 
 sqlc:
 	sqlc generate
@@ -25,7 +31,7 @@ lint-go:
 	go test ./internal/arch/...
 
 lint-web:
-	cd web && pnpm lint && pnpm check:i18n && pnpm typecheck
+	cd web && pnpm lint && pnpm check:i18n && pnpm check:ui && pnpm typecheck
 
 lint: lint-go lint-web
 

@@ -12,8 +12,9 @@ import (
 var ruleFiles embed.FS
 
 type contentRule struct {
-	ID      string   `json:"id"`
-	Phrases []string `json:"phrases"`
+	ID         string   `json:"id"`
+	Phrases    []string `json:"phrases,omitempty"`
+	AllPhrases []string `json:"all_phrases,omitempty"`
 }
 
 var (
@@ -34,7 +35,7 @@ func loadRules(names ...string) []contentRule {
 			panic(fmt.Sprintf("invalid embedded rule file %s: %v", name, err))
 		}
 		for _, rule := range rules {
-			if strings.TrimSpace(rule.ID) == "" || seen[rule.ID] || len(rule.Phrases) == 0 {
+			if strings.TrimSpace(rule.ID) == "" || seen[rule.ID] || (len(rule.Phrases) == 0 && len(rule.AllPhrases) == 0) {
 				panic("invalid or duplicate rule ID in " + name)
 			}
 			seen[rule.ID] = true
@@ -45,6 +46,13 @@ func loadRules(names ...string) []contentRule {
 				}
 				rule.Phrases[i] = normalized
 			}
+			for i, phrase := range rule.AllPhrases {
+				normalized := compactRuleText(phrase)
+				if normalized == "" {
+					panic("empty all_phrase in rule " + rule.ID)
+				}
+				rule.AllPhrases[i] = normalized
+			}
 			out = append(out, rule)
 		}
 	}
@@ -52,13 +60,26 @@ func loadRules(names ...string) []contentRule {
 }
 
 func compactRuleText(text string) string {
-	return strings.ReplaceAll(CanonicalizeGuardrailText(text), " ", "")
+	_, skeleton := NormalizeForSecurityDetection(text)
+	return skeleton
 }
 
 func matchRule(rules []contentRule, normalized string) string {
 	for _, rule := range rules {
 		for _, phrase := range rule.Phrases {
 			if strings.Contains(normalized, phrase) {
+				return rule.ID
+			}
+		}
+		if len(rule.AllPhrases) > 0 {
+			allHit := true
+			for _, phrase := range rule.AllPhrases {
+				if !strings.Contains(normalized, phrase) {
+					allHit = false
+					break
+				}
+			}
+			if allHit {
 				return rule.ID
 			}
 		}
@@ -86,6 +107,14 @@ func (s *OutputStream) Push(delta string) (safe, ruleID string) {
 	overlap := 0
 	for _, rule := range outputRules {
 		for _, phrase := range rule.Phrases {
+			for n := min(len(normalized), len(phrase)-1); n > overlap; n-- {
+				if strings.HasSuffix(normalized, phrase[:n]) {
+					overlap = n
+					break
+				}
+			}
+		}
+		for _, phrase := range rule.AllPhrases {
 			for n := min(len(normalized), len(phrase)-1); n > overlap; n-- {
 				if strings.HasSuffix(normalized, phrase[:n]) {
 					overlap = n

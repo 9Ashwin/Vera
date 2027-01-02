@@ -217,7 +217,7 @@ export function SettingsToolsPanel({
                           const updated = settings.mcp_servers.filter((x) => x.id !== srv.id)
                           void onSaveSettings(updated)
                         }}
-                        className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                        className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--error-surface)] hover:text-[var(--error-foreground)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -238,7 +238,7 @@ export function SettingsToolsPanel({
         {isAdmin && (
           <form
             onSubmit={(e) => void handleCreateAPIToolGroup(e)}
-            className="mt-4 grid gap-2 rounded-xl border border-[var(--border)] bg-[#FAFAFA]/60 p-3.5 sm:grid-cols-12"
+            className="mt-4 grid gap-2 rounded-xl border border-[var(--border)] bg-[var(--secondary)]/60 p-3.5 sm:grid-cols-12"
           >
             <input
               value={tgName}
@@ -341,7 +341,7 @@ export function SettingsToolsPanel({
                             await deskApi.deleteAPIToolGroup(token, g.id)
                             await onRefresh()
                           }}
-                          className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                          className="rounded-lg p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--error-surface)] hover:text-[var(--error-foreground)]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>

@@ -408,8 +408,10 @@ export function VisitorChatPage({ embedMode = false }: { embedMode?: boolean }) 
         queueStatus={conv.queueStatus}
         leavingMsg={conv.leavingMsg}
         notice={conv.notice}
+        hasMessages={conv.messages.length > 0}
         onOpenOrderPicker={() => void openOrderPicker('all')}
         onDirectHandoff={conv.handleDirectHandoff}
+        onStartNewChat={() => conv.startFreshConversation()}
         onOpenCsat={() => conv.setCsatOpen(true)}
         onLeaveOfflineMessage={conv.handleLeaveOfflineMessage}
         onDismissNotice={() => conv.setNotice(null)}

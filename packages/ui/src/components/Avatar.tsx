@@ -115,11 +115,11 @@ export function UserAvatar({
 
   const dotColor =
     status === 'online'
-      ? 'bg-emerald-500'
+      ? 'bg-[var(--success)]'
       : status === 'busy'
-        ? 'bg-amber-500'
+        ? 'bg-[var(--warning)]'
         : status === 'away'
-          ? 'bg-zinc-400'
+          ? 'bg-[var(--muted-foreground)]'
           : ''
 
   const preset = src ? PRESET_AVATARS.find((p) => p.id === src) : undefined

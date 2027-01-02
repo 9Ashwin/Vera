@@ -15,10 +15,13 @@ import (
 func TestFormatCurrentDateContext(t *testing.T) {
 	ts := time.Date(2026, 11, 28, 14, 25, 0, 0, time.FixedZone("CST", 8*3600))
 	got := formatCurrentDateContext(ts)
-	for _, want := range []string{"2026-11-28", "周六", "14:25"} {
+	for _, want := range []string{"2026-11-28", "周六"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("formatCurrentDateContext() = %q, missing %q", got, want)
 		}
+	}
+	if strings.Contains(got, "14:25") {
+		t.Fatalf("formatCurrentDateContext() = %q must stay day-granular for Prefix KV Cache stability", got)
 	}
 }
 

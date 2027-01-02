@@ -316,6 +316,8 @@ func TestLayerBoundaries(t *testing.T) {
 			name: "leaf_utilities",
 			dirs: []string{
 				"internal/redact",
+				"internal/secretbox",
+				"internal/policy",
 				"internal/modelcatalog",
 				"internal/embedpolicy",
 				"internal/netguard",

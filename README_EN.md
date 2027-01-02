@@ -5,10 +5,10 @@
 <div align="center">
   <img src="./web/public/icons/vera-icon.png" alt="Vera" width="84" height="84" />
   <h1>Vera</h1>
-  <p><strong>A Policy-Gated Transactional Agent Runtime for AI Customer Support &amp; After-Sales Operations (Vera v2.4 · ADK-Go v2 Native)</strong><br/>
+  <p><strong>A Policy-Gated Transactional Agent Runtime for AI Customer Support &amp; After-Sales Operations (Vera v2.5 · ADK-Go v2 Native)</strong><br/>
   Combining decoupled policy enforcement, idempotent write ledgers, hybrid RRF retrieval, a transactional outbox, and 3-column human handoff in one open-canvas workspace — Go API + Mobile H5 / Widget + Operator Desk</p>
   <p>
-    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.4.1"><img src="https://img.shields.io/badge/release-v2.4.1-18181B?style=flat-square" alt="Release v2.4.1" /></a>
+    <a href="https://github.com/9Ashwin/Vera/releases/tag/v2.5.0"><img src="https://img.shields.io/badge/release-v2.5.0-18181B?style=flat-square" alt="Release v2.5.0" /></a>
     <img src="https://img.shields.io/badge/Go-1.26-00ADD8?style=flat-square&logo=go&logoColor=white" alt="Go 1.26" />
     <img src="https://img.shields.io/badge/ADK--Go-v2.9.0-4355E8?style=flat-square" alt="ADK-Go v2.9.0" />
     <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=18181B" alt="React 19" />
@@ -17,7 +17,7 @@
     <img src="https://img.shields.io/badge/OpenTelemetry-Langfuse_OTLP-4355E8?style=flat-square" alt="OTLP" />
   </p>
   <p>
-    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.4.1.md">v2.4.1 Release Notes</a> · <a href="./docs/benchmarks/v2.2-benchmark-report.md">Benchmark Report</a>
+    <a href="https://9ashwin.github.io/Vera/">Documentation Site</a> · <a href="https://9ashwin.github.io/Vera/#promo-video">Docs HD Player</a> · <a href="./CHANGELOG.md">Changelog</a> · <a href="./docs/releases/v2.5.0.md">v2.5.0 Release Notes</a> · <a href="./docs/benchmarks/v2.2-benchmark-report.md">Benchmark Report</a>
   </p>
 </div>
 
@@ -105,6 +105,14 @@ Vera uses a **decoupled multi-service architecture** with four independent deplo
 
 ## Quick Start
 
+### Option A: 30-Second Full-Stack Docker Quickstart (Zero API Key)
+```bash
+make quickstart
+# Stop: make quickstart-down
+```
+Starts ParadeDB PG17, Redis 7, `sample-commerce`, `vera`, Customer Portal (`:5173`), Operator Desk (`:5174`), and a bundled zero-key `demo-llm` server. Set `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_PRIMARY_MODEL` in `.env` (or `http://host.docker.internal:11434/v1` for local Ollama) to switch to a real LLM anytime.
+
+### Option B: Local Source Development
 ### 1. Start Infrastructure (ParadeDB PG17 + Redis 7)
 ```bash
 cp .env.example .env

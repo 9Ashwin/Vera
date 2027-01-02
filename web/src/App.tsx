@@ -36,9 +36,6 @@ const deskPages =
         DeskTicketsPage: lazy(() =>
           import('@/pages/DeskTicketsPage').then((m) => ({ default: m.DeskTicketsPage })),
         ),
-        DeskJobsPage: lazy(() =>
-          import('@/pages/DeskJobsPage').then((m) => ({ default: m.DeskJobsPage })),
-        ),
         DeskKnowledgePage: lazy(() =>
           import('@/pages/DeskKnowledgePage').then((m) => ({ default: m.DeskKnowledgePage })),
         ),
@@ -90,7 +87,7 @@ export function App() {
         <Route path="/desk" element={<deskPages.DeskLayout />}>
           <Route index element={<deskPages.DeskWorkbenchPage />} />
           <Route path="tickets" element={<deskPages.DeskTicketsPage />} />
-          <Route path="jobs" element={<deskPages.DeskJobsPage />} />
+          <Route path="jobs" element={<Navigate to="/desk/tickets" replace />} />
           <Route path="approvals" element={<deskPages.DeskApprovalsPage />} />
           <Route path="knowledge" element={<deskPages.DeskKnowledgePage />} />
           <Route path="evals" element={<deskPages.DeskEvalsPage />} />
@@ -111,7 +108,7 @@ export function App() {
         <Route path="/desk" element={<deskPages.DeskLayout />}>
           <Route index element={<deskPages.DeskWorkbenchPage />} />
           <Route path="tickets" element={<deskPages.DeskTicketsPage />} />
-          <Route path="jobs" element={<deskPages.DeskJobsPage />} />
+          <Route path="jobs" element={<Navigate to="/desk/tickets" replace />} />
           <Route path="approvals" element={<deskPages.DeskApprovalsPage />} />
           <Route path="knowledge" element={<deskPages.DeskKnowledgePage />} />
           <Route path="evals" element={<deskPages.DeskEvalsPage />} />

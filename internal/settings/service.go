@@ -16,6 +16,8 @@ import (
 	"github.com/9Ashwin/vera/internal/config"
 	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/9Ashwin/vera/internal/netguard"
+	"github.com/9Ashwin/vera/internal/redact"
+	"github.com/9Ashwin/vera/internal/secretbox"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -105,16 +107,19 @@ type Service struct {
 	cfg            config.Config
 	outboundPolicy netguard.Policy
 	httpClient     *http.Client
+	secrets        *secretbox.Box
 }
 
 func NewService(queries *sqlc.Queries, authSvc *auth.Service, cfg config.Config) *Service {
 	policy := netguard.BlockMetadata(!strings.EqualFold(cfg.AppEnv, "production"))
+	keyMaterial := cmp.Or(strings.TrimSpace(cfg.MasterKey), cfg.JWTSecret, "vera-dev-secretbox-key")
 	return &Service{
 		queries:        queries,
 		authSvc:        authSvc,
 		cfg:            cfg,
 		outboundPolicy: policy,
 		httpClient:     netguard.NewHTTPClient(policy, 10*time.Second),
+		secrets:        secretbox.New(keyMaterial),
 	}
 }
 
@@ -229,14 +234,18 @@ func (s *Service) EnsureEnglishGlobalDefaults(ctx context.Context, workspaceID u
 	return nil
 }
 
-// GetRaw returns the raw database row (including secret API key for backend runtime calls).
+// GetRaw returns the raw database row with decrypted secrets registered in redact.
+// Reads directly from PostgreSQL so multi-replica updates and kb_generation bumps stay strongly consistent.
 func (s *Service) GetRaw(ctx context.Context, workspaceID uuid.UUID) (sqlc.WorkspaceSetting, error) {
 	row, err := s.queries.GetWorkspaceSettings(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
 	if err != nil {
 		_ = s.EnsureDefaults(ctx, workspaceID, "")
-		return s.queries.GetWorkspaceSettings(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+		row, err = s.queries.GetWorkspaceSettings(ctx, pgtype.UUID{Bytes: workspaceID, Valid: true})
+		if err != nil {
+			return row, err
+		}
 	}
-	return row, nil
+	return s.openSettingsSecrets(row), nil
 }
 
 // Get returns the safe DTO for workspaceID.
@@ -283,6 +292,12 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 	for i := range servers {
 		if strings.TrimSpace(servers[i].ID) == "" {
 			servers[i].ID = "ext-" + uuid.NewString()[:8]
+		}
+		if rawAuth := strings.TrimSpace(servers[i].AuthHeader); rawAuth != "" {
+			redact.Default().Register(rawAuth)
+			if sealed, sErr := s.secrets.Seal(rawAuth); sErr == nil {
+				servers[i].AuthHeader = sealed
+			}
 		}
 	}
 	mcpJSON, _ := json.Marshal(servers)
@@ -361,6 +376,17 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 		visitorDailyTurnQuota = int32(*in.VisitorDailyTurnQuota)
 	}
 
+	plainAPIKey := strings.TrimSpace(in.LLMAPIKey)
+	if plainAPIKey == "" && existErr == nil {
+		plainAPIKey = existing.LlmApiKey
+	} else if plainAPIKey != "" {
+		redact.Default().Register(plainAPIKey)
+	}
+	sealedAPIKey := plainAPIKey
+	if sealed, sErr := s.secrets.Seal(plainAPIKey); sErr == nil {
+		sealedAPIKey = sealed
+	}
+
 	wsPG := pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true}
 	row, err := s.queries.UpsertWorkspaceSettings(ctx, sqlc.UpsertWorkspaceSettingsParams{
 		WorkspaceID:            wsPG,
@@ -374,7 +400,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 		VisionModel:            strings.TrimSpace(in.VisionModel),
 		EmbeddingModel:         s.cfg.LLMEmbedModel,
 		LlmBaseUrl:             strings.TrimSpace(in.LLMBaseURL),
-		LlmApiKey:              strings.TrimSpace(in.LLMAPIKey),
+		LlmApiKey:              sealedAPIKey,
 		WidgetEnabled:          in.WidgetEnabled,
 		WidgetPosition:         in.WidgetPosition,
 		McpServers:             mcpJSON,
@@ -406,6 +432,7 @@ func (s *Service) Update(ctx context.Context, actor auth.Principal, in UpdateInp
 			"primary_model":         row.PrimaryModel,
 		})
 	}
+	row = s.openSettingsSecrets(row)
 	return s.toDTO(row), nil
 }
 
@@ -493,6 +520,9 @@ func (s *Service) ListChannels(ctx context.Context, workspaceID uuid.UUID) ([]sq
 	if err != nil {
 		return nil, apperror.Internal("list channels", err)
 	}
+	for i := range rows {
+		rows[i] = s.openChannelRecord(rows[i])
+	}
 	return rows, nil
 }
 
@@ -509,19 +539,29 @@ func (s *Service) CreateChannel(ctx context.Context, actor auth.Principal, kind,
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
-	cfgJSON, _ := json.Marshal(cfg)
+	sealedCfg, err := s.secrets.SealJSONSensitiveKeys(cfg)
+	if err != nil {
+		return sqlc.Channel{}, apperror.Internal("seal channel config", err)
+	}
+	cfgJSON, _ := json.Marshal(sealedCfg)
+	plainSecret := "ch_" + uuid.NewString()[:16]
+	redact.Default().Register(plainSecret)
+	sealedSecret, err := s.secrets.Seal(plainSecret)
+	if err != nil {
+		return sqlc.Channel{}, apperror.Internal("seal channel secret", err)
+	}
 	row, err := s.queries.CreateChannel(ctx, sqlc.CreateChannelParams{
 		WorkspaceID:   pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
 		Kind:          kind,
 		Name:          name,
 		Status:        "active",
 		Config:        cfgJSON,
-		WebhookSecret: "ch_" + uuid.NewString()[:16],
+		WebhookSecret: sealedSecret,
 	})
 	if err != nil {
 		return sqlc.Channel{}, apperror.Internal("create channel", err)
 	}
-	return row, nil
+	return s.openChannelRecord(row), nil
 }
 
 func (s *Service) UpdateChannel(ctx context.Context, actor auth.Principal, id uuid.UUID, name, status string, cfg map[string]any) (sqlc.Channel, error) {
@@ -531,7 +571,11 @@ func (s *Service) UpdateChannel(ctx context.Context, actor auth.Principal, id uu
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
-	cfgJSON, _ := json.Marshal(cfg)
+	sealedCfg, err := s.secrets.SealJSONSensitiveKeys(cfg)
+	if err != nil {
+		return sqlc.Channel{}, apperror.Internal("seal channel config", err)
+	}
+	cfgJSON, _ := json.Marshal(sealedCfg)
 	row, err := s.queries.UpdateChannel(ctx, sqlc.UpdateChannelParams{
 		ID:          pgtype.UUID{Bytes: id, Valid: true},
 		WorkspaceID: pgtype.UUID{Bytes: actor.WorkspaceID, Valid: true},
@@ -542,7 +586,7 @@ func (s *Service) UpdateChannel(ctx context.Context, actor auth.Principal, id uu
 	if err != nil {
 		return sqlc.Channel{}, apperror.NotFound("channel_not_found", "渠道不存在")
 	}
-	return row, nil
+	return s.openChannelRecord(row), nil
 }
 
 func (s *Service) DeleteChannel(ctx context.Context, actor auth.Principal, id uuid.UUID) error {
@@ -564,7 +608,7 @@ func (s *Service) GetChannel(ctx context.Context, id uuid.UUID) (sqlc.Channel, e
 	if err != nil {
 		return sqlc.Channel{}, apperror.NotFound("channel_not_found", "渠道不存在")
 	}
-	return row, nil
+	return s.openChannelRecord(row), nil
 }
 
 // CheckWorkingHours loads workspace working-hours config and evaluates whether now is within live support hours.

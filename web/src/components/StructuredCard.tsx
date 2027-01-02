@@ -213,7 +213,7 @@ function LogisticsCardView({
                     'inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors',
                     locked
                       ? isChosen
-                        ? 'border border-emerald-200 bg-emerald-50 text-emerald-800 cursor-default'
+                        ? 'border border-[var(--success-border)] bg-[var(--success-surface)] text-[var(--success-foreground)] cursor-default'
                         : 'border border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)] opacity-60 cursor-default'
                       : act.variant === 'primary'
                         ? 'cursor-pointer bg-[var(--primary)] text-[var(--primary-foreground)] hover:brightness-105'
@@ -289,7 +289,7 @@ function AfterSalesOptionsView({
                 interactive
                   ? 'cursor-pointer hover:bg-[var(--accent)]'
                   : isChosen
-                    ? 'cursor-default bg-emerald-50/60'
+                    ? 'cursor-default bg-[var(--success-surface)]'
                     : 'cursor-default opacity-70',
               )}
             >
@@ -298,7 +298,7 @@ function AfterSalesOptionsView({
                   <CheckCircle2
                     className={cn(
                       'h-3 w-3 shrink-0',
-                      isChosen ? 'text-emerald-600' : 'text-[var(--muted-foreground)]',
+                      isChosen ? 'text-[var(--success-foreground)]' : 'text-[var(--muted-foreground)]',
                     )}
                   />
                   <span className="text-xs font-medium text-[var(--foreground)]">{opt.label}</span>

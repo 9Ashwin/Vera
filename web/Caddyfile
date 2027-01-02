@@ -1,0 +1,41 @@
+:5173 {
+	encode gzip
+	handle /api/* {
+		reverse_proxy vera:8088
+	}
+	handle /vera-widget.js {
+		reverse_proxy vera:8088
+	}
+	handle /healthz {
+		reverse_proxy vera:8088
+	}
+	handle /.well-known/* {
+		reverse_proxy vera:8088
+	}
+	handle {
+		root * /srv/visitor
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+:5174 {
+	encode gzip
+	handle /api/* {
+		reverse_proxy vera:8088
+	}
+	handle /vera-widget.js {
+		reverse_proxy vera:8088
+	}
+	handle /healthz {
+		reverse_proxy vera:8088
+	}
+	handle /.well-known/* {
+		reverse_proxy vera:8088
+	}
+	handle {
+		root * /srv/desk
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,167 @@
+# Zero-friction 30-second full-stack quickstart for Vera (Customer Portal :5173, Operator Desk :5174, API :8088, Commerce :8090).
+# Defaults to the built-in zero-key demo-llm server; set LLM_BASE_URL + LLM_API_KEY + LLM_PRIMARY_MODEL in .env to use any real model provider or host Ollama.
+name: vera-quickstart
+
+services:
+  postgres:
+    image: paradedb/paradedb:v0.25.11-pg17
+    environment:
+      POSTGRES_USER: ${DB_USER:-vera}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-vera}
+      POSTGRES_DB: ${DB_NAME:-vera}
+    volumes:
+      - vera_qs_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-vera} -d ${DB_NAME:-vera}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - vera_qs_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  demo-llm:
+    image: node:24-alpine
+    working_dir: /app
+    command: ["node", "scripts/e2e-mock-llm.mjs"]
+    environment:
+      E2E_LLM_HOST: 0.0.0.0
+      E2E_LLM_PORT: "18099"
+      NO_PROXY: 127.0.0.1,localhost
+      no_proxy: 127.0.0.1,localhost
+    volumes:
+      - ./scripts/e2e-mock-llm.mjs:/app/scripts/e2e-mock-llm.mjs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:18099/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  sample-commerce:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["/usr/local/bin/sample-commerce"]
+    stop_grace_period: 30s
+    environment:
+      GOMEMLIMIT: ${COMMERCE_GOMEMLIMIT:-512MiB}
+      COMMERCE_ADDR: ":8090"
+      COMMERCE_HMAC_SECRET: ${COMMERCE_HMAC_SECRET:-vera-commerce-dev-hmac-secret}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:-vera}
+      DB_PASSWORD: ${DB_PASSWORD:-vera}
+      DB_NAME: ${DB_NAME:-vera}
+      DB_SSLMODE: disable
+      NO_PROXY: 127.0.0.1,localhost,postgres
+      no_proxy: 127.0.0.1,localhost,postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --noproxy '*' -fsS http://127.0.0.1:8090/healthz >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  vera:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["/usr/local/bin/vera"]
+    stop_grace_period: 30s
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      GOMEMLIMIT: ${VERA_GOMEMLIMIT:-1GiB}
+      APP_ADDR: ":8088"
+      APP_ENV: ${APP_ENV:-development}
+      AUTO_MIGRATE: "true"
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ${DB_USER:-vera}
+      DB_PASSWORD: ${DB_PASSWORD:-vera}
+      DB_NAME: ${DB_NAME:-vera}
+      DB_SSLMODE: disable
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_DB: ${REDIS_DB:-0}
+      JWT_SECRET: ${JWT_SECRET:-dev-change-me-in-production-32-bytes-min}
+      VERA_MASTER_KEY: ${VERA_MASTER_KEY:-}
+      VISITOR_TOKEN_SECRET: ${VISITOR_TOKEN_SECRET:-dev-visitor-secret-change-me-32-bytes}
+      ENABLE_DEMO_QUICK_LOGIN: ${ENABLE_DEMO_QUICK_LOGIN:-true}
+      COMMERCE_API_URL: http://sample-commerce:8090
+      COMMERCE_HMAC_SECRET: ${COMMERCE_HMAC_SECRET:-vera-commerce-dev-hmac-secret}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai_completions}
+      LLM_BASE_URL: ${LLM_BASE_URL:-${OPENAI_BASE_URL:-http://demo-llm:18099/v1}}
+      LLM_API_KEY: ${LLM_API_KEY:-${OPENAI_API_KEY:-sk-vera-quickstart-demo}}
+      LLM_PRIMARY_MODEL: ${LLM_PRIMARY_MODEL:-${OPENAI_CHAT_MODEL_NAME:-e2e-mock-chat}}
+      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-${LLM_PRIMARY_MODEL:-e2e-mock-chat}}
+      LLM_VISION_MODEL: ${LLM_VISION_MODEL:-}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+      LLM_DISABLE_THINKING: ${LLM_DISABLE_THINKING:-false}
+      LLM_EMBED_BASE_URL: ${LLM_EMBED_BASE_URL:-}
+      LLM_EMBED_API_KEY: ${LLM_EMBED_API_KEY:-}
+      LLM_EMBEDDING_MODEL: ${LLM_EMBEDDING_MODEL:-${LLM_EMBED_MODEL:-}}
+      LLM_RERANK_BASE_URL: ${LLM_RERANK_BASE_URL:-}
+      LLM_RERANK_API_KEY: ${LLM_RERANK_API_KEY:-}
+      LLM_RERANK_MODEL: ${LLM_RERANK_MODEL:-}
+      VISITOR_APP_URL: http://127.0.0.1:5173
+      DESK_APP_URL: http://127.0.0.1:5174
+      NO_PROXY: ${NO_PROXY:-127.0.0.1,localhost},postgres,redis,demo-llm,sample-commerce,vera,web
+      no_proxy: ${NO_PROXY:-127.0.0.1,localhost},postgres,redis,demo-llm,sample-commerce,vera,web
+    ports:
+      - "8088:8088"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      demo-llm:
+        condition: service_healthy
+      sample-commerce:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl --noproxy '*' -fsS http://127.0.0.1:8088/readyz >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    environment:
+      HTTP_PROXY: ""
+      HTTPS_PROXY: ""
+      http_proxy: ""
+      https_proxy: ""
+      NO_PROXY: 127.0.0.1,localhost,vera,sample-commerce
+      no_proxy: 127.0.0.1,localhost,vera,sample-commerce
+    ports:
+      - "5173:5173"
+      - "5174:5174"
+    depends_on:
+      vera:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  vera_qs_pg_data:
+  vera_qs_redis_data:

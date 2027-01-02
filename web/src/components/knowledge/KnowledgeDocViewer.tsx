@@ -67,7 +67,7 @@ export function KnowledgeDocViewer({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
               {activeDoc.doc_kind === 'rule' && (
-                <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                <span className="rounded bg-[var(--warning-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--warning-foreground)]">
                   {t('knowledge.kindRule')}
                 </span>
               )}
@@ -156,7 +156,7 @@ export function KnowledgeDocViewer({
                 type="button"
                 onClick={() => void onDelete(activeDoc)}
                 title={t('knowledge.delete')}
-                className="inline-flex items-center gap-1 rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                className="inline-flex items-center gap-1 rounded-lg p-1.5 text-[var(--muted-foreground)] transition hover:bg-[var(--error-surface)] hover:text-[var(--error-foreground)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>

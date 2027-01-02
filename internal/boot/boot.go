@@ -1,6 +1,7 @@
 package boot
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -26,7 +27,6 @@ import (
 	"github.com/9Ashwin/vera/internal/fault"
 	"github.com/9Ashwin/vera/internal/handlers"
 	"github.com/9Ashwin/vera/internal/handoff"
-	"github.com/9Ashwin/vera/internal/job"
 	"github.com/9Ashwin/vera/internal/knowledge"
 	"github.com/9Ashwin/vera/internal/ledger"
 	"github.com/9Ashwin/vera/internal/opspro"
@@ -34,6 +34,7 @@ import (
 	"github.com/9Ashwin/vera/internal/realtime"
 	"github.com/9Ashwin/vera/internal/redact"
 	"github.com/9Ashwin/vera/internal/runtimefence"
+	"github.com/9Ashwin/vera/internal/secretbox"
 	"github.com/9Ashwin/vera/internal/server"
 	"github.com/9Ashwin/vera/internal/settings"
 	"github.com/9Ashwin/vera/internal/telemetry"
@@ -41,6 +42,7 @@ import (
 	"github.com/9Ashwin/vera/internal/turn"
 	"github.com/exaring/otelpgx"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/adk/v2/runner"
@@ -72,7 +74,6 @@ type App struct {
 	TicketService       *ticket.Service
 	FallbackService     *fallback.Service
 	EvalStudioService   *evalstudio.Service
-	JobEngine           *job.Engine
 	AttachmentService   *attachments.Service
 	SettingsService     *settings.Service
 	AutomationService   *automation.Service
@@ -104,10 +105,14 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		opt = opts[0]
 	}
 
-	// Register all configured runtime secrets before initializing logging or agents.
+	// Register all configured runtime secrets & initialize envelope encryption before logging or agents.
+	secretbox.SetDefault(secretbox.New(cmp.Or(strings.TrimSpace(cfg.MasterKey), cfg.JWTSecret, "vera-dev-secretbox-key")))
 	registerRuntimeSecrets(cfg)
 	logger := slog.New(redact.NewSlogHandler(slog.NewTextHandler(os.Stderr, nil), redact.Default()))
 	slog.SetDefault(logger)
+	if rewritten := NormalizeContainerProxyEnv(); len(rewritten) > 0 {
+		slog.InfoContext(ctx, "normalized container loopback proxy to host.docker.internal", "vars", rewritten)
+	}
 
 	if cfg.AutoMigrate {
 		if err := internaldb.Migrate(cfg.DatabaseURL()); err != nil {
@@ -235,6 +240,12 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 			if evalErr != nil {
 				return assistant.FallbackResult{}, evalErr
 			}
+			slog.WarnContext(fbCtx, "assistant degraded to deterministic fallback",
+				"workspace_id", in.WorkspaceID,
+				"conversation_id", in.ConversationID,
+				"escalate_to_human", res.EscalateToHuman,
+				"err", cause,
+			)
 			out := assistant.FallbackResult{
 				Handled:         true,
 				RuleName:        res.RuleName,
@@ -314,10 +325,33 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		SkillSourceFactory:        skillSourceFactory,
 		WorkspaceAPIToolsProvider: opsProSvc.BuildWorkspaceADKTools,
 		MCPToolsetsProvider:       buildMCPToolsetsProvider(cfg, settingsSvc),
+		PendingApprovalsProvider: func(pCtx context.Context, wsID, convID uuid.UUID) ([]assistant.PendingApprovalFact, error) {
+			rows, err := queries.ListApprovalsByConversation(pCtx, sqlc.ListApprovalsByConversationParams{
+				WorkspaceID:    pgtype.UUID{Bytes: wsID, Valid: true},
+				ConversationID: pgtype.UUID{Bytes: convID, Valid: true},
+			})
+			if err != nil {
+				return nil, err
+			}
+			var out []assistant.PendingApprovalFact
+			for _, r := range rows {
+				if r.Status != "pending" {
+					continue
+				}
+				out = append(out, assistant.PendingApprovalFact{
+					ApprovalID: uuid.UUID(r.ID.Bytes).String(),
+					Kind:       r.Kind,
+					ToolName:   r.ToolName,
+					Summary:    r.Summary,
+				})
+			}
+			return out, nil
+		},
 	})
 	ecommerce.RegisterTools(engine, commerceProv, approvalSvc, catalogKnowledgeAdapter{svc: knowledgeSvc})
 	handoff.RegisterTool(engine, handoffSvc)
 	knowledge.RegisterTools(engine, knowledgeSvc)
+	assistant.RegisterRecallTool(engine)
 	_ = knowledge.RegisterProviders(engine, knowledgeSvc, defaultWSID)
 	engine.RegisterContextProvider(opsProSvc.NewVisitorActivityContextProvider())
 
@@ -379,8 +413,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		}
 		return uuid.UUID(doc.ID.Bytes), nil
 	}))
-	jobEngine := job.NewEngine(job.Config{}, job.NewPGStore(queries), nil, nil)
-	jobEngine.Start(ctx)
 	automationSvc := automation.NewService(pool, queries, commerceProv, evalStudioSvc, broker)
 	automationSvc.SetTicketService(ticketSvc)
 	wireCAREQualityLoop(opsProSvc, automationSvc)
@@ -456,6 +488,17 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		AutomationSvc: automationSvc,
 		Broker:        broker,
 		RunRegistry:   runRegistry,
+		ABResolver: func(ctx context.Context, wsID, convID, visitorID uuid.UUID, hint string) (turn.PromptABAssignment, bool) {
+			a, ok := evalStudioSvc.ResolveOnlineABPrompt(ctx, wsID, convID, visitorID, hint)
+			if !ok {
+				return turn.PromptABAssignment{}, false
+			}
+			return turn.PromptABAssignment{
+				ExperimentID:   a.ExperimentID,
+				Variant:        a.Variant,
+				PromptOverride: a.PromptOverride,
+			}, true
+		},
 	})
 	chatHandler := handlers.NewChatHandler(handlers.ChatHandlerConfig{
 		ConvSvc: convSvc, HandoffSvc: handoffSvc, Broker: broker, SettingsSvc: settingsSvc,
@@ -469,7 +512,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 	deskOpsHandler := handlers.NewDeskOpsHandler(queries, convSvc, commerceProv, knowledgeSvc, engine, ticketSvc, fallbackSvc, authSvc, tp)
 	deskOpsHandler.SetSettingsService(settingsSvc)
 	evalStudioHandler := handlers.NewEvalStudioHandler(evalStudioSvc, authSvc, tp)
-	jobHandler := handlers.NewJobHandler(jobEngine)
 	workspaceSuiteHandler := handlers.NewWorkspaceSuiteHandler(
 		queries, authSvc, attachSvc, settingsSvc, automationSvc,
 		provisioner, convSvc, cfg.VisitorAppURL,
@@ -511,7 +553,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		Metrics:                    metricsHandler,
 		DeskOps:                    deskOpsHandler,
 		EvalStudio:                 evalStudioHandler,
-		Jobs:                       jobHandler,
 		WorkspaceSuite:             workspaceSuiteHandler,
 		OpsPro:                     opsProHandler,
 		RuntimeDesk:                runtimeDeskHandler,
@@ -532,7 +573,7 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		VisitorUploadRateLimitHour: int64(cfg.VisitorUploadRateLimitHour),
 	})
 
-	stopOutbox, stopReaper := startBackgroundWorkers(logger, queries, authSvc, outboxSvc, approvalSvc)
+	stopOutbox, stopReaper := startBackgroundWorkers(logger, queries, rdb, authSvc, outboxSvc, approvalSvc)
 
 	app := &App{
 		Config:              cfg,
@@ -552,7 +593,6 @@ func New(ctx context.Context, cfg config.Config, opts ...Options) (*App, error) 
 		TicketService:       ticketSvc,
 		FallbackService:     fallbackSvc,
 		EvalStudioService:   evalStudioSvc,
-		JobEngine:           jobEngine,
 		AttachmentService:   attachSvc,
 		SettingsService:     settingsSvc,
 		AutomationService:   automationSvc,
@@ -606,9 +646,6 @@ func (a *App) Close(ctx context.Context) error {
 	}
 	if a.AutomationService != nil {
 		a.AutomationService.Stop()
-	}
-	if a.JobEngine != nil {
-		a.JobEngine.Stop()
 	}
 	if a.ApprovalService != nil {
 		a.ApprovalService.StopSweeper()

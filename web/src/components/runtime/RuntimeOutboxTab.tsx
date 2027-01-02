@@ -61,7 +61,7 @@ export function RuntimeOutboxTab({
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[13px] text-[var(--error-foreground)]"
+          className="rounded-xl border border-[var(--error-border)] bg-[var(--error-surface)] px-4 py-3 text-[13px] text-[var(--error-foreground)]"
         >
           {error}
         </div>
@@ -74,10 +74,10 @@ export function RuntimeOutboxTab({
 
         <div className="grid grid-cols-2 divide-y divide-[var(--border)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
           {[
-            { key: 'pending', label: t('runtime.outbox.statPending'), count: counts.pending ?? 0, dot: 'bg-amber-500' },
+            { key: 'pending', label: t('runtime.outbox.statPending'), count: counts.pending ?? 0, dot: 'bg-[var(--warning)]' },
             { key: 'processing', label: t('runtime.outbox.statProcessing'), count: counts.processing ?? 0, dot: 'bg-[var(--primary)]' },
-            { key: 'sent', label: t('runtime.outbox.statSent'), count: counts.sent ?? 0, dot: 'bg-emerald-500' },
-            { key: 'dead', label: t('runtime.outbox.statDead'), count: counts.dead ?? 0, dot: 'bg-rose-500' },
+            { key: 'sent', label: t('runtime.outbox.statSent'), count: counts.sent ?? 0, dot: 'bg-[var(--success)]' },
+            { key: 'dead', label: t('runtime.outbox.statDead'), count: counts.dead ?? 0, dot: 'bg-[var(--error)]' },
           ].map((stat) => (
             <div key={stat.key} className="px-5 py-4">
               <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--muted-foreground)]">

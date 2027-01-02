@@ -69,14 +69,45 @@ func EvaluateToolFactGrounding(actualResp string, traces []ToolTraceRecord) []st
 			if oid, ok := tr.Output["order_id"].(string); ok && strings.TrimSpace(oid) != "" {
 				verifiedOrders[strings.ToUpper(strings.TrimSpace(oid))] = true
 			}
-			for _, key := range []string{"amount_cny", "amount", "total_amount", "price"} {
+			for _, key := range []string{
+				"amount_cny", "amount", "total_amount", "price",
+				"cash_paid_cny", "subtotal_cny", "coupon_discount_cny",
+				"balance_deducted_cny", "shipping_fee_cny",
+			} {
 				if amt, ok := parseAnyFloat(tr.Output[key]); ok && amt > 0 {
 					verifiedAmounts = append(verifiedAmounts, amt)
-					break
 				}
 			}
 			if trNo, ok := tr.Output["tracking_no"].(string); ok && strings.TrimSpace(trNo) != "" {
 				verifiedTracking[strings.ToUpper(strings.TrimSpace(trNo))] = true
+			}
+			// Index split-parcel tracking numbers & parcel amounts so multi-parcel orders never false-positive.
+			if rawParcels, ok := tr.Output["parcels"].([]any); ok {
+				for _, item := range rawParcels {
+					pm, ok := item.(map[string]any)
+					if !ok {
+						continue
+					}
+					if pTr, ok := pm["tracking_no"].(string); ok && strings.TrimSpace(pTr) != "" {
+						verifiedTracking[strings.ToUpper(strings.TrimSpace(pTr))] = true
+					}
+					for _, pk := range []string{"amount_cny", "subtotal_cny", "cash_paid_cny"} {
+						if pAmt, ok := parseAnyFloat(pm[pk]); ok && pAmt > 0 {
+							verifiedAmounts = append(verifiedAmounts, pAmt)
+						}
+					}
+				}
+			}
+			if rawEvents, ok := tr.Output["shipment_events"].([]any); ok {
+				for _, item := range rawEvents {
+					em, ok := item.(map[string]any)
+					if !ok {
+						continue
+					}
+					if eTr, ok := em["tracking_no"].(string); ok && strings.TrimSpace(eTr) != "" {
+						verifiedTracking[strings.ToUpper(strings.TrimSpace(eTr))] = true
+					}
+				}
 			}
 			if note, ok := tr.Output["shipping_note"].(string); ok && strings.TrimSpace(note) != "" {
 				shippingNotes = append(shippingNotes, strings.ToLower(note))

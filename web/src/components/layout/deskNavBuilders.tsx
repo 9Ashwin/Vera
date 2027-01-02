@@ -8,7 +8,6 @@ import {
   FlaskConical,
   Globe,
   Inbox,
-  ListTodo,
   MessageCircle,
   Moon,
   Settings,
@@ -51,7 +50,6 @@ export function buildDeskNavGroups(
       items: [
         { to: '/desk', label: t('nav.inbox'), icon: Inbox, end: true, tour: 'nav-inbox' },
         { to: '/desk/tickets', label: t('nav.tickets'), icon: ClipboardList, tour: 'nav-tickets' },
-        { to: '/desk/jobs', label: t('nav.jobs'), icon: ListTodo, tour: 'nav-jobs' },
         {
           to: '/desk/approvals',
           label: t('nav.approvals'),

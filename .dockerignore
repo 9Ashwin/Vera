@@ -1,0 +1,13 @@
+.git
+.local
+.env
+bin
+data
+web/node_modules
+web/dist-visitor
+web/dist-desk
+web/playwright-report
+web/test-results
+docs-site/node_modules
+docs-site/.vitepress/dist
+*.log

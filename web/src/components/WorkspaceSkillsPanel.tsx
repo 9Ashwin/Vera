@@ -109,7 +109,7 @@ export function WorkspaceSkillsPanel({
         {editing && (
           <form
             onSubmit={(e) => void handleSave(e)}
-            className="space-y-3 rounded-2xl border border-[var(--border)] bg-[#FAFAFA]/80 p-5 text-xs"
+            className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--secondary)]/60 p-5 text-xs"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[var(--foreground)]">
@@ -178,7 +178,7 @@ export function WorkspaceSkillsPanel({
                 <button
                   type="submit"
                   disabled={saving || !slug.trim() || !name.trim() || !content.trim()}
-                  className="cursor-pointer rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:brightness-105 disabled:opacity-40"
+                  className="cursor-pointer rounded-lg bg-[var(--btn-primary)] px-3.5 py-1.5 text-xs font-medium text-[var(--btn-primary-foreground)] transition-colors hover:bg-[var(--btn-primary-hover)] disabled:opacity-40"
                 >
                   {saving ? t('knowledge.saving') : t('knowledge.skillSave')}
                 </button>
@@ -203,7 +203,7 @@ export function WorkspaceSkillsPanel({
                     <span
                       className={
                         s.enabled
-                          ? 'rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-[var(--success-foreground)]'
+                          ? 'rounded bg-[var(--success-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--success-foreground)]'
                           : 'rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]'
                       }
                     >
@@ -229,7 +229,7 @@ export function WorkspaceSkillsPanel({
                     <button
                       type="button"
                       onClick={() => void handleDelete(s)}
-                      className="rounded p-1 text-[var(--muted-foreground)] hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                      className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--error-surface)] hover:text-[var(--error-foreground)]"
                       title={t('common.delete')}
                     >
                       <Trash2 className="h-3.5 w-3.5" />

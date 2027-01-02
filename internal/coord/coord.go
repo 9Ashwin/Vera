@@ -104,6 +104,16 @@ func (l *Limiter) Allow(ctx context.Context, key string, limit int64, window tim
 	return cur.count <= limit
 }
 
+// TryAcquireLease atomically acquires a distributed lease key via Redis SET NX PX.
+// Returns true when rdb is nil so single-node tests and deployments run unblocked.
+func TryAcquireLease(ctx context.Context, rdb *redis.Client, key, ownerToken string, ttl time.Duration) bool {
+	if rdb == nil {
+		return true
+	}
+	ok, err := rdb.SetNX(ctx, key, ownerToken, ttl).Result()
+	return err == nil && ok
+}
+
 // ReleaseLock deletes key only if its value matches ownerToken.
 func ReleaseLock(ctx context.Context, rdb *redis.Client, key, ownerToken string) (bool, error) {
 	if rdb == nil {

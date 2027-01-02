@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FlaskConical, Loader2, Play, RotateCcw } from 'lucide-react'
+import { Badge, Button, type StatusTone } from '@vera/ui'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
-import type { EvalRun, PromptExperiment } from '@/lib/types'
+import type { EvalRun, OnlineABReport, PromptExperiment } from '@/lib/types'
 import { formatTime } from '@/components/ui'
 
 interface EvalPromptOptimizationPanelProps {
@@ -13,20 +14,21 @@ interface EvalPromptOptimizationPanelProps {
   onRunsChanged: () => Promise<void>
 }
 
-const VERDICT_STYLE: Record<string, string> = {
-  PROMOTE: 'bg-emerald-50 text-[#0F7B55] border-emerald-200',
-  RETEST: 'bg-amber-50 text-[#B45309] border-amber-200',
-  REJECT: 'bg-rose-50 text-[#C82838] border-rose-200',
-  PENDING: 'bg-[#EEF1F4] text-[#4A5A60] border-[rgba(16,27,30,0.12)]',
+const VERDICT_TONE: Record<string, StatusTone> = {
+  PROMOTE: 'success',
+  RETEST: 'warning',
+  REJECT: 'danger',
+  PENDING: 'neutral',
 }
 
-const STATUS_STYLE: Record<string, string> = {
-  draft: 'bg-[#EEF1F4] text-[#4A5A60]',
-  validated: 'bg-sky-50 text-sky-700',
-  approved: 'bg-indigo-50 text-indigo-700',
-  promoted: 'bg-emerald-50 text-[#0F7B55]',
-  rejected: 'bg-rose-50 text-[#C82838]',
-  rolled_back: 'bg-amber-50 text-[#B45309]',
+const STATUS_TONE: Record<string, StatusTone> = {
+  draft: 'neutral',
+  validated: 'outline',
+  approved: 'info',
+  experiment_running: 'info',
+  promoted: 'success',
+  rejected: 'danger',
+  rolled_back: 'warning',
 }
 
 function metricSummary(
@@ -57,6 +59,7 @@ export function EvalPromptOptimizationPanel({
 }: EvalPromptOptimizationPanelProps) {
   const { t } = useI18n()
   const [experiments, setExperiments] = useState<PromptExperiment[]>([])
+  const [abReports, setAbReports] = useState<Record<string, OnlineABReport>>({})
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -121,7 +124,7 @@ export function EvalPromptOptimizationPanel({
     }
   }
 
-  const act = async (id: string, kind: 'approve' | 'reject' | 'promote' | 'rollback') => {
+  const act = async (id: string, kind: 'approve' | 'reject' | 'promote' | 'rollback' | 'start-ab' | 'stop-ab' | 'ab-report') => {
     setBusy(`${kind}:${id}`)
     setError(null)
     try {
@@ -129,6 +132,13 @@ export function EvalPromptOptimizationPanel({
       if (kind === 'reject') await deskApi.reviewPromptOptimization(token, id, false)
       if (kind === 'promote') await deskApi.promotePromptOptimization(token, id)
       if (kind === 'rollback') await deskApi.rollbackPromptOptimization(token, id)
+      if (kind === 'start-ab') await deskApi.startPromptOnlineAB(token, id)
+      if (kind === 'stop-ab') await deskApi.stopPromptOnlineAB(token, id)
+      if (kind === 'ab-report') {
+        const rep = await deskApi.getPromptOnlineABReport(token, id)
+        setAbReports((prev) => ({ ...prev, [id]: rep }))
+        return
+      }
       await refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -152,7 +162,7 @@ export function EvalPromptOptimizationPanel({
         </div>
 
         {error && (
-          <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-[#C82838]">
+          <p className="mt-3 rounded-lg border border-[var(--error-border)] bg-[var(--error-surface)] px-3 py-2 text-xs text-[var(--error-foreground)]">
             {error}
           </p>
         )}
@@ -214,11 +224,11 @@ export function EvalPromptOptimizationPanel({
             />
             {t('evals.optJudgeLabel')}
           </label>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             disabled={busy !== null || !activeDatasetId}
             onClick={() => void runOptimize()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-xs font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-50"
           >
             {busy === 'create' ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -226,7 +236,7 @@ export function EvalPromptOptimizationPanel({
               <Play className="h-3.5 w-3.5" />
             )}
             {t('evals.optRunBtn')}
-          </button>
+          </Button>
         </div>
       </section>
 
@@ -257,20 +267,12 @@ export function EvalPromptOptimizationPanel({
                 className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3.5"
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                      VERDICT_STYLE[exp.verdict || 'PENDING'] || VERDICT_STYLE.PENDING
-                    }`}
-                  >
+                  <Badge tone={VERDICT_TONE[exp.verdict || 'PENDING'] || 'neutral'} size="sm" mono>
                     {exp.verdict || 'PENDING'}
-                  </span>
-                  <span
-                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
-                      STATUS_STYLE[exp.status] || STATUS_STYLE.draft
-                    }`}
-                  >
+                  </Badge>
+                  <Badge tone={STATUS_TONE[exp.status] || 'neutral'} size="sm">
                     {exp.status}
-                  </span>
+                  </Badge>
                   <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
                     {exp.id}
                   </span>
@@ -297,46 +299,116 @@ export function EvalPromptOptimizationPanel({
                 )}
                 <div className="mt-2.5 flex flex-wrap gap-2">
                   {exp.status === 'validated' && exp.verdict === 'PROMOTE' && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
+                      size="xs"
                       disabled={busy !== null}
                       onClick={() => void act(exp.id, 'approve')}
-                      className="cursor-pointer rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-[#0F7B55] hover:bg-emerald-100 disabled:opacity-50"
                     >
                       {busy === `approve:${exp.id}` ? '…' : t('evals.optApprove')}
-                    </button>
+                    </Button>
                   )}
                   {exp.status === 'validated' && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="danger-outline"
+                      size="xs"
                       disabled={busy !== null}
                       onClick={() => void act(exp.id, 'reject')}
-                      className="cursor-pointer rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-[#C82838] hover:bg-rose-100 disabled:opacity-50"
                     >
                       {busy === `reject:${exp.id}` ? '…' : t('evals.optReject')}
-                    </button>
+                    </Button>
                   )}
                   {exp.status === 'approved' && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="brand"
+                      size="xs"
                       disabled={busy !== null}
                       onClick={() => void act(exp.id, 'promote')}
-                      className="cursor-pointer rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
                     >
                       {busy === `promote:${exp.id}` ? '…' : t('evals.optPromote')}
-                    </button>
+                    </Button>
+                  )}
+                  {(exp.status === 'validated' || exp.status === 'approved') && exp.verdict === 'PROMOTE' && (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={busy !== null}
+                      onClick={() => void act(exp.id, 'start-ab')}
+                    >
+                      {busy === `start-ab:${exp.id}` ? '…' : t('evals.optStartAB')}
+                    </Button>
+                  )}
+                  {exp.status === 'experiment_running' && (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={busy !== null}
+                      onClick={() => void act(exp.id, 'stop-ab')}
+                    >
+                      {busy === `stop-ab:${exp.id}` ? '…' : t('evals.optStopAB')}
+                    </Button>
+                  )}
+                  {(exp.status === 'experiment_running' || exp.status === 'promoted' || exp.status === 'approved' || exp.status === 'validated') && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={busy !== null}
+                      onClick={() => void act(exp.id, 'ab-report')}
+                    >
+                      {busy === `ab-report:${exp.id}` ? '…' : t('evals.optViewABReport')}
+                    </Button>
                   )}
                   {exp.status === 'promoted' && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="xs"
                       disabled={busy !== null}
                       onClick={() => void act(exp.id, 'rollback')}
-                      className="cursor-pointer rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-[#B45309] hover:bg-amber-100 disabled:opacity-50"
                     >
                       {busy === `rollback:${exp.id}` ? '…' : t('evals.optRollback')}
-                    </button>
+                    </Button>
                   )}
                 </div>
+                {abReports[exp.id] && (
+                  <div className="mt-2.5 rounded-lg bg-[var(--secondary)] p-2.5 text-[11px] tabular-nums text-[var(--foreground)]/85">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        tone={
+                          abReports[exp.id].recommended_variant === 'B'
+                            ? 'success'
+                            : abReports[exp.id].recommended_variant === 'A'
+                              ? 'warning'
+                              : 'neutral'
+                        }
+                        size="sm"
+                        mono
+                      >
+                        {t('evals.optABRecommend', { variant: abReports[exp.id].recommended_variant })}
+                      </Badge>
+                      <span className="text-[var(--muted-foreground)]">
+                        {abReports[exp.id].recommendation_reason}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 font-mono text-[10px]">
+                      {t('evals.optABVariantLine', {
+                        variant: 'A',
+                        convs: abReports[exp.id].variant_a.conversations,
+                        turns: abReports[exp.id].variant_a.assistant_turns,
+                        handoff: abReports[exp.id].variant_a.handoff_rate.toFixed(1),
+                        qa: abReports[exp.id].variant_a.avg_qa_score.toFixed(1),
+                      })}
+                    </p>
+                    <p className="font-mono text-[10px]">
+                      {t('evals.optABVariantLine', {
+                        variant: 'B',
+                        convs: abReports[exp.id].variant_b.conversations,
+                        turns: abReports[exp.id].variant_b.assistant_turns,
+                        handoff: abReports[exp.id].variant_b.handoff_rate.toFixed(1),
+                        qa: abReports[exp.id].variant_b.avg_qa_score.toFixed(1),
+                      })}
+                    </p>
+                  </div>
+                )}
               </div>
             ))}
           </div>

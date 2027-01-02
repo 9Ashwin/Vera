@@ -15,11 +15,13 @@ import (
 )
 
 type preparedExecutionInputs struct {
-	contextBlocks []string
-	skillSrc      skill.Source
-	wsAPITools    []tool.Tool
-	mcpToolsets   []tool.Toolset
-	cleanup       func()
+	contextBlocks    []string
+	skillSrc         skill.Source
+	wsAPITools       []tool.Tool
+	mcpToolsets      []tool.Toolset
+	pendingApprovals []PendingApprovalFact
+	archivedIndex    string
+	cleanup          func()
 }
 
 // collectContextBlocksParallel evaluates all non-nil ContextProviders concurrently while
@@ -111,21 +113,20 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 	skillSrc := e.buildTurnSkillSource(input)
 
 	var (
-		contextBlocks []string
-		ctxProvErr    error
-		wsAPITools    []tool.Tool
-		mcpToolsets   []tool.Toolset
-		mcpCleanup    func()
-		wg            sync.WaitGroup
+		contextBlocks    []string
+		ctxProvErr       error
+		wsAPITools       []tool.Tool
+		mcpToolsets      []tool.Toolset
+		pendingApprovals []PendingApprovalFact
+		archivedIndex    string
+		mcpCleanup       func()
+		wg               sync.WaitGroup
 	)
 
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		contextBlocks, ctxProvErr = collectContextBlocksParallel(prepCtx, allCtxProvs, input.UserMessage)
-	}()
-	go func() {
-		defer wg.Done()
+	})
+	wg.Go(func() {
 		if e.wsAPIToolsProvider != nil && input.WorkspaceID != uuid.Nil {
 			loadedTools, wErr := e.wsAPIToolsProvider(prepCtx, input.WorkspaceID)
 			if wErr != nil {
@@ -135,9 +136,8 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 			}
 			wsAPITools = loadedTools
 		}
-	}()
-	go func() {
-		defer wg.Done()
+	})
+	wg.Go(func() {
 		if e.mcpToolsetsProvider != nil && input.WorkspaceID != uuid.Nil {
 			loadedSets, cleanupFn, mErr := e.mcpToolsetsProvider(prepCtx, input.WorkspaceID)
 			if mErr != nil {
@@ -148,7 +148,25 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 			mcpToolsets = loadedSets
 			mcpCleanup = cleanupFn
 		}
-	}()
+	})
+	wg.Go(func() {
+		if e.pendingApprovalsProvider != nil && input.WorkspaceID != uuid.Nil && input.ConversationID != uuid.Nil {
+			if facts, pErr := e.pendingApprovalsProvider(prepCtx, input.WorkspaceID, input.ConversationID); pErr == nil {
+				pendingApprovals = facts
+			}
+		}
+		if e.convSvc != nil && input.WorkspaceID != uuid.Nil && input.ConversationID != uuid.Nil {
+			if msgs, mErr := e.convSvc.ListMessages(prepCtx, input.WorkspaceID, input.ConversationID); mErr == nil {
+				snap := BuildConversationCompactionSnapshot(
+					msgs,
+					defaultCompactionRecentKeep,
+					defaultCompactionMsgThreshold,
+					defaultCompactionTokenThreshold,
+				)
+				archivedIndex = snap.FormatInstructionBlock()
+			}
+		}
+	})
 	wg.Wait()
 
 	if ctxProvErr != nil {
@@ -171,10 +189,12 @@ func (e *Engine) prepareExecutionInputs(ctx context.Context, input RunInput) (pr
 		len(contextBlocks), len(wsAPITools), len(mcpToolsets)), nil)
 
 	return preparedExecutionInputs{
-		contextBlocks: contextBlocks,
-		skillSrc:      skillSrc,
-		wsAPITools:    wsAPITools,
-		mcpToolsets:   mcpToolsets,
-		cleanup:       mcpCleanup,
+		contextBlocks:    contextBlocks,
+		skillSrc:         skillSrc,
+		wsAPITools:       wsAPITools,
+		mcpToolsets:      mcpToolsets,
+		pendingApprovals: pendingApprovals,
+		archivedIndex:    archivedIndex,
+		cleanup:          mcpCleanup,
 	}, nil
 }

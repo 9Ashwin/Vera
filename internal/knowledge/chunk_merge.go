@@ -2,16 +2,13 @@ package knowledge
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/9Ashwin/vera/internal/db/sqlc"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const (
@@ -338,47 +335,4 @@ func coalesceChunkRun(run []indexedSearchHit, maxRunes int) SearchHit {
 	best.ChunkIndex = run[0].hit.ChunkIndex
 	best.Content, _ = truncateRunes(mergedContent, maxRunes)
 	return best
-}
-
-func (s *Service) expandShortDocumentChunks(ctx context.Context, workspaceID uuid.UUID, hits []SearchHit) []SearchHit {
-	const (
-		shortChunkRuneThreshold = 260
-		expandedMaxRunes        = 900
-	)
-	if s.queries == nil || len(hits) == 0 {
-		return hits
-	}
-	wsUUID := pgtype.UUID{Bytes: workspaceID, Valid: true}
-	for i := range hits {
-		h := &hits[i]
-		if h.DocKind == DocKindFAQ || h.DocID == uuid.Nil || h.ChunkIndex < 0 {
-			continue
-		}
-		if utf8.RuneCountInString(strings.TrimSpace(h.Content)) >= shortChunkRuneThreshold {
-			continue
-		}
-		lo := int32(max(h.ChunkIndex-1, 0))
-		hi := int32(h.ChunkIndex + 1)
-		adj, err := s.queries.ListAdjacentKnowledgeChunks(ctx, sqlc.ListAdjacentKnowledgeChunksParams{
-			DocID:        pgtype.UUID{Bytes: h.DocID, Valid: true},
-			WorkspaceID:  wsUUID,
-			ChunkIndex:   lo,
-			ChunkIndex_2: hi,
-		})
-		if err != nil || len(adj) <= 1 {
-			continue
-		}
-		merged := ""
-		for _, c := range adj {
-			trimmed := strings.TrimSpace(c.Content)
-			if trimmed == "" {
-				continue
-			}
-			merged = joinChunkContent(merged, trimmed)
-		}
-		if merged != "" {
-			h.Content, _ = truncateRunes(merged, expandedMaxRunes)
-		}
-	}
-	return hits
 }

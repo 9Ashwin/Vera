@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -196,6 +197,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 						if len(hit.Citations) > 0 {
 							meta["citations"] = hit.Citations
 						}
+						maps.Copy(meta, input.MetadataExtras)
 						adkUserID, adkSessionID := resolveADKSessionScope(input, threadID, runID)
 						cacheEvents := buildSyntheticTurnEvents(evalInput.UserMessage, guardedHit.Text)
 						_ = e.persistTurnOutcome(ctx, input, fenceTok, hasFence, runID, guardedHit.Text, meta, nil, adkUserID, adkSessionID, cacheEvents)
@@ -262,6 +264,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			KBCategories:       slices.Clone(input.KBCategories),
 			AgentProfileSlug:   input.AgentProfileSlug,
 			RefundAutoLimitCNY: policy.RefundCapCNY,
+			ConvStore:          e.convSvc,
 			EmitCustom: func(name string, value map[string]any) {
 				stateMu.Lock()
 				switch name {
@@ -483,6 +486,7 @@ func (e *Engine) RunStream(ctx context.Context, input RunInput) iter.Seq2[AGUIEv
 			if res.recommendation != nil {
 				meta["recommendation"] = res.recommendation
 			}
+			maps.Copy(meta, input.MetadataExtras)
 			if res.fencedSess != nil {
 				res.fencedSess.ReplaceFinalAssistantText(text)
 			}

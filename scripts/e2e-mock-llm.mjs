@@ -35,7 +35,26 @@ function extractOrderID(text) {
   return m ? m[1].toUpperCase() : ''
 }
 
-function decideCompletion(messages) {
+function decideCompletion(messages, tools = []) {
+  const declaredTools = new Set()
+  if (Array.isArray(tools)) {
+    for (const def of tools) {
+      const name = def?.function?.name
+      if (typeof name === 'string' && name) declaredTools.add(name)
+    }
+  }
+  const hasTool = (name) => declaredTools.size === 0 || declaredTools.has(name)
+  const toolOrRefuse = (decision, isZh) => {
+    if (decision.kind === 'tool_call' && !hasTool(decision.name)) {
+      return {
+        kind: 'text',
+        text: isZh
+          ? `当前接待角色暂未开通「${decision.name}」操作权限，如需办理请转接人工专员协助处理。`
+          : `The current support profile does not have permission for "${decision.name}". I can transfer you to a specialist to help with this request.`,
+      }
+    }
+    return decision
+  }
   let lastUserIdx = -1
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i]?.role === 'user') {
@@ -177,7 +196,7 @@ function decideCompletion(messages) {
 
   // 3. Initial turn tool selection
   if (/(转人工|人工客服|人工专员|human\s+agent|transfer\s+me|human\s+support)/i.test(latestUserText)) {
-    return {
+    return toolOrRefuse({
       kind: 'tool_call',
       id: `call_e2e_${requestCount}`,
       name: 'escalate_to_human',
@@ -187,21 +206,21 @@ function decideCompletion(messages) {
         actions_taken: ['已记录访客诉求'],
         suggested_next_step: '请坐席查看访客需求并及时回复',
       }),
-    }
+    }, isZh)
   }
 
   if (orderId === 'ORD-50001' && /(包裹|物流|拆单|track|parcel)/i.test(latestUserText)) {
-    return {
+    return toolOrRefuse({
       kind: 'tool_call',
       id: `call_e2e_${requestCount}`,
       name: 'query_shipping',
       arguments: JSON.stringify({ order_id: 'ORD-50001' }),
-    }
+    }, isZh)
   }
 
   if (/(发票|专票|普票|invoice)/i.test(latestUserText) && extractOrderID(latestUserText)) {
     const isVat = /(专票|增值税专用|vat\s*special)/i.test(latestUserText)
-    return {
+    return toolOrRefuse({
       kind: 'tool_call',
       id: `call_e2e_${requestCount}`,
       name: 'request_invoice',
@@ -212,11 +231,11 @@ function decideCompletion(messages) {
         tax_id: isVat ? '91310115MA1K99999X' : '',
         email: 'alice@example.com',
       }),
-    }
+    }, isZh)
   }
 
   if (/(退货|退款|退了|重买|refund|return)/i.test(latestUserText) && extractOrderID(latestUserText)) {
-    return {
+    return toolOrRefuse({
       kind: 'tool_call',
       id: `call_e2e_${requestCount}`,
       name: 'create_refund',
@@ -224,7 +243,7 @@ function decideCompletion(messages) {
         order_id: orderId,
         reason: '七天无理由退货退款',
       }),
-    }
+    }, isZh)
   }
 
   if (/(退货|退款|退了|不想要|refund|return)/i.test(latestUserText) && !extractOrderID(latestUserText)) {
@@ -237,12 +256,12 @@ function decideCompletion(messages) {
   }
 
   if (/(查.*订单|订单状态|签收|物流|出库|核实|order\s+status|track|发货)/i.test(latestUserText) && extractOrderID(latestUserText)) {
-    return {
+    return toolOrRefuse({
       kind: 'tool_call',
       id: `call_e2e_${requestCount}`,
       name: 'query_order',
       arguments: JSON.stringify({ order_id: orderId }),
-    }
+    }, isZh)
   }
 
   // 4. General FAQ / conversational reply
@@ -442,7 +461,8 @@ const server = http.createServer((req, res) => {
       }
       const model = body.model || 'e2e-mock-chat'
       const messages = Array.isArray(body.messages) ? body.messages : []
-      const decision = decideCompletion(messages)
+      const tools = Array.isArray(body.tools) ? body.tools : []
+      const decision = decideCompletion(messages, tools)
       if (body.stream) {
         return sendSSECompletion(res, model, decision)
       }

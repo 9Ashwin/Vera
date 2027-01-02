@@ -113,13 +113,13 @@ export function TeamMembersPanel({ token, operator, onNotice, onError }: Props) 
   const roleBadgeClass = (r: OperatorRole) => {
     switch (r) {
       case 'owner':
-        return 'bg-[#0F172A] text-white'
+        return 'bg-[var(--btn-primary)] text-[var(--btn-primary-foreground)]'
       case 'admin':
-        return 'bg-[var(--primary)]/10 text-[var(--primary)] border border-[var(--primary)]/25'
+        return 'bg-[var(--info-surface)] text-[var(--info-foreground)]'
       case 'operator':
-        return 'bg-[var(--success-surface)] text-[var(--success-foreground)] border border-[var(--success)]/25'
+        return 'bg-[var(--success-surface)] text-[var(--success-foreground)]'
       default:
-        return 'bg-[var(--accent)] text-[var(--muted-foreground)] border border-[var(--border)]'
+        return 'bg-[var(--secondary)] text-[var(--muted-foreground)]'
     }
   }
 
@@ -272,7 +272,7 @@ export function TeamMembersPanel({ token, operator, onNotice, onError }: Props) 
             { role: 'viewer' as const, desc: t('members.roleDescViewer') },
           ] as const
         ).map((item) => (
-          <div key={item.role} className="rounded-xl border border-[var(--border)] bg-[#FAFAFA] p-3">
+          <div key={item.role} className="rounded-xl border border-[var(--border)] bg-[var(--secondary)]/60 p-3">
             <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold', roleBadgeClass(item.role))}>
               <Shield className="h-2.5 w-2.5" />
               {roleLabel(item.role)}
@@ -284,11 +284,11 @@ export function TeamMembersPanel({ token, operator, onNotice, onError }: Props) 
 
       {/* One-time credential / invite link banner */}
       {oneTimeSecret && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4">
+        <div className="rounded-2xl border border-[var(--success-border)] bg-[var(--success-surface)] p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-emerald-950">{oneTimeSecret.title}</div>
-              <p className="mt-0.5 text-[11px] text-[var(--success-foreground)]">{oneTimeSecret.subtitle}</p>
+              <div className="text-xs font-semibold text-[var(--success-foreground)]">{oneTimeSecret.title}</div>
+              <p className="mt-0.5 text-[11px] text-[var(--success-foreground)]/90">{oneTimeSecret.subtitle}</p>
             </div>
             <button
               type="button"
@@ -299,13 +299,13 @@ export function TeamMembersPanel({ token, operator, onNotice, onError }: Props) 
             </button>
           </div>
           <div className="mt-2.5 flex items-center gap-2">
-            <code className="flex-1 overflow-x-auto rounded-lg border border-emerald-200 bg-[var(--card)] px-3 py-2 font-mono text-xs text-[var(--foreground)] select-all">
+            <code className="flex-1 overflow-x-auto rounded-lg border border-[var(--success-border)] bg-[var(--card)] px-3 py-2 font-mono text-xs text-[var(--foreground)] select-all">
               {oneTimeSecret.value}
             </code>
             <button
               type="button"
               onClick={() => void copySecret(oneTimeSecret.value)}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--btn-primary)] px-3 py-2 text-xs font-medium text-[var(--btn-primary-foreground)] hover:bg-[var(--btn-primary-hover)]"
             >
               {copiedSecret ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedSecret ? t('common.copied') : t('common.copy')}
@@ -344,12 +344,12 @@ export function TeamMembersPanel({ token, operator, onNotice, onError }: Props) 
                           </span>
                         )}
                         {!m.is_active && (
-                          <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-[var(--error-foreground)]">
+                          <span className="rounded bg-[var(--error-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--error-foreground)]">
                             {t('members.statusDisabled')}
                           </span>
                         )}
                         {m.must_change_password && m.is_active && (
-                          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-[var(--warning-foreground)]">
+                          <span className="rounded bg-[var(--warning-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--warning-foreground)]">
                             {t('members.pendingPasswordChange')}
                           </span>
                         )}
@@ -395,13 +395,13 @@ export function TeamMembersPanel({ token, operator, onNotice, onError }: Props) 
                               title={m.is_active ? t('members.disableBtn') : t('members.enableBtn')}
                               className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                             >
-                              {m.is_active ? <UserX className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5 text-emerald-600" />}
+                              {m.is_active ? <UserX className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5 text-[var(--success-foreground)]" />}
                             </button>
                             <button
                               type="button"
                               onClick={() => void handleRemoveMember(m)}
                               title={t('members.removeBtn')}
-                              className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted-foreground)] hover:border-rose-200 hover:bg-rose-50 hover:text-[var(--error-foreground)]"
+                              className="rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted-foreground)] hover:border-[var(--error-border)] hover:bg-[var(--error-surface)] hover:text-[var(--error-foreground)]"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -573,7 +573,7 @@ export function TeamMembersPanel({ token, operator, onNotice, onError }: Props) 
                   <button
                     type="button"
                     onClick={() => void handleRevokeInvitation(inv)}
-                    className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] text-[var(--error-foreground)] hover:border-rose-200 hover:bg-rose-50"
+                    className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-[11px] text-[var(--error-foreground)] hover:border-[var(--error-border)] hover:bg-[var(--error-surface)]"
                   >
                     {t('members.revokeBtn')}
                   </button>

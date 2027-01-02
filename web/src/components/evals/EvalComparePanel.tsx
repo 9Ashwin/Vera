@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowRightLeft } from 'lucide-react'
+import { Badge, Button } from '@vera/ui'
 import { deskApi } from '@/lib/api'
 import { useI18n } from '@/i18n'
 import { formatABDirectionLabel, formatCompareStatusLabel } from '@/lib/labels'
@@ -64,14 +65,14 @@ export function EvalComparePanel({ token, runs }: EvalComparePanelProps) {
             ))}
           </select>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          size="sm"
           disabled={!runAId || !runBId}
           onClick={() => void handleCompare()}
-          className="cursor-pointer rounded-lg bg-[#0F172A] px-4 py-1.5 font-medium text-white transition-colors hover:brightness-105 disabled:opacity-40"
         >
           {t('evals.compareBtn')}
-        </button>
+        </Button>
       </div>
 
       {compareResult && (
@@ -181,18 +182,18 @@ export function EvalComparePanel({ token, runs }: EvalComparePanelProps) {
                       {c.delta.toFixed(0)}
                     </td>
                     <td className="px-4 py-3">
-                      <span
-                        className={cn(
-                          'rounded px-2 py-0.5 text-[10px] font-semibold',
+                      <Badge
+                        size="sm"
+                        tone={
                           c.status === 'improved'
-                            ? 'bg-emerald-100 text-emerald-800'
+                            ? 'success'
                             : c.status === 'regressed'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-[var(--accent)] text-[var(--muted-foreground)]',
-                        )}
+                              ? 'danger'
+                              : 'neutral'
+                        }
                       >
                         {formatCompareStatusLabel(c.status, locale)}
-                      </span>
+                      </Badge>
                     </td>
                   </tr>
                 ))}

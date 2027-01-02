@@ -8,7 +8,9 @@ import (
 	"strings"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
+	"github.com/9Ashwin/vera/internal/apperror"
 	"github.com/9Ashwin/vera/internal/assistant"
+	"github.com/9Ashwin/vera/internal/auth"
 	"github.com/9Ashwin/vera/internal/config"
 	"github.com/9Ashwin/vera/internal/netguard"
 	"github.com/9Ashwin/vera/internal/opspro"
@@ -96,13 +98,17 @@ func buildADKSurface(
 		return nil, fmt.Errorf("init ADK AppLoader: %w", err)
 	}
 
+	scopedSessionSvc := adkruntime.NewTenantScopedSessionService(pgSessionSvc)
+	scopedArtifactSvc := adkruntime.NewTenantScopedArtifactService(pgArtifactSvc)
+	scopedMemorySvc := adkruntime.NewTenantScopedMemoryService(pgMemorySvc)
+
 	adkRestServer, err := adkrest.NewServer(adkrest.ServerConfig{
-		SessionService:  pgSessionSvc,
-		MemoryService:   pgMemorySvc,
+		SessionService:  scopedSessionSvc,
+		MemoryService:   scopedMemorySvc,
 		AgentLoader:     appLoader,
-		ArtifactService: pgArtifactSvc,
+		ArtifactService: scopedArtifactSvc,
 		PluginConfig:    adkPluginCfg,
-		AllowedOrigins:  []string{"*"}, // Strictly gated behind Vera AuthenticateDesk middleware.
+		AllowedOrigins:  []string{"*"}, // Strictly gated behind Vera AuthenticateDesk + Admin/Tenant middleware.
 		DebugAPIConfig: adkrest.DebugAPIConfig{
 			IncludeDebugAPI: cfg.AppEnv != "production",
 		},
@@ -115,7 +121,7 @@ func buildADKSurface(
 	adkMux.HandleFunc("/apps/{app_name}/app-info", appinfo.Handler(appLoader)).Methods(http.MethodGet)
 	adkMux.PathPrefix("/").Handler(adkRestServer)
 
-	agentCardHandler, a2aHandler, err := buildA2AHandlers(cfg, rootADKAgent, pgSessionSvc, pgArtifactSvc, pgMemorySvc, adkPluginCfg)
+	agentCardHandler, a2aHandler, err := buildA2AHandlers(cfg, rootADKAgent, scopedSessionSvc, scopedArtifactSvc, scopedMemorySvc, adkPluginCfg)
 	if err != nil {
 		return nil, fmt.Errorf("init A2A handlers: %w", err)
 	}
@@ -124,10 +130,26 @@ func buildADKSurface(
 		appLoader:        appLoader,
 		pluginConfig:     adkPluginCfg,
 		restServer:       adkRestServer,
-		restHandler:      adkMux,
+		restHandler:      requireTenantAdminMiddleware(adkMux),
 		agentCardHandler: agentCardHandler,
-		a2aHandler:       a2aHandler,
+		a2aHandler:       requireTenantAdminMiddleware(a2aHandler),
 	}, nil
+}
+
+func requireTenantAdminMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := auth.PrincipalFromContext(r.Context())
+		if !ok {
+			apperror.WriteHTTP(w, apperror.Unauthorized("unauthorized", "authentication required"))
+			return
+		}
+		if principal.Role != auth.RoleOwner && principal.Role != auth.RoleAdmin {
+			apperror.WriteHTTP(w, apperror.Forbidden("forbidden", "owner or admin role required for ADK/A2A surface"))
+			return
+		}
+		ctx := adkruntime.WithTenantWorkspace(r.Context(), principal.WorkspaceID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func buildWorkspaceSkillSourceFactory(
@@ -213,9 +235,9 @@ func registerRuntimeSecrets(cfg config.Config) {
 func buildA2AHandlers(
 	cfg config.Config,
 	rootAgent agent.Agent,
-	sessSvc *adkruntime.PGSessionService,
-	artSvc *adkruntime.PGArtifactService,
-	memSvc *adkruntime.PGMemoryService,
+	sessSvc *adkruntime.TenantScopedSessionService,
+	artSvc *adkruntime.TenantScopedArtifactService,
+	memSvc *adkruntime.TenantScopedMemoryService,
 	pluginCfg runner.PluginConfig,
 ) (http.Handler, http.Handler, error) {
 	baseURL := resolveA2ABaseURL(cfg.AppAddr)

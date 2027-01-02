@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "check:i18n": "node scripts/check-i18n.mjs",
+    "check:ui": "node scripts/check-ui-contract.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

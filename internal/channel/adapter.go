@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/9Ashwin/vera/internal/netguard"
+	"github.com/9Ashwin/vera/internal/redact"
+	"github.com/9Ashwin/vera/internal/secretbox"
 )
 
 const (
@@ -243,6 +245,26 @@ func ParseChannelConfig(raw json.RawMessage) (ChannelConfig, error) {
 	cfg.SessionMode = strings.ToLower(strings.TrimSpace(cfg.SessionMode))
 	cfg.BotID = strings.TrimSpace(cfg.BotID)
 	cfg.BotSecret = strings.TrimSpace(cfg.BotSecret)
+
+	// Transparently open any envelope-encrypted channel secrets and register them with redact.
+	openField := func(ptr *string) {
+		if *ptr == "" {
+			return
+		}
+		if plain, oErr := secretbox.OpenDefault(*ptr); oErr == nil && plain != "" {
+			if plain != *ptr {
+				*ptr = plain
+			}
+			redact.Default().Register(plain)
+		}
+	}
+	openField(&cfg.AppSecret)
+	openField(&cfg.EncryptKey)
+	openField(&cfg.VerificationToken)
+	openField(&cfg.Token)
+	openField(&cfg.EncodingAESKey)
+	openField(&cfg.AccessToken)
+	openField(&cfg.BotSecret)
 	cfg.WSEndpoint = strings.TrimSpace(cfg.WSEndpoint)
 	cfg.BotName = strings.TrimSpace(cfg.BotName)
 	cfg.Locale = strings.TrimSpace(cfg.Locale)

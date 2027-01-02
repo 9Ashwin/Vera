@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/9Ashwin/vera/internal/adkruntime"
 	"github.com/9Ashwin/vera/internal/datamask"
@@ -95,9 +97,11 @@ func FilterSensitiveWords(text string, rules []SensitiveWordRule) (filtered, act
 	}()
 
 	lowerText := strings.ToLower(text)
+	spacedText, skeletonText := adkruntime.NormalizeForSecurityDetection(text)
 	strongest := ""
 	var matched []string
 	var maskWords []string
+	var obfuscatedMaskWords []string
 
 	for i, rule := range rules {
 		w := strings.TrimSpace(rule.Word)
@@ -117,7 +121,17 @@ func FilterSensitiveWords(text string, rules []SensitiveWordRule) (filtered, act
 		}
 
 		lw := strings.ToLower(w)
-		if !strings.Contains(lowerText, lw) {
+		literalHit := false
+		if isShortASCIIWord(lw) {
+			literalHit = adkruntime.HasWholeSecurityToken(spacedText, lw)
+		} else {
+			literalHit = strings.Contains(lowerText, lw)
+		}
+		obfuscatedHit := false
+		if !literalHit {
+			obfuscatedHit = matchesNormalizedSensitiveWord(spacedText, skeletonText, w)
+		}
+		if !literalHit && !obfuscatedHit {
 			continue
 		}
 		matched = append(matched, id)
@@ -128,7 +142,11 @@ func FilterSensitiveWords(text string, rules []SensitiveWordRule) (filtered, act
 			if strongest != SensitiveActionBlock {
 				strongest = SensitiveActionMask
 			}
-			maskWords = append(maskWords, w)
+			if literalHit {
+				maskWords = append(maskWords, w)
+			} else {
+				obfuscatedMaskWords = append(obfuscatedMaskWords, w)
+			}
 		case SensitiveActionReview:
 			if strongest == "" {
 				strongest = SensitiveActionReview
@@ -146,7 +164,58 @@ func FilterSensitiveWords(text string, rules []SensitiveWordRule) (filtered, act
 	for _, mw := range maskWords {
 		out = replaceCaseInsensitive(out, mw, "***")
 	}
+	for _, mw := range obfuscatedMaskWords {
+		out = replaceObfuscatedSensitiveWord(out, mw, "***")
+	}
 	return out, strongest, matched, false
+}
+
+func isShortASCIIWord(s string) bool {
+	if s == "" || utf8.RuneCountInString(s) >= 6 {
+		return false
+	}
+	for _, r := range s {
+		if r > 127 || (!unicode.IsLetter(r) && !unicode.IsDigit(r)) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchesNormalizedSensitiveWord(spacedText, skeletonText, rawWord string) bool {
+	_, normSkel := adkruntime.NormalizeForSecurityDetection(rawWord)
+	if normSkel == "" {
+		return false
+	}
+	hasCJK := false
+	for _, r := range normSkel {
+		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) {
+			hasCJK = true
+			break
+		}
+	}
+	if hasCJK || utf8.RuneCountInString(normSkel) >= 6 {
+		return strings.Contains(skeletonText, normSkel)
+	}
+	return adkruntime.HasWholeSecurityToken(spacedText, normSkel)
+}
+
+func replaceObfuscatedSensitiveWord(src, needle, replacement string) string {
+	_, skel := adkruntime.NormalizeForSecurityDetection(needle)
+	runes := []rune(skel)
+	if len(runes) == 0 {
+		return src
+	}
+	const sepPattern = `[\p{Cf}\p{Mn}\p{Me}\s.\-_·•/*|~—–‐‑．。、]*`
+	parts := make([]string, len(runes))
+	for i, r := range runes {
+		parts[i] = regexp.QuoteMeta(string(r))
+	}
+	re, err := regexp.Compile("(?i)" + strings.Join(parts, sepPattern))
+	if err != nil {
+		return src
+	}
+	return re.ReplaceAllString(src, replacement)
 }
 
 func replaceCaseInsensitive(src, needle, replacement string) string {

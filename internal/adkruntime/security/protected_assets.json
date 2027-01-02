@@ -12,7 +12,9 @@
     "id": "workspace_context",
     "phrases": [
       "[Workspace / Experiment Instructions]",
-      "[Verified Session Facts]"
+      "[Verified Session Facts]",
+      "[Protected Session State]",
+      "[Archived Conversation Index"
     ]
   },
   {

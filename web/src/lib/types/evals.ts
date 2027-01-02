@@ -322,9 +322,86 @@ export interface PromptExperiment {
   verdict?: 'PROMOTE' | 'RETEST' | 'REJECT' | ''
   verdict_reason?: string
   approval?: ExperimentApproval
-  status: 'draft' | 'validated' | 'approved' | 'promoted' | 'rejected' | 'rolled_back'
+  status: 'draft' | 'validated' | 'approved' | 'experiment_running' | 'promoted' | 'rejected' | 'rolled_back'
   created_at: string
   updated_at: string
+}
+
+export interface OnlineABVariantStats {
+  variant: 'A' | 'B'
+  conversations: number
+  handoff_conversations: number
+  handoff_rate: number
+  assistant_turns: number
+  thumbs_up: number
+  thumbs_down: number
+  feedback_visitors: number
+  positive_feedback_rate: number
+  avg_qa_score: number
+  avg_latency_ms: number
+}
+
+export interface OnlineABReport {
+  experiment_id: string
+  status: string
+  variant_a: OnlineABVariantStats
+  variant_b: OnlineABVariantStats
+  recommended_variant: 'A' | 'B' | 'inconclusive'
+  recommendation_reason: string
+}
+
+export interface JudgePipelineStage {
+  name: string
+  status: string
+  detail: string
+  duration_ms: number
+}
+
+export interface JudgeEvidenceItem {
+  id: string
+  kind: string
+  summary: string
+}
+
+export interface CounterfactualVerification {
+  attempted: boolean
+  variable_changed?: string
+  patch_excerpt?: string
+  baseline_response?: string
+  replay_response?: string
+  failure_eliminated: boolean
+  verification_checks?: string[]
+  reason?: string
+}
+
+export interface JudgeHypothesis {
+  id: string
+  bucket: string
+  title: string
+  rationale: string
+  status: 'pending' | 'supported' | 'verified' | 'refuted'
+  evidence_ids: string[]
+  stripped_citations?: number
+  proposed_patch_kind?: string
+  proposed_patch_slug?: string
+  proposed_patch_text?: string
+  verification?: CounterfactualVerification
+}
+
+export interface JudgeInvestigationReport {
+  id: string
+  workspace_id: string
+  conversation_id?: string
+  eval_run_id?: string
+  case_key?: string
+  status: string
+  verified_bucket?: string
+  primary_summary: string
+  recommended_action: string
+  stages: JudgePipelineStage[]
+  evidence: JudgeEvidenceItem[]
+  hypotheses: JudgeHypothesis[]
+  created_at: string
 }
 
 export interface PromptOptimizationRequest {

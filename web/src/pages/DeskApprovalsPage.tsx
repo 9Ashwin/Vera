@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Check, RotateCcw, X } from 'lucide-react'
+import { Badge, Button } from '@vera/ui'
 import { deskApi } from '@/lib/api'
 import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
@@ -121,10 +122,10 @@ export function DeskApprovalsPage() {
                         className={cn(
                           'h-1.5 w-1.5 rounded-full',
                           app.status === 'approved'
-                            ? 'bg-emerald-500'
+                            ? 'bg-[var(--success)]'
                             : app.status === 'rejected' || app.status === 'expired'
-                              ? 'bg-slate-400'
-                              : 'bg-amber-500',
+                              ? 'bg-[var(--muted-foreground)]'
+                              : 'bg-[var(--warning)]',
                         )}
                       />
                       <span className="font-medium text-[var(--muted-foreground)]">
@@ -139,7 +140,7 @@ export function DeskApprovalsPage() {
                       {app.status === 'pending' && app.expires_at && (
                         <>
                           <span className="text-[var(--muted-foreground)]/60">·</span>
-                          <span className="text-amber-700 tabular-nums">
+                          <span className="text-[var(--warning-foreground)] tabular-nums">
                             {t('approvals.expiresAt', { time: formatTime(app.expires_at) })}
                           </span>
                         </>
@@ -147,60 +148,60 @@ export function DeskApprovalsPage() {
                       {app.execution_status && (
                         <>
                           <span className="text-[var(--muted-foreground)]/60">·</span>
-                          <span
-                            className={cn(
-                              'rounded px-1.5 py-0.5 text-[11px] font-medium',
+                          <Badge
+                            size="sm"
+                            tone={
                               app.execution_status === 'succeeded'
-                                ? 'bg-emerald-50 text-emerald-700'
+                                ? 'success'
                                 : app.execution_status === 'failed'
-                                  ? 'bg-rose-50 text-rose-700'
-                                  : 'bg-amber-50 text-amber-700',
-                            )}
+                                  ? 'danger'
+                                  : 'warning'
+                            }
                           >
                             {t('approvals.execStatus', { status: formatExecutionStatus(app.execution_status, locale) })}
-                          </span>
+                          </Badge>
                         </>
                       )}
                     </div>
                     <p className="text-[14px] font-medium text-[var(--foreground)]">{app.summary}</p>
                     {app.execution_error && (
-                      <p className="text-[12px] text-rose-700">{app.execution_error}</p>
+                      <p className="text-[12px] text-[var(--error-foreground)]">{app.execution_error}</p>
                     )}
                   </div>
 
                   {app.status === 'pending' ? (
                     <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         disabled={busyId === app.id}
                         onClick={() => void handleDecide(app.id, false)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-[13px] font-medium text-[var(--muted-foreground)] shadow-2xs transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:opacity-40"
                       >
                         <X className="h-3.5 w-3.5" />
                         {t('approvals.reject')}
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
                         disabled={busyId === app.id}
                         onClick={() => void handleDecide(app.id, true)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105 disabled:opacity-40"
                       >
                         <Check className="h-3.5 w-3.5" />
                         {t('approvals.approve')}
-                      </button>
+                      </Button>
                     </div>
                   ) : (
                     <div className="flex shrink-0 items-center gap-2">
                       {app.status === 'approved' && app.execution_status === 'failed' && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="danger-outline"
+                          size="xs"
                           disabled={busyId === app.id}
                           onClick={() => void handleRetryExecution(app.id)}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[12px] font-medium text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-40"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           {t('approvals.retryExecution')}
-                        </button>
+                        </Button>
                       )}
                       <span className="text-[13px] text-[var(--muted-foreground)]">
                         {app.status === 'approved'

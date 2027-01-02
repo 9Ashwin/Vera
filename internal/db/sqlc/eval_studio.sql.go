@@ -207,6 +207,51 @@ func (q *Queries) DeleteEvalCase(ctx context.Context, arg DeleteEvalCaseParams) 
 	return err
 }
 
+const getConversationQAReport = `-- name: GetConversationQAReport :one
+SELECT id, overall_score, policy_score, safety_score, etiquette_score, resolution_score, promise_fulfilled, risk_flags, summary, coaching_tip, updated_at
+FROM conversation_qa_reports
+WHERE workspace_id = $1 AND conversation_id = $2
+LIMIT 1
+`
+
+type GetConversationQAReportParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+}
+
+type GetConversationQAReportRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	OverallScore     int32              `json:"overall_score"`
+	PolicyScore      int32              `json:"policy_score"`
+	SafetyScore      int32              `json:"safety_score"`
+	EtiquetteScore   int32              `json:"etiquette_score"`
+	ResolutionScore  int32              `json:"resolution_score"`
+	PromiseFulfilled bool               `json:"promise_fulfilled"`
+	RiskFlags        json.RawMessage    `json:"risk_flags"`
+	Summary          string             `json:"summary"`
+	CoachingTip      string             `json:"coaching_tip"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) GetConversationQAReport(ctx context.Context, arg GetConversationQAReportParams) (GetConversationQAReportRow, error) {
+	row := q.db.QueryRow(ctx, getConversationQAReport, arg.WorkspaceID, arg.ConversationID)
+	var i GetConversationQAReportRow
+	err := row.Scan(
+		&i.ID,
+		&i.OverallScore,
+		&i.PolicyScore,
+		&i.SafetyScore,
+		&i.EtiquetteScore,
+		&i.ResolutionScore,
+		&i.PromiseFulfilled,
+		&i.RiskFlags,
+		&i.Summary,
+		&i.CoachingTip,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getEvalRunByID = `-- name: GetEvalRunByID :one
 SELECT id, workspace_id, dataset_id, candidate_name, model_slot, model_name, prompt_override, judge_enabled, status, total_cases, completed_cases, passed_cases, critical_failures, avg_score, avg_latency_ms, total_tokens, decision, created_by, created_at, completed_at, trials, pass_at_k, pass_pow_k, splits, holdout_pass_rate, challenge_pass_rate, avg_tool_calls, redundant_tool_calls, skill_overrides, prompt_sha256, recommendation_sha256 FROM eval_runs
 WHERE workspace_id = $1 AND id = $2
@@ -308,6 +353,35 @@ func (q *Queries) GetFeedbackWithMessageByID(ctx context.Context, arg GetFeedbac
 		&i.Status,
 		&i.AssistantContent,
 		&i.VisitorExternalID,
+	)
+	return i, err
+}
+
+const getJudgeInvestigationByID = `-- name: GetJudgeInvestigationByID :one
+SELECT id, workspace_id, conversation_id, eval_run_id, case_key, status, verified_bucket, report, created_at
+FROM judge_investigations
+WHERE workspace_id = $1 AND id = $2
+LIMIT 1
+`
+
+type GetJudgeInvestigationByIDParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	ID          pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) GetJudgeInvestigationByID(ctx context.Context, arg GetJudgeInvestigationByIDParams) (JudgeInvestigation, error) {
+	row := q.db.QueryRow(ctx, getJudgeInvestigationByID, arg.WorkspaceID, arg.ID)
+	var i JudgeInvestigation
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ConversationID,
+		&i.EvalRunID,
+		&i.CaseKey,
+		&i.Status,
+		&i.VerifiedBucket,
+		&i.Report,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -431,6 +505,110 @@ func (q *Queries) InsertEvalCaseResult(ctx context.Context, arg InsertEvalCaseRe
 		&i.AtomicChecks,
 	)
 	return i, err
+}
+
+const insertJudgeInvestigation = `-- name: InsertJudgeInvestigation :one
+INSERT INTO judge_investigations (
+    workspace_id, conversation_id, eval_run_id, case_key, status, verified_bucket, report
+) VALUES (
+    $1, $2, $3, $4, $5, $6, $7
+)
+RETURNING id, workspace_id, conversation_id, eval_run_id, case_key, status, verified_bucket, report, created_at
+`
+
+type InsertJudgeInvestigationParams struct {
+	WorkspaceID    pgtype.UUID     `json:"workspace_id"`
+	ConversationID pgtype.UUID     `json:"conversation_id"`
+	EvalRunID      pgtype.UUID     `json:"eval_run_id"`
+	CaseKey        string          `json:"case_key"`
+	Status         string          `json:"status"`
+	VerifiedBucket string          `json:"verified_bucket"`
+	Report         json.RawMessage `json:"report"`
+}
+
+func (q *Queries) InsertJudgeInvestigation(ctx context.Context, arg InsertJudgeInvestigationParams) (JudgeInvestigation, error) {
+	row := q.db.QueryRow(ctx, insertJudgeInvestigation,
+		arg.WorkspaceID,
+		arg.ConversationID,
+		arg.EvalRunID,
+		arg.CaseKey,
+		arg.Status,
+		arg.VerifiedBucket,
+		arg.Report,
+	)
+	var i JudgeInvestigation
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.ConversationID,
+		&i.EvalRunID,
+		&i.CaseKey,
+		&i.Status,
+		&i.VerifiedBucket,
+		&i.Report,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listAgentRunsByConversation = `-- name: ListAgentRunsByConversation :many
+SELECT id, model_slot, model_name, prompt_tokens, completion_tokens, latency_ms, ttft_ms, tool_calls, outcome, cache_hit, trace_id, created_at
+FROM agent_runs
+WHERE workspace_id = $1 AND conversation_id = $2
+ORDER BY created_at ASC
+`
+
+type ListAgentRunsByConversationParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ConversationID pgtype.UUID `json:"conversation_id"`
+}
+
+type ListAgentRunsByConversationRow struct {
+	ID               pgtype.UUID        `json:"id"`
+	ModelSlot        string             `json:"model_slot"`
+	ModelName        string             `json:"model_name"`
+	PromptTokens     int32              `json:"prompt_tokens"`
+	CompletionTokens int32              `json:"completion_tokens"`
+	LatencyMs        int64              `json:"latency_ms"`
+	TtftMs           int64              `json:"ttft_ms"`
+	ToolCalls        int32              `json:"tool_calls"`
+	Outcome          string             `json:"outcome"`
+	CacheHit         bool               `json:"cache_hit"`
+	TraceID          string             `json:"trace_id"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) ListAgentRunsByConversation(ctx context.Context, arg ListAgentRunsByConversationParams) ([]ListAgentRunsByConversationRow, error) {
+	rows, err := q.db.Query(ctx, listAgentRunsByConversation, arg.WorkspaceID, arg.ConversationID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAgentRunsByConversationRow{}
+	for rows.Next() {
+		var i ListAgentRunsByConversationRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ModelSlot,
+			&i.ModelName,
+			&i.PromptTokens,
+			&i.CompletionTokens,
+			&i.LatencyMs,
+			&i.TtftMs,
+			&i.ToolCalls,
+			&i.Outcome,
+			&i.CacheHit,
+			&i.TraceID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listEvalCaseResultsByRun = `-- name: ListEvalCaseResultsByRun :many
@@ -645,6 +823,49 @@ func (q *Queries) ListEvalRuns(ctx context.Context, arg ListEvalRunsParams) ([]E
 			&i.SkillOverrides,
 			&i.PromptSha256,
 			&i.RecommendationSha256,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJudgeInvestigations = `-- name: ListJudgeInvestigations :many
+SELECT id, workspace_id, conversation_id, eval_run_id, case_key, status, verified_bucket, report, created_at
+FROM judge_investigations
+WHERE workspace_id = $1
+ORDER BY created_at DESC
+LIMIT $2
+`
+
+type ListJudgeInvestigationsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	Limit       int32       `json:"limit"`
+}
+
+func (q *Queries) ListJudgeInvestigations(ctx context.Context, arg ListJudgeInvestigationsParams) ([]JudgeInvestigation, error) {
+	rows, err := q.db.Query(ctx, listJudgeInvestigations, arg.WorkspaceID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []JudgeInvestigation{}
+	for rows.Next() {
+		var i JudgeInvestigation
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ConversationID,
+			&i.EvalRunID,
+			&i.CaseKey,
+			&i.Status,
+			&i.VerifiedBucket,
+			&i.Report,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}

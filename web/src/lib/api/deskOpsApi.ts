@@ -229,6 +229,40 @@ export const deskOpsApi = {
       body: JSON.stringify({ note }),
     }),
 
+  startPromptOnlineAB: (token: string, id: string) =>
+    requestJSON<PromptExperiment>(`/api/v1/desk/evals/optimizations/${encodeURIComponent(id)}/start-ab`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  stopPromptOnlineAB: (token: string, id: string) =>
+    requestJSON<PromptExperiment>(`/api/v1/desk/evals/optimizations/${encodeURIComponent(id)}/stop-ab`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+
+  getPromptOnlineABReport: (token: string, id: string) =>
+    requestJSON<import('@/lib/types').OnlineABReport>(
+      `/api/v1/desk/evals/optimizations/${encodeURIComponent(id)}/ab-report`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
+
+  listJudgeInvestigations: (token: string) =>
+    requestJSON<{ investigations: import('@/lib/types').JudgeInvestigationReport[] }>(
+      '/api/v1/desk/evals/judge',
+      { headers: { Authorization: `Bearer ${token}` } },
+    ).then((r) => r.investigations ?? []),
+
+  runJudgeInvestigation: (
+    token: string,
+    payload: { conversation_id?: string; eval_run_id?: string; case_key?: string; run_counterfactual?: boolean },
+  ) =>
+    requestJSON<import('@/lib/types').JudgeInvestigationReport>('/api/v1/desk/evals/judge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
   // --- Phase 4: Settings, Channels, Memories, Automations, Workspaces ---
 
   getSettings: (token: string) =>
@@ -584,34 +618,6 @@ export const deskOpsApi = {
       },
     ),
 
-
-  listJobs: (token: string) =>
-    requestJSON<{ jobs: import('@/lib/types').JobRecord[] }>('/api/v1/desk/jobs', {
-      headers: { Authorization: `Bearer ${token}` },
-    }).then((r) => r.jobs ?? []),
-
-  getJob: (token: string, id: string) =>
-    requestJSON<import('@/lib/types').JobRecord>(`/api/v1/desk/jobs/${encodeURIComponent(id)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-
-  createJob: (token: string, payload: import('@/lib/types').CreateJobInput) =>
-    requestJSON<import('@/lib/types').JobRecord>('/api/v1/desk/jobs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload),
-    }),
-
-  actJob: (token: string, id: string, action: import('@/lib/types').JobAction) =>
-    requestJSON<import('@/lib/types').JobMutationResult>(
-      `/api/v1/desk/jobs/${encodeURIComponent(id)}/actions`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action }),
-      },
-    ),
-
   getFaultSettings: (token: string) =>
     requestJSON<import('@/lib/types').FaultSettings>('/api/v1/desk/runtime/faults', {
       headers: { Authorization: `Bearer ${token}` },
@@ -639,4 +645,24 @@ export const deskOpsApi = {
         headers: { Authorization: `Bearer ${token}` },
       },
     ),
+
+  listPolicyPacks: (token: string) =>
+    requestJSON<{ packs: import('@/lib/types').PolicyPack[] }>('/api/v1/desk/runtime/policies', {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.packs ?? []),
+
+  evaluatePolicyPack: (
+    token: string,
+    payload: {
+      pack_id: string
+      tool_name: string
+      locale: string
+      input: Record<string, unknown>
+    },
+  ) =>
+    requestJSON<import('@/lib/types').PolicyEvalTrace>('/api/v1/desk/runtime/policies/evaluate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
 }

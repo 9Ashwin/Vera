@@ -18,7 +18,7 @@ export function MarkdownBody({ content, inverted = false }: { content: string; i
         inverted
           ? 'text-white [&_code]:rounded [&_code]:bg-white/15 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs'
           : '[&_code]:rounded [&_code]:bg-[var(--code-background)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs [&_code]:text-[var(--foreground)]',
-        '[&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-[var(--border)] [&_pre]:bg-[#0D0D10] [&_pre]:p-3.5 [&_pre]:text-zinc-100 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-zinc-100',
+        '[&_pre]:my-2.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-[var(--border)] [&_pre]:bg-[var(--code-block-bg)] [&_pre]:p-3.5 [&_pre]:text-[var(--code-block-fg)] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-[var(--code-block-fg)]',
       )}
     >
       <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>

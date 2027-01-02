@@ -91,8 +91,16 @@ type ApprovalService struct {
 	notifier      ApprovalNotifier
 
 	sweeperMu     sync.Mutex
+	sweepLease    func(ctx context.Context) bool
 	sweeperCancel context.CancelFunc
 	sweeperWG     sync.WaitGroup
+}
+
+// SetSweepLease registers an optional distributed lease guard evaluated before each sweeper tick.
+func (s *ApprovalService) SetSweepLease(fn func(ctx context.Context) bool) {
+	s.sweeperMu.Lock()
+	s.sweepLease = fn
+	s.sweeperMu.Unlock()
 }
 
 // SetBroker attaches the real-time Pub/Sub broker so approval creations and decisions push live SSE updates.
@@ -552,6 +560,12 @@ func (s *ApprovalService) StartSweeper(ctx context.Context, interval time.Durati
 			case <-sweepCtx.Done():
 				return
 			case <-ticker.C:
+				s.sweeperMu.Lock()
+				leaseFn := s.sweepLease
+				s.sweeperMu.Unlock()
+				if leaseFn != nil && !leaseFn(sweepCtx) {
+					continue
+				}
 				if _, err := s.SweepExpiredApprovals(sweepCtx); err != nil && sweepCtx.Err() == nil {
 					slog.WarnContext(sweepCtx, "sweep expired approvals failed", "error", err)
 				}

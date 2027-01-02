@@ -713,13 +713,13 @@ export function DeskLayout() {
         )}
 
         {currentWs?.slug?.startsWith('sandbox-') && (
-          <div className="flex items-center justify-between gap-3 border-b border-emerald-500/20 bg-emerald-50/70 px-5 py-1.5 text-[12px] text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--secondary)] px-5 py-1.5 text-[12px] text-[var(--foreground)]">
             <span className="truncate">{t('layout.sandboxStorefrontBanner', { slug: currentWs.slug })}</span>
             <a
               href={getVisitorPortalUrl(locale, currentWs.slug)}
               target="_blank"
               rel="noreferrer"
-              className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1 text-[11.5px] font-medium text-white hover:bg-emerald-700"
+              className="shrink-0 rounded-lg bg-[var(--btn-primary)] px-3 py-1 text-[11.5px] font-medium text-[var(--btn-primary-foreground)] hover:bg-[var(--btn-primary-hover)]"
             >
               {t('layout.sandboxOpenStorefrontCta')}
             </a>

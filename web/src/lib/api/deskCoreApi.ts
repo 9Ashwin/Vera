@@ -245,6 +245,16 @@ export const deskCoreApi = {
       { headers: { Authorization: `Bearer ${token}` } },
     ).then((r) => r.hits ?? []),
 
+  searchKnowledgeWithStrategy: (
+    token: string,
+    payload: { query: string; top_k?: number; compare_fixed?: boolean; strategy?: Partial<import('@/lib/types').KnowledgeSearchStrategy> },
+  ) =>
+    requestJSON<import('@/lib/types').KnowledgeSearchResult>('/api/v1/desk/knowledge/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    }),
+
   upsertKnowledge: (
     token: string,
     title: string,

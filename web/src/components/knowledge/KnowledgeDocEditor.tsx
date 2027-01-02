@@ -109,7 +109,7 @@ export function KnowledgeDocEditor({
           <button
             type="submit"
             disabled={saving || !editTitle.trim() || !editContent.trim()}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-1 text-xs font-medium text-white transition-colors hover:brightness-105 disabled:opacity-40"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--btn-primary)] px-3.5 py-1 text-xs font-medium text-[var(--btn-primary-foreground)] transition-colors hover:bg-[var(--btn-primary-hover)] disabled:opacity-40"
           >
             <Save className="h-3.5 w-3.5" />
             {saving ? t('knowledge.saving') : t('knowledge.saveDoc')}
@@ -228,7 +228,7 @@ export function KnowledgeDocEditor({
           className="h-full w-full resize-none bg-[var(--card)] p-5 font-mono text-xs leading-relaxed text-[var(--foreground)] focus:outline-none"
         />
         {splitPreview && (
-          <div className="h-full overflow-y-auto bg-[#F8F8FA] p-5">
+          <div className="h-full overflow-y-auto bg-[var(--secondary)]/60 p-5">
             <div className="mb-2 text-[11px] font-medium text-[var(--muted-foreground)]">{t('knowledge.splitPreview')}</div>
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-2xs">
               {editContent.trim() ? (

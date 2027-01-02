@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 func decodeOrderIDState(raw any) []string {
@@ -91,4 +92,67 @@ func (e *Engine) resolveTurnTools(input RunInput) []Tool {
 		}
 	}
 	return filtered
+}
+
+func appendRunningToolStep(toolSteps *[]map[string]any, callID, toolName, target string) int {
+	stepRecord := map[string]any{
+		"call_id": callID,
+		"name":    toolName,
+		"status":  "running",
+	}
+	if target != "" {
+		stepRecord["target"] = target
+	}
+	if toolName == "load_skill" || toolName == "list_skills" || toolName == "load_skill_resource" {
+		stepRecord["internal"] = true
+	}
+	idx := len(*toolSteps)
+	*toolSteps = append(*toolSteps, stepRecord)
+	return idx
+}
+
+func finalizeToolStep(stepRecord map[string]any, toolName, target string, callStart time.Time, resVal any, toolErr error) (string, bool) {
+	stepRecord["status"] = "done"
+	stepRecord["duration_ms"] = time.Since(callStart).Milliseconds()
+	summary, isDedup := summarizeToolResult(toolName, target, resVal, toolErr)
+	if isDedup {
+		stepRecord["dedup"] = true
+	}
+	if summary != "" {
+		stepRecord["summary"] = summary
+	}
+	return summary, isDedup
+}
+
+func yieldToolStart(callID, toolName, parentMsgID, rawArgs string, yield func(AGUIEvent, error) bool) bool {
+	if !yield(NewToolCallStartEvent(callID, toolName, parentMsgID), nil) {
+		return false
+	}
+	if rawArgs != "" && rawArgs != "{}" && rawArgs != "null" {
+		if !yield(NewToolCallArgsEvent(callID, rawArgs), nil) {
+			return false
+		}
+	}
+	return true
+}
+
+func yieldToolEnd(callID, _, summary, toolName string, isEval bool, rawOutput map[string]any, yield func(AGUIEvent, error) bool) bool {
+	if !yield(NewToolCallEndEvent(callID), nil) {
+		return false
+	}
+	if strings.TrimSpace(summary) != "" {
+		if !yield(NewToolCallResultEvent(callID+":result", callID, summary), nil) {
+			return false
+		}
+	}
+	if isEval && rawOutput != nil {
+		if !yield(NewCustomEvent("EVAL_TOOL_TRACE", map[string]any{
+			"tool_call_id": callID,
+			"tool_name":    toolName,
+			"raw_output":   rawOutput,
+		}), nil) {
+			return false
+		}
+	}
+	return true
 }

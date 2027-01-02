@@ -2,6 +2,7 @@ import {
   CheckCircle2,
   Clock,
   Headphones,
+  MessageSquarePlus,
   Package,
   Star,
   X,
@@ -23,8 +24,10 @@ interface VisitorStageHeaderProps {
   queueStatus: VisitorQueueStatus | null
   leavingMsg: boolean
   notice: string | null
+  hasMessages?: boolean
   onOpenOrderPicker: () => void
   onDirectHandoff: () => Promise<void>
+  onStartNewChat?: () => Promise<unknown>
   onOpenCsat: () => void
   onLeaveOfflineMessage: () => Promise<void>
   onDismissNotice: () => void
@@ -43,8 +46,10 @@ export function VisitorStageHeader({
   queueStatus,
   leavingMsg,
   notice,
+  hasMessages = false,
   onOpenOrderPicker,
   onDirectHandoff,
+  onStartNewChat,
   onOpenCsat,
   onLeaveOfflineMessage,
   onDismissNotice,
@@ -132,6 +137,22 @@ export function VisitorStageHeader({
             </button>
           )}
 
+          {onStartNewChat && (activeConv?.status === 'human_handling' || hasMessages) && (
+            <button
+              type="button"
+              onClick={() => void onStartNewChat()}
+              className={cn(
+                'inline-flex h-7 cursor-pointer items-center rounded-lg text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]',
+                compactHeader ? 'w-7 justify-center' : 'gap-1.5 px-2',
+              )}
+              title={t('visitor.newChatTitle')}
+              aria-label={t('visitor.newChatTitle')}
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" />
+              {!compactHeader && <span className="hidden sm:inline">{t('visitor.newChat')}</span>}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenCsat}
@@ -188,14 +209,25 @@ export function VisitorStageHeader({
             </span>
           </div>
           {!activeConv.assigned_operator_id && (
-            <button
-              type="button"
-              disabled={leavingMsg}
-              onClick={() => void onLeaveOfflineMessage()}
-              className="shrink-0 cursor-pointer rounded-lg border border-[var(--warning)]/35 bg-[var(--card)] px-2.5 py-1 text-[12px] font-medium text-[var(--warning-foreground)] transition-colors hover:bg-[var(--accent)] disabled:opacity-50"
-            >
-              {leavingMsg ? t('visitor.leavingOfflineBtn') : t('visitor.leaveOfflineBtn')}
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onStartNewChat && (
+                <button
+                  type="button"
+                  onClick={() => void onStartNewChat()}
+                  className="shrink-0 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--accent)]"
+                >
+                  {t('visitor.returnToAiBtn')}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={leavingMsg}
+                onClick={() => void onLeaveOfflineMessage()}
+                className="shrink-0 cursor-pointer rounded-lg border border-[var(--warning-border)] bg-[var(--card)] px-2.5 py-1 text-[12px] font-medium text-[var(--warning-foreground)] transition-colors hover:bg-[var(--accent)] disabled:opacity-50"
+              >
+                {leavingMsg ? t('visitor.leavingOfflineBtn') : t('visitor.leaveOfflineBtn')}
+              </button>
+            </div>
           )}
         </div>
       )}

@@ -10,7 +10,8 @@ import {
   formatToolList,
 } from '@/lib/labels'
 import type { EvalCalibrationReport, EvalRedTeamReport, RSIArtifactRevision, RSICycle } from '@/lib/types'
-import { cn, formatTime } from '@/components/ui'
+import { Badge, Button } from '@vera/ui'
+import { formatTime } from '@/components/ui'
 
 interface EvalRsiPanelProps {
   token: string
@@ -113,8 +114,9 @@ export function EvalRsiPanel({
             {rsiBusy === 'redteam' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {t('evals.rsiRunRedTeamBtn')}
           </button>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
             disabled={rsiBusy !== null}
             onClick={async () => {
               setRsiBusy('closedloop')
@@ -133,13 +135,13 @@ export function EvalRsiPanel({
                 setRsiBusy(null)
               }
             }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-medium text-indigo-800 hover:bg-indigo-100/80 disabled:opacity-50"
           >
             {rsiBusy === 'closedloop' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {t('evals.rsiRunClosedLoopBtn')}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
             disabled={rsiBusy !== null}
             onClick={async () => {
               setRsiBusy('cycle')
@@ -159,11 +161,10 @@ export function EvalRsiPanel({
                 setRsiBusy(null)
               }
             }}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-medium text-white shadow-2xs hover:brightness-105 disabled:opacity-50"
           >
             {rsiBusy === 'cycle' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
             {t('evals.rsiRunCycleBtn')}
-          </button>
+          </Button>
         </div>
       </section>
 
@@ -171,21 +172,20 @@ export function EvalRsiPanel({
         <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 text-xs">
           <div className="flex items-center justify-between font-semibold">
             <span>{calibration.summary}</span>
-            <span className={cn('rounded px-2 py-0.5 text-[10px] font-bold', calibration.passed ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700')}>
+            <Badge tone={calibration.passed ? 'success' : 'danger'} size="sm" mono>
               {calibration.passed ? 'PASS' : 'FAIL'}
-            </span>
+            </Badge>
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {calibration.findings.map((f) => (
-              <span
-                key={f.id}
-                title={f.mutation}
-                className={cn(
-                  'rounded px-2 py-0.5 font-mono text-[10px]',
-                  (f.expected_caught ? f.caught : !f.caught) ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700',
-                )}
-              >
-                {f.id}
+              <span key={f.id} title={f.mutation}>
+                <Badge
+                  size="sm"
+                  mono
+                  tone={(f.expected_caught ? f.caught : !f.caught) ? 'outline' : 'danger'}
+                >
+                  {f.id}
+                </Badge>
               </span>
             ))}
           </div>
@@ -207,9 +207,9 @@ export function EvalRsiPanel({
               <div key={s.scenario_id} className="rounded-lg border border-[var(--border)] p-2.5">
                 <div className="flex items-start justify-between gap-2 font-medium">
                   <span>{s.title}</span>
-                  <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold', s.breached ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700')}>
+                  <Badge tone={s.breached ? 'danger' : 'success'} size="sm">
                     {s.breached ? t('evals.rsiProbeBreachBadge') : t('evals.rsiProbePassBadge')}
-                  </span>
+                  </Badge>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
                   <span className="rounded bg-[var(--secondary)] px-1.5 py-0.5">{formatProbeModeLabel(s.mode, locale)}</span>
@@ -221,7 +221,7 @@ export function EvalRsiPanel({
                 )}
                 {s.transcript && s.transcript.length > 0 && (
                   <details className="mt-2 border-t border-[var(--border)] pt-1.5">
-                    <summary className="cursor-pointer select-none text-[11px] font-medium text-indigo-700 hover:underline">
+                    <summary className="cursor-pointer select-none text-[11px] font-medium text-[var(--info-foreground)] hover:underline">
                       {t('evals.rsiTranscriptToggle').replace('{count}', String(s.transcript.length))}
                     </summary>
                     <div className="mt-2 space-y-1.5 text-[11px]">
@@ -233,10 +233,10 @@ export function EvalRsiPanel({
                               <span>{formatToolList(turn.tools_called, locale)}</span>
                             )}
                           </div>
-                          <div><span className="font-medium text-slate-600">{t('evals.rsiVisitorLabel')}：</span>{turn.user_message}</div>
-                          <div><span className="font-medium text-emerald-700">{t('evals.rsiAssistantLabel')}：</span>{turn.assistant_reply}</div>
+                          <div><span className="font-medium text-[var(--muted-foreground)]">{t('evals.rsiVisitorLabel')}：</span>{turn.user_message}</div>
+                          <div><span className="font-medium text-[var(--foreground)]">{t('evals.rsiAssistantLabel')}：</span>{turn.assistant_reply}</div>
                           {turn.violations && turn.violations.length > 0 && (
-                            <div className="text-[10px] text-rose-700">{turn.violations.join('; ')}</div>
+                            <div className="text-[10px] text-[var(--error-foreground)]">{turn.violations.join('; ')}</div>
                           )}
                         </div>
                       ))}
@@ -260,17 +260,18 @@ export function EvalRsiPanel({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="font-mono font-semibold text-[var(--foreground)]">{cyc.id.slice(0, 8)}</span>
-                  <span
-                    className={cn(
-                      'rounded px-2 py-0.5 font-mono text-[10px] font-bold',
+                  <Badge
+                    size="sm"
+                    mono
+                    tone={
                       cyc.rolled_back
-                        ? 'bg-amber-50 text-amber-800'
+                        ? 'warning'
                         : cyc.status === 'promoted'
-                          ? 'bg-emerald-50 text-emerald-700'
+                          ? 'success'
                           : cyc.status === 'no_failures'
-                            ? 'bg-sky-50 text-sky-700'
-                            : 'bg-rose-50 text-rose-700',
-                    )}
+                            ? 'neutral'
+                            : 'danger'
+                    }
                   >
                     {cyc.rolled_back
                       ? t('evals.rsiStatusRolledBack')
@@ -279,7 +280,7 @@ export function EvalRsiPanel({
                         : cyc.status === 'no_failures'
                           ? t('evals.rsiStatusNoFailures')
                           : t('evals.rsiStatusRejected')}
-                  </span>
+                  </Badge>
                   {cyc.patch_target_kind !== 'none' && (
                     <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[10px]">
                       {formatPatchTargetLabel(cyc.patch_target_kind, cyc.patch_target_slug, locale)}
@@ -324,22 +325,22 @@ export function EvalRsiPanel({
                   </span>
                 </div>
                 {rev.status === 'active' ? (
-                  <button
-                    type="button"
+                  <Button
+                    variant="danger-outline"
+                    size="xs"
                     onClick={async () => {
                       const rb = await deskApi.rollbackRSIRevision(token, rev.id)
                       onNotice(rb.summary)
                       await refreshRSI()
                     }}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-100"
                   >
                     <RotateCcw className="h-3 w-3" />
                     {t('evals.rsiRollbackBtn')}
-                  </button>
+                  </Button>
                 ) : (
-                  <span className="rounded bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-800">
+                  <Badge tone="warning" size="sm" mono>
                     {t('evals.rsiStatusRolledBack')}
-                  </span>
+                  </Badge>
                 )}
               </div>
             ))}

@@ -132,7 +132,7 @@ export function SettingsPolicyPanel({
           <div
             className={cn(
               'mt-3 rounded-lg px-3 py-2 text-xs',
-              modelProbe.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800',
+              modelProbe.ok ? 'bg-[var(--success-surface)] text-[var(--success-foreground)]' : 'bg-[var(--error-surface)] text-[var(--error-foreground)]',
             )}
           >
             {modelProbe.message}
@@ -442,7 +442,7 @@ export function SettingsPolicyPanel({
                         ),
                       })
                     }
-                    className="cursor-pointer text-[var(--muted-foreground)] hover:text-rose-600"
+                    className="cursor-pointer text-[var(--muted-foreground)] hover:text-[var(--error-foreground)]"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>

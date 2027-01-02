@@ -37,6 +37,7 @@ var defaultReadOnlyToolNames = map[string]bool{
 	"present_after_sales_options": true,
 	"search_knowledge":            true,
 	"read_document":               true,
+	"recall_conversation_detail":  true,
 	"load_memory":                 true,
 	"load_skill":                  true,
 	"list_skills":                 true,
@@ -50,13 +51,14 @@ func IsDefaultReadOnlyTool(name string) bool {
 }
 
 var internalFramedTools = map[string]bool{
-	"load_memory":         true,
-	"search_knowledge":    true,
-	"read_document":       true,
-	"load_skill":          true,
-	"list_skills":         true,
-	"load_skill_resource": true,
-	"search_tools":        true,
+	"load_memory":                true,
+	"search_knowledge":           true,
+	"read_document":              true,
+	"recall_conversation_detail": true,
+	"load_skill":                 true,
+	"list_skills":                true,
+	"load_skill_resource":        true,
+	"search_tools":               true,
 }
 
 // ErrForbiddenTool is returned when an agent attempts to register or invoke a shell/exec/code-execution tool.

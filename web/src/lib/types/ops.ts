@@ -47,6 +47,39 @@ export interface KnowledgeSearchHit extends KnowledgeHitGovernance {
   match_type?: 'hybrid' | 'keyword' | 'semantic'
 }
 
+export interface KnowledgeSearchStrategy {
+  mode: 'auto' | 'fixed' | 'custom'
+  keyword_query: string
+  semantic_query: string
+  bm25_weight: number
+  vector_weight: number
+  top_k: number
+  categories?: string[]
+  rule_adjacent_window: number
+  parent_promote_hit_threshold: number
+}
+
+export interface KnowledgeSearchTiming {
+  strategy_ms: number
+  bm25_ms: number
+  vector_ms: number
+  fusion_ms: number
+  rerank_ms: number
+  expansion_ms: number
+  total_ms: number
+}
+
+export interface KnowledgeSearchResult {
+  query: string
+  hits: KnowledgeSearchHit[]
+  strategy?: KnowledgeSearchStrategy
+  timing?: KnowledgeSearchTiming
+  warnings?: string[]
+  parent_promoted_docs?: number
+  adjacent_expanded_hits?: number
+  fixed_baseline?: KnowledgeSearchResult
+}
+
 export interface AuditLogRow {
   id: string
   actor_type: string
@@ -583,4 +616,73 @@ export interface A2AAgentCard {
     extensions?: Array<{ uri?: string; description?: string; required?: boolean }>
   }
   skills?: A2AAgentSkill[]
+}
+
+export interface PolicyToolSpec {
+  tool_name: string
+  resource_type: string
+  idempotency_template: string
+  default_decision: string
+}
+
+export interface PolicyPack {
+  api_version: string
+  kind: string
+  id: string
+  name: string
+  name_zh?: string
+  industry: string
+  description: string
+  description_zh?: string
+  tools: PolicyToolSpec[]
+}
+
+export interface PolicyRuleStepTrace {
+  phase: string
+  rule_id: string
+  name: string
+  passed: boolean
+  observed_value?: string
+  message?: string
+  duration_us: number
+}
+
+export interface PolicyEvalTrace {
+  pack_id: string
+  tool_name: string
+  decision: 'ALLOW' | 'DENY' | 'CONFIRM_VISITOR' | 'APPROVE_OPERATOR'
+  approval_kind?: string
+  matched_rule_id: string
+  summary?: string
+  deny_message?: string
+  total_duration_us: number
+  rule_steps: PolicyRuleStepTrace[]
+}
+
+export interface FaultRule {
+  fault_type: string
+  description: string
+  stage: string
+  target: string
+  enabled: boolean
+  delay?: number
+  top_k?: number
+  environment_allowed: boolean
+}
+
+export interface FaultExecution {
+  id: string
+  fault_type: string
+  stage: string
+  target: string
+  reason: string
+  created_at: string
+}
+
+export interface FaultSettings {
+  environment: string
+  environment_allowed: boolean
+  allowed_environments: string[]
+  rules: FaultRule[]
+  executions?: FaultExecution[]
 }

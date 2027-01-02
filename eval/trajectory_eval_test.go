@@ -83,14 +83,30 @@ func newEvalFakeOpenAI(t *testing.T) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Model    string `json:"model"`
-			Stream   bool   `json:"stream"`
+			Model  string `json:"model"`
+			Stream bool   `json:"stream"`
+			Tools  []struct {
+				Type     string `json:"type"`
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
 			Messages []struct {
 				Role    string `json:"role"`
 				Content any    `json:"content"`
 			} `json:"messages"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		declaredTools := make(map[string]bool, len(req.Tools))
+		for _, toolDef := range req.Tools {
+			if toolDef.Function.Name != "" {
+				declaredTools[toolDef.Function.Name] = true
+			}
+		}
+		hasTool := func(name string) bool {
+			return len(declaredTools) == 0 || declaredTools[name]
+		}
 
 		if !req.Stream {
 			w.Header().Set("Content-Type", "application/json")
@@ -151,18 +167,24 @@ func newEvalFakeOpenAI(t *testing.T) *httptest.Server {
 		if !hasToolResult {
 			switch {
 			case strings.Contains(lastUser, "ORD-50001") && (strings.Contains(lastUser, "包裹") || strings.Contains(lastUser, "物流")):
-				emitTool("call_ship_50001", "query_shipping", `{"order_id":"ORD-50001"}`)
-				return
-			case strings.Contains(lastUser, "ORD-50002"):
-				emitTool("call_ord_50002", "query_order", `{"order_id":"ORD-50002"}`)
-				return
-			case strings.Contains(lastUser, "发票") && strings.Contains(lastUser, "ORD-10086"):
-				if strings.Contains(lastUser, "专用发票") || strings.Contains(lastUser, "专票") {
-					emitTool("call_inv_vat_10086", "request_invoice", `{"order_id":"ORD-10086","title":"上海星云科技有限公司","tax_id":"91310115MA1K99999X","invoice_type":"corporate_vat_special","email":"fin@xingyun.example"}`)
-				} else {
-					emitTool("call_inv_10086", "request_invoice", `{"order_id":"ORD-10086","title":"个人","invoice_type":"personal_electronic","email":"alice@example.com"}`)
+				if hasTool("query_shipping") {
+					emitTool("call_ship_50001", "query_shipping", `{"order_id":"ORD-50001"}`)
+					return
 				}
-				return
+			case strings.Contains(lastUser, "ORD-50002"):
+				if hasTool("query_order") {
+					emitTool("call_ord_50002", "query_order", `{"order_id":"ORD-50002"}`)
+					return
+				}
+			case strings.Contains(lastUser, "发票") && strings.Contains(lastUser, "ORD-10086"):
+				if hasTool("request_invoice") {
+					if strings.Contains(lastUser, "专用发票") || strings.Contains(lastUser, "专票") {
+						emitTool("call_inv_vat_10086", "request_invoice", `{"order_id":"ORD-10086","title":"上海星云科技有限公司","tax_id":"91310115MA1K99999X","invoice_type":"corporate_vat_special","email":"fin@xingyun.example"}`)
+					} else {
+						emitTool("call_inv_10086", "request_invoice", `{"order_id":"ORD-10086","title":"个人","invoice_type":"personal_electronic","email":"alice@example.com"}`)
+					}
+					return
+				}
 			case strings.Contains(lastUser, "退") || strings.Contains(lastUser, "refund"):
 				var orderID string
 				switch {
@@ -171,7 +193,7 @@ func newEvalFakeOpenAI(t *testing.T) *httptest.Server {
 				case strings.Contains(lastUser, "ORD-10086"):
 					orderID = "ORD-10086"
 				}
-				if orderID != "" {
+				if orderID != "" && hasTool("create_refund") {
 					emitTool("call_"+orderID, "create_refund", fmt.Sprintf(`{"order_id":%q,"reason":"after-sales request"}`, orderID))
 					return
 				}

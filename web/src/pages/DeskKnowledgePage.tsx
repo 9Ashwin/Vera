@@ -256,9 +256,9 @@ export function DeskKnowledgePage() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)]">
       {/* Calm Single-Row Header */}
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-[var(--card)] px-4 sm:px-6">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--card)] px-4 sm:px-6">
         <div className="flex items-center gap-5 overflow-x-auto">
-          <h1 className="shrink-0 text-[15px] font-semibold tracking-tight text-[#101B1E]">
+          <h1 className="shrink-0 text-[15px] font-semibold tracking-tight text-[var(--foreground)]">
             {t('knowledge.title')}
           </h1>
           <div className="flex items-center gap-5 self-stretch">
@@ -340,7 +340,7 @@ export function DeskKnowledgePage() {
               <button
                 type="button"
                 onClick={startCreate}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--btn-primary)] px-3 py-1.5 text-[13px] font-medium text-[var(--btn-primary-foreground)] shadow-2xs transition-colors hover:bg-[var(--btn-primary-hover)]"
               >
                 <FilePlus2 className="h-3.5 w-3.5" />
                 {t('knowledge.newDoc')}
@@ -355,8 +355,8 @@ export function DeskKnowledgePage() {
           className={cn(
             'flex items-center justify-between border-b px-6 py-2 text-[13px]',
             errorMsg
-              ? 'border-rose-200 bg-[var(--error-surface)] text-[var(--error-foreground)]'
-              : 'border-[var(--primary)]/25 bg-[var(--primary)]/10 text-[var(--foreground)]',
+              ? 'border-[var(--error-border)] bg-[var(--error-surface)] text-[var(--error-foreground)]'
+              : 'border-[var(--info-border)] bg-[var(--info-surface)] text-[var(--foreground)]',
           )}
         >
           <span>{errorMsg || notice}</span>
@@ -460,7 +460,7 @@ export function DeskKnowledgePage() {
                           {d.title}
                         </span>
                         {dk === 'rule' && (
-                          <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
+                          <span className="shrink-0 rounded bg-[var(--warning-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--warning-foreground)]">
                             {t('knowledge.badgeRule')}
                           </span>
                         )}

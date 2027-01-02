@@ -124,10 +124,10 @@ export function KnowledgeMiningPanel({
                           className={cn(
                             'h-1.5 w-1.5 rounded-full',
                             item.status === 'pending'
-                              ? 'bg-amber-500'
+                              ? 'bg-[var(--warning)]'
                               : item.status === 'adopted'
-                                ? 'bg-emerald-500'
-                                : 'bg-zinc-300',
+                                ? 'bg-[var(--success)]'
+                                : 'bg-[var(--muted-foreground)]',
                           )}
                         />
                         <span className="text-xs font-semibold text-[var(--foreground)]">{item.question}</span>

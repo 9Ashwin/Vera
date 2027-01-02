@@ -449,3 +449,112 @@ func (h *EvalStudioHandler) RollbackPromptOptimization(w http.ResponseWriter, r 
 	}
 	writeJSON(w, http.StatusOK, exp)
 }
+
+// ListJudgeInvestigations returns recent evidence-gated root-cause Judge reports.
+func (h *EvalStudioHandler) ListJudgeInvestigations(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	rows, err := h.svc.ListJudgeInvestigations(r.Context(), p.WorkspaceID, 20)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"investigations": rows})
+}
+
+// GetJudgeInvestigation fetches a single root-cause Judge investigation report.
+func (h *EvalStudioHandler) GetJudgeInvestigation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_id", "invalid investigation id"))
+		return
+	}
+	rep, err := h.svc.GetJudgeInvestigation(r.Context(), p.WorkspaceID, id)
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// RunJudgeInvestigation runs Vera's read-only 4-stage root-cause Judge with counterfactual verification.
+func (h *EvalStudioHandler) RunJudgeInvestigation(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	var req struct {
+		ConversationID    string `json:"conversation_id"`
+		EvalRunID         string `json:"eval_run_id"`
+		CaseKey           string `json:"case_key"`
+		RunCounterfactual *bool  `json:"run_counterfactual"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		apperror.WriteHTTP(w, apperror.BadRequest("invalid_json", "invalid request body"))
+		return
+	}
+	var convPtr, runPtr *uuid.UUID
+	if trimmed := strings.TrimSpace(req.ConversationID); trimmed != "" {
+		parsed, err := uuid.Parse(trimmed)
+		if err != nil {
+			apperror.WriteHTTP(w, apperror.BadRequest("invalid_conversation_id", "invalid conversation_id"))
+			return
+		}
+		convPtr = &parsed
+	}
+	if trimmed := strings.TrimSpace(req.EvalRunID); trimmed != "" {
+		parsed, err := uuid.Parse(trimmed)
+		if err != nil {
+			apperror.WriteHTTP(w, apperror.BadRequest("invalid_eval_run_id", "invalid eval_run_id"))
+			return
+		}
+		runPtr = &parsed
+	}
+	rep, err := h.svc.InvestigateRootCause(r.Context(), p.WorkspaceID, evalstudio.JudgeInvestigationRequest{
+		ConversationID:    convPtr,
+		EvalRunID:         runPtr,
+		CaseKey:           req.CaseKey,
+		RunCounterfactual: req.RunCounterfactual,
+	})
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	if h.authSvc != nil {
+		_ = h.authSvc.RecordAudit(r.Context(), p.WorkspaceID, "operator", p.SubjectID.String(), "eval.judge_investigate", "judge_investigation", rep.ID, map[string]any{
+			"verified_bucket": rep.VerifiedBucket,
+			"hypotheses":      len(rep.Hypotheses),
+		})
+	}
+	writeJSON(w, http.StatusCreated, rep)
+}
+
+// StartPromptOnlineAB enables conversation-sticky 50/50 online A/B traffic for a validated prompt experiment.
+func (h *EvalStudioHandler) StartPromptOnlineAB(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	exp, err := h.svc.StartPromptOnlineAB(r.Context(), p.WorkspaceID, chi.URLParam(r, "id"), principalReviewer(p))
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
+}
+
+// StopPromptOnlineAB halts live online A/B traffic for a running prompt experiment.
+func (h *EvalStudioHandler) StopPromptOnlineAB(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	exp, err := h.svc.StopPromptOnlineAB(r.Context(), p.WorkspaceID, chi.URLParam(r, "id"), principalReviewer(p))
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, exp)
+}
+
+// GetPromptOnlineABReport aggregates live online conversation outcomes per variant.
+func (h *EvalStudioHandler) GetPromptOnlineABReport(w http.ResponseWriter, r *http.Request) {
+	p, _ := auth.PrincipalFromContext(r.Context())
+	rep, err := h.svc.GetPromptOnlineABReport(r.Context(), p.WorkspaceID, chi.URLParam(r, "id"))
+	if err != nil {
+		apperror.WriteHTTP(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}

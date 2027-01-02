@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -34,8 +33,6 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 	if topK <= 0 || topK > 10 {
 		topK = 4
 	}
-	cleanCats := normalizeCategoryFilter(categories)
-	includeProductDetails := categoriesIncludeProductKnowledge(cleanCats)
 
 	ctx, span := telemetry.StartChildObservation(ctx, "hybrid-knowledge-search", "retriever", query, "")
 	defer func() {
@@ -49,70 +46,12 @@ func (s *Service) SearchScoped(ctx context.Context, workspaceID uuid.UUID, query
 		}
 	}()
 
-	candidateLimit := max(topK*3, 12)
-	var bm25Hits, vecHits []SearchHit
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		bm25Hits = s.searchBM25(ctx, workspaceID, query, candidateLimit, cleanCats)
-		if !includeProductDetails {
-			bm25Hits = excludeProductKnowledgeHits(bm25Hits)
-		}
-	})
-	wg.Go(func() {
-		vecHits = s.searchVector(ctx, workspaceID, query, candidateLimit, cleanCats)
-		if !includeProductDetails {
-			vecHits = excludeProductKnowledgeHits(vecHits)
-		}
-	})
-	wg.Wait()
-
-	if len(bm25Hits) > 0 || len(vecHits) > 0 {
-		stage1Limit := max(topK*2, 8)
-		if s.reranker.Enabled() {
-			stage1Limit = max(topK*3, 12)
-		}
-		fused := fuseRRF(bm25Hits, vecHits, stage1Limit)
-		if len(fused) > 0 {
-			ranked := fused
-			if s.reranker.Enabled() && len(fused) > 0 && !shouldSkipExternalRerank(query) {
-				rCtx, rSpan := telemetry.StartChildObservation(ctx, "cross-encoder-rerank", "retriever", query, "")
-				res := s.reranker.RerankDetailed(rCtx, query, fused, max(topK*2, topK))
-				switch res.Outcome {
-				case RerankOutcomeAllBelowThreshold:
-					telemetry.FinishChildObservation(rSpan, string(res.Outcome), nil)
-					return nil, nil
-				case RerankOutcomeOK, RerankOutcomeThresholdDegraded, RerankOutcomeFallbackTop1:
-					rTitles := make([]string, 0, len(res.Hits))
-					for _, h := range res.Hits {
-						rTitles = append(rTitles, fmt.Sprintf("%s (%.2f)", h.Title, h.Score))
-					}
-					telemetry.FinishChildObservation(rSpan, fmt.Sprintf("%s: %s", res.Outcome, strings.Join(rTitles, "; ")), nil)
-					ranked = res.Hits
-				default:
-					telemetry.FinishChildObservation(rSpan, "fallback-to-rrf", nil)
-				}
-			}
-			diverse := applyAuthorityAndDiversity(ranked, topK, defaultMMRLambda)
-			diverse = mergeAdjacentHits(diverse, defaultMergedHitMaxRunes)
-			diverse = s.hydrateFAQAnswers(ctx, workspaceID, diverse)
-			diverse = s.expandShortDocumentChunks(ctx, workspaceID, diverse)
-			return diverse, nil
-		}
-	}
-
-	// Final CJK bigram scan safety fallback if database has unembedded legacy chunks.
-	fallbackHits, err := s.searchBigramFallback(ctx, workspaceID, query, max(topK*2, 8), cleanCats)
+	strategy := BuildAutoSearchStrategy(query, topK, categories)
+	execRes, err := s.ExecuteSearchStrategy(ctx, workspaceID, query, strategy)
 	if err != nil {
 		return nil, err
 	}
-	if !includeProductDetails {
-		fallbackHits = excludeProductKnowledgeHits(fallbackHits)
-	}
-	fallbackHits = applyAuthorityAndDiversity(fallbackHits, topK, defaultMMRLambda)
-	fallbackHits = mergeAdjacentHits(fallbackHits, defaultMergedHitMaxRunes)
-	fallbackHits = s.hydrateFAQAnswers(ctx, workspaceID, fallbackHits)
-	fallbackHits = s.expandShortDocumentChunks(ctx, workspaceID, fallbackHits)
-	return fallbackHits, nil
+	return execRes.Hits, nil
 }
 
 func (s *Service) recordDocHitsAsync(workspaceID uuid.UUID, hits []SearchHit) {

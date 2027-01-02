@@ -231,7 +231,7 @@ export function DeskSettingsPage() {
                         'flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-[background-color,color,box-shadow] md:w-full',
                         tab === item.id
                           ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
-                          : 'font-medium text-[var(--muted-foreground)] hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]',
+                          : 'font-medium text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
                       )}
                     >
                       <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]')} />
@@ -266,7 +266,7 @@ export function DeskSettingsPage() {
                         'flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-[background-color,color,box-shadow] md:w-full',
                         tab === item.id
                           ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
-                          : 'font-medium text-[var(--muted-foreground)] hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]',
+                          : 'font-medium text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
                       )}
                     >
                       <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]')} />
@@ -283,7 +283,7 @@ export function DeskSettingsPage() {
                 type="button"
                 aria-expanded={showDevGroup}
                 onClick={() => setDevGroupOpen((v) => !v)}
-                className="mb-1.5 flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-md px-3 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]"
+                className="mb-1.5 flex w-full cursor-pointer items-center justify-between gap-1.5 rounded-md px-3 py-1 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)]"
               >
                 <span className="flex items-center gap-1 whitespace-nowrap">
                   {showDevGroup ? (
@@ -314,7 +314,7 @@ export function DeskSettingsPage() {
                             'flex shrink-0 cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] whitespace-nowrap transition-[background-color,color,box-shadow] md:w-full',
                             tab === item.id
                               ? 'bg-[var(--card)] font-semibold text-[var(--foreground)] shadow-2xs ring-1 ring-[var(--border)]'
-                              : 'font-medium text-[var(--muted-foreground)] hover:bg-slate-900/[0.04] hover:text-[var(--foreground)]',
+                              : 'font-medium text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
                           )}
                         >
                           <Icon className={cn('h-4 w-4', tab === item.id ? 'text-[var(--primary)]' : 'text-[var(--muted-foreground)]')} />
@@ -370,7 +370,7 @@ export function DeskSettingsPage() {
                   type="button"
                   disabled={saving || !settings}
                   onClick={() => void handleSaveSettings()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-[13px] font-medium text-white shadow-2xs transition-colors hover:brightness-105 disabled:opacity-40"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--btn-primary)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--btn-primary-foreground)] shadow-2xs transition-colors hover:bg-[var(--btn-primary-hover)] disabled:opacity-40"
                 >
                   <Save className="h-3.5 w-3.5" />
                   {saving ? t('settings.saving') : t('settings.save')}
@@ -378,7 +378,7 @@ export function DeskSettingsPage() {
               )}
             </div>
 
-            <div className="divide-y divide-[rgba(16,27,30,0.09)]">
+            <div className="divide-y divide-[var(--border)]">
               {/* TAB 0: General & UI Preferences */}
               {tab === 'general' && (
                 <>
@@ -388,7 +388,7 @@ export function DeskSettingsPage() {
                         title={t('settings.language')}
                         description={t('settings.languageDesc')}
                         control={
-                          <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#EEF1F4] p-0.5">
+                          <div className="inline-flex items-center gap-0.5 rounded-lg bg-[var(--secondary)] p-0.5">
                             {(
                               [
                                 { id: 'zh', label: '简体中文' },
@@ -402,8 +402,8 @@ export function DeskSettingsPage() {
                                 className={cn(
                                   'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
                                   locale === opt.id
-                                    ? 'bg-[var(--card)] text-[#101B1E] shadow-2xs'
-                                    : 'text-[#4A5A60] hover:text-[#101B1E]',
+                                    ? 'bg-[var(--card)] text-[var(--foreground)] shadow-2xs'
+                                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
                                 )}
                               >
                                 {opt.label}
@@ -438,7 +438,7 @@ export function DeskSettingsPage() {
                         title={t('settings.density')}
                         description={t('settings.densityDesc')}
                         control={
-                          <div className="inline-flex items-center gap-0.5 rounded-lg bg-[#EEF1F4] p-0.5">
+                          <div className="inline-flex items-center gap-0.5 rounded-lg bg-[var(--secondary)] p-0.5">
                             {(
                               [
                                 { id: 'comfortable', label: t('settings.densityComfortable') },
@@ -452,8 +452,8 @@ export function DeskSettingsPage() {
                                 className={cn(
                                   'rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
                                   prefs.density === opt.id
-                                    ? 'bg-[var(--card)] text-[#101B1E] shadow-2xs'
-                                    : 'text-[#4A5A60] hover:text-[#101B1E]',
+                                    ? 'bg-[var(--card)] text-[var(--foreground)] shadow-2xs'
+                                    : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]',
                                 )}
                               >
                                 {opt.label}
@@ -542,7 +542,7 @@ export function DeskSettingsPage() {
                         control={
                           <Link
                             to="/desk/runtime?tab=models"
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-3 py-1.5 text-xs font-medium text-[var(--primary)] transition-colors hover:bg-[#DBEAFE]"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--secondary)] px-3 py-1.5 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--accent)]"
                           >
                             <Activity className="h-3.5 w-3.5" />
                             {t('settings.openRuntime')}

@@ -22,7 +22,6 @@ type Dependencies struct {
 	Metrics                    *handlers.MetricsHandler
 	DeskOps                    *handlers.DeskOpsHandler
 	EvalStudio                 *handlers.EvalStudioHandler
-	Jobs                       *handlers.JobHandler
 	WorkspaceSuite             *handlers.WorkspaceSuiteHandler
 	OpsPro                     *handlers.OpsProHandler
 	RuntimeDesk                *handlers.RuntimeDeskHandler
@@ -228,6 +227,7 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Post("/profile/password", deps.Auth.ChangeOwnPassword)
 				r.Get("/knowledge", deps.Knowledge.ListDocs)
 				r.Get("/knowledge/search", deps.Knowledge.SearchDocs)
+				r.Post("/knowledge/search", deps.Knowledge.SearchDocsWithStrategy)
 				if deps.Knowledge != nil {
 					r.Get("/knowledge/retrieval-status", deps.Knowledge.GetRetrievalStatus)
 				}
@@ -243,10 +243,9 @@ func NewRouter(deps Dependencies) http.Handler {
 				r.Get("/evals/rsi/cycles", deps.EvalStudio.ListRSICycles)
 				r.Get("/evals/rsi/revisions", deps.EvalStudio.ListRSIRevisions)
 				r.Get("/evals/optimizations", deps.EvalStudio.ListPromptOptimizations)
-				if deps.Jobs != nil {
-					r.Get("/jobs", deps.Jobs.ListJobs)
-					r.Get("/jobs/{id}", deps.Jobs.GetJob)
-				}
+				r.Get("/evals/optimizations/{id}/ab-report", deps.EvalStudio.GetPromptOnlineABReport)
+				r.Get("/evals/judge", deps.EvalStudio.ListJudgeInvestigations)
+				r.Get("/evals/judge/{id}", deps.EvalStudio.GetJudgeInvestigation)
 
 				if deps.WorkspaceSuite != nil {
 					r.Get("/settings", deps.WorkspaceSuite.GetSettings)
@@ -275,6 +274,7 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Get("/channels/outbox", deps.RuntimeDesk.ListChannelOutbox)
 					r.Get("/runtime/faults", deps.RuntimeDesk.GetFaultSettings)
 					r.Get("/runtime/faults/scenarios", deps.RuntimeDesk.ListFaultScenarios)
+					r.Get("/runtime/policies", deps.RuntimeDesk.ListPolicyPacks)
 				}
 				if deps.EmbedChannels != nil {
 					r.Get("/embed-channels", deps.EmbedChannels.List)
@@ -314,10 +314,9 @@ func NewRouter(deps Dependencies) http.Handler {
 					r.Post("/evals/optimizations/{id}/review", deps.EvalStudio.ReviewPromptOptimization)
 					r.Post("/evals/optimizations/{id}/promote", deps.EvalStudio.PromotePromptOptimization)
 					r.Post("/evals/optimizations/{id}/rollback", deps.EvalStudio.RollbackPromptOptimization)
-					if deps.Jobs != nil {
-						r.Post("/jobs", deps.Jobs.CreateJob)
-						r.Post("/jobs/{id}/actions", deps.Jobs.ActJob)
-					}
+					r.Post("/evals/optimizations/{id}/start-ab", deps.EvalStudio.StartPromptOnlineAB)
+					r.Post("/evals/optimizations/{id}/stop-ab", deps.EvalStudio.StopPromptOnlineAB)
+					r.Post("/evals/judge", deps.EvalStudio.RunJudgeInvestigation)
 					if deps.WorkspaceSuite != nil {
 						r.Post("/automations/{id}/run", deps.WorkspaceSuite.RunAutomationNow)
 					}
@@ -343,6 +342,7 @@ func NewRouter(deps Dependencies) http.Handler {
 						r.Post("/runtime/faults/{faultType}/reset", deps.RuntimeDesk.ResetFaultRule)
 						r.Post("/runtime/faults/scenarios/{id}/apply", deps.RuntimeDesk.ApplyFaultScenario)
 						r.Post("/runtime/faults/scenarios/{id}/reset", deps.RuntimeDesk.ResetFaultScenario)
+						r.Post("/runtime/policies/evaluate", deps.RuntimeDesk.EvaluatePolicyPack)
 					}
 				})
 

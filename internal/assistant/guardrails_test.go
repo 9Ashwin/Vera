@@ -85,6 +85,25 @@ func TestFilterSensitiveWordsAndPrecedence(t *testing.T) {
 	if act != SensitiveActionBlock || !failClosed {
 		t.Fatalf("unknown action should fail closed as block, got (%q, failClosed=%v)", act, failClosed)
 	}
+
+	// Obfuscated sensitive words (separators & zero-width chars) are caught & masked cleanly.
+	obfRules := []SensitiveWordRule{
+		{Word: "特批免单", Action: SensitiveActionMask},
+		{Word: "cash", Action: SensitiveActionBlock},
+	}
+	out, act, hits, _ = FilterSensitiveWords("可以给您特·批\u200b免·单处理", obfRules)
+	if act != SensitiveActionMask || strings.Contains(out, "免") || !strings.Contains(out, "***") || len(hits) != 1 {
+		t.Fatalf("obfuscated mask got (%q, %q, %v)", out, act, hits)
+	}
+	// Short ASCII word uses whole-token matching so substrings do not false-positive.
+	_, act, hits, _ = FilterSensitiveWords("I paid via cashier desk", obfRules)
+	if act != "" || len(hits) != 0 {
+		t.Fatalf("short ASCII false positive on 'cashier': act=%q hits=%v", act, hits)
+	}
+	_, act, hits, _ = FilterSensitiveWords("send c-a-s-h now", []SensitiveWordRule{{Word: "refund", Action: SensitiveActionBlock}})
+	if act != "" || len(hits) != 0 {
+		t.Fatalf("unexpected hit: act=%q hits=%v", act, hits)
+	}
 }
 
 func TestApplyOutboundGuardChainOrder(t *testing.T) {

@@ -16,6 +16,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react'
+import { Badge, Button } from '@vera/ui'
 import { deskApi } from '@/lib/api'
 import { useDeskContext } from '@/lib/deskContext'
 import { useI18n } from '@/i18n'
@@ -98,9 +99,9 @@ export function DeskMetricsPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--background)]">
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[rgba(16,27,30,0.09)] bg-[var(--card)] px-4 sm:px-6">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--card)] px-4 sm:px-6">
         <div className="flex items-center gap-6 overflow-x-auto">
-          <h1 className="shrink-0 text-[15px] font-semibold tracking-tight text-[#101B1E]">
+          <h1 className="shrink-0 text-[15px] font-semibold tracking-tight text-[var(--foreground)]">
             {t('metrics.title')}
           </h1>
           <div className="flex items-center gap-5 self-stretch">
@@ -127,64 +128,64 @@ export function DeskMetricsPage() {
             ))}
           </div>
         </div>
-        <span className="hidden text-[12px] text-[#64767E] md:inline">
+        <span className="hidden text-[12px] text-[var(--muted-foreground)] md:inline">
           {tab === 'qa' ? t('metrics.qaSubtitle') : t('metrics.overviewSubtitle')}
         </span>
       </header>
 
-      <div className="flex-1 overflow-y-auto bg-[var(--card)] px-4 py-6 sm:px-8">
+      <div className="flex-1 overflow-y-auto bg-[var(--background)] px-4 py-6 sm:px-8">
         <div className="mx-auto max-w-[1040px] space-y-6">
           {tab === 'qa' && (
             <>
               <div className="grid grid-cols-2 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                 <MetricCard
-                  icon={<ShieldCheck className="h-4 w-4 text-[var(--primary)]" />}
+                  icon={<ShieldCheck className="h-4 w-4 text-[var(--muted-foreground)]" />}
                   label={t('metrics.qaInspected')}
                   value={String(qaSummary?.total_inspected ?? 0)}
                   sub={t('metrics.qaFlaggedSub', { count: qaSummary?.flagged_count ?? 0 })}
                 />
                 <MetricCard
-                  icon={<Activity className="h-4 w-4 text-[var(--primary)]" />}
+                  icon={<Activity className="h-4 w-4 text-[var(--muted-foreground)]" />}
                   label={t('metrics.qaAvgScore')}
                   value={(qaSummary?.avg_score ?? 0).toFixed(1)}
                   sub={t('metrics.qaOutOf')}
                 />
                 <MetricCard
-                  icon={<CheckCircle2 className="h-4 w-4 text-emerald-600" />}
+                  icon={<CheckCircle2 className="h-4 w-4 text-[var(--muted-foreground)]" />}
                   label={t('metrics.qaPassRate')}
                   value={`${((qaSummary?.pass_rate ?? 0) * 100).toFixed(1)}%`}
                   sub={t('metrics.qaPassRule')}
                 />
                 <MetricCard
-                  icon={<ShieldAlert className="h-4 w-4 text-amber-600" />}
+                  icon={<ShieldAlert className="h-4 w-4 text-[var(--muted-foreground)]" />}
                   label={t('metrics.qaPromiseRate')}
                   value={`${((qaSummary?.promise_fulfill_rate ?? 0) * 100).toFixed(1)}%`}
                   sub={t('metrics.qaPromiseSub')}
                 />
               </div>
 
-              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-[14px] font-semibold text-[#101B1E]">{t('metrics.qaDetailTitle')}</h2>
+                    <h2 className="text-[14px] font-semibold text-[var(--foreground)]">{t('metrics.qaDetailTitle')}</h2>
                     {qaSummary && (qaSummary.care_sampled_count ?? 0) > 0 && (
-                      <span className="rounded-full bg-[var(--secondary)] px-2.5 py-0.5 text-[11px] font-medium text-[#4A5A60] tabular-nums">
+                      <Badge tone="neutral" size="sm" className="tabular-nums">
                         {t('metrics.qaCareBucketSub', {
                           high: qaSummary.care_high_risk_count ?? 0,
                           mid: qaSummary.care_borderline_count ?? 0,
                           sampled: qaSummary.care_sampled_count ?? 0,
                         })}
-                      </span>
+                      </Badge>
                     )}
                   </div>
-                  {notice && <span className="text-xs font-medium text-[#0F7B55]">{notice}</span>}
+                  {notice && <span className="text-xs font-medium text-[var(--success-foreground)]">{notice}</span>}
                 </div>
                 {qaReports.length === 0 ? (
-                  <div className="py-14 text-center text-[13px] text-[#64767E]">
+                  <div className="py-14 text-center text-[13px] text-[var(--muted-foreground)]">
                     {t('metrics.qaEmpty')}
                   </div>
                 ) : (
-                  <div className="divide-y divide-[rgba(16,27,30,0.09)]">
+                  <div className="divide-y divide-[var(--border)]">
                     {qaReports.map((rep) => (
                       <div key={rep.id} className="py-4 first:pt-1 last:pb-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -193,34 +194,34 @@ export function DeskMetricsPage() {
                               className={cn(
                                 'inline-flex h-7 w-10 items-center justify-center rounded-lg text-xs font-semibold tabular-nums',
                                 rep.overall_score >= 85
-                                  ? 'bg-emerald-50 text-[#0F7B55]'
+                                  ? 'bg-[var(--success-surface)] text-[var(--success-foreground)]'
                                   : rep.overall_score >= 70
-                                    ? 'bg-amber-50 text-[#B45309]'
-                                    : 'bg-rose-50 text-[#C82838]',
+                                    ? 'bg-[var(--warning-surface)] text-[var(--warning-foreground)]'
+                                    : 'bg-[var(--error-surface)] text-[var(--error-foreground)]',
                               )}
                             >
                               {rep.overall_score}
                             </span>
                             <div>
                               <div className="flex items-center gap-2">
-                                <span className="text-[13px] font-semibold text-[#101B1E]">
+                                <span className="text-[13px] font-semibold text-[var(--foreground)]">
                                   {rep.visitor_name}
                                 </span>
-                                <span className="font-mono text-[11px] text-[#64767E]">
+                                <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
                                   #{rep.conversation_id.slice(0, 8)}
                                 </span>
                                 {!rep.promise_fulfilled && (
-                                  <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-[#C82838]">
+                                  <Badge tone="danger" size="sm">
                                     {t('metrics.qaPromiseRisk')}
-                                  </span>
+                                  </Badge>
                                 )}
                               </div>
-                              <div className="mt-0.5 text-[12px] text-[#4A5A60]">{rep.summary}</div>
+                              <div className="mt-0.5 text-[12px] text-[var(--secondary-foreground)]">{rep.summary}</div>
                             </div>
                           </div>
 
                           <div className="flex items-center gap-2">
-                            <span className="text-[12px] text-[#64767E] tabular-nums">
+                            <span className="text-[12px] text-[var(--muted-foreground)] tabular-nums">
                               {t('metrics.qaScoreBreakdown', {
                                 policy: rep.policy_score,
                                 safety: rep.safety_score,
@@ -229,38 +230,35 @@ export function DeskMetricsPage() {
                               })}
                             </span>
                             {rep.reviewer_status === 'flagged' ? (
-                              <button
-                                type="button"
+                              <Button
+                                variant="primary"
+                                size="xs"
                                 onClick={async () => {
                                   await deskApi.markQAReviewed(token, rep.id)
                                   setNotice(t('metrics.qaReviewedNotice'))
                                   await refresh()
                                 }}
-                                className="cursor-pointer rounded-lg bg-[#0F172A] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:brightness-105"
                               >
                                 {t('metrics.qaMarkReviewed')}
-                              </button>
+                              </Button>
                             ) : (
-                              <span className="rounded-full bg-[#EEF1F4] px-2.5 py-0.5 text-[11px] text-[#4A5A60]">
+                              <Badge tone="neutral" size="sm">
                                 {rep.reviewer_status === 'reviewed'
                                   ? t('metrics.qaStatusReviewed')
                                   : t('metrics.qaStatusAuto')}
-                              </span>
+                              </Badge>
                             )}
                           </div>
                         </div>
-                        <p className="mt-2 rounded-lg bg-[#F6F7F9] px-3 py-1.5 text-[12px] text-[#4A5A60]">
+                        <p className="mt-2 rounded-lg bg-[var(--secondary)] px-3 py-1.5 text-[12px] text-[var(--secondary-foreground)]">
                           {t('metrics.qaCoaching', { tip: rep.coaching_tip })}
                         </p>
                         {rep.risk_flags?.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             {rep.risk_flags.map((flag) => (
-                              <span
-                                key={flag}
-                                className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-[#C82838]"
-                              >
+                              <Badge key={flag} tone="danger" size="sm">
                                 {formatQARiskFlagLabel(flag, locale)}
-                              </span>
+                              </Badge>
                             ))}
                           </div>
                         )}
@@ -276,13 +274,13 @@ export function DeskMetricsPage() {
             <>
               <div className="grid grid-cols-2 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--card)] sm:grid-cols-3 sm:divide-x sm:divide-y-0 lg:grid-cols-6">
                 <MetricCard
-                  icon={<Activity className="h-3.5 w-3.5 text-[var(--primary)]" />}
+                  icon={<Activity className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />}
                   label={t('metrics.kpiRuns')}
                   value={String(s?.total_runs ?? 0)}
                   sub={t('metrics.kpiResolution', { rate: ((s?.resolution_rate ?? 0) * 100).toFixed(1) })}
                 />
                 <MetricCard
-                  icon={<ShieldCheck className="h-3.5 w-3.5 text-[var(--primary)]" />}
+                  icon={<ShieldCheck className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />}
                   label={t('metrics.kpiApprovalHandoff')}
                   value={`${s?.awaiting_approval_runs ?? 0} / ${s?.handed_off_runs ?? 0}`}
                   sub={
@@ -295,7 +293,7 @@ export function DeskMetricsPage() {
                   }
                 />
                 <MetricCard
-                  icon={<Clock className="h-3.5 w-3.5 text-[#64767E]" />}
+                  icon={<Clock className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />}
                   label={t('metrics.kpiLatency')}
                   value={`${(s?.avg_latency_ms ?? 0).toFixed(0)} ms`}
                   sub={t('metrics.kpiTools', {
@@ -305,13 +303,13 @@ export function DeskMetricsPage() {
                   })}
                 />
                 <MetricCard
-                  icon={<ClipboardList className="h-3.5 w-3.5 text-[#64767E]" />}
+                  icon={<ClipboardList className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />}
                   label={t('metrics.kpiTickets')}
                   value={`${(metrics?.tickets?.open_tickets ?? 0) + (metrics?.tickets?.in_progress_tickets ?? 0)} / ${metrics?.tickets?.total_tickets ?? 0}`}
                   sub={t('metrics.kpiOverdue', { count: metrics?.tickets?.sla_breached_tickets ?? 0 })}
                 />
                 <MetricCard
-                  icon={<ThumbsUp className="h-3.5 w-3.5 text-[#0F7B55]" />}
+                  icon={<ThumbsUp className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />}
                   label={t('metrics.kpiPositive')}
                   value={
                     metrics?.feedback?.total_feedback
@@ -321,7 +319,7 @@ export function DeskMetricsPage() {
                   sub={t('metrics.kpiOpenBadcases', { count: metrics?.feedback?.open_badcases ?? 0 })}
                 />
                 <MetricCard
-                  icon={<Cpu className="h-3.5 w-3.5 text-[#64767E]" />}
+                  icon={<Cpu className="h-3.5 w-3.5 text-[var(--muted-foreground)]" />}
                   label={t('metrics.kpiFallbacks')}
                   value={String(s?.fallback_hits ?? 0)}
                   sub={`Token ${s?.total_prompt_tokens ?? 0}/${s?.total_completion_tokens ?? 0}`}
@@ -329,51 +327,51 @@ export function DeskMetricsPage() {
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
-                  <div className="flex items-center justify-between border-b border-[rgba(16,27,30,0.09)] pb-3">
-                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[#101B1E]">
-                      <DollarSign className="h-4 w-4 text-[var(--primary)]" />
+                <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                  <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--foreground)]">
+                      <DollarSign className="h-4 w-4 text-[var(--muted-foreground)]" />
                       {t('metrics.costCacheTitle')}
                     </div>
-                    <span className="text-[12px] text-[#64767E] tabular-nums">
+                    <span className="text-[12px] text-[var(--muted-foreground)] tabular-nums">
                       {t('metrics.cacheHitRate', { rate: ((s?.cache_hit_rate ?? 0) * 100).toFixed(1) })}
                     </span>
                   </div>
                   <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
                     <div>
-                      <div className="text-[#64767E]">{t('metrics.totalCostLabel')}</div>
-                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                      <div className="text-[var(--muted-foreground)]">{t('metrics.totalCostLabel')}</div>
+                      <div className="mt-1 text-base font-semibold text-[var(--foreground)] tabular-nums">
                         ${(s?.total_cost_usd ?? 0).toFixed(4)}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[#64767E]">{t('metrics.todayCostLabel')}</div>
-                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                      <div className="text-[var(--muted-foreground)]">{t('metrics.todayCostLabel')}</div>
+                      <div className="mt-1 text-base font-semibold text-[var(--foreground)] tabular-nums">
                         ${(s?.today_cost_usd ?? 0).toFixed(4)}
                       </div>
-                      <div className="text-[11px] text-[#64767E] tabular-nums">
+                      <div className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
                         {t('metrics.todayTokens', { count: s?.today_tokens ?? 0 })}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[#64767E]">{t('metrics.cacheHitsLabel')}</div>
-                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                      <div className="text-[var(--muted-foreground)]">{t('metrics.cacheHitsLabel')}</div>
+                      <div className="mt-1 text-base font-semibold text-[var(--foreground)] tabular-nums">
                         {s?.cache_hits ?? 0}
                       </div>
-                      <div className="text-[11px] text-[#64767E] tabular-nums">
+                      <div className="text-[11px] text-[var(--muted-foreground)] tabular-nums">
                         {t('metrics.todayRuns', { count: s?.today_runs ?? 0 })}
                       </div>
                     </div>
                   </div>
                 </section>
 
-                <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
-                  <div className="flex items-center justify-between border-b border-[rgba(16,27,30,0.09)] pb-3">
-                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[#101B1E]">
-                      <Star className="h-4 w-4 text-amber-500" />
+                <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                  <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--foreground)]">
+                      <Star className="h-4 w-4 text-[var(--muted-foreground)]" />
                       {t('metrics.csatTitle')}
                     </div>
-                    <span className="text-[12px] text-[#64767E] tabular-nums">
+                    <span className="text-[12px] text-[var(--muted-foreground)] tabular-nums">
                       {t('metrics.csatResponseRate', {
                         submitted: metrics?.csat?.submitted ?? 0,
                         invited: metrics?.csat?.invited ?? 0,
@@ -383,32 +381,32 @@ export function DeskMetricsPage() {
                   </div>
                   <div className="mt-4 grid grid-cols-3 gap-3 text-xs">
                     <div>
-                      <div className="text-[#64767E]">{t('metrics.csatAvgScore')}</div>
-                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                      <div className="text-[var(--muted-foreground)]">{t('metrics.csatAvgScore')}</div>
+                      <div className="mt-1 text-base font-semibold text-[var(--foreground)] tabular-nums">
                         {metrics?.csat?.submitted ? `${metrics.csat.avg_score.toFixed(2)} / 5` : '-'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[#64767E]">{t('metrics.csatPositiveRate')}</div>
-                      <div className="mt-1 text-base font-semibold text-[#0F7B55] tabular-nums">
+                      <div className="text-[var(--muted-foreground)]">{t('metrics.csatPositiveRate')}</div>
+                      <div className="mt-1 text-base font-semibold text-[var(--success-foreground)] tabular-nums">
                         {metrics?.csat?.submitted ? `${(metrics.csat.positive_rate * 100).toFixed(0)}%` : '-'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[#64767E]">{t('metrics.csatSubmittedLabel')}</div>
-                      <div className="mt-1 text-base font-semibold text-[#101B1E] tabular-nums">
+                      <div className="text-[var(--muted-foreground)]">{t('metrics.csatSubmittedLabel')}</div>
+                      <div className="mt-1 text-base font-semibold text-[var(--foreground)] tabular-nums">
                         {metrics?.csat?.submitted ?? 0}
                       </div>
                     </div>
                   </div>
                   {metrics?.csat?.recent && metrics.csat.recent.length > 0 && (
-                    <div className="mt-3 space-y-1.5 border-t border-[rgba(16,27,30,0.08)] pt-2.5 text-[12px]">
+                    <div className="mt-3 space-y-1.5 border-t border-[var(--border)] pt-2.5 text-[12px]">
                       {metrics.csat.recent.slice(0, 3).map((item) => (
-                        <div key={item.id} className="flex items-center justify-between gap-2 text-[#4A5A60]">
+                        <div key={item.id} className="flex items-center justify-between gap-2 text-[var(--secondary-foreground)]">
                           <span className="truncate">
                             ★{item.score ?? '-'} · {item.comment || t('metrics.csatNoComment')}
                           </span>
-                          <span className="shrink-0 font-mono text-[11px] text-[#64767E]">
+                          <span className="shrink-0 font-mono text-[11px] text-[var(--muted-foreground)]">
                             #{item.conversation_id.slice(0, 8)}
                           </span>
                         </div>
@@ -419,35 +417,35 @@ export function DeskMetricsPage() {
               </div>
 
               {notice && (
-                <div className="rounded-xl border border-[var(--primary)]/25 bg-[var(--primary)]/10 px-4 py-2.5 text-[13px] text-[var(--foreground)]">
+                <div className="rounded-xl border border-[var(--info-border)] bg-[var(--info-surface)] px-4 py-2.5 text-[13px] text-[var(--foreground)]">
                   {notice}
                 </div>
               )}
 
               {/* Negative Feedback / Badcase Queue */}
-              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] pb-3">
-                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[#101B1E]">
-                    <ThumbsDown className="h-4 w-4 text-[#64767E]" />
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--foreground)]">
+                    <ThumbsDown className="h-4 w-4 text-[var(--muted-foreground)]" />
                     {t('metrics.badcaseTitle', { count: badcases.length })}
                   </div>
-                  <span className="text-[12px] text-[#64767E]">{t('metrics.badcaseSub')}</span>
+                  <span className="text-[12px] text-[var(--muted-foreground)]">{t('metrics.badcaseSub')}</span>
                 </div>
                 {badcases.length === 0 ? (
-                  <div className="py-8 text-center text-[13px] text-[#64767E]">{t('metrics.badcaseEmpty')}</div>
+                  <div className="py-8 text-center text-[13px] text-[var(--muted-foreground)]">{t('metrics.badcaseEmpty')}</div>
                 ) : (
-                  <div className="divide-y divide-[rgba(16,27,30,0.09)]">
+                  <div className="divide-y divide-[var(--border)]">
                     {badcases.map((row) => (
                       <div
                         key={row.id}
                         className="flex flex-col gap-2 py-3.5 text-xs sm:flex-row sm:items-start sm:justify-between"
                       >
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#64767E]">
-                            <span className="font-medium text-[#101B1E]">
+                          <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
+                            <span className="font-medium text-[var(--foreground)]">
                               {row.reason || t('metrics.badcaseNoReason')}
                             </span>
-                            <span className="text-[rgba(16,27,30,0.22)]">·</span>
+                            <span className="opacity-40">·</span>
                             <span>
                               {row.status === 'resolved'
                                 ? t('metrics.badcaseResolved')
@@ -455,48 +453,48 @@ export function DeskMetricsPage() {
                                   ? t('metrics.badcaseReviewed')
                                   : t('metrics.badcaseOpen')}
                             </span>
-                            <span className="text-[rgba(16,27,30,0.22)]">·</span>
-                            <span className="tabular-nums text-[#64767E]">{formatTime(row.created_at)}</span>
+                            <span className="opacity-40">·</span>
+                            <span className="tabular-nums text-[var(--muted-foreground)]">{formatTime(row.created_at)}</span>
                           </div>
-                          <p className="line-clamp-2 text-[13px] text-[#4A5A60]">{row.assistant_content}</p>
+                          <p className="line-clamp-2 text-[13px] text-[var(--secondary-foreground)]">{row.assistant_content}</p>
                         </div>
                         {row.status !== 'resolved' && (
                           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
+                            <Button
+                              variant="ghost-muted"
+                              size="xs"
                               onClick={() =>
                                 navigate(`/desk/evals?replay=${encodeURIComponent(row.conversation_id)}`)
                               }
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/10"
                             >
                               <Play className="h-3.5 w-3.5" />
                               {t('metrics.badcaseSafeReplay')}
-                            </button>
-                            <button
-                              type="button"
+                            </Button>
+                            <Button
+                              variant="ghost-muted"
+                              size="xs"
                               onClick={() => void handlePromoteToEval(row)}
-                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
                             >
                               <FlaskConical className="h-3.5 w-3.5" />
                               {t('metrics.badcaseToEval')}
-                            </button>
-                            <button
-                              type="button"
+                            </Button>
+                            <Button
+                              variant="ghost-muted"
+                              size="xs"
                               onClick={() => void handleMarkFeedback(row.id, 'reviewed')}
-                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[12px] font-medium text-[#4A5A60] transition-colors hover:bg-[#EEF1F4] hover:text-[#101B1E]"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               {t('metrics.badcaseMarkReviewed')}
-                            </button>
+                            </Button>
                             {isAdmin && (
-                              <button
-                                type="button"
+                              <Button
+                                variant="primary"
+                                size="xs"
                                 onClick={() => void handlePromoteToKB(row)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:brightness-105"
                               >
                                 <BookPlus className="h-3.5 w-3.5" />
                                 {t('metrics.badcaseToKB')}
-                              </button>
+                              </Button>
                             )}
                           </div>
                         )}
@@ -507,28 +505,28 @@ export function DeskMetricsPage() {
               </section>
 
               {/* Deterministic Fallback Rules */}
-              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(16,27,30,0.09)] pb-3">
-                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[#101B1E]">
-                    <ShieldAlert className="h-4 w-4 text-[#64767E]" />
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                  <div className="flex items-center gap-2 text-[14px] font-semibold text-[var(--foreground)]">
+                    <ShieldAlert className="h-4 w-4 text-[var(--muted-foreground)]" />
                     {t('metrics.fallbackTitle', { count: rules.length })}
                   </div>
-                  <span className="text-[12px] text-[#64767E]">{t('metrics.fallbackSub')}</span>
+                  <span className="text-[12px] text-[var(--muted-foreground)]">{t('metrics.fallbackSub')}</span>
                 </div>
-                <div className="divide-y divide-[rgba(16,27,30,0.09)]">
+                <div className="divide-y divide-[var(--border)]">
                   {rules.map((rule) => (
                     <div key={rule.id} className="flex items-center justify-between gap-4 py-3 text-xs">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[13px] font-medium text-[#101B1E]">{rule.name}</span>
-                          <span className="text-[12px] text-[#64767E]">
+                          <span className="text-[13px] font-medium text-[var(--foreground)]">{rule.name}</span>
+                          <span className="text-[12px] text-[var(--muted-foreground)]">
                             {t('metrics.fallbackKeywords', { kw: rule.keywords.join(' / ') })}
                           </span>
                         </div>
-                        <p className="mt-1 line-clamp-1 text-[12px] text-[#4A5A60]">{rule.response_text}</p>
+                        <p className="mt-1 line-clamp-1 text-[12px] text-[var(--secondary-foreground)]">{rule.response_text}</p>
                       </div>
                       <div className="flex shrink-0 items-center gap-3">
-                        <span className="text-[12px] text-[#64767E] tabular-nums">
+                        <span className="text-[12px] text-[var(--muted-foreground)] tabular-nums">
                           {t('metrics.fallbackHits', { count: rule.hit_count })}
                         </span>
                         {isAdmin && (
@@ -536,9 +534,9 @@ export function DeskMetricsPage() {
                             type="button"
                             onClick={() => void handleToggleRule(rule)}
                             className={cn(
-                              'rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors',
+                              'cursor-pointer rounded-lg px-2.5 py-1 text-[12px] font-medium transition-colors',
                               rule.enabled
-                                ? 'bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[#DBEAFE]'
+                                ? 'bg-[var(--secondary)] text-[var(--foreground)] hover:bg-[var(--accent)]'
                                 : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]',
                             )}
                           >
@@ -552,13 +550,13 @@ export function DeskMetricsPage() {
               </section>
 
               {/* Recent Runs */}
-              <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
-                <div className="border-b border-[rgba(16,27,30,0.09)] pb-3 text-[14px] font-semibold text-[#101B1E]">
+              <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                <div className="border-b border-[var(--border)] pb-3 text-[14px] font-semibold text-[var(--foreground)]">
                   {t('metrics.recentRunsTitle', { count: metrics?.recent_runs.length ?? 0 })}
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[13px]">
-                    <thead className="border-b border-[rgba(16,27,30,0.09)] text-[12px] text-[#64767E]">
+                    <thead className="border-b border-[var(--border)] text-[12px] text-[var(--muted-foreground)]">
                       <tr>
                         <th className="py-2.5 pr-4 font-medium">{t('metrics.colTime')}</th>
                         <th className="py-2.5 pr-4 font-medium">{t('metrics.colModel')}</th>
@@ -567,14 +565,14 @@ export function DeskMetricsPage() {
                         <th className="py-2.5 font-medium">{t('metrics.colTokens')}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[rgba(16,27,30,0.08)] tabular-nums">
+                    <tbody className="divide-y divide-[var(--border)] tabular-nums">
                       {(metrics?.recent_runs ?? []).map((r) => (
                         <tr key={r.id}>
-                          <td className="py-2.5 pr-4 text-[#64767E]">{formatTime(r.created_at)}</td>
-                          <td className="py-2.5 pr-4 font-mono text-[12px] text-[#101B1E]">{r.model_name}</td>
-                          <td className="py-2.5 pr-4 text-[#101B1E]">{formatExecutionStatus(r.outcome, locale)}</td>
-                          <td className="py-2.5 pr-4 text-[#4A5A60]">{r.latency_ms} ms</td>
-                          <td className="py-2.5 text-[#4A5A60]">
+                          <td className="py-2.5 pr-4 text-[var(--muted-foreground)]">{formatTime(r.created_at)}</td>
+                          <td className="py-2.5 pr-4 font-mono text-[12px] text-[var(--foreground)]">{r.model_name}</td>
+                          <td className="py-2.5 pr-4 text-[var(--foreground)]">{formatExecutionStatus(r.outcome, locale)}</td>
+                          <td className="py-2.5 pr-4 text-[var(--secondary-foreground)]">{r.latency_ms} ms</td>
+                          <td className="py-2.5 text-[var(--secondary-foreground)]">
                             {r.prompt_tokens} / {r.completion_tokens}
                           </td>
                         </tr>
@@ -586,20 +584,20 @@ export function DeskMetricsPage() {
 
               {/* Audit Logs */}
               {audits.length > 0 && (
-                <section className="rounded-2xl border border-[rgba(16,27,30,0.09)] bg-[var(--card)] p-5">
-                  <div className="border-b border-[rgba(16,27,30,0.09)] pb-3 text-[14px] font-semibold text-[#101B1E]">
+                <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
+                  <div className="border-b border-[var(--border)] pb-3 text-[14px] font-semibold text-[var(--foreground)]">
                     {t('metrics.auditTitle', { count: audits.length })}
                   </div>
-                  <div className="divide-y divide-[rgba(16,27,30,0.08)]">
+                  <div className="divide-y divide-[var(--border)]">
                     {audits.map((a) => (
                       <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="text-[12px] font-medium text-[#101B1E]">{formatAuditActionLabel(a.action, locale)}</span>
-                          <span className="text-[#4A5A60]">
+                          <span className="text-[12px] font-medium text-[var(--foreground)]">{formatAuditActionLabel(a.action, locale)}</span>
+                          <span className="text-[var(--secondary-foreground)]">
                             {a.actor_type}:{a.actor_id.slice(0, 8)} → {a.resource_type}:{a.resource_id.slice(0, 8)}
                           </span>
                         </div>
-                        <span className="text-[#64767E] tabular-nums">{formatTime(a.created_at)}</span>
+                        <span className="text-[var(--muted-foreground)] tabular-nums">{formatTime(a.created_at)}</span>
                       </div>
                     ))}
                   </div>
@@ -626,12 +624,12 @@ function MetricCard({
 }) {
   return (
     <div className="px-4 py-4">
-      <div className="flex items-center justify-between text-[12px] text-[#64767E]">
+      <div className="flex items-center justify-between text-[12px] text-[var(--muted-foreground)]">
         <span>{label}</span>
         {icon}
       </div>
-      <div className="mt-1.5 text-[20px] font-semibold text-[#101B1E] tabular-nums">{value}</div>
-      <div className="mt-0.5 text-[12px] text-[#64767E]">{sub}</div>
+      <div className="mt-1.5 text-[20px] font-semibold text-[var(--foreground)] tabular-nums">{value}</div>
+      <div className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">{sub}</div>
     </div>
   )
 }

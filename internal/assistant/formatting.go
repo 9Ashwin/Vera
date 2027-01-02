@@ -10,11 +10,11 @@ import (
 var zhWeekdays = [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
 
 func formatCurrentDateContext(now time.Time) string {
+	// Day-granularity keeps the system prompt byte-stable across turns and tool loops for upstream Prefix KV Cache hits.
 	return fmt.Sprintf(
-		"Current local datetime: %s（%s）%s. Always use this date as \"今天\" when calculating relative dates such as 昨天、前天、7天无理由期限 or 48小时理赔时效.",
+		"Current local date: %s（%s）. Always use this date as \"今天\" when calculating relative dates such as 昨天、前天、7天无理由期限 or 48小时理赔时效.",
 		now.Format("2006-01-02"),
 		zhWeekdays[now.Weekday()],
-		now.Format("15:04"),
 	)
 }
 
@@ -33,7 +33,7 @@ func extractToolTarget(rawArgs string) string {
 		}
 		return name
 	}
-	for _, k := range []string{"order_id", "tracking_no", "name", "query"} {
+	for _, k := range []string{"order_id", "tracking_no", "name", "query", "msg_id"} {
 		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
 			return strings.TrimSpace(v)
 		}
@@ -73,6 +73,14 @@ func summarizeToolResult(toolName, target string, res any, toolErr error) (strin
 	case "load_skill_resource":
 		// Keep resource paths on the internal trace only.
 		return "", false
+	case "recall_conversation_detail":
+		if count, ok := m["count"].(float64); ok && count > 0 {
+			return fmt.Sprintf("已回溯 %d 条历史消息原文", int(count)), false
+		}
+		if target != "" {
+			return target, false
+		}
+		return "已回溯历史消息索引", false
 	case "query_product_catalog":
 		if total, ok := m["total"].(float64); ok && total > 0 {
 			return fmt.Sprintf("已核对 %d 款在售商品实时库存与价格", int(total)), false

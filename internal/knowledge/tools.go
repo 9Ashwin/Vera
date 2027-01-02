@@ -17,9 +17,12 @@ import (
 const maxReadDocumentRunes = 4000
 
 type searchKnowledgeArgs struct {
-	Query    string `json:"query" jsonschema:"Natural language query for store policies, FAQs, or after-sales guidelines"`
-	Category string `json:"category,omitempty" jsonschema:"Optional category filter within your assigned knowledge scope"`
-	TopK     int    `json:"top_k,omitempty" jsonschema:"Maximum results to return (1-8, default 4)"`
+	Query          string `json:"query" jsonschema:"Natural language query for store policies, FAQs, or after-sales guidelines"`
+	KeywordQuery   string `json:"keyword_query,omitempty" jsonschema:"Optional exact-term BM25 query separating clause numbers or product terms"`
+	SemanticQuery  string `json:"semantic_query,omitempty" jsonschema:"Optional natural-language semantic query for vector search"`
+	AdjacentWindow *int   `json:"adjacent_window,omitempty" jsonschema:"Optional sibling chunk expansion window (0-2) for rule documents"`
+	Category       string `json:"category,omitempty" jsonschema:"Optional category filter within your assigned knowledge scope"`
+	TopK           int    `json:"top_k,omitempty" jsonschema:"Maximum results to return (1-8, default 4)"`
 }
 
 type readDocumentArgs struct {
@@ -59,9 +62,31 @@ func RegisterTools(engine *assistant.Engine, svc *Service) {
 				}, nil
 			}
 
-			hits, err := svc.SearchScoped(ctx, tc.WorkspaceID, q, topK, categories)
-			if err != nil {
-				return nil, fmt.Errorf("search knowledge: %w", err)
+			var (
+				hits []SearchHit
+			)
+			if strings.TrimSpace(in.KeywordQuery) != "" || strings.TrimSpace(in.SemanticQuery) != "" || in.AdjacentWindow != nil {
+				strategy := BuildAutoSearchStrategy(q, topK, categories)
+				strategy.Mode = "custom"
+				if strings.TrimSpace(in.KeywordQuery) != "" {
+					strategy.KeywordQuery = strings.TrimSpace(in.KeywordQuery)
+				}
+				if strings.TrimSpace(in.SemanticQuery) != "" {
+					strategy.SemanticQuery = strings.TrimSpace(in.SemanticQuery)
+				}
+				if in.AdjacentWindow != nil {
+					strategy.RuleAdjacentWindow = *in.AdjacentWindow
+				}
+				execRes, execErr := svc.ExecuteSearchStrategy(ctx, tc.WorkspaceID, q, strategy)
+				if execErr != nil {
+					return nil, fmt.Errorf("search knowledge: %w", execErr)
+				}
+				hits = execRes.Hits
+			} else {
+				hits, err = svc.SearchScoped(ctx, tc.WorkspaceID, q, topK, categories)
+				if err != nil {
+					return nil, fmt.Errorf("search knowledge: %w", err)
+				}
 			}
 
 			items := make([]map[string]any, 0, len(hits))
